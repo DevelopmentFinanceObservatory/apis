@@ -24,15 +24,15 @@ from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner import computing, planning
 from dfo_apis.datasets.analysis.runner.planning import (
     column_for,
+    plan_recipe,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
-    AnalysisRequest,
     AnalysisTooLarge,
+    DerivedRoot,
     RecipeFrozen,
     RootRecipeMissing,
     RootSource,
-    SeveralMembers,
 )
 from dfo_apis.datasets.models.manifest import ArtifactEntryModel, MoveFactsModel
 from dfo_apis.datasets.render import renditions
@@ -50,7 +50,6 @@ from tests.apis.datasets._analysis_doubles import (
     aid_frame,
     dataset,
     population_frame,
-    ref_of,
     source,
     step,
     strip_rolling_rule,
@@ -61,11 +60,11 @@ from tests.apis.datasets._v1_runs import V1Run, run_analysis
 
 
 def _run(stores: Stores, tree: dict, *, latest: bool = False, **kwargs: object):
-    request = AnalysisRequest.model_validate({"tree": tree, "latest": latest})
     return run_analysis(
-        request,
+        tree,
         source=kwargs.pop("root_source", None) or source(stores),  # ty: ignore[invalid-argument-type]
         stores=stores,
+        latest=latest,
         **kwargs,  # ty: ignore[invalid-argument-type]
     )
 
@@ -229,10 +228,10 @@ def test_latest_and_exact_roots_run_one_path() -> None:
     tree = step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["destination"])
     newest = step("aggregate", dataset(AID, AID_V2), aggregation="sum", group_by=["destination"])
     roots = source(stores)
-
-    latest = _run(stores, tree, latest=True, root_source=roots)
-    exact = _run(stores, newest)
     older = _run(stores, tree)
+
+    latest = _run(stores, older.evaluation.ref.model_dump(), latest=True, root_source=roots)
+    exact = _run(stores, newest)
 
     assert roots.resolved == [(AID, AID_V1, True)]
     assert latest.evaluation.ref == exact.evaluation.ref
@@ -259,8 +258,8 @@ def test_columns_listed_in_another_order_name_the_same_frame_and_recipe() -> Non
 class _NamedRootSource(FakeRootSource):
     move_facts: MoveFactsModel | None = None
 
-    def resolve(self, root, *, latest, trace_id, path_words=None):
-        resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
+    def resolve(self, root, *, latest):
+        resolved = super().resolve(root, latest=latest)
         artifact = SimpleNamespace(
             enrichment_stamp=_STAMP,
             move_facts=self.move_facts,
@@ -356,14 +355,15 @@ def _frames_of(stores: Stores) -> dict:
     [{}, {"columns": ["financingRecipient_party_kind"], "without_party_totals": True}],
     ids=["default", "columns"],
 )
-def test_a_derived_root_runs_as_the_chain_it_was_computed_by(rendering: dict) -> None:
+def test_a_stored_recipe_runs_as_the_chain_it_was_computed_by(rendering: dict) -> None:
+    """A stored recipe's roots are read in their recorded rendering, so it gives the frame of the
+    chain it was computed by."""
     stores = Stores()
     root = {**dataset(AID, AID_V1), "rendering": rendering}
     summed = step("aggregate", root, aggregation="sum", group_by=["destination"])
-    stored = _run(stores, summed).evaluation.ref
 
     chained = _run(stores, step("rank", summed, rank_by=["destination"], limit=1))
-    from_derived = _run(stores, step("rank", stored.model_dump(), rank_by=["destination"], limit=1))
+    from_derived = _run(stores, chained.evaluation.ref.model_dump())
 
     assert from_derived.evaluation.ref == chained.evaluation.ref
     assert from_derived.names == chained.names
@@ -374,7 +374,7 @@ def test_a_derived_root_without_a_stored_recipe_refuses() -> None:
     missing = {"spec_id": "ops_" + "c" * 32, "content_version": "ocv_" + "d" * 32}
 
     with pytest.raises(RootRecipeMissing) as raised:
-        _run(stores, step("rank", missing, rank_by=["destination"]), latest=True)
+        _run(stores, missing, latest=True)
     # No version of its roots gives the frame a recipe, so `latest` is no fix.
     assert (raised.value.fix, raised.value.retry_mode.value) == ({}, "do_not_retry")
 
@@ -429,11 +429,7 @@ def test_anchor_roots_take_the_latest_period_over_roots_the_tree_does_not_read()
 
     with pytest.raises(AnalysisRefused) as raised:
         _run(stores, tree, root_source=roots)
-    result = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree, "anchor_roots": anchor_roots}),
-        source=roots,
-        stores=stores,
-    )
+    result = _run(stores, tree, root_source=roots, anchor_roots=anchor_roots)
     replayed = _run(stores, result.evaluation.ref.model_dump(), root_source=roots)
 
     assert raised.value.code is RefusalCode.ROLLING_ANCHOR_UNRESOLVED
@@ -484,7 +480,9 @@ def _rolling_rank(root: dict, by: str) -> dict:
     return step("rank", root, rank_by=[by], window_start=_LATEST_YEAR, window_end=_LATEST_YEAR)
 
 
-def _rolling_pair(stores: Stores):
+def test_a_join_of_two_rolling_sides_takes_the_latest_year_of_their_pairing() -> None:
+    """The aid data's latest year is 2022 and the population data's is 2021."""
+    stores = Stores()
     roots = source(
         stores,
         frames={
@@ -492,30 +490,14 @@ def _rolling_pair(stores: Stores):
             (POPULATION, POPULATION_V1): population_frame(years=("2021",)),
         },
     )
-    aid = _run(stores, _rolling_rank(dataset(AID, AID_V1), "destination"), root_source=roots)
-    people = _run(
-        stores, _rolling_rank(dataset(POPULATION, POPULATION_V1), "place"), root_source=roots
-    )
     joined = step(
         "join",
-        aid.evaluation.ref.model_dump(),
-        people.evaluation.ref.model_dump(),
+        _rolling_rank(dataset(AID, AID_V1), "destination"),
+        _rolling_rank(dataset(POPULATION, POPULATION_V1), "place"),
         on={"destination": "place"},
     )
-    return roots, (aid, people), joined
 
-
-def test_derived_rolling_inputs_of_different_latest_years_follow_the_tree_under_rolling_tree() -> (
-    None
-):
-    stores = Stores()
-    roots, (aid, people), joined = _rolling_pair(stores)
-
-    result = run_analysis(
-        AnalysisRequest.model_validate({"tree": joined, "rolling": "tree"}),
-        source=roots,
-        stores=stores,
-    )
+    result = _run(stores, joined, root_source=roots)
 
     ref = result.evaluation.ref
     recipe = stores.recipe_store.read_recipe(
@@ -527,8 +509,6 @@ def test_derived_rolling_inputs_of_different_latest_years_follow_the_tree_under_
         for node in derived_nodes(recipe.body["tree"])
         if node["op_spec"]["verb"] == "rank"
     ]
-    own = [r.evaluation.tree["op_spec"]["parameters"]["window_end"] for r in (aid, people)]
-    assert own == ["2022", "2021"]
     assert [(rank["window_start"], rank["window_end"]) for rank in ranks] == [("2021", "2021")] * 2
     assert [rank["rolling"]["population"] for rank in ranks] == [
         [
@@ -544,7 +524,8 @@ def test_derived_rolling_inputs_of_different_latest_years_follow_the_tree_under_
     assert _latest(result) == ("2021", "half1")
 
 
-def test_rolling_tree_counts_both_sides_of_a_join_that_leaves_its_keys_to_the_engine() -> None:
+def test_a_join_that_leaves_its_keys_to_the_engine_counts_both_sides() -> None:
+    """The right side's latest year holds the period back, as a left-only count would not."""
     stores = Stores()
     other = aid_frame(stat_var="dcid:Other", years=("2021",))
     roots = source(stores, frames={(AID, AID_V1): aid_frame(), (POPULATION, POPULATION_V1): other})
@@ -554,11 +535,7 @@ def test_rolling_tree_counts_both_sides_of_a_join_that_leaves_its_keys_to_the_en
         _rolling_rank(dataset(POPULATION, POPULATION_V1), "financingRecipient"),
     )
 
-    result = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree, "rolling": "tree"}),
-        source=roots,
-        stores=stores,
-    )
+    result = _run(stores, tree, root_source=roots)
 
     ref = result.evaluation.ref
     recipe = stores.recipe_store.read_recipe(
@@ -623,90 +600,9 @@ def test_a_filter_above_a_join_that_leaves_its_keys_to_the_engine_narrows_both_s
         ],
     )
 
-    result = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree, "rolling": "tree"}),
-        source=roots,
-        stores=stores,
-    )
+    result = _run(stores, tree, root_source=roots)
 
     assert _latest(result) == ("2022", "half1")
-
-
-def test_derived_rolling_inputs_of_different_populations_refuse_without_rolling_tree() -> None:
-    stores = Stores()
-    roots, _, joined = _rolling_pair(stores)
-
-    with pytest.raises(AnalysisRefused) as raised:
-        _run(stores, joined, root_source=roots)
-    assert raised.value.code is RefusalCode.ROLLING_POPULATIONS_DIFFER
-
-
-def test_rolling_tree_leaves_a_tree_without_rolling_as_it_is() -> None:
-    stores = Stores()
-    summed = _run(
-        stores, step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["destination"])
-    )
-    tree = step("rank", summed.evaluation.ref.model_dump(), rank_by=["destination"], limit=1)
-    roots = source(stores)
-
-    def ran(**fields: object):
-        request = AnalysisRequest.model_validate({"tree": tree, **fields})
-        return run_analysis(request, source=roots, stores=stores)
-
-    plain, flagged = ran(), ran(rolling="tree")
-    assert flagged.evaluation.tree == plain.evaluation.tree
-    assert flagged.names == plain.names
-
-
-def test_an_input_holding_several_readings_refuses_naming_the_call_that_takes_one() -> None:
-    stores = Stores()
-    tree = step(
-        "quotient_of",
-        {"ref": ref_of((AID, AID_V1), (POPULATION, POPULATION_V1))},
-        dataset(POPULATION, POPULATION_V1),
-    )
-
-    with pytest.raises(SeveralMembers) as raised:
-        _run(stores, tree)
-    assert raised.value.fix == {
-        "parameter": "data",
-        "call": "fetch",
-        "spec_ids": [AID, POPULATION],
-    }
-
-
-def test_a_ref_of_one_member_reads_as_that_member() -> None:
-    stores = Stores()
-    from_ref = _run(
-        stores,
-        step(
-            "aggregate", {"ref": ref_of((AID, AID_V1))}, aggregation="sum", group_by=["destination"]
-        ),
-    )
-    direct = _run(
-        stores, step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["destination"])
-    )
-
-    assert from_ref.evaluation.ref == direct.evaluation.ref
-
-
-@pytest.mark.parametrize(
-    "rendering",
-    [{"party_totals": False}, {"party_totals": False, "without_party_totals": True}],
-    ids=["party-totals", "both-agreeing"],
-)
-def test_a_ref_naming_the_cut_as_party_totals_reads_as_without_party_totals(
-    rendering: dict,
-) -> None:
-    def aggregate(rendering: dict) -> object:
-        ref = ref_of((AID, AID_V1))
-        ref["members"][0]["artifact"]["rendering"].update(rendering)
-        tree = step("aggregate", {"ref": ref}, aggregation="sum", group_by=["destination"])
-        return _run(Stores(), tree).names
-
-    cut = aggregate({"without_party_totals": True})
-
-    assert aggregate(rendering) == cut != aggregate({})
 
 
 @pytest.mark.parametrize(
@@ -799,31 +695,14 @@ def test_a_role_two_columns_fill_refuses_role_ambiguous() -> None:
     assert raised.value.code is RefusalCode.ROLE_AMBIGUOUS
 
 
-def test_a_tree_past_its_node_bound_refuses_at_the_first_node_over_it() -> None:
-    """Nodes are counted as the plan walks, so no later derived root has its recipe read."""
+def test_a_recipe_past_the_node_bound_refuses_at_the_first_node_over_it() -> None:
     stores = Stores()
-    summed = step("aggregate", dataset(AID, AID_V1), aggregation="sum", group_by=["destination"])
-    derived = _run(stores, summed).evaluation.ref.model_dump()
-    roots = source(stores)
-    read: list[dict] = []
-    held = roots.recipe
-
-    def recipe(**pair: str):
-        read.append(pair)
-        return held(**pair)
-
-    roots.recipe = recipe  # ty: ignore[invalid-assignment]
+    derived = DerivedRoot(**_run(stores, _PER_PERSON).evaluation.ref.model_dump())
 
     with pytest.raises(AnalysisTooLarge) as raised:
-        _run(
-            stores,
-            step("quotient_of", derived, derived, on={"destination": "destination"}),
-            root_source=roots,
-            bounds=AnalysisBounds(max_nodes=2),
-        )
+        plan_recipe(derived, source=source(stores), max_nodes=2)
 
     assert (raised.value.count, raised.value.cap) == (3, 2)
-    assert len(read) == 1
 
 
 _LATEST = {"anchor": "latest", "offset": 0}
@@ -841,10 +720,6 @@ _A_YEAR_BACK = {"anchor": "latest", "offset": -1}
         pytest.param(
             {"rolling": [], "window_start": _A_YEAR_BACK, "window_end": _LATEST},
             id="rolling-not-an-object",
-        ),
-        pytest.param(
-            {"window_start": _A_YEAR_BACK, "window_end": _LATEST, "predicates": ["gte"]},
-            id="predicate-not-an-object",
         ),
     ],
 )
@@ -889,24 +764,6 @@ def _filter_with(**threshold: object) -> dict:
             _filter_with(value={**_A_YEAR_BACK, "rule": "half1"}),
             "predicates.0.value",
             id="threshold-rule-stated",
-        ),
-        pytest.param(
-            _growth_with(
-                window_start="2021",
-                window_end=None,
-                rolling={"window_end": {"anchor": "latest", "offset": 0}},
-            ),
-            "rolling.window_end",
-            id="overlay-without-rule",
-        ),
-        pytest.param(
-            _growth_with(
-                window_start="2021",
-                window_end="2022",
-                rolling={"window_end": {"anchor": "latest", "rule": "half1"}},
-            ),
-            "rolling.window_end",
-            id="overlay-without-offset",
         ),
         pytest.param(
             _growth_with(
@@ -965,20 +822,17 @@ def test_a_rolling_argument_the_engines_models_refuse_names_where(tree: dict, at
         ),
     ],
 )
-def test_a_relative_year_where_the_verb_declares_no_period_refuses_before_any_read(
+def test_a_relative_year_where_the_verb_declares_no_period_refuses(
     verb: str, arguments: dict, at: str
 ) -> None:
-    """The op-spec declares no period for it to stand in for."""
-    stores = Stores()
-    roots = source(stores)
-
+    """A relative year lifts into the overlay only where the verb's op-spec declares the
+    period it stands in for."""
     with pytest.raises(AnalysisRefused) as raised:
-        _run(stores, step(verb, dataset(AID, AID_V1), **arguments), root_source=roots)
+        _run(Stores(), step(verb, dataset(AID, AID_V1), **arguments))
 
     assert raised.value.code is RefusalCode.OP_SPEC_INVALID
     assert isinstance(raised.value.__cause__, ParameterInvalid)
     assert raised.value.__cause__.at == at
-    assert roots.reads == 0
 
 
 @pytest.mark.parametrize(
@@ -1121,16 +975,6 @@ def test_a_root_source_reads_a_stored_recipe_whose_rolling_entry_does_not_parse_
     assert read == record.body
 
 
-def test_null_predicates_beside_a_rolling_window_refuse_op_spec_invalid() -> None:
-    stores = Stores()
-    tree = _growth_with(window_start=_A_YEAR_BACK, window_end=_LATEST, predicates=None)
-
-    with pytest.raises(AnalysisRefused) as raised:
-        _run(stores, tree)
-
-    assert raised.value.code is RefusalCode.OP_SPEC_INVALID
-
-
 def test_a_null_rolling_overlay_reads_as_none_given() -> None:
     stores = Stores()
     bounds = {"window_start": _A_YEAR_BACK, "window_end": _LATEST}
@@ -1157,15 +1001,6 @@ def test_a_step_the_engine_could_not_build_leaves_the_frame_without_steps(
     result = _run(stores, _PER_PERSON)
 
     assert _stored_steps(stores, result) is None
-
-
-class _PopulationSumRefused(FakeRootSource):
-    def resolve(self, root, *, latest, trace_id, path_words=None):
-        resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
-        if root.spec_id != POPULATION:
-            return resolved
-        refused = {"axis": "stat_var", "precondition": "no_summable_axis"}
-        return dataclasses.replace(resolved, sum_refused=refused)
 
 
 def _two_stat_var_aid_frame() -> Frame:
@@ -1208,10 +1043,11 @@ def _two_stat_var_aid_frame() -> Frame:
         ),
     ],
 )
-def test_a_refused_sum_is_named_only_on_a_refusal_of_the_root_it_belongs_to(
+def test_a_summed_read_is_named_only_on_a_refusal_of_several_stat_vars(
     data: dict, summed_read: bool
 ) -> None:
-    """The population's refused sum must not be named on an aid-side refusal."""
+    """A refusal for an empty window over one StatVar names no summed read, and one for a frame's
+    two StatVars names the summed read of its root."""
     stores = Stores()
     roots = source(
         stores,
@@ -1221,7 +1057,6 @@ def test_a_refused_sum_is_named_only_on_a_refusal_of_the_root_it_belongs_to(
             (POPULATION, POPULATION_V1): population_frame(),
         },
     )
-    roots.__class__ = _PopulationSumRefused
     tree = step(
         "quotient_of",
         data,
@@ -1233,5 +1068,4 @@ def test_a_refused_sum_is_named_only_on_a_refusal_of_the_root_it_belongs_to(
         _run(stores, tree, root_source=roots)
 
     assert refused.value.code is RefusalCode.STAT_VAR_UNRESOLVED
-    assert "groupby_refused" not in refused.value.refusal.fix
     assert ("groupby" in refused.value.refusal.fix) is summed_read

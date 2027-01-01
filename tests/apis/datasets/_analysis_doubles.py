@@ -18,7 +18,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     LocatedRoot,
     ResolvedRoot,
     RootNotStored,
-    SpecRoot,
 )
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
@@ -151,22 +150,14 @@ class FakeRootSource:
         self.recorded_rows = recorded_rows
         self.newest = dict(newest)
         self.recipes = recipes
-        self.resolved: list[tuple[str, str | None, bool]] = []
+        self.resolved: list[tuple[str, str, bool]] = []
         self.reads = 0
         self.versions: Mapping[str, str] = {}
 
-    def resolve(
-        self,
-        root: SpecRoot | DatasetRoot,
-        *,
-        latest: Latest,
-        trace_id: str | None,
-        path_words: frozenset[str] | None = None,
-    ) -> ResolvedRoot:
-        """The planner's path words imply no sum here, unlike in `analysis_roots.LiveRootSource`."""
-        given = root.content_version if isinstance(root, DatasetRoot) else None
-        self.resolved.append((root.spec_id, given, latest))
-        content_version = given if given is not None and not latest else self.newest[root.spec_id]
+    def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
+        """`root` at its version, read as it is, with no sum of its statistical variables."""
+        self.resolved.append((root.spec_id, root.content_version, latest))
+        content_version = self.newest[root.spec_id] if latest else root.content_version
         if (root.spec_id, content_version) not in self.frames:
             raise RootNotStored(
                 spec_id=root.spec_id, content_version=content_version, reason="not held"
@@ -277,25 +268,6 @@ def step(verb: str, data: object, other: object | None = None, **arguments: obje
     if other is not None:
         inputs["other"] = other
     return {"verb": verb, "arguments": arguments, "inputs": inputs}
-
-
-def ref_of(*members: tuple[str, str]) -> dict[str, Any]:
-    return {
-        "format_version": 1,
-        "members": [
-            {
-                "parts": [],
-                "sentence": "A sentence.",
-                "spec": {"spec_id": spec_id, "definition": {}},
-                "content_version": content_version,
-                "artifact": {
-                    "digest": "sha256:" + "0" * 64,
-                    "rendering": {"format": "parquet", "bundle": False},
-                },
-            }
-            for spec_id, content_version in members
-        ],
-    }
 
 
 def strip_rolling_rule(stores: Stores, *, spec_id: str, content_version: str) -> None:

@@ -269,21 +269,19 @@ _NO_V2_CODE = {
     "ExcelLimitError",
     # `classify_conversion_exception` gives it the code of a build.
     "RateTableInvalidError",
-    # `/v2` reads a version's withdrawal before its rows.
-    "PinnedRootRevoked",
+    # What a saved chart's analysis raises of a version that was taken down. `/v2` reads the
+    # withdrawal of a version before its rows.
     "SnapshotRevoked",
     # Of an id a caller sends with a definition, or that only a saved chart names.
     "SpecIdMismatch",
     # Of a stored version's files and roots, which a job or another route reads.
     "ArtifactExpired",
     "ArtifactNotFound",
-    "PinnedFileReplaced",
     "RenderingNotRecorded",
     "RootExpired",
     "RootNotStored",
     "RootRecipeMissing",
     "RootRenderingUnreadable",
-    "SeveralMembers",
     "SnapshotInputsUnknown",
     "SnapshotNotFound",
     # The runner reads an analysis's stored recipe.

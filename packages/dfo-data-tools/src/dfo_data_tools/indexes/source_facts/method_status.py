@@ -4,7 +4,6 @@ classes and both provenance lists, so one content hash covers the classification
 
 from __future__ import annotations
 
-import hashlib
 import importlib.resources
 import json
 from collections.abc import Mapping
@@ -55,12 +54,6 @@ def method_status() -> _MethodStatus:
 def method_status_classes() -> Mapping[str, StatusClass]:
     """A method the file leaves out is unclassed."""
     return method_status().classes
-
-
-def method_status_classes_digest() -> str:
-    """A record of a refused groupby sum keys on this."""
-    text = json.dumps(dict(method_status_classes()), sort_keys=True, separators=(",", ":"))
-    return f"sha256:{hashlib.sha256(text.encode()).hexdigest()}"
 
 
 def reported_provenances() -> frozenset[str]:

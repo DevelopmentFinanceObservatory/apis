@@ -1,4 +1,5 @@
-"""A request root of several `StatVars` is read summed when no step over it names `stat_var`."""
+"""How roots that read one record or need one rendering merge, and the render formats a recipe's
+root can name."""
 
 from __future__ import annotations
 
@@ -8,111 +9,23 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef as EngineFrameRef
+from dfo_apis.datasets.analysis.recipes.root_options import RootRendering
 from dfo_apis.datasets.analysis.runner import (
     requests as analysis,
 )
 from dfo_apis.datasets.analysis.runner import verification
 from dfo_apis.datasets.analysis.runner.computing import (
     merged_roots,
-    plan_roots,
 )
 from dfo_apis.datasets.analysis.runner.planning import (
     PlannedRoot,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisBounds,
-    AnalysisRequest,
     DatasetRoot,
     LocatedRoot,
     ResolvedRoot,
-    RootPin,
-    SpecRoot,
 )
 from dfo_apis.datasets.wire.records import versions as versions_module
-from tests.apis.datasets._analysis_doubles import FakeRootSource
-
-
-def _aggregate(data: dict, *, group_by: list[str]) -> dict:
-    return {
-        "verb": "aggregate",
-        "arguments": {"aggregation": "sum", "group_by": group_by},
-        "inputs": {"data": data},
-    }
-
-
-@pytest.mark.parametrize(
-    ("verb", "arguments", "data", "other"),
-    [
-        pytest.param(
-            "share_of",
-            {"on": ["destination"]},
-            {"destination", "crsPurpose"},
-            {"destination"},
-            id="share_of-sides-apart",
-        ),
-        pytest.param(
-            "compare",
-            {"on": {"destination": "recipient"}},
-            {"destination", "crsPurpose"},
-            {"recipient", "crsPurpose"},
-            id="compare-inherits-the-words-above",
-        ),
-        pytest.param(
-            "join",
-            {"join_keys": ["destination"]},
-            {"destination", "crsPurpose"},
-            {"destination"},
-            id="join-keys-name-both-sides",
-        ),
-        pytest.param(
-            "join",
-            {"join_keys": ["destination"], "right_keys": {"destination": "recipient"}},
-            {"destination", "crsPurpose"},
-            {"recipient"},
-            id="right-keys-name-the-other-side",
-        ),
-    ],
-)
-def test_each_side_of_a_two_reading_step_gets_its_own_path_words(
-    verb: str, arguments: dict, data: set[str], other: set[str]
-) -> None:
-    """A join's `join_keys` key both sides unless `right_keys` names the other side's columns."""
-    root = DatasetRoot(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
-    two_sided = {
-        "verb": verb,
-        "arguments": arguments,
-        "inputs": {
-            "data": root.model_dump(),
-            "other": SpecRoot(spec_id="spec_" + "a" * 32).model_dump(),
-        },
-    }
-    tree = {
-        "verb": "aggregate",
-        "arguments": {"aggregation": "sum", "group_by": ["crsPurpose"]},
-        "inputs": {"data": two_sided},
-    }
-    source = FakeRootSource(frames={}, newest={})
-
-    _, roots = plan_roots(
-        AnalysisRequest.model_validate({"tree": tree}), source=source, bounds=AnalysisBounds()
-    )
-
-    assert [planned.path_words for planned in roots] == [frozenset(data), frozenset(other)]
-    assert all(isinstance(planned, PlannedRoot) for planned in roots)
-
-
-def test_a_merged_root_keeps_the_refusal_of_its_sum() -> None:
-    root = DatasetRoot(spec_id=f"spec_{'a' * 32}", content_version=f"cv_{'b' * 32}")
-    pair = EngineFrameRef(spec_id=root.spec_id, content_version=root.content_version)
-    unsummed = ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={})
-    refused = replace(
-        unsummed, sum_refused={"axis": "stat_var", "precondition": "no_summable_axis"}
-    )
-    working = {"verb": "share_of", "inputs": {"data": {"root": 0}, "other": {"root": 1}}}
-
-    _, (merged,) = merged_roots(working, [unsummed, refused])
-
-    assert merged.sum_refused == refused.sum_refused
 
 
 def _one_record_twice() -> tuple[ResolvedRoot, dict[str, Any]]:
@@ -123,26 +36,22 @@ def _one_record_twice() -> tuple[ResolvedRoot, dict[str, Any]]:
     return ResolvedRoot(frame=pair, dataset=pair, record=record, rendering={}), working
 
 
-@pytest.mark.parametrize("pinned_first", [True, False], ids=["pinned-first", "unpinned-first"])
-def test_a_pinned_and_an_unpinned_root_of_one_record_stay_two(pinned_first: bool) -> None:
-    """The pin refuses a replaced file, so a pinned root is never folded into an unpinned one."""
-    unpinned, working = _one_record_twice()
-    pin = RootPin(
-        spec_id=unpinned.dataset.spec_id,
-        content_version=unpinned.dataset.content_version,
-        artifact_digest="sha256:" + "c" * 64,
-    )
-    pinned = replace(unpinned, pinned=pin)
-    roots = [pinned, unpinned] if pinned_first else [unpinned, pinned]
+@pytest.mark.parametrize("named_first", [True, False], ids=["file-first", "no-file-first"])
+def test_two_records_of_one_rendering_stay_two_when_one_names_a_file(named_first: bool) -> None:
+    """Archived replay locates a root by the file its record names, so a record naming one is
+    never folded into the same record naming none, whichever comes first."""
+    plain, working = _one_record_twice()
+    named = replace(plain, record={**plain.record, "artifact_digest": "sha256:" + "c" * 64})
+    roots = [named, plain] if named_first else [plain, named]
 
-    _, merged = merged_roots(working, roots)
-
-    assert [root.pinned for root in merged] == [root.pinned for root in roots]
-    alike = replace(unpinned, pinned=pin, record={**unpinned.record, "read_options": {}})
-    assert len(merged_roots(working, [pinned, alike])[1]) == 1
+    assert merged_roots(working, roots)[1] == roots
+    alike = replace(named, record={**named.record, "read_options": {}})
+    assert len(merged_roots(working, [named, alike])[1]) == 1
 
 
-def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> None:
+def test_two_roots_needing_one_rendering_are_bounded_and_made_once() -> None:
+    """Two spellings of one root whose rendering a verification makes in memory read one
+    frame once merged, so the row bound counts it once and the rendering is made once."""
     spec_id, content_version = f"spec_{'a' * 32}", f"cv_{'b' * 32}"
     pair = EngineFrameRef(spec_id=spec_id, content_version=content_version)
     made = ResolvedRoot(
@@ -164,8 +73,17 @@ def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> 
         )
 
     staged = [
-        (PlannedRoot(root=DatasetRoot(spec_id=spec_id, content_version=content_version)), needed()),
-        (PlannedRoot(root=SpecRoot(spec_id=spec_id)), needed()),
+        (
+            PlannedRoot(
+                root=DatasetRoot(
+                    spec_id=spec_id,
+                    content_version=content_version,
+                    rendering=RootRendering(columns=columns),
+                )
+            ),
+            needed(),
+        )
+        for columns in (("origin_type", "recipient_type"), ("recipient_type", "origin_type"))
     ]
 
     verification.bounded(staged, cap=100)
@@ -180,50 +98,6 @@ def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> 
         unavailable=verification.Unavailable(),
     )
     assert (len(located), len(reads)) == (2, 1)
-
-
-@pytest.mark.parametrize(
-    ("predicate", "summed"),
-    [
-        pytest.param(
-            {"kind": "ordered_threshold", "column": "value", "op": "gt", "value": 750.0},
-            False,
-            id="value",
-        ),
-        pytest.param(
-            {"kind": "category_match", "column": "status", "values": ["E"]}, False, id="status"
-        ),
-        pytest.param(
-            {"kind": "category_match", "column": "measurementMethod", "values": ["M"]},
-            False,
-            id="measurement-method",
-        ),
-        pytest.param(
-            {"kind": "category_match", "column": "recipient", "values": ["country/KEN"]},
-            True,
-            id="a-role",
-        ),
-    ],
-)
-def test_a_filter_on_an_observation_column_under_a_sum_reads_the_root_as_stated(
-    predicate: dict, summed: bool
-) -> None:
-    """A predicate on a column each observation has separately keeps other rows before a sum than
-    after it. A predicate on a role keeps the same rows either way.
-    """
-    root = SpecRoot(spec_id="spec_" + "a" * 32).model_dump()
-    tree = _aggregate(
-        {"verb": "filter", "arguments": {"predicates": [predicate]}, "inputs": {"data": root}},
-        group_by=["recipient"],
-    )
-
-    _, (planned,) = plan_roots(
-        AnalysisRequest.model_validate({"tree": tree}),
-        source=FakeRootSource(frames={}, newest={}),
-        bounds=AnalysisBounds(),
-    )
-
-    assert (planned.path_words is not None) is summed
 
 
 def test_every_render_format_a_recipe_root_can_name_is_known() -> None:

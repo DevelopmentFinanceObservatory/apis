@@ -15,7 +15,7 @@ from dfo_analysis_engine.run.evaluate import Policy, RootFrame, evaluate
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.verbs.leave_out import Covered, with_coverage
 from dfo_apis.datasets.analysis.runner.covering import core_contributors, left_out_covers
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
+from dfo_apis.datasets.analysis.runner.requests import DatasetRoot
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, Stores, dataset
 from tests.apis.datasets.analysis.runner.test_analysis_leave_out import (
@@ -67,9 +67,8 @@ _FIRST_REASONS = {"place_levels_mixed", "op_spec_invalid"}
 @cache
 def _root() -> Any:
     frame = _flows(_DONOR, ("country/GBR", "2024", 1.0))
-    tree = AnalysisRequest.model_validate({"tree": _sum(dataset(AID, AID_V1))}).tree
-    data: Any = tree.inputs.data  # ty: ignore[unresolved-attribute]
-    return _reading(Stores(), frame, _DAC2A, _INDEX).resolve(data, latest=False, trace_id=None)
+    root = DatasetRoot(spec_id=AID, content_version=AID_V1)
+    return _reading(Stores(), frame, _DAC2A, _INDEX).resolve(root, latest=False)
 
 
 @cache

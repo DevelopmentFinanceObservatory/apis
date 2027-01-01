@@ -682,9 +682,19 @@ def with_root_enrichment(
     code_index: CodeIndex | None,
     deadline: float,
 ) -> pa.Table | None:
-    """`cells` with the default enrichment of `roles` they lack. A graph field is read only if the
-    render already read a name; party fields come from the code index. `None` when a needed graph
-    read failed.
+    """`cells`, rows of a frame-layout file of a frame of the roles `entity_columns`, with each
+    column of the default enrichment of `roles`, the version's, they lack
+    (`default_enrichment.with_default_enrichment`). `cells` with every one come back
+    as they are. Each missing cell is read by
+    `reshape_select_pivot_enrich` through `reads`, from the row's roles, `time_period` and
+    `provenance`.
+
+    A graph field is read against `deadline`, the deadline for the facts (`move_facts_deadline`), and only
+    when the render read a separate name (`RenderReads.read`), so a render that reads no
+    name, as a frame-layout file of no enrichment column, does not make any graph read for its facts;
+    party fields come from the code index whatever the deadline and whatever `reads` failed.
+    `None` when a graph field is missing and its read fails before `deadline`, or an earlier
+    read of `reads` did.
 
     Raises:
         TimeoutError: The deadline passes before or during a needed graph read.

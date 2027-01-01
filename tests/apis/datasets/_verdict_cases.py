@@ -19,7 +19,6 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     Settleable,
     Verdict,
 )
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, step
 from tests.apis.datasets._v1_runs import run_analysis
 
@@ -213,9 +212,8 @@ IDS = [case.id for case in CASES]
 def routed(
     stores: Stores, roots: FakeRootSource, tree: dict[str, Any] = TREE
 ) -> tuple[FrameRef, dict[str, Any]]:
-    frame = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}), source=roots, stores=stores
-    ).evaluation.ref
+    """The frame version 1 stored for `tree` and the recipe body it stored with it."""
+    frame = run_analysis(tree, source=roots, stores=stores).evaluation.ref
     record = stores.recipe_store.read_recipe(
         spec_id=frame.spec_id, content_version=frame.content_version
     )

@@ -490,13 +490,6 @@ def non_finite_violation(*, axis: str, total: float) -> RollupNotSummableError:
     )
 
 
-SUM_FOLD_VERSION = 10
-"""Raise it when the rules for refusing `rollup_not_summable` change, here or in the callers.
-
-Records of refused sums key on it, and a test pins it to a fingerprint of the refusing functions.
-"""
-
-
 def groupby_sum(
     table: TableLike,
     *,

@@ -591,7 +591,7 @@ class ReporterCheck:
             held = located.index.series_provenances(variables=variables, bound=bound)
             for variable, provenance in zip(
                 cast("list[str]", held.column("variable").to_pylist()),
-                cast("list[str | None]", held.column(SERIES_PROVENANCE_COLUMN).to_pylist()),  # ty: ignore[redundant-cast]  # SUM_FOLD_VERSION pins this code
+                held.column(SERIES_PROVENANCE_COLUMN).to_pylist(),
                 strict=True,
             ):
                 if provenance is None or provenance in self._member_provenances:

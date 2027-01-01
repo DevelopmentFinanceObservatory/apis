@@ -497,10 +497,13 @@ def test_a_proof_sums_the_legacy_tree_by_what_each_name_covers_today(flows, by, 
     mapped = MappedRoot(dataset_id=_A.dataset_id, lines=_LINES["a"], columns=("provider",))
     compared: list[Any] = []
 
-    def compute(request: Any, read: Any) -> str:
-        checks = read.memberships if isinstance(read, StoredVersions) else None
-        run = compute_plan if isinstance(request, CalculationPlan) else compute_analysis
-        compared.append(run(request, source=read, memberships=checks).evaluation)
+    def compute(asked: Any, read: Any) -> str:
+        computed = (
+            compute_plan(asked, source=read, memberships=read.memberships)
+            if isinstance(asked, CalculationPlan)
+            else compute_analysis(asked, source=read, latest=True)
+        )
+        compared.append(computed.evaluation)
         return stream_frame_sha256(iter((compared[-1].frame,)))
 
     legacy, candidate = rows_digests(

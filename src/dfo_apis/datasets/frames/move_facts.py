@@ -5,8 +5,65 @@ The facts describe that frame, not the raw file: with the default enrichment, an
 root of several statistical variables would read it summed. Past a cell or distinct-value cap they
 are stated unchecked, or not at all.
 
-A read either defers (no time, no priced fold, a failed read), which stores nothing, or stores its
-outcome, none included, under a `FactsKey`, final for that key.
+The facts describe the cells with the default enrichment of the roles of the version's
+coverage (`default_enrichment.coverage_roles`). A file whose `columns` name none of it, or part of it, has the rest read
+for its cells as that root's render reads it (`render.with_root_enrichment`), once the cells
+the facts describe are known, so at most `MOVE_FACTS_MAX_CELLS` of them. A file whose
+`columns` name anything else states no facts, since the frame-layout reader reads every column
+outside the grammar's as a role, and so does a file of a sum that is no grammar frame
+(`groupby.yields_grammar_frame`), which has no `stat_var` column. A file states none either
+when the rest has a graph field and the file's columns name no graph field, so its render
+reads no name (`RootViewUnread`), which logs
+`MOVE_FACTS_SKIPPED_MARKER`. A render leaves the facts unread (`MoveFactsTap.deferred`) when its
+enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its summed read's fold is not
+priced into the render's reservation (`pricing.render_with_facts`, `RenderAsk.sums_facts`
+false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`), or
+when its deadline passed at one of its checks (`render.move_facts_deadline`), which log
+`MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing, and nothing reads its facts later.
+Every other outcome is a read, facts or none, stored under its key (`FactsKey`).
+
+A read of more than `MOVE_FACTS_MAX_CELLS` cells states the facts each column's distinct values
+give, with no check over its rows (`MoveFactsModel.checked` false, `calls.unchecked_move_facts`):
+its periods, units, statistical variables, facets, roles and their counts, and the facts read from outside
+the engine. `calls` is empty and each sum's code null. Past the cap the tap has no cells, only
+the distinct values of the columns those facts read (`_Columns`), and the default enrichment is
+read for one cell, to name the read's roles. A read whose roles the enrichment would add as
+columns states none, and so does a read whose columns have more than `MOVE_FACTS_MAX_DISTINCT`
+distinct values together. A file of more than `MOVE_FACTS_MAX_DISTINCT` statistical variables states none
+whatever its cells. Both log `MOVE_FACTS_SKIPPED_MARKER` and are no deferral: the same bytes
+have the same values whatever a later read's time.
+
+The summed read of a file of two or more statistical variables (`{"by":
+["time_period"], "op": "sum"}`) writes one row per group of the other columns under the
+definition's `StatVar` ref, `dcid:<subject_id>`, and drops the `stat_var_<code system>`
+columns. The facts of a file of several statistical variables describe that read when it sums. Once the file
+is written, the tap runs the read's checks over the frame the file was rendered from
+(`render.check_summed_read`, the fold of `dfo_data_tools.materialise.output.groupby_codes.collapse_codes`), every
+refusal the read makes before or as it folds included, and builds none of its output. When
+the read refuses `rollup_not_summable`, the root reads the file unsummed, and the facts describe
+the file's cells. Otherwise they describe one cell per group the fold keeps, with the
+method its total includes, which is the estimated one where a group adds an estimate to a
+reported value (`reshape._estimated_total`). The tap takes each group's other cells from the
+file's rows, since the written file has its roles, their written enrichment and its
+units in their written form: it keeps the distinct rows of every column but those the read
+collapses, the method and `value`, the group cells, and gives each the method and total of its
+group (`CodesCollapse.cells`).
+`summed_read` states the refusal and how many statistical variables the read sums.
+
+`additive_across_entities` and `dimensionless` read the frame's units and the `statType` and
+`measurementDenominator` of every `StatVar` the file's cells have, the members a summed read adds
+(`dfo_data_tools.indexes.code_index.views.additivity`), from the code index, the arcs the mint's trace states
+(`stated_five_tuples`) and the definition's identity. A file of a `groupby` sum has the
+definition's ref, so its statistical variables are those the definition resolved. `periods.complete_through` stops before
+the first period the frame serves partly reported or projected (`served_partial_years`), and
+is null when the version states none of them.
+
+The facts read the code index, the release's coverage and the version's judged record, so they
+are stored under a `FactsKey` (`datasets.move_facts`): the stamp of the index and coverage they
+were read under (`facts_stamp`) and the digest of the judged inputs they read (`judged_digest` of `served_partial_years`),
+beside the digest of the file they describe. A stored row is final for its key, and a read
+under another index, another judged record or of other bytes does not find any row and states none
+(`manifest_models.linked_move_facts`).
 """
 
 from __future__ import annotations

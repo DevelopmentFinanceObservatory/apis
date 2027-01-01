@@ -11,8 +11,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis.derived import root_rendering
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for, requests_kinds
-from dfo_apis.datasets.analysis.roots.plans import FrameLayoutFile
-from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot, RootPin, role_scope_of
+from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot, role_scope_of
 from dfo_apis.datasets.frames.groupby import recorded_stat_var_bound
 from dfo_apis.datasets.models.manifest import (
     ArtifactEntryModel,
@@ -88,13 +87,6 @@ _SUMMED_WARNING = "stat_vars_summed"
 def root_reporters_summed(warnings: Sequence[WarningModel]) -> bool:
     """Read from the warning code, so the message wording does not matter."""
     return any(warning.code == REPORTERS_SUMMED for warning in warnings)
-
-
-def pinned_handle(root: ResolvedRoot, pin: RootPin | None) -> ResolvedRoot:
-    """Stamps the pin on the file handle, so `read` fetches no other file under it."""
-    if pin is None or not isinstance(root.source, FrameLayoutFile):
-        return root
-    return replace(root, source=replace(root.source, pin=pin.artifact_digest))
 
 
 def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:

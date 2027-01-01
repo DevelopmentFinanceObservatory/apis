@@ -1,4 +1,6 @@
-"""Refusal codes the analysis door owns. Every engine refusal answers 422."""
+"""Refusal codes of analysis: every engine refusal (`dfo_analysis_engine.refusal`),
+`caller_over_share`, `recipe_frozen`, and `several_members`, which the published contract lists
+and nothing here raises."""
 
 from __future__ import annotations
 

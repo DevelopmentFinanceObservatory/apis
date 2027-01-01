@@ -347,11 +347,8 @@ class DatasetsBuildSettings(Frame1DecodeSettings, PrincipalSettings):
     analysis_max_root_rows: int = Field(default=2_000_000, ge=1)
     analysis_max_join_rows: int = Field(default=250_000, ge=1)
 
-    # A release that predates `groupby.codes` refuses a stored root that states it, so keep this off
-    # until every serving revision reads it, and turn it off before a rollback below that.
-    analysis_sum_selected_codes: bool = False
-
-    # Read by nothing in this image, but set by the deployed environment for another image.
+    # Read by nothing in this image. The deployed environment sets it for an image that stores
+    # analysis answers.
     analysis_refuse_unmigrated_recipes: bool = False
 
     # Read by nothing in this image, but set by the deployed environment for another image.

@@ -134,8 +134,7 @@ _BOUNDS = ("window_start", "window_end")
 _SPARSE = "allow_sparse_breakdowns"
 _LEAVE_OUT = "leave_out"
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
-# Must match `planning._COLUMN_LISTS`.
-_COLUMN_LISTS = ("group_by", "entity_by", "rank_by", "partition_by", "numerator_by", "join_keys")
+# The derived node slots: frame references, which no definition step states.
 _FRAME_SLOTS = frozenset({"frame_ref", "right_frame_ref", "denominator_frame_ref"})
 _ENTITIES: Mapping[str, Mapping[str, str]] = {
     Verb.COMPARE: {"frame_ref": "left_entity", "right_frame_ref": "right_entity"},
@@ -834,11 +833,9 @@ def compiled_recipe(
         rendering = RootRendering.model_validate(
             {} if read.groupby is None else {"groupby": read.groupby}
         )
-        # A read resolves `enrichment` from the version's columns, so the comparison leaves it out.
-        options = {k: v for k, v in mint_options(rendering).items() if k != "enrichment"}
         record = {
             "dataset": {"spec_id": read.dataset_id, "content_version": read.version_id},
-            "options": options,
+            "options": mint_options(rendering),
         }
         key = rfc8785.dumps(record)
         if key not in numbered:
@@ -1089,9 +1086,14 @@ _TOTAL = {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
 def _comparable(
     normal: Mapping[str, Any], *, populations: bool, summed: bool = False
 ) -> dict[str, Any]:
-    """The normal form without what the roots' data gives. With `summed`, a root that states the sum
-    of its variables is one that states none, as the build sums them anyway.
-    """
+    """The normal form `normal` without what the roots' data gives: a root rendering's `columns`
+    and `enrichment`, its `without_party_totals`, which the mapped dataset's definition decides
+    (`MappedRoot.without_party_totals`), and the order of `anchor_roots`. Each rolling `population`
+    is kept in its canonical spelling with `populations`, and left out without.
+
+    `summed` is whether the step over `normal` reads a root of several statistical variables as
+    their sum with none stated, as the build does (`StoredVersions`), so a root that states that
+    sum (`_TOTAL`) is one that states none."""
     if "verb" not in normal:
         rendering = stated_options(normal.get("rendering") or {})
         if summed and rendering.get("groupby") == _TOTAL:

@@ -1,4 +1,10 @@
-"""How an analysis root's frame is named, and what its record keeps."""
+"""How an analysis root's frame is named.
+
+The frame is named by the pair `frame_ref_for` derives from the columns, the groupby and the
+party-totals cut, and for a frame-layout file from the render format its cells were written
+under (`versions.RENDER_FORMAT`), and for a sum from the rule that added it
+(`versions.SUM_RULE`), so two renderings of one version are two frames.
+"""
 
 from __future__ import annotations
 
@@ -11,15 +17,11 @@ import rfc8785
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.frames.default_enrichment import (
     KIND_COLUMNS,
-    coverage_roles,
-    with_default_enrichment,
 )
-from dfo_apis.datasets.models.manifest import CoverageModel
 from dfo_apis.datasets.wire.records.versions import RENDER_FORMAT, SUM_RULE, sums
 
 __all__ = [
     "frame_ref_for",
-    "record_options",
     "requests_kinds",
 ]
 
@@ -88,17 +90,6 @@ def frame_ref_under(
         preimage["sum_rule"] = sum_rule
     digest = hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]
     return FrameRef(spec_id=spec_id, content_version=f"cv_{digest}")
-
-
-def record_options(options: Mapping[str, Any], *, coverage: CoverageModel) -> dict[str, Any]:
-    """`options` with an `enrichment: "default"` replaced by the columns it resolves to, or dropped."""
-    resolved: dict[str, Any] = {}
-    for key, value in options.items():
-        if key != "enrichment":
-            resolved[key] = value
-        elif columns := with_default_enrichment(None, roles=coverage_roles(coverage)):
-            resolved["columns"] = columns
-    return resolved
 
 
 def reads_file(options: Mapping[str, Any]) -> bool:

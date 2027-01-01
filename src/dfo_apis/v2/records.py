@@ -132,9 +132,7 @@ def _inputs(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[
         }
 
 
-def _verify(
-    runtime: DatasetsRuntime, dataset_id: str, version_id: str, trace_id: str | None
-) -> dict[str, Any]:
+def _verify(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[str, Any]:
     if runtime.verify_record is None:
         raise ProblemError("service_unavailable")
     if not (
@@ -163,7 +161,6 @@ def _verify(
                 services=runtime.build_services,
                 spec_id=dataset_id,
                 content_version=version_id,
-                trace_id=trace_id,
             )
         except (VerificationRecordMissing, RootRecipeMissing, RootNotStored):
             raise _no_calculation(version_id) from None
@@ -180,7 +177,6 @@ def _verify(
             raise ProblemError("service_unavailable", retry_after=1) from None
         with runtime.store.transaction(deadline=deps.deadline) as tx:
             _standing(tx, dataset_id, version_id)
-    # Archived verification can include v1 pin instructions. Return only comparison facts.
     body = {
         "outcome": result.outcome,
         "frame_content_version": result.frame_content_version,
@@ -219,9 +215,7 @@ def records_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -
 
     @replay.post(_VERSION + "/verify", include_in_schema=False)
     async def verify(dataset_id: str, version_id: str, request: Request) -> Response:
-        return await read(
-            request, _verify, dataset_id, version_id, getattr(request.state, "trace_id", None)
-        )
+        return await read(request, _verify, dataset_id, version_id)
 
     router.include_router(replay)
     return router

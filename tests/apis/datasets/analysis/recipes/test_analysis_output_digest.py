@@ -13,8 +13,6 @@ from dfo_apis.datasets.analysis.recipes.output_digest import (
     minted_variable_names,
     output_digest,
 )
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._analysis_doubles import (
     AID,
@@ -28,6 +26,7 @@ from tests.apis.datasets._analysis_doubles import (
     source,
     step,
 )
+from tests.apis.datasets._step_plans import computed
 
 _VECTORS: list[dict[str, Any]] = json.loads(
     (files("dfo_client_contract") / "rules" / "output-digest.json").read_text(encoding="utf-8")
@@ -77,10 +76,8 @@ def test_a_deep_chain_of_minting_steps_names_each_variable_in_35_characters() ->
             "sum_of", tree, dataset(AID, AID_V1), on={"financingRecipient": "financingRecipient"}
         )
 
-    computed = compute_analysis(
-        AnalysisRequest.model_validate({"tree": tree}), source=source(Stores())
-    )
-    names = minted_variable_names(computed.evaluation.tree, computed.root_variables)
+    result = computed(tree, source=source(Stores()))
+    names = minted_variable_names(result.evaluation.tree, result.root_variables)
 
     assert len(set(names.values())) == 31
     assert all(re.fullmatch(r"mv_[0-9a-f]{32}", name) for name in names.values())
@@ -89,8 +86,7 @@ def test_a_deep_chain_of_minting_steps_names_each_variable_in_35_characters() ->
 def _digest(tree: dict, *, frames: dict | None = None) -> str:
     stores = Stores()
     roots = source(stores, **({"frames": frames} if frames is not None else {}))
-    request = AnalysisRequest.model_validate({"tree": tree})
-    return compute_analysis(request, source=roots).output_digest
+    return computed(tree, source=roots).output_digest
 
 
 def _per_person(numerator: object) -> dict:

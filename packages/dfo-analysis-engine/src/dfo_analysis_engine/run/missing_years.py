@@ -87,7 +87,9 @@ def reading(
     lines, asked = _lines_at_zero(rows, lines_by, zeros, unread, window=window)
     if op_spec.aggregation == "sum":
         return _summed(rows, lines_by, lines, unread, window=window)
-    return MissingYears(lines=lines, window=asked)
+    # The period of a mean is one for all its rows, so it has the years that each of them counts.
+    every = _for_every_line(rows, lines_by, lines, unread) if op_spec.aggregation == "mean" else ()
+    return MissingYears(lines=lines, window=asked, added=tuple(map(str, sorted(every))))
 
 
 def at_period(frame: Frame, zeros: ZeroYears, *, by: Sequence[str], period: str) -> MissingYears:
@@ -168,6 +170,19 @@ def _lines_at_zero(
     return found, (first, last)
 
 
+def _for_every_line(
+    table: pa.Table, lines_by: Sequence[str], lines: YearsOfLines, unread: pa.Table | None
+) -> frozenset[int]:
+    """The years of `lines` that count as zero for every line of `table` and have no row of
+    `unread`."""
+    if not lines:
+        return frozenset()
+    every = frozenset.intersection(
+        *(lines.get(line, frozenset()) for line in keys_of(table, lines_by))
+    )
+    return every if unread is None else every - _years_of(unread, ())[()]
+
+
 def _summed(
     table: pa.Table,
     lines_by: Sequence[str],
@@ -181,11 +196,7 @@ def _summed(
     """
     if not lines:
         return MissingYears(window=window)
-    every = frozenset.intersection(
-        *(lines.get(line, frozenset()) for line in keys_of(table, lines_by))
-    )
-    if unread is not None:
-        every -= _years_of(unread, ())[()]
+    every = _for_every_line(table, lines_by, lines, unread)
     years = [int(period) for period in distinct(table, TIME_PERIOD_COLUMN)]
     first, last = min(years), max(years)
     while first - 1 in every:
@@ -266,13 +277,12 @@ def _span_of(frame: Frame) -> tuple[int, int] | None:
 def lacking_years(
     inputs: Mapping[str, Input], trees: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, list[int]]:
-    """The years each side of a share or quotient lacks of those they cover together. Empty unless
-    each side is an input, or a sum, of one period.
-    """
+    """The years each of the two sides `inputs` of a share or quotient lacks of those they cover
+    together, by side. Empty unless each side is an input, a sum or a mean of one period."""
     spans = {
         slot: span
         for slot, each in inputs.items()
-        if ("root" in trees[slot] or _sums_years(trees[slot]["op_spec"]))
+        if ("root" in trees[slot] or _reduces_years(trees[slot]["op_spec"]))
         and (span := _span_of(each.frame))
     }
     if len({*spans.values()}) != 2:
@@ -285,11 +295,11 @@ def lacking_years(
     }
 
 
-def _sums_years(op_spec: Mapping[str, Any]) -> bool:
+def _reduces_years(op_spec: Mapping[str, Any]) -> bool:
     parameters = op_spec["parameters"]
     return (
         op_spec["verb"] == Verb.AGGREGATE
-        and parameters["aggregation"] == "sum"
+        and parameters["aggregation"] in ("sum", "mean")
         and TIME_PERIOD_COLUMN not in parameters["group_by"]
     )
 

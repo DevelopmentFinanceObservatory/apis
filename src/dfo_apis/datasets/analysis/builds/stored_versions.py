@@ -106,10 +106,10 @@ from dfo_apis.datasets.analysis.runner.planning import column_for
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_WORD,
     DatasetRoot,
+    Latest,
     LatestAsked,
     LocatedRoot,
     ResolvedRoot,
-    SpecRoot,
 )
 from dfo_apis.datasets.frames.groupby import (
     bare_dcid,
@@ -291,12 +291,8 @@ class StoredVersions:
     def version(self, version_id: str) -> Version:
         return self.stored_inputs.version(version_id)
 
-    def resolve(
-        self, root: SpecRoot | DatasetRoot, *, latest: object = False, **_: object
-    ) -> ResolvedRoot:
+    def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
         """The root of an old recipe (`ops_proof`), which a plan's read stands in for."""
-        if not isinstance(root, DatasetRoot):
-            raise InputUnreadable("a derived build reads its inputs at recorded versions")
         groupby = root.rendering.groupby
         return self.resolve_read(
             Read(

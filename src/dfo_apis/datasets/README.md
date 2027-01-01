@@ -74,20 +74,54 @@ Cloud Tasks retries every answer outside 2xx. The worker answers 200 for a task 
 
 `runtime/config.py` declares every setting with its bounds. `.env.example` explains the ledger, fold and decode limits, the daily limits on kept versions and shares, the settings that name a caller, and the store connection. The remaining optional settings are:
 
-| Variable | Default | Effect |
-| :-- | :-- | :-- |
-| `DATASETS_SYNC_BUDGET_ROWS`, `DATASETS_SYNC_BUDGET_REQUESTS` | `100000`, `40` | Estimates above which a build becomes a job. |
-| `DATASETS_ASYNC_MAX_ROWS`, `DATASETS_ASYNC_MAX_REQUESTS` | `2000000`, `800` | Estimates above which a build is refused. More rows need more worker memory (`DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` in `.env.example`). |
-| `DATASETS_OPERATION_BACKLOG_MAX` | `20` | Live builds at which a new one is refused with a retryable `503`. |
-| `DATASETS_OPERATION_DEADLINE_SECONDS` | `33000` | Seconds one submission of a job has. It must cover a wait behind a full backlog with every retry, so `infra` computes it from the queue's settings. |
-| `DATASETS_MINT_MEMBER_MAX_CONCURRENCY` | `16` | SDMX requests in flight, for one build and for the instance. |
-| `DATASETS_SDMX_TIMEOUT_SECONDS` | `90` | Timeout of one SDMX call. The request's deadline applies when it is sooner. |
-| `DATASETS_MEMBER_SUBJECT_CEILING`, `DATASETS_MEMBER_READ_SECONDS` | `20000`, `60` | Graph subjects and seconds allowed to list a definition's members. |
-| `DATASETS_ANALYSIS_MAX_NODES`, `DATASETS_ANALYSIS_MAX_ROOT_ROWS`, `DATASETS_ANALYSIS_MAX_JOIN_ROWS` | `64`, `2000000`, `250000` | Steps, input rows and joined rows allowed in a calculation. |
-| `DATASETS_ANALYSIS_SUM_SELECTED_CODES` | `false` | A sum checks only the codes its filters keep. Turn it on once every serving revision reads `groupby.codes`, and off before a rollback below that. |
-| `DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES`, `DATASETS_RECIPE_WRITE_FENCE` | `false` | Not read by this image. The deployed environment sets them for other images ([deploy/README.md](../../../deploy/README.md)). |
-| `DATASETS_GRAPH_LABEL_TYPE_CACHE_SIZE`, `DATASETS_GRAPH_ARCS_CACHE_SIZE`, `DATASETS_GRAPH_OBS_PROPERTIES_CACHE_SIZE`, `DATASETS_GRAPH_OBS_CACHE_SIZE` | `50000`, `4096`, `5000`, `512` | Entries in each cache of the graph client. |
-| `DFO_SITE_DATASET_LINKS` | `false` | Selects stored bundles, so it must equal the value they were stored under. |
+### Optional variables and defaults
+
+| Variable | Type | Default | Description |
+| :-- | :-- | :-- | :-- |
+| `DATASETS_SYNC_BUDGET_ROWS` | Integer | `100000` | Estimated rows above which a build goes to the worker. |
+| `DATASETS_SYNC_BUDGET_REQUESTS` | Integer | `40` | Estimated SDMX requests above which a build goes to the worker. |
+| `DATASETS_ASYNC_MAX_ROWS` | Integer | `2000000` | Estimated rows above which a build is refused. |
+| `DATASETS_ASYNC_MAX_REQUESTS` | Integer | `800` | Estimated SDMX requests above which a build is refused. |
+| `DATASETS_OPERATION_BACKLOG_MAX` | Integer | `20` | Live builds in `datasets.operation` at which a new one is refused `service_unavailable`. |
+| `DATASETS_OPERATION_DEADLINE_SECONDS` | Integer | `33000` | Seconds after its dispatch by which one submission of a job must finish. `infra` computes it from the queue's settings. |
+| `DATASETS_ANALYSIS_MAX_NODES` | Integer | `64` | Steps and roots in one analysis tree, derived roots expanded. |
+| `DATASETS_ANALYSIS_MAX_ROOT_ROWS` | Integer | `2000000` | Rows an analysis tree's roots have together. |
+| `DATASETS_ANALYSIS_MAX_JOIN_ROWS` | Integer | `250000` | Rows a `join` step writes. |
+| `DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES` | Boolean | `false` | Read by nothing. The deployed environment sets it for an image that stores analysis answers ([deploy/README.md](../../../deploy/README.md)). |
+| `DATASETS_RECIPE_WRITE_FENCE` | Boolean | `false` | Read by nothing. The deployed environment sets it for an image that writes recipes. |
+| `DATASETS_MINT_MEMBER_MAX_CONCURRENCY` | Integer | `16` | SDMX requests in flight for one build and for the instance. |
+| `DATASETS_MATERIALISE_BUDGET_BYTES` | Integer | `1509949440` | Memory the byte ledger admits frames to on an instance. Every holder reserves a price before it reads a frame (`admission/pricing.py`). |
+| `DATASETS_MATERIALISE_BUILD_CHARGE_BYTES` | Integer | `503316480` | Memory an inline build reserves. |
+| `DATASETS_MATERIALISE_FLAT_CHARGE_BYTES` | Integer | `503316480` | Memory a decode at `DATASETS_FRAME1_DECODE_MAX_BYTES` must fit. |
+| `DATASETS_FRAME1_DECODE_MAX_BYTES` | Integer | Derived | The largest frame1 document a serving read decodes. |
+| `DATASETS_MATERIALISE_STUDIO_RESERVE_BYTES` | Integer | `503316480` | Bytes of the budget that only Studio conversations may reserve. |
+| `DATASETS_MATERIALISE_BACKGROUND_CAP_BYTES` | Integer | `503316480` | Bytes that background work may reserve. |
+| `DATASETS_MATERIALISE_WAIT_SECONDS` | Integer | `30` | The longest wait for room in the ledger before a retryable `503`. |
+| `DATASET_STORE_POOL_SIZE` | Integer | `10` | Dataset store connections on an instance. |
+| `DATASETS_MEMBER_SUBJECT_CEILING` | Integer | `20000` | Graph subjects a member walk reads before it refuses `candidate_window`. |
+| `DATASETS_MEMBER_READ_SECONDS` | Float | `60` | Seconds a member walk's graph reads may run. |
+| `DATASETS_SDMX_TIMEOUT_SECONDS` | Integer | `90` | Transport timeout of an SDMX call. |
+| `DATASETS_DEFINITION_TIMEOUT_SECONDS` | Integer | `120` | Deadline of the label reads of a page of rows and of a component's drawing. |
+| `DATASETS_PIN_DAILY_MAX` | Integer | `2500` | New pinned copies a UTC day that shares and components without an account make, a budget all callers share. `0` refuses every one. |
+| `DATASETS_PIN_OPEN_DAILY_MAX` | Integer | `2000` | The part of that budget open to callers without the pin grant. |
+| `DATASETS_PIN_DAILY_ALLOWANCE` | Integer | `100` | New pinned copies one caller without the pin grant may make a UTC day. A guest's component counts under the guest's address. |
+| `DATASETS_SHARE_DAILY_ALLOWANCE` | Integer | `250` | Shares one caller may write a UTC day. Past it a share refuses `allowance_exhausted`. |
+| `DFO_CALLER_PRINCIPAL` | String | Empty | The secret the website sends in `x-dfo-caller-principal` beside `x-dfo-caller`. Empty trusts no `x-dfo-caller`. |
+| `DFO_CALLER_HMAC_KEY` | String | Empty | Keys the digest of a caller named by address. It must equal the website's `CALLER_HMAC_KEY`. |
+| `DFO_TRUSTED_PROXY_HOPS` | Integer | `0` | `X-Forwarded-For` entries that the proxies in front append after the client's. |
+| `DATASETS_PIVOT_MAX_OUTPUT_CELLS` | Integer | `5000000` | Cells a pivot may write. |
+| `DATASETS_GROUPBY_FOLD_MAX_ROWS` | Integer | `1192064` | Rows of a frame that a sum may fold. |
+| `DATASETS_WORKER_GROUPBY_FOLD_MAX_ROWS` | Integer | `2000000` | The same limit in the worker and the maintenance job. Unset, it follows `DATASETS_ASYNC_MAX_ROWS`, and they refuse to start with it set lower. |
+| `DATASETS_PROCESS_IDLE_BYTES` | Integer | `1247805440` | Memory of the worker at idle. It refuses to start when this and its ledger pass the container's limit. |
+| `DATASETS_ALLOW_LEDGER_PAST_MEMORY` | Boolean | `false` | Starts the worker past that limit all the same. |
+| `DATASETS_GRAPH_TOKEN` | String | Empty | The `x-graph-token` value the graph's firewall takes. |
+| `DATASETS_GRAPH_LABEL_TYPE_CACHE_SIZE` | Integer | `50000` | Entries in each of the graph client's label and type caches. `0` turns a cache off. |
+| `DATASETS_GRAPH_ARCS_CACHE_SIZE` | Integer | `4096` | Entries in its arcs cache. |
+| `DATASETS_GRAPH_OBS_PROPERTIES_CACHE_SIZE` | Integer | `5000` | Entries in its observation-properties cache. |
+| `DATASETS_GRAPH_OBS_CACHE_SIZE` | Integer | `512` | Entries in its observation cache. |
+| `DATASETS_SERVICE_TOKEN_AUDIENCE` | String | Empty | The audience of the ID token a calling service sends, this API's Cloud Run service URL. Empty, no caller holds a grant. |
+| `DATASETS_PRINCIPAL_ACCOUNTS` | JSON object | `{}` | Each grant's list of service account addresses, in lower case. Any other text stops the service from starting. |
+| `DFO_SITE_DATASET_LINKS` | Boolean | `false` | Part of the rendition token that selects a stored bundle. It must equal the value those bundles were stored under. |
 
 ### Required deployment variables
 

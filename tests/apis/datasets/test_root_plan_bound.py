@@ -29,6 +29,5 @@ def test_a_root_whose_plans_never_stop_waiting_refuses_after_the_most_plans(
         source.resolve(
             DatasetRoot(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32),
             latest=False,
-            trace_id=None,
         )
     assert len(plans) == roots_plans.MOST_PLANS

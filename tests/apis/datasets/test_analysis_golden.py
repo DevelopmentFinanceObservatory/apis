@@ -8,7 +8,6 @@ import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
 from dfo_apis.maintenance.job_budget import job_budget_bytes
 from dfo_apis.maintenance.recipes.golden import cases, recorded_facts, replay_case
@@ -66,7 +65,7 @@ def _stored_quotient(stores: Stores) -> FrameRef:
         on={"destination": "place"},
     )
     return run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}),
+        tree,
         source=source(stores),
         stores=stores,
     ).evaluation.ref
@@ -158,7 +157,7 @@ def test_a_recipe_that_does_not_parse_is_skipped_by_its_verdict_and_the_recordin
         window_end={"anchor": "latest", "offset": 0},
     )
     corrupt = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}),
+        tree,
         source=source(stores),
         stores=stores,
     ).evaluation.ref

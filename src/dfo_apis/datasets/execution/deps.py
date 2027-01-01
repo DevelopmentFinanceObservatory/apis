@@ -18,7 +18,7 @@ from dfo_apis.datasets.admission.allowance import (
     allowance_limits,
 )
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeStore
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeReader
 from dfo_apis.datasets.frames.move_facts import coverage_key, facts_stamp
 from dfo_apis.datasets.models.recipe import MAX_ROWS
 from dfo_apis.datasets.runtime.config import (
@@ -84,7 +84,7 @@ class Deps:
     spec_reader: SpecReader
     snapshot_reader: SnapshotReader
     version_lister: VersionLister
-    recipe_store: RecipeStore
+    recipe_store: RecipeReader
     reference_writer: ArtifactReferenceWriter
     allowances: SharedAllowanceLedger
     graph: GraphReader
@@ -183,7 +183,7 @@ class DepsOverrides:
     spec_reader: SpecReader | None = None
     snapshot_reader: SnapshotReader | None = None
     version_lister: VersionLister | None = None
-    recipe_store: RecipeStore | None = None
+    recipe_store: RecipeReader | None = None
     reference_writer: ArtifactReferenceWriter | None = None
     allowances: SharedAllowanceLedger | None = None
     graph: GraphReader | None = None

@@ -1,5 +1,4 @@
-"""The recipe store: the recipes of derived (`ops_` and `ocv_`) frames, their replay index and their
-run warnings.
+"""The recipe store: the recipes of derived frames, and their run warnings.
 
 Stored warnings are validated as `WarningModel`, so changing that model's shape needs a migration of
 the rows. Store errors become `DatasetsStoreUnavailable` after the transaction exits.
@@ -64,22 +63,12 @@ class RunWarnings:
     warnings: tuple[Mapping[str, object], ...]
 
 
-@dataclass(frozen=True)
-class ReplayedFrame:
-    spec_id: str
-    content_version: str
-
-
 class RecipeReader(Protocol):
     def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None: ...
 
     def read_run_warnings(self, *, spec_id: str, content_version: str) -> list[RunWarnings]:
         """Every run warning row of the pair, oldest first, without reading a recipe body."""
         ...
-
-
-class RecipeStore(RecipeReader, Protocol):
-    def read_replay(self, *, replay_key: str) -> ReplayedFrame | None: ...
 
 
 _READ_RECIPE = (
@@ -142,20 +131,6 @@ class LiveRecipeStore:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
         return [_run_warnings(row) for row in rows]
-
-    def read_replay(self, *, replay_key: str) -> ReplayedFrame | None:
-        row = self._fetch_one(
-            "SELECT subject_id, content_version FROM datasets.frame_recipe "
-            "WHERE replay_key = %s AND superseded_at IS NULL",
-            (replay_key,),
-            reading=f"replay_key {replay_key!r}",
-        )
-        if row is None:
-            return None
-        return ReplayedFrame(
-            spec_id=cast(str, row["subject_id"]),
-            content_version=cast(str, row["content_version"]),
-        )
 
     def _fetch_one(
         self, sql: str, params: tuple[object, ...], *, reading: str

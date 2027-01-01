@@ -498,8 +498,8 @@ dfo-infra's Cloud Scheduler runs it every five minutes
 (`operations.store.fail_abandoned_operations`) as retryable `internal_error`, so a row nobody polls leaves `pending` or
 `running`. It then deletes `done` and `failed` rows last updated more than
 `WORKING_TIER_RETENTION` ago, the window the capabilities document publishes as
-`operation_retention_days`, then the refused sums analysis roots recorded
-(`datasets.version_sum_refusal`) more than that window ago, which a later read folds again
+`operation_retention_days`, then the refused sums that version 1 recorded
+(`datasets.version_sum_refusal`) more than that window ago
 (`aged_rows.delete_aged_sum_refusals`), then the files' last reads (`datasets.file_read`)
 older than `aged_rows.FILE_READ_RETENTION`
 (`aged_rows.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with

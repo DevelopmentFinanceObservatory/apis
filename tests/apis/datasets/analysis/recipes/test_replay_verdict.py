@@ -30,7 +30,7 @@ from dfo_apis.datasets.analysis.runner.computing import (
     compute_analysis,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
+    DerivedRoot,
     RecipeFrozen,
     RootRenderingUnreadable,
 )
@@ -315,13 +315,13 @@ def test_a_computation_storing_nothing_reads_a_recipe_its_verdict_lets_it(
     frame, body = routed(stores, roots, case.tree)
     hold(stores, frame, case.change(body))
     pair = {"spec_id": frame.spec_id, "content_version": frame.content_version}
-    request = AnalysisRequest.model_validate({"tree": pair, "latest": False})
+    derived = DerivedRoot(**pair)
 
     if case.computed is None:
-        assert compute_analysis(request, source=roots).output_digest
+        assert compute_analysis(derived, source=roots).output_digest
         return
     with pytest.raises(_REFUSED_UNSTORED[case.computed]) as raised:
-        compute_analysis(request, source=roots)
+        compute_analysis(derived, source=roots)
     assert raised.value.code == case.computed
 
 
@@ -342,7 +342,7 @@ def test_verify_answers_a_match_over_a_root_marked_rendering_shared_as_unproven(
     shared = case.kind == ("frozen", "rendering_shared")
 
     verified = verify_analysis(
-        AnalysisRequest.model_validate({"tree": pair, "verify": True}),
+        DerivedRoot(**pair),
         source=roots,
         stores=stores.analysis(),
     )

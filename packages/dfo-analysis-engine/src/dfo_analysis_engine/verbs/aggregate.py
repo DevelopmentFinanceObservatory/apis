@@ -325,11 +325,52 @@ class GroupSummary:
 class AggregateResult:
     """What `call_verb` needs of an `aggregate`.
 
-    - `period_label`: the one period of every row under sum or mean without `time_period` in
-      `group_by`.
-    - `entity_count`: `None` when `group_by` names no entity role.
-    - `reporters_summed`: 0 unless under `sum`, since a mean, max or min of two accounts of one flow
-      counts it once. The rows still pass on the reporters they read.
+    `collapsed_periods` is every distinct `time_period` this call's narrowed
+    input rows included, across every group, sorted, with the years without a row that a sum
+    covers or a mean counts (`keys.MissingYears.added`). `period_label` is the
+    one `time_period` every row of `frame` includes under sum or mean with
+    `time_period` outside `group_by`, `span_label(collapsed_periods)`, and
+    `None` otherwise. `calls.call_verb` passes `collapsed_periods` to
+    the call's interval (`calls.call_verb`) as `observed` when that label
+    collapses more than one point, to say whether the span is contiguous.
+
+    `entity_count` is how many output entities have a total: the distinct
+    value combinations across the entity roles (`engine.common.entity_roles`) in
+    `group_by`, and `None` when `group_by` names none. `period_entities`
+    maps each of them that has a row to how many input entities its totals
+    pool: the distinct value combinations, across all groups, of the entity
+    roles outside `group_by`, or of the grouped ones when every one is
+    grouped, since each total then pools only its entity. A place's
+    type or a party's kind, class or whole cell describes an entity and
+    counts as none.
+
+    `pooled_parties` records, under `sum`, for each flow party role the call pooled,
+    how many parties it summed and how many of them are of the private class,
+    with their value. It is empty under any other aggregation.
+
+    `reporters_summed` is, under `sum`, the most overlapping reporters
+    (`run_aggregate`'s `overlapping_reporters`) one total of two or more rows
+    adds together, every one those rows read (`columnar.group_cells`), and 0
+    under any other aggregation: a mean, maximum or minimum of two accounts of
+    one flow counts it once, and a total of one row adds none. Every
+    aggregation continues the overlapping reporters its rows read, a mean
+    since it is a sum over its rows; a maximum or minimum is one row's figure,
+    so including every row's reporters over-states it.
+    `summed_reporters` has the distinct sets of them each total adding two or
+    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
+    `reporter_cells` contains one reporter cell per row of `frame`, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
+    None when no cell names any beside the member it shows.
+
+    `years_held` states, for a call that makes one value of several years, which keys have a row
+    in fewer of them than there are: the groups, or the entities behind them where a mean or a
+    call with no grouped entity counts a missing year of one of them. None where `time_period` is
+    grouped.
+
+    `leaving_out` is what `leave_out` took out of the sum, None without one. The
+    coverage counts then describe the whole's groups, less those of members named on a
+    `group_by` column, and `group_summaries` the result's.
+    `reads` has the rows the reduction read, once every other was left out.
     """
 
     frame: Frame

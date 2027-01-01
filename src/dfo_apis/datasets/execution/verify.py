@@ -18,7 +18,6 @@ from dfo_apis.datasets.analysis.builds.reproduce import Reproduced, reproduce
 from dfo_apis.datasets.analysis.builds.stored_inputs import InputUnreadable, StoredInputs
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
     DerivedRoot,
     RootExpired,
     RootRecipeMissing,
@@ -68,19 +67,6 @@ def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationChar
     return VerificationCharge(cap=class_cap(ledger), reserve=analysis_permit(current, deps))
 
 
-def _verify_request(
-    *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
-) -> Verification:
-    return verify_analysis(
-        body,
-        source=LiveRootSource(deps=deps, recipes=current.recipe_store),
-        stores=analysis_stores(current, deps=deps),
-        bounds=analysis_bounds(current),
-        charge=verification_charge(current, deps),
-        trace_id=trace_id,
-    )
-
-
 def verify_record(
     *,
     deps: DefinitionDeps,
@@ -88,7 +74,6 @@ def verify_record(
     services: BuildServices,
     spec_id: str,
     content_version: str,
-    trace_id: str | None,
 ) -> Verification:
     """The caller admits the verification to the analysis executor. A failed reservation propagates
     as `MintBackpressure`.
@@ -99,11 +84,18 @@ def verify_record(
         raise VerificationRecordMissing from None
     with admitting_as(CallerClass.outside), refusing_materialise_waits():
         if spec_id.startswith("ops_") and content_version.startswith("ocv_"):
-            # Also refuses withdrawn legacy versions before any of their inputs are read.
-            if held_file(analysis_stores(current, deps=deps), pair) is None:
+            # Check the exact archived record before evaluating its recipe. `held_file` also
+            # refuses withdrawn legacy versions before any of their inputs are read.
+            stores = analysis_stores(current, deps=deps)
+            if held_file(stores, pair) is None:
                 raise VerificationRecordMissing
-            request = AnalysisRequest(verify=True, tree=DerivedRoot(**pair.model_dump()))
-            return _verify_request(deps=deps, current=current, body=request, trace_id=trace_id)
+            return verify_analysis(
+                DerivedRoot(**pair.model_dump()),
+                source=LiveRootSource(deps=deps, recipes=current.recipe_store),
+                stores=stores,
+                bounds=analysis_bounds(current),
+                charge=verification_charge(current, deps),
+            )
         if spec_id.startswith("spec_") and content_version.startswith("cv_"):
             return _verify_native(pair, deps=deps, current=current, services=services)
         raise VerificationRecordMissing
@@ -162,7 +154,6 @@ def _verify_native(
                         content_version=version.version_id,
                         reason="its canonical frame has expired",
                     ),
-                    pinned=None,
                 )
         if not unavailable:
             missing_proof: InputUnreadable | None = None
@@ -250,5 +241,4 @@ def _check_withdrawals(
                 SnapshotRevoked(
                     id=version.dataset_id, content_version=version.version_id, reason=None
                 ),
-                pinned=None,
             )

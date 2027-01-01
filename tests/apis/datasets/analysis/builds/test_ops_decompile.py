@@ -31,15 +31,14 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     Replayable,
     Settleable,
 )
-from dfo_apis.datasets.analysis.runner.planning import recipe_body
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
     LocatedRoot,
     ResolvedRoot,
-    SpecRoot,
 )
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets._v1_runs import recipe_body
 
 EMPTY = Taxonomy(families=())
 RULES = IdentityRules(baseline=EMPTY, working=EMPTY, aliases={})
@@ -700,8 +699,7 @@ class _Frames:
     def code_index(self) -> None:
         return None
 
-    def resolve(self, root: SpecRoot | DatasetRoot, **_: object) -> ResolvedRoot:
-        assert isinstance(root, DatasetRoot)
+    def resolve(self, root: DatasetRoot, *, latest: bool) -> ResolvedRoot:
         groupby = root.rendering.groupby
         return self.resolve_read(
             Read(
@@ -786,7 +784,7 @@ def test_a_recipe_the_runner_records_decompiles_and_proves():
         lines=dict.fromkeys(definition["inputs"], _BY_RECIPIENT),
     )
     computed = compute_plan(request, source=_Frames(frames))
-    recipe = recipe_body(computed.evaluation, computed.roots)
+    recipe = recipe_body(computed)
     assert "population" in _params(dict(recipe))["rolling"]
     root_map = {
         A: MappedRoot(dataset_id=A2, lines=_BY_RECIPIENT, columns=("recipient",)),
@@ -809,7 +807,7 @@ def _recorded_rank(rows: Sequence[tuple[str, str, float]]) -> dict[str, Any]:
         lines={"in0": _BY_RECIPIENT},
     )
     computed = compute_plan(request, source=_Frames({A: _frame(rows)}))
-    return copy.deepcopy(dict(recipe_body(computed.evaluation, computed.roots)))
+    return copy.deepcopy(dict(recipe_body(computed)))
 
 
 _RANK_ROOTS = {

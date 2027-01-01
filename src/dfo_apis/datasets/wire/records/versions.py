@@ -159,14 +159,3 @@ class VersionLister(Protocol):
     def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
         """Bare dcids, as a version 1 analysis recorded them, or `None` when none did."""
         ...
-
-    def read_sum_refused(
-        self,
-        subject_id: str,
-        content_version: str,
-        *,
-        options_sha256: str,
-        rendered_under: str,
-        fold_version: int,
-        method_status: str,
-    ) -> dict[str, str] | None: ...

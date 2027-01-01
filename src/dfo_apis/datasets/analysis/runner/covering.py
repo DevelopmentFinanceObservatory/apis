@@ -11,8 +11,7 @@ index gives a request another id. `with_left_out` fills it before the engine rea
 step takes it from the code index. A stored recipe keeps the coverage it holds while all its
 roots are read at the versions it names. Once one of them moves, every sum of the recipe takes
 its coverage from the code index, since a body that joined a member since would otherwise stay
-in the sum, or go from one side of a comparison alone. Under `rolling: "tree"` it takes it from
-the code index whatever its roots' versions (`planning._follow_tree`). The two keys of a
+in the sum, or go from one side of a comparison alone. The two keys of a
 calculation differ in whether they name coverage (`dfo_analysis_engine.spec.recipe`): the normal
 form leaves it out, so a card stored on the recipe is drawn on either frame.
 
@@ -38,7 +37,6 @@ from dfo_analysis_engine.verbs.leave_out import (
     LeavingOut,
     with_coverage,
 )
-from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot, leave_out_entries
 from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
@@ -190,25 +188,23 @@ def with_left_out(
 ) -> dict[str, Any]:
     """The working tree `working` over `resolved`, each `leave_out` entry given its coverage by
     `source_covers`, or as the version that the `rules` rebuild recorded it. The `rules` keep what
-    each entry was given, and a rebuild has every step marked `REPLAYED`. Each stored recipe in the
-    tree is decided whole. It keeps the coverage it states, each sum
-    that leaves members out and each op-spec above one marked `REPLAYED`, while its roots are all
+    each entry was given, and a rebuild has every step marked `REPLAYED`. A tree that states
+    its coverage, as a stored recipe does, is decided whole. It keeps that coverage, each sum that
+    leaves members out and each op-spec above one marked `REPLAYED`, while its roots are all
     outside `moved`, the indices of roots read at another version than the recipe names
-    (`moved_roots`). Once one of them moves, or where the recipe follows the request's tree
-    (`planning._follow_tree`), all its coverage is dropped and filled again. Any other tree with
-    no `leave_out` is unchanged. With no code index an entry to fill has no coverage, which the
+    (`moved_roots`). Once one of them moves, all its coverage is dropped and filled again. A tree
+    with no `leave_out` is unchanged. With no code index an entry to fill has no coverage, which the
     engine refuses."""
     for_roots = source_covers(codes, rules, resolved)
 
     replays = rules is not None and rules.replays
 
     def filled(node: dict[str, Any], *, kept: bool | None = None) -> dict[str, Any]:
-        """`node` with its coverage. `kept` is whether the stored recipe around it keeps its
-        own, `None` outside one."""
+        """`node` with its coverage. `kept` is whether the tree around it keeps its own, `None`
+        at its top."""
         if "root" in node or not (replays or _leaves_out(node)):
             return node
-        step = node.get("step")
-        if kept is None and step is None:
+        if kept is None:
             kept = data_roots(node).isdisjoint(moved) and None not in left_out_coverage(node)
         inputs = {slot: filled(child, kept=kept) for slot, child in node["inputs"].items()}
         node = {**node, "inputs": inputs}
@@ -216,11 +212,10 @@ def with_left_out(
             node[REPLAYED] = True
         if kept:
             return node
-        parameters = _parameters(node)
+        parameters = node["op_spec"]["parameters"]
         entries = leave_out_entries(parameters)
         if not entries or len(entries) != len(parameters["leave_out"]):
             return node
-        # A request states no coverage (`planning`), so what is dropped is a stored op-spec's.
         entries = [
             {name: value for name, value in entry.items() if name != "covered"} for entry in entries
         ]
@@ -235,29 +230,21 @@ def with_left_out(
         if rules is not None:
             rules.record_left_out(read, entries, grouped=grouped)
         parameters = {**parameters, "leave_out": entries}
-        if step is None:
-            return {**node, "op_spec": {**node["op_spec"], "parameters": parameters}}
-        return {**node, "step": step.model_copy(update={"arguments": parameters})}
+        return {**node, "op_spec": {**node["op_spec"], "parameters": parameters}}
 
     return filled(working)
-
-
-def _parameters(node: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The parameters of the derived working node `node`, a request's step or a stored
-    op-spec."""
-    step = node.get("step")
-    return node["op_spec"]["parameters"] if step is None else step.arguments
 
 
 def _leaves_out(node: Mapping[str, Any]) -> bool:
     """Whether a sum at or under the working node `node` leaves members out."""
     return "root" not in node and (
-        bool(leave_out_entries(_parameters(node))) or any(map(_leaves_out, node["inputs"].values()))
+        bool(leave_out_entries(node["op_spec"]["parameters"]))
+        or any(map(_leaves_out, node["inputs"].values()))
     )
 
 
 def _grouped(entries: Sequence[Mapping[str, Any]], group_by: object) -> set[str]:
-    """The columns of `entries`, as they spell them, that `group_by` names too. A request may
+    """The columns of `entries`, as they spell them, that `group_by` names too. A sum may
     name one column by its flow axis in one place and by its own name in the other. The axis is
     refused where several columns are on it (`planning.column_for`), so the two are one."""
     words = (
@@ -273,15 +260,13 @@ def _grouped(entries: Sequence[Mapping[str, Any]], group_by: object) -> set[str]
 
 
 def moved_roots(planned: Sequence[PlannedRoot], resolved: Sequence[ResolvedRoot]) -> set[int]:
-    """The indices of `resolved` read at another version than `planned` names, a root that names
-    none included, or under another enrichment stamp than a recipe's record of it states. A
+    """The indices of `resolved` read at another version than `planned` names, or under another enrichment stamp than a recipe's record of it states. A
     version keeps its `content_version` across a change of party kinds, which moves the stamp
     alone (`dfo_analysis_engine.spec.recipe.root_identity`)."""
     return {
         index
         for index, (named, read) in enumerate(zip(planned, resolved, strict=True))
-        if not isinstance(named.root, DatasetRoot)
-        or named.root.content_version != read.dataset.content_version
+        if named.root.content_version != read.dataset.content_version
         or named.recorded_stamps - {read.record.get("enrichment_stamp")}
     }
 

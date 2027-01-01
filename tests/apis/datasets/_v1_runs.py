@@ -1,12 +1,17 @@
-"""Definition mints and analysis runs stored as version 1 stored them, computed through the live
-functions.
+"""Definition mints and analysis runs stored as version 1 stored them, for tests of what this
+build reads of them.
+
+`mint_version` builds and describes a definition through the live functions and stores its frame,
+version row and description record.
+`run_analysis` computes a tree through the live functions and stores its frame, version row,
+description record and recipe. `store_frame`, `store_recipe` and `store_run_warnings` each write
+one of those rows for a frame, recipe body or warnings that a test states.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
-from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Any, Protocol
@@ -16,18 +21,17 @@ from dfo_frame_grammar import Frame, frame_sha256
 
 from dfo_analysis_engine.kernel.columnar import named_reporters
 from dfo_analysis_engine.run.evaluate import Evaluation
-from dfo_apis.datasets.analysis.recipes.forms import RECIPE_SCHEMA_VERSION, recipe_hashes
+from dfo_apis.datasets.analysis.recipes.forms import (
+    RECIPE_SCHEMA_VERSION,
+    canonical_recipe,
+    recipe_hashes,
+)
 from dfo_apis.datasets.analysis.recipes.store import RunWarnings, warnings_digest
 from dfo_apis.datasets.analysis.runner.computing import (
-    DEFAULT_BOUNDS,
     Computed,
-    Permit,
-    compute_analysis,
 )
-from dfo_apis.datasets.analysis.runner.planning import described_steps, recipe_body
+from dfo_apis.datasets.analysis.runner.planning import described_steps
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisBounds,
-    AnalysisRequest,
     ResolvedRoot,
     RootSource,
 )
@@ -87,6 +91,7 @@ from dfo_data_tools.materialise.vocabulary.continued_series import continued_ser
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from tests.apis.datasets._release_doubles import bound_index
 from tests.apis.datasets._render_inputs import SITE
+from tests.apis.datasets._step_plans import computed as compute
 from tests.apis.datasets._v1_rows import V1Version, link_digest, store_version
 
 _RECORDED_AT = datetime(2026, 10, 4, 9, 0, tzinfo=UTC)
@@ -271,14 +276,10 @@ class V1Run:
 
 
 def run_analysis(
-    request: AnalysisRequest,
-    *,
-    source: RootSource,
-    stores: RunStores,
-    bounds: AnalysisBounds = DEFAULT_BOUNDS,
-    permit: Permit = nullcontext,
+    tree: Mapping[str, Any], *, source: RootSource, stores: RunStores, **options: Any
 ) -> V1Run:
-    computed = compute_analysis(request, source=source, bounds=bounds, permit=permit)
+    """Compute `tree` (`_step_plans.computed`) and store it in `stores`."""
+    computed = compute(tree, source=source, **options)
     evaluation = computed.evaluation
     pair = evaluation.ref.model_dump()
     artifact_digest = store_frame(
@@ -302,9 +303,20 @@ def run_analysis(
     )
 
 
+def recipe_body(computed: Computed) -> Mapping[str, Any]:
+    """The tree, roots and execution identity of the recipe of `computed`, in canonical form."""
+    return canonical_recipe(
+        {
+            "tree": computed.evaluation.tree,
+            "roots": [dict(root.record) for root in computed.roots],
+            "execution_identity": computed.evaluation.execution_identity.canonical_string(),
+        }
+    )
+
+
 def run_recipe(computed: Computed) -> dict[str, Any]:
     evaluation = computed.evaluation
-    body = recipe_body(evaluation, computed.roots)
+    body = recipe_body(computed)
     normal_form_hash, replay_key = recipe_hashes(body)
     periods = evaluation.resolved_periods
     return {

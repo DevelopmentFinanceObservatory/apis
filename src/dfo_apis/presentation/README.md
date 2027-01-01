@@ -17,12 +17,7 @@
 
 ## Decisions
 
-- **No transaction spans the Presentation and Datasets stores.** A component write records an intent, reserves counts and `hold` rows in Datasets, commits in Presentation, then checks for takedowns and settles.
-- **A live slot keeps the version it draws.** The version that a slot's check names always has a live `hold` row from that slot: the keep is acknowledged before the check names it, and the old row ends after the check leaves. Every writer of a slot's rows or check takes `share_holds.lock_slot`, and writes a check inside a transaction fenced by `unservable`.
-- **Every read of a stored share payload goes through the withdrawal check.** The website writes the payload, and cards outside slots keep their values in it. A create refuses exactly what a read would withhold. When a share loses a card, all assistant text goes, because none of it names its version.
-- **Saved drawings are never replaced.** A file read checks the version, the digest and the withdrawals before it signs a download, and never builds substitute data.
-- **Frame bytes are cached for good, words are not.** Labels and citations go stale with the graph release or catalogue, and a failed re-read keeps the cached words.
-- **A share keeps only the write token's digest,** and a create retried with the same token and body returns the share already made.
+A stored card whose intent no longer binds its frame is refused with the assembler's code, which the caller cannot correct.
 
 ## Traps
 

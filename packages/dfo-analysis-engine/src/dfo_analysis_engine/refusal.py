@@ -1343,7 +1343,10 @@ class Refusal:
     def breakdown_label_ambiguous(
         cls, *, column: str, value: str, candidates: Sequence[Mapping[str, str]]
     ) -> Self:
-        """A label names several codes, and the engine matches values exactly."""
+        """A filter value on the breakdown column `column` is a label naming several codes of
+        its axis, `candidates` (`{dcid, label}` each). The engine matches values exactly, so the
+        caller that resolves a label to its code before the engine reads it raises this
+        (`dfo_apis.datasets.analysis.runner.planning.Engine.matched`)."""
         named = "; ".join(f"{one['dcid']} ({one['label']})" for one in candidates)
         return cls(
             code=RefusalCode.BREAKDOWN_LABEL_AMBIGUOUS,

@@ -44,10 +44,7 @@ from dfo_apis.datasets.analysis.builds.run import Shared
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK, PINNED_FILE, RECIPE_FORM
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.planning import recipe_body
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
     AnalysisTooLarge,
     DerivedRoot,
     LatestAsked,
@@ -66,6 +63,8 @@ from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, Rollup
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._analysis_doubles import CellRules
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets._step_plans import computed as compute
+from tests.apis.datasets._v1_runs import recipe_body
 from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
 from tests.apis.datasets.analysis.builds.test_absent_years import _REPORTED as AID_REPORTED
 from tests.apis.datasets.analysis.builds.test_absent_years import _ROWS as AID_ROWS
@@ -137,7 +136,7 @@ def _legacy_recipe() -> dict:
     )
     frames = {A: _frame(_ROWS["A"]), B: _frame(_ROWS["B"])}
     computed = compute_plan(request, source=_Frames(frames))
-    return dict(recipe_body(computed.evaluation, computed.roots))
+    return dict(recipe_body(computed))
 
 
 @dataclass
@@ -304,7 +303,7 @@ def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, ag
     root = cast(Any, SimpleNamespace(source="cv", rendering={}))
     frames = {A: source.asked_for(root, columns, without_party_totals=False)}
     computed = compute_plan(request, source=_Frames(frames))
-    recipe = dict(recipe_body(computed.evaluation, computed.roots))
+    recipe = dict(recipe_body(computed))
     for root in recipe["roots"]:
         root["options"] = {"columns": columns}
 
@@ -456,10 +455,8 @@ def test_a_version_1_call_is_proven_as_the_steps_that_do_what_it_does(verb, argu
     asked = _call(verb, **arguments)
     root = cast(Any, SimpleNamespace(source="cv", rendering={}))
     frame = source.asked_for(root, _KEPT, without_party_totals=False)
-    computed = compute_analysis(
-        AnalysisRequest.model_validate({"tree": asked}), source=_Frames({A: frame})
-    )
-    recipe = json.loads(json.dumps(recipe_body(computed.evaluation, computed.roots)))
+    computed = compute(asked, source=_Frames({A: frame}))
+    recipe = json.loads(json.dumps(recipe_body(computed)))
     for record in recipe["roots"]:
         record["options"] = {"columns": _KEPT}
     lines = Lines(keys=frozenset({"provider", "recipient"}), base=True)
@@ -499,7 +496,7 @@ def test_check_2_counts_a_year_without_aid_as_zero_where_the_build_does(operatio
     root = cast(Any, SimpleNamespace(source="cv", rendering={}))
     frames = {A: source.asked_for(root, columns, without_party_totals=False)}
     computed = compute_plan(request, source=_Frames(frames))
-    recipe = dict(recipe_body(computed.evaluation, computed.roots))
+    recipe = dict(recipe_body(computed))
     for record in recipe["roots"]:
         record["options"] = {"columns": columns}
     mapped = MappedRoot(dataset_id=A, lines=lines, columns=("provider", "recipient"))
@@ -544,7 +541,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
     frames = {A: source.asked_for(root, columns, without_party_totals=False)}
     computed = compute_plan(request, source=_Frames(frames))
     assert [row["value"] for row in computed.evaluation.frame.table.to_pylist()] == [30.0]
-    body = {**recipe_body(computed.evaluation, computed.roots), "schema_version": RECIPE_FORM}
+    body = {**recipe_body(computed), "schema_version": RECIPE_FORM}
     for record in body["roots"]:
         record["options"] = {**record["options"], "columns": columns}
     recipe = StoredRecipe(

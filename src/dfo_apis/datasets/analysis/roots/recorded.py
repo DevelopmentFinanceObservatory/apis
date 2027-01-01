@@ -31,11 +31,10 @@ class RecordedRenderings:
     def __init__(self, *, deps: DefinitionDeps) -> None:
         self._deps = deps
 
-    def read(self, found: Recorded | None, *, file_held: bool = False) -> Manifest | None:
-        """The recorded version's manifest when it lists its rendering's file. With `file_held`, a
-        pin check, the stored frame need not be served.
-        """
-        if found is None or (found.frame is None and not file_held):
+    def read(self, found: Recorded | None) -> Manifest | None:
+        """The manifest of `found`, the recorded version `lookup` found, when it lists the file of
+        its rendering. A version whose stored frame is not served serves nothing."""
+        if found is None or found.frame is None:
             return None
         return found.manifest if data_artifact(found.manifest) is not None else None
 

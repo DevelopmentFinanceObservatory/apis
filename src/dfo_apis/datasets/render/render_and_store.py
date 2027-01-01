@@ -389,9 +389,82 @@ def render_and_store(
     """Render one definition to a bare stored file. `frame_chunks` returns a fresh pass on each
     call.
 
-    A collapse or cut that changes the frame is a separate version. Without `member_coverage`, every
-    absent member of a reporting-organisation sum reads unknown. A stored frame passes
-    `base_frame_sha256`, since its version token may predate the frame grammar.
+    It renders a bare file. A version's bundle is a later file of its own
+    (`dfo_apis.datasets.serving.builds.later_files`). `citations`, the version's
+    `CitationModel.sources_by_ref()`, names each source. Every graph name read of the render
+    shares `deadline`, and a failed read stops the rest (`RenderReads`). `enrichment` is `None`
+    for a render that reads no name, which raises should it try.
+
+    Decode, selection, and enrichment stream one chunk at a time. Enrichment warnings merge into
+    one count per column. Groupby folds across chunks. Pivot folds to bounded output. No-op groupby
+    also streams, so wide results can exceed 1,000,000 rows. The raw-fetch guard allows 1.5 times
+    the coverage estimate. A groupby that sums the frame refuses `too_many_rows` (`rows`) when the
+    frame has more than `groupby_fold_max_rows` rows, since its fold contains codes for every
+    row. The refusal comes before the fold whenever the frame's rows are known first
+    (`known_frame_rows`): a cut's count, a Parquet frame's footer, or `frame_rows`, the
+    caller's count of the frame stored in `frame_chunks`.
+
+    `dfo_data_tools.indexes.code_index` controls decoding and gives the party rows (`CodeIndex.parties`) that every
+    party cell, cut of totals and split of totals reads. A render without one reads no party
+    row. The artefact includes its `enrichment_digest` as `enrichment_stamp` when it includes
+    party-kind cells (`versions.enrichment_stamp`, over the role columns of the frame it
+    renders). `resolved_stat_var_refs` and `provenance_refs`
+    support groupby population and source checks: `provenance_refs` are the provenances the
+    frame's rows include. `member_coverage` names the member provenance filing each observation group and
+    the years each covers (`groupby.MemberCoverage`), which a sum over a dataset of reporting
+    organisations reads an absent member by. Without it such a sum reads every absent member
+    unknown. `facts_stamp` is the facts stamp the caller serves, which the file's move facts are
+    keyed by (`move_facts.facts_stamp`), `None` for a render with no `dfo_data_tools.indexes.code_index`, which reads
+    none. `citation_refs` are the datasets whose totals the file splits out, `provenance_refs` when `None`. A composite's rows include its
+    provenance and its citation identifies its component tables
+    (`dfo_apis.stores.dataset_records.trace_sources.source_refs_of`). A collapse frame mints its version,
+    which its artefact uses. Every other artefact uses `content_version`. `serve` writes
+    version records.
+
+    A collapse frame that is the base frame is the base version, so its collapse includes
+    `content_version`. The frames are compared by hash. `base_frame_sha256` gives the hash of
+    the frame stored in `frame_chunks` (`stored_frame_sha256`), given when that frame is read back
+    from the store, whose version may include a token of an earlier frame grammar. It is called
+    only for a collapse of as many rows as `frame_rows` counts, so a collapse that changes the
+    row count, or a render that refuses before its collapse, hashes no stored frame.
+    Without it `content_version` is the token minted from `frame_chunks`, which equals the
+    collapse's exactly when the frames are equal.
+    The family ref a summed collapse writes in `stat_var` is labelled with
+    `dfo_data_tools.indexes.code_index.views.labels.family_label` over `spec`'s identity.
+
+    `options.without_party_totals` cuts the group totals of the open party roles of `spec`'s
+    identity out of the frame before any reshape (`dfo_apis.datasets.frames.party_totals`), reading
+    the kinds from the code index's party rows. A cut that leaves rows out renders from the cut
+    frame, which is a separate version, so the artefact and any collapse of it belong to a version
+    minted from their frame (`RenderedDefinition.derived`). A cut that leaves nothing out renders
+    the frame as it is.
+
+    `frame_mode` says which frame `frame_chunks` stores for the version (`FrameMode`). A derived
+    version's stored frame is not cut again, and a summed one is not collapsed again either
+    and mints no version. `options` keep the version's minting options, so they still name the
+    rendering, and a collapse's family ref keeps its label.
+
+    A composite's rows are named from its declaration over the code index, so a render of a
+    frame whose rows include a declared composite raises `MaterialisationUsageError` without
+    `code_index`.
+
+    A bare frame-layout Parquet file rendered with `dfo_data_tools.indexes.code_index`, a `groupby` sum's included,
+    includes its move facts
+    (`dfo_apis.datasets.frames.move_facts.MoveFactsTap`, `ArtifactEntryModel.move_facts`), read from the
+    row groups its writer writes with the default enrichment the file lacks read for their
+    cells through the render's reads (`with_root_enrichment`). That enrichment is the one of
+    `version_roles`, the roles of the version's coverage (`default_enrichment.coverage_roles`), and of `entity_columns` when `None`. A file of a raw
+    or cut frame with no `groupby` and several statistical variables describes its summed read, once its checks pass over a fresh pass of `frame_chunks`
+    (`check_summed_read`), which builds none of the read's output, when `facts_sum_priced` says
+    the caller's reservation has that read's fold (`pricing.render_with_facts`). Otherwise
+    the file states no facts. The facts are read by
+    `move_facts_deadline(deadline)`, and skipped when it gives none. `partial_years` are the
+    years the frame serves partly reported or projected (`move_facts.served_partial_years`),
+    where its complete periods stop, `None` when the version states none.
+    `stated_five_tuples` are the `statType` and `measurementDenominator` arcs the version's
+    trace states for its statistical variables (`dfo_data_tools.materialise.vocabulary.trace.stated_five_tuples`), which its
+    additivity reads beside the code index. `move_facts` false reads no move facts, for a
+    rendering no link keeps (`current.render_unstored`).
 
     Raises:
         ValueError: `options` asks for a bundle, or `code_index` comes with no `facts_stamp`.

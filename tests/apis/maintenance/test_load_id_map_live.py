@@ -27,12 +27,12 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     Redirect,
     write_redirects,
 )
-from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, compute_plan
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.stored_inputs import StoredInputs, input_lines
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, ResolvedRoot
 from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.datasets.serving.builds.build import release_read_time
@@ -1308,22 +1308,10 @@ def test_a_recipe_over_the_analysis_ceiling_is_unproven_and_the_batch_goes_on(
     _, wide_id, _ = _record(
         store, proved.prover.source, twice, head=proved.head, rules=proved.prover.rules
     )
-    bounds = AnalysisBounds(max_nodes=3)
-    prover = OpsProver(
-        store=store,
-        source=proved.prover.source,
-        release=proved.prover.release,
-        serving=proved.prover.serving,
-        rules=proved.prover.rules,
-        compute=lambda request, source: (
-            (compute_plan if isinstance(request, CalculationPlan) else compute_analysis)(
-                request, source=source, bounds=bounds
-            ).output_digest
-        ),
-    )
+    monkeypatch.setattr(computing, "DEFAULT_BOUNDS", AnalysisBounds(max_nodes=3))
 
     outcomes = prove_ops(
-        prover,
+        proved.prover,
         [
             Reference(key="wide", spec_id=wide_id, definition=None),
             Reference(key="recipe", spec_id=proved.ops_id, definition=None),

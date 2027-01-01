@@ -17,10 +17,7 @@ from pydantic import MISSING
 from dfo_apis.datasets.analysis.derived import frame_warnings
 from dfo_apis.datasets.analysis.recipes.store import RunWarnings
 from dfo_apis.datasets.analysis.roots.rendering import root_reporters_summed
-from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
-    ResolvedRoot,
-)
+from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot
 from dfo_apis.datasets.models.manifest import WarningModel
 from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.versions.manifests.description_record import served_record
@@ -90,8 +87,7 @@ _SUMMED = step(
 
 
 def _run(stores: Stores, tree: dict, root_source: Any) -> Any:
-    request = AnalysisRequest.model_validate({"tree": tree})
-    return run_analysis(request, source=root_source, stores=stores)
+    return run_analysis(tree, source=root_source, stores=stores)
 
 
 def _values(stores: Stores, result: Any) -> list[float]:
@@ -196,11 +192,9 @@ _SUBTOTAL = step(
 )
 
 
-@pytest.mark.parametrize("derived", [False, True], ids=["inline", "derived root"])
-def test_a_total_over_subtotals_counts_reporters_whether_the_subtotals_come_inline_or_stored(
-    derived: bool,
-) -> None:
-    """The request sends the subtotals inline or names the stored frame as a derived root."""
+def test_a_total_over_subtotals_counts_the_reporters_no_subtotal_adds() -> None:
+    """Neither subtotal adds North to South, whose rows the subtotals set side by side. The
+    total adds both."""
     stores = Stores()
     roots = source(
         stores,
@@ -209,9 +203,8 @@ def test_a_total_over_subtotals_counts_reporters_whether_the_subtotals_come_inli
         code_index=ledger_index(),
     )
     subtotals = _run(stores, _SUBTOTAL, roots)
-    inner = subtotals.evaluation.ref.model_dump() if derived else _SUBTOTAL
 
-    total = _run(stores, step("aggregate", inner, aggregation="sum", group_by=[]), roots)
+    total = _run(stores, step("aggregate", _SUBTOTAL, aggregation="sum", group_by=[]), roots)
 
     assert (_summed(subtotals), _framed(subtotals)) == ({0: 0}, {NORTH, SOUTH})
     assert _values(stores, total) == [230.0]

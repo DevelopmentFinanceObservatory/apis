@@ -25,10 +25,11 @@ BUILD_RULES = 1
 lower number are rebuilt.
 """
 
-CALCULATION_RULES = 3
-"""As `BUILD_RULES`, for derived versions. The double-count check has its number in
-`memberships.SHARED_AMOUNTS_RULES`, since it changes no rows.
-"""
+CALCULATION_RULES = 4
+"""The version of the rules by which a build computes the rows of a derived version, used as
+`BUILD_RULES` is. A rebuild of a version by its id builds under the current number. The rules of
+the check for a double count, which change no rows, have a number of their own
+(`memberships.SHARED_AMOUNTS_RULES`)."""
 
 
 def build_rules(inputs: Mapping[str, object] | None) -> int:

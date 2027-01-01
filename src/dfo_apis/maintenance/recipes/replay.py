@@ -1,8 +1,62 @@
 """Compute stored recipes again on their root versions, storing nothing.
 
-A replay renders and refreshes nothing, so it writes to no store. A root is read by the options its
-frame was read with (`root_options.read_options`), so a rewritten request never moves the file it
-reads. It serves expanded recipe roots alone.
+`StoredRootSource` is an `analysis.RootSource` that reads only what the stores already contain: a
+root read with no `columns` is its version's stored frame, and a root read with `columns` is
+the frame-layout file of those columns its version links in the render format and code index
+the root's recorded frame pair names, so a file a later format rendered is never read under an
+earlier pair. A root record with `artifact_digest` reads the file of those bytes. A root
+is read by the options its frame was read with (`root_options.read_options`): the
+`read_options` `maintenance normalise-recipes` recorded where it rewrote the root's `options`,
+else its `options`, so a rewritten request never moves the file a replay reads. A version with
+no record answers `RootNotStored`, a frame or file the version does not have `RootExpired`,
+and a frame pair named under no format this build knows `RootRenderingUnreadable`.
+A root or stored frame read from a frame1 document past `StoredRootSource.frame1_max_bytes`
+refuses `too_many_rows` (`bytes`) before its document is requested
+(`render.Frame1PastDecodeBound`, a refusal for capacity), and each root includes the
+rows its version's coverage records, so `analysis.locate_roots` checks the run's root-row cap
+first.
+It renders nothing and refreshes nothing, so a run through it writes to no store. It serves
+expanded recipe roots alone, the dataset roots each recipe it reads names
+(`replay_verdict.recorded_roots`), kept with their records as `recipe` reads them.
+
+`replay_recipe` computes one stored recipe again through the runner's path
+(`analysis.compute_analysis` on the derived root alone, `latest` false) and compares the
+result's frame `cv_` and output digest with the stored frame's. The stored frame's digest names
+the variables its operations wrote by the stored tree over the roots the run read, each stored
+root matched to the root the run read under the same record
+(`output_digest.minted_variable_names`), so a run that reads no root or computes nothing
+reports the stored frame's `cv_` alone. `Replay.read_options_roots` counts the roots it
+located by a recorded `read_options`. Its `Replay.outcome` is one of:
+
+- `equal`: both match, and no root of the recipe is marked `RENDERING_SHARED`;
+- `rendering_unproven`: both match, but a root of the recipe is marked `RENDERING_SHARED`, so
+  its recorded options may be another request's and which rendering the stored frame was
+  computed from cannot be proved. `detail` names those roots. It signs nothing off.
+- `differs`: either differs, or the runner refuses or fails on a recipe whose roots and stored
+  frame it read, an output past `pricing.MAX_OUTPUT_ROWS` (`analysis_output_rows`)
+  included, since the stored output, published under that cap, has fewer;
+- `over_job_budget`: a refusal for capacity (`ledger.CapacityOverCeiling`) under the caller's
+  budget, before anything is compared: a stored frame or root stored as a frame1 document past
+  `frame1_max_bytes` and a sum past the fold ceiling (`render.FoldPastCeiling`) included. Its
+  `detail` names the ceiling kind with the count priced and the cap it passes, `rows` for a
+  frame past the fold ceiling, and the job's budget when one is set (`_over_budget`). It says
+  nothing about the recipe, and every run under the same budget refuses alike;
+- `unavailable`: the run could not compute now, for a transient reason outside the recipe: a
+  store that failed (`store_errors.DatasetsStoreUnavailable`, `SpecRegistryStoreError`), or
+  any failure a door answers as retryable, backpressure (`MintBackpressure`) included
+  (`_unavailable`), its `detail` naming it, so a later run computes it again;
+- `roots_unreadable`: a root version or its frame is unavailable, the recipe reads a root
+  with options the runner does not read, or its verdict refuses a run storing nothing
+  (`replay_verdict.recorded_roots`: a body the runner does not walk, or a root stating a scope
+  `normalise-recipes` has not cleared);
+- `over_ceiling`: the runner refuses past a bound every instance shares before anything is
+  compared, a tree past the node cap (`analysis_nodes`) or roots past the root-row cap
+  (`analysis_root_rows`), its `detail` naming the ceiling kind;
+- `frame_unreadable`: the stored frame itself is unavailable.
+
+`recipe_family` sorts a recipe as `compare` when any of its steps is a `compare`, else `sum_of`
+when any is a `sum_of`, else `other`, since those two verbs pair their sides by role and their
+counts are read apart.
 """
 
 from __future__ import annotations
@@ -45,7 +99,6 @@ from dfo_apis.datasets.analysis.runner.computing import (
     matched_root_variables,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
     AnalysisTooLarge,
     DatasetRoot,
     DerivedRoot,
@@ -57,7 +110,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootExpired,
     RootNotStored,
     RootRenderingUnreadable,
-    SpecRoot,
 )
 from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.frames.frame_name import complete_rendering, is_statistics_rendering
@@ -142,21 +194,13 @@ class StoredRootSource:
             self._records.extend(zip(roots, body["roots"], strict=True))
         return read
 
-    def resolve(
-        self,
-        root: SpecRoot | DatasetRoot,
-        *,
-        latest: Latest,
-        trace_id: str | None,
-        path_words: frozenset[str] | None = None,
-        codes: Mapping[str, Sequence[str]] | None = None,
-    ) -> ResolvedRoot:
-        """A recipe's roots have no path words, so `path_words` and `codes` stay `None`."""
+    def resolve(self, root: DatasetRoot, *, latest: Latest) -> ResolvedRoot:
+        """`root` as its stored recipe's record names it."""
         record = next((held for seen, held in self._records if seen == root), None)
         if record is None or latest:
             raise RootRenderingUnreadable(
                 spec_id=root.spec_id,
-                content_version=getattr(root, "content_version", ""),
+                content_version=root.content_version,
                 reason="only a stored recipe's own root versions are read",
             )
         dataset = FrameRef.model_validate(record["dataset"])
@@ -553,12 +597,13 @@ def _computed(
     permit: Callable[[], AbstractContextManager[object]],
     budget_bytes: int | None,
 ) -> _ComputedFacts | tuple[ReplayOutcome, str]:
-    request = AnalysisRequest(tree=DerivedRoot(spec_id=spec_id, content_version=content_version))
+    """The facts of the recipe computed again under `permit`, or the outcome and detail a
+    computation that failed answers once the stored frame has been read."""
     try:
         return compute_analysis(
-            request,
+            DerivedRoot(spec_id=spec_id, content_version=content_version),
             source=source,
-            permit=lambda _price: permit(),
+            permit=permit,
             then=functools.partial(_computed_facts, recipe["roots"]),
         )
     except (FrameUnavailable, RecipeFrozen) as unreadable:

@@ -6,12 +6,12 @@ import pytest
 
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, kind_column
-from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, compute_plan
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
+from dfo_apis.datasets.analysis.runner.computing import Computed
 from dfo_apis.v2 import derive
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets._step_plans import computed as compute
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -456,12 +456,8 @@ _CALLS = [
 ]
 
 
-def _figures(request: AnalysisRequest | CalculationPlan, frames: _Frames) -> list[tuple]:
-    computed = (
-        compute_plan(request, source=frames)
-        if isinstance(request, CalculationPlan)
-        else compute_analysis(request, source=frames)
-    )
+def _figures(computed: Computed) -> list[tuple]:
+    """Each row's period, amounts and members, whatever its columns are named."""
     rows = computed.evaluation.frame.table.to_pylist()
     figures = []
     for row in rows:
@@ -484,9 +480,7 @@ def test_a_verb_call_and_its_derive_give_the_same_figures(roles, verb, arguments
         side: {"spec_id": version.dataset_id, "content_version": version.version_id}
         for side, version in zip(("data", "other"), versions.values(), strict=False)
     }
-    call = AnalysisRequest.model_validate(
-        {"tree": {"verb": verb, "arguments": arguments, "inputs": sides}, "latest": False}
-    )
+    call = {"verb": verb, "arguments": arguments, "inputs": sides}
     lines = {
         name: Lines(keys=frozenset(_WORDS[role] for role in columns), base=True)
         for name, columns in roles.items()
@@ -506,7 +500,8 @@ def test_a_verb_call_and_its_derive_give_the_same_figures(roles, verb, arguments
         code_index=lambda: load_index(INDEX_FIXTURE),
     )
 
-    derived = _figures(calculation_plan(document, versions=versions, lines=lines), frames)
+    plan = calculation_plan(document, versions=versions, lines=lines)
+    derived = _figures(compute_plan(plan, source=frames))
 
     assert derived
-    assert derived == _figures(call, frames)
+    assert derived == _figures(compute(call, source=frames))
