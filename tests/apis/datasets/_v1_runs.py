@@ -222,8 +222,9 @@ def mint_version(
     store: DatasetStore,
     requests: Sequence[MaterialisationRequest] | None = None,
 ) -> Minted:
-    """Build `identity` and store it in `store` and `deps.artifact_store`. Its row states the count of reporters the build's rows set side by side, and its
-    `immutable_body` repeats its facts."""
+    """Build `identity` and store it in `store` and `deps.artifact_store`. Its row states
+    the count of reporters the build's rows set side by side, and its `immutable_body` repeats
+    its facts."""
     stored = stored_definition(identity)
     with bound_index(deps.code_index):
         materialised, described = build_definition(stored, deps=deps, requests=requests)

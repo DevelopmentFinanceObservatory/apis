@@ -123,6 +123,6 @@ def lock_version_links(tx: Transaction, *, subject_id: str, content_version: str
     )
 
 
-# The protection `verify-compatible` asks an image for before a rollback to it: its `/api` writes
-# honour the block a takedown puts on a dataset.
+# The protection `verify-compatible` asks an image for before a rollback to it: no `/api`
+# write of it passes the block a takedown puts on a dataset. This image has no `/api` writes.
 HONOURS = "dataset_blocks_in_api"

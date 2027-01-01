@@ -92,7 +92,7 @@ def _live_share_checked_on_moved(shares: ShareOperations) -> dict:
 
 @pytest.mark.parametrize(
     ("reason", "kept"),
-    [(None, MOVED), ("expired", STORED), ("revoked", STORED)],
+    [(None, MOVED), ("expired", STORED), ("revoked", STORED), ("recipe_missing", STORED)],
 )
 def test_a_snapshot_keeps_the_cards_frame_when_the_checked_one_is_gone(monkeypatch, reason, kept):
     with serving_shares() as shares:

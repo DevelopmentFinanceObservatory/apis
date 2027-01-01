@@ -181,7 +181,7 @@ def limited_transaction(
     repeat: str = "run it again",
 ) -> Generator[Transaction]:
     """A transaction for a caller that takes the retention lock, bounded by `time_limit` as a whole
-    (`v2_versions.TimeLimited`), since every publication and v1 write waits while one that wants it
+    (`v2_versions.TimeLimited`), since every publication waits while one that wants it
     exclusive waits for it or holds it. The caller appends each lock it is about to ask for to `waits`.
 
     Raises:

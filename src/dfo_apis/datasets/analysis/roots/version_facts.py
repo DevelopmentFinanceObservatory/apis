@@ -46,8 +46,6 @@ from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes_digest
 from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 
-__all__ = []
-
 
 def sum_refused(refused: RollupNotSummableError) -> dict[str, str]:
     return {"axis": refused.axis, "precondition": refused.precondition}

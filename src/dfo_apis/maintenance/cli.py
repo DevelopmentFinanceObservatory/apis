@@ -787,8 +787,8 @@ pin's (`basis_not_candidate`), or a `--shared` for a row that is no `count_unrec
 row the run leaves at version 1 it writes the top-level member `frozen`
 (`recipe_store.FROZEN_MARK`), with the row's first skip reason, in the same transaction; the
 hashes read no such member and `schema_version` stays 1, so the row's columns stand. The row's
-verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`), and the run's exit
-status leaves it out. The row's skip line names
+verdict is then frozen (`replay_verdict.FrozenReason.ACCEPTED`): with a scoped root it
+refuses `recipe_frozen` for good, and the run's exit status leaves it out. The row's skip line names
 `card_heads`, the components whose head revision draws it, and `share_slots`, the slots of live
 shares' latest revisions naming it, read from the Presentation database before the transaction
 opens, each null when that database cannot answer. Every later run
@@ -1642,8 +1642,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="SPEC_ID@CONTENT_VERSION",
         help=(
-            "mark a row the run leaves at schema version 1 as accepted by its owner, so the "
-            "run's exit status leaves it out"
+            "mark a row the run leaves at schema version 1 as accepted by its owner: one with a "
+            "scoped root refuses recipe_frozen for good, and the run's exit status leaves it out"
         ),
     )
     normalise.add_argument(
