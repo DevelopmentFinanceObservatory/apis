@@ -3528,3 +3528,72 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
         assert saved_frame_read(item["payload"]["rows"])[1] == version
         assert ("component", page) in _holders(store, version)
     assert _preflight_legacy_reader(presentation) == [*_MAPPED, _WITHDRAWALS]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("grouped", [False, True], ids=["calculation", "grouping"])
+def test_a_live_share_follows_the_dataset_an_operator_named_for_its_card(
+    presentation, store, copies, grouped
+):
+    if grouped:
+        saved, served = [(_DATASET, "cv_" + digit * 32) for digit in "89"]
+        with store.transaction() as tx:
+            for _, rendered in (saved, served):
+                tx.execute(
+                    "INSERT INTO datasets.rendering_name (spec_id, frame_version, content_version, "
+                    "rendering, created_at) VALUES (%s, %s, %s, %s, now())",
+                    (_DATASET, rendered, _DERIVED, {"groupby": {"by": ["TIME_PERIOD"]}}),
+                )
+    else:
+        saved, served = _calculation(store, "1"), _calculation(store, "2")
+    _card_revision(presentation, 1, saved[1], dataset=saved[0])
+    _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
+    _share(presentation, "snapOneA", dataset=saved[0], version=saved[1])
+    _serve(presentation, "liveOneA", served)
+    _latest(store, _OTHER)
+    values = {"columns": ["recipient"], "rows": [["country/KEN"]], "labels": {}}
+    checked = []
+
+    def check(_record, *, frame, version, **_):
+        checked.append((frame.spec_id, frame.content_version, version.version_id))
+        return frozenset()
+
+    def differs(*_, **__):
+        raise mapping.MappingDeferred("values_differ", "another figure")
+
+    def run(*, check=check, originals=lambda _: values, **options):
+        result = _map(presentation, store, copies, check=check, originals=originals, **options)
+        return {o.old_id: o.code if o.result == "deferred" else o.result for o in result.outcomes}
+
+    follow = {"follow": {_CARD: _DATASET}}
+    unmapped = dict.fromkeys((_CARD, "liveOneA", "snapOneA"), "frame_unmapped")
+    assert run() == unmapped
+    assert run(check=differs, **follow) == unmapped | {"liveOneA": "values_differ"}
+    assert run(originals=_no_originals, **follow) == unmapped | {"liveOneA": "frame_gone"}
+    checked.clear()
+    for unknown in ({"cmp_none": _DATASET}, {_CARD: "spec_" + "0" * 32}):
+        with pytest.raises(JobRefusal):
+            run(follow=unknown)
+    assert _states(presentation) == checked == []
+
+    assert run(**follow) == unmapped | {"liveOneA": "mapped"}
+    assert checked == [(*served, _OTHER)]
+    slot, card = _bars(presentation)
+    assert slot["editing_state"]["source"] == {"dataset": _DATASET}
+    assert slot["editing_state"][ORIGINAL_VALUES] == values
+    assert slot["drawn_on"] == _OTHER
+    # The card as it was saved keeps v1's figures, and the share stays moved without the word.
+    assert not {"source", "select"} & card["editing_state"].keys()
+    assert run() == dict.fromkeys((_CARD, "snapOneA"), "frame_unmapped")
+
+    _share(presentation, "liveTwoA", mode="live", dataset=saved[0], version=saved[1])
+    with presentation.transaction() as tx:
+        selected, record = saved_card_record(tx, _CARD, 1)
+    assert _same_frame(store, selected, record.stored_intent["frame_ref"])
+    with store.transaction() as tx:
+        read = _DERIVED if grouped else _INPUT
+        insert_withdrawal(tx, version_id=read, withdrawn_by="test", reason="test")
+    assert run(**follow)["liveTwoA"] == "version_withdrawn"
+    assert not _same_frame(store, selected, record.stored_intent["frame_ref"])

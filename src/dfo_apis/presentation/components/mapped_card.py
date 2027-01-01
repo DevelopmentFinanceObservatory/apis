@@ -273,8 +273,8 @@ def _visible(item: object) -> str:
 
 
 type Originals = Callable[[RevisionRecord], Mapping[str, object] | None]
-"""Gives the `saved_on.original_values` of a card made on a v1 calculation, and `None` for any other
-card and for a frame that is gone. Raises `MappingDeferred` for one that did not answer."""
+"""Gives the `saved_on.original_values` of the v1 frame a card was made on, and `None` for a frame
+that is gone. Raises `MappingDeferred` for one that did not answer."""
 
 
 class CardCheck(Protocol):
@@ -381,7 +381,7 @@ class LiveCardCheck:
         from dfo_apis.presentation.components.saved_on import original_values
 
         frame = cast("Mapping[str, str] | None", record.stored_intent.get("frame_ref"))
-        if frame is None or not frame["spec_id"].startswith("ops_"):
+        if frame is None:
             return None
         try:
             loaded = self._open().frames.frame_store.load(frame_ref=FrameRef(**frame))

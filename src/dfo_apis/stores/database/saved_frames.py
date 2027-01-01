@@ -132,6 +132,9 @@ def drawing_refusal(
     pairs = {pair}
     if pair[1].startswith("ocv_"):
         pairs.update(ops_proofs.recipe_roots_of(tx, {pair}).get(pair, set()))
+    else:
+        # A rendering is withdrawn with the version it was made from.
+        pairs.update(_spec_target(tx, pair)[1])
     lineage = frame_lineage(tx, pairs)
     subjects = {dataset for dataset, _ in lineage.pairs}
     if mapped is not None:
