@@ -262,6 +262,16 @@ _ALL = ["currency_unmapped_omitted", "deflator_missing_omitted", "withheld_by_re
 _ALL += ["un_system_unavailable", "deflator_projected", "reporters_combined"]
 
 
+def test_warnings_of_one_code_are_each_a_caveat():
+    """A version whose inputs each had a series withheld warns once for each."""
+    said = ["ODA is withheld.", "GNI is withheld.", "GNI is withheld."]
+    warnings = [{**_warning("withheld_by_registry"), "detail": text} for text in said]
+
+    card = _card(caveats=[_WITHHELD, _WITHHELD], warnings=warnings)
+
+    assert [each["text"] for each in card["caveats"]] == said[:2]
+
+
 def _converted(*reasons):
     left_out = [LeftOut(reason=reason, count=1, of="entity_periods") for reason in reasons]
     return Step(id="p1", op="convert", policy="p", left_out=left_out)

@@ -302,6 +302,27 @@ def test_a_key_number_of_a_chart_draws_the_label_of_its_figure_alone(monkeypatch
     assert not any("stat_card" in each or "derivation" in each for each in text)
 
 
+@pytest.mark.parametrize(
+    ("unit", "value", "derivation", "expected"),
+    [
+        ("RelativeChange", -0.0512, "difference", ["-5.12", "2023 · Percent", "+15 pts"]),
+        ("RelativeChange", -0.0512, "percent_change", ["-5.12", "2023 · Percent", "+0.15%"]),
+        ("Percent", 2.0, "difference", ["2", "2023 · Percent", "+0.15 pts"]),
+        ("Percent of GNI", 2.0, "difference", ["2", "2023 · Percent of GNI", "+0.15 pts"]),
+        ("CurrencyUSD", 2.0, "difference", ["2", "+0.15 · 2022 to 2023"]),
+    ],
+)
+def test_a_key_number_reads_a_change_in_per_cent(monkeypatch, unit, value, derivation, expected):
+    text = _drawn_text(monkeypatch)
+    change = {"derivation": derivation, "value": 0.15, "basis": ["2022", "2023"]}
+    card = {"period": "2023", "unit": unit, "value": value, "change": change}
+
+    payload = {"chart": {"resolved_payload": {"component": card}}, "rows": []}
+    component_png({"kind": "key_number", "payload": payload})
+
+    assert all(any(each.startswith(part) for each in text) for part in expected), text
+
+
 @pytest.mark.parametrize(("value", "expected"), [(60, "2020 · Years"), (1, "2020 · Year")])
 def test_the_label_of_a_countable_unit_agrees_with_its_number(monkeypatch, value, expected):
     text = _drawn_text(monkeypatch)
