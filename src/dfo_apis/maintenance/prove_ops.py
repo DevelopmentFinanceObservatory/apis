@@ -204,7 +204,12 @@ def _write(document: Mapping[str, object], out: Path | GcsObject | None) -> None
         sys.stdout.write(text)
     elif isinstance(out, Path):
         with out.open("x", encoding="utf-8") as file:
-            file.write(text)
+            try:
+                file.write(text)
+                file.flush()
+            except BaseException:
+                out.unlink()
+                raise
     else:
         with tempfile.TemporaryDirectory() as scratch:
             source = Path(scratch) / "report"
@@ -277,7 +282,7 @@ def prove_ops_command(
         target = None if out is None else references_out(out)
         if isinstance(target, Path) and target.exists():
             raise JobRefusal(f"{target} exists; name a new file")
-    except (ValueError, ValidationError) as exc:
+    except (OSError, ValueError, ValidationError) as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
