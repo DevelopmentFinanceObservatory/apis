@@ -20,6 +20,14 @@ from dfo_apis.search.render.parts.departures import (
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 _CASES: list[tuple[DepartureFact, str | None, str]] = [
+    *(
+        (DepartureFact(code="answer_unconfirmed", binding_ref=None, unconfirmed=kind), "aid", text)
+        for kind, text in (
+            ("measure", "This may not be the measure the question asks for."),
+            ("year", "This may leave out a year the question names."),
+            ("part", "This may leave out part of what the question asks for."),
+        )
+    ),
     (
         DepartureFact(
             code="closest_match",
@@ -1284,6 +1292,14 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
 
 
 _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
+    *(
+        (DepartureFact(code="answer_unconfirmed", binding_ref=None, unconfirmed=kind), "aid", text)
+        for kind, text in (
+            ("measure", "This may not be the measure the question asks for."),
+            ("year", "This may leave out a year the question names."),
+            ("part", "This may leave out part of what the question asks for."),
+        )
+    ),
     # crs-020: the closest measure was checked, not shown.
     (
         DepartureFact(

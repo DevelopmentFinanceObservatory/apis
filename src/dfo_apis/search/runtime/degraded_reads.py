@@ -161,9 +161,9 @@ def note_degraded_read(read: str, *, unfinished: bool = False) -> None:
             record.unfinished.append(read)
 
 
-def _note_cut_read(read: str) -> None:
-    """`read` ran out its fail-open budget, so no cache stores the answer,
-    which the user is not told of. Outside a record it notes nothing."""
+def note_cut_read(read: str) -> None:
+    """`read` ran out its fail-open budget or its model gave no answer, so no cache stores the
+    answer, which the user is not told of. Outside a record it notes nothing."""
     for record in _bound_chain():
         record.cut.append(read)
 
@@ -284,7 +284,7 @@ def note_lost_read(
     if cut is None:
         cut = scope_budget_ran_out(exc)
     if cut:
-        _note_cut_read(read)
+        note_cut_read(read)
     else:
         note_degraded_read(read, unfinished=not beside and may_answer_later(exc))
 
@@ -348,7 +348,7 @@ def fail_open_reads(
                 budget_s,
                 error,
             )
-            _note_cut_read(name)
+            note_cut_read(name)
             _drop_traceback(exc)
             return
         logger.warning(

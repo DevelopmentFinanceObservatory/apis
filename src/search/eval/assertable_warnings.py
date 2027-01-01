@@ -29,7 +29,7 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         # the request. raw_text depends on the query's reading.
         ("role_scope_defaulted", "parsed"),
         ("role_scope_defaulted", "dataset_resubmit"),
-        # conjoin.combine_regions emits binding_folded when same-shape regions fold.
+        # conjoin.combine_collapsed emits binding_folded when same-shape regions fold.
         # Parsed doors post each leg. raw_text depends on the query's reading.
         ("binding_folded", "parsed"),
         ("binding_folded", "dataset_resubmit"),

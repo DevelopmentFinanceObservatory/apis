@@ -192,7 +192,7 @@ class ComponentReads:
     """The request's clients, coverage snapshot, catalogue and deadline that every resubmit
     preview runs on (`_resubmit_preview`), a composite's component read and a merged
     answer's read alike, and the dataset_resubmit's part memo (None on a fresh search). Each
-    door builds them once for its request and passes them to `conjoin.combine_regions` for a
+    door builds them once for its request and passes them to `conjoin.combine_collapsed` for a
     merge's read. No memoised result contains them.
 
     `catalogue` is the request's catalogue before any part narrows it to its source scope

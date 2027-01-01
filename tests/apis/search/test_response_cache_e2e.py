@@ -922,8 +922,8 @@ def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     second = _run(make_request(QUERY_A), llm=llm, cache=cache)
 
     assert llm.calls[gemini_calls:] == ["Target"]
-    # The bind: a reading's part makes no quantity read.
-    assert jev_requests == 1
+    # The bind and the check of the answer: a reading's part makes no quantity read.
+    assert jev_requests == 2
     assert len(ask.requests) == jev_requests
     assert set(second.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}
     assert wire_parts(second) == wire_parts(first)

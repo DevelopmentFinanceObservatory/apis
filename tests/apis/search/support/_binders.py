@@ -327,7 +327,7 @@ class FakeAsk:
         self.stated = stated or {}
         self.requests: list[tuple[object, dict]] = []
 
-    async def __call__(self, state, questions, *, settings) -> JevResponse:
+    async def __call__(self, state, questions, *, settings, ceiling=None) -> JevResponse:
         self.requests.append((state, dict(questions)))
         if self.gate is not None:
             await self.gate.wait()

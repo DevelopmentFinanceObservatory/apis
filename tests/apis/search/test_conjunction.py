@@ -32,7 +32,7 @@ from dfo_apis.search.models.terms.vocab import (
     StatusLiteral,
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
-from search.engine.conjoin import BINDING_FOLDED, VARIABLES_CLAMPED, combine_regions
+from search.engine.conjoin import BINDING_FOLDED, VARIABLES_CLAMPED
 from search.engine.envelope import now_ms
 from search.engine.region.result import RegionResult
 from search.engine.region.state import qualifier_dropped_warning
@@ -50,6 +50,7 @@ from tests.apis.search.support._builders import (
 from tests.apis.search.support._builders import (
     shape_five_tuple as _shape,
 )
+from tests.apis.search.support._conjoin_fixtures import combine_regions
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.support._reading import ReadingLLM, target
 from tests.fixtures import FakeGraph
