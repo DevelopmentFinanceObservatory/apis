@@ -75,7 +75,7 @@ async def _probe() -> dict[str, Any]:
     from dfo_apis.v2.mount import mount_v2
     from scripts import replay_v1_v2 as replay
     from search.eval.native_replay import HEADERS, native_app, replay_case
-    from tests.fixtures import FakeLLM
+    from tests.fixtures import FakeLLM, PinnedDatetime
 
     graphs: list[Any] = []
     real = checks_module.edit_checks
@@ -86,7 +86,10 @@ async def _probe() -> dict[str, Any]:
 
     body = replay.route_4_body(PROBE_REQUEST)
     cell = replay._uncached_cell()
-    with patch.object(checks_module, "edit_checks", spied):
+    with (
+        patch.object(checks_module, "edit_checks", spied),
+        patch("search.engine.core.datetime", PinnedDatetime),
+    ):
         app = offline_app(llm=FakeLLM(), generation=None, rate_cache=None, deps_cell=cell)
         mount_v2(app, native_app(cell))
         with replay_case(PROBE_REQUEST):
