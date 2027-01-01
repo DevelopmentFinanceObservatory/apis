@@ -349,7 +349,7 @@ def _mint(identity: dict, *, pinned: StatVarRow | None = None) -> tuple[frozense
     graph = FakeMintGraphReader(arcs={pinned.dcid: _mint_arcs(pinned)} if pinned else {})
     try:
         resolved = resolve_definition_members(
-            MemberQuery(MemberQuery(identity)),
+            MemberQuery(identity),
             spec_id="spec_fuzz",
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -827,7 +827,7 @@ def _mint_role_case(
     graph = FakeMintGraphReader(arcs={member.dcid: member.walk_arcs() for member in members})
     try:
         resolved = resolve_definition_members(
-            MemberQuery(MemberQuery(identity)),
+            MemberQuery(identity),
             spec_id="spec_fuzz",
             graph=graph,
             enumerator=MemberEnumerator(),
@@ -1096,7 +1096,7 @@ def _mint_answer(identity: dict) -> tuple:
     graph = FakeMintGraphReader(arcs={})
     try:
         resolved = resolve_definition_members(
-            MemberQuery(MemberQuery(identity)),
+            MemberQuery(identity),
             spec_id="spec_grid",
             graph=graph,
             enumerator=_NoWalk(),

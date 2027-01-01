@@ -934,7 +934,7 @@ def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable() -
     does."""
     recorded = json.loads(_RECORDED_ARCS.read_text())["variables"]
     code_index = parse_index(json.loads(FIXTURE_PATH.read_text()))
-    identity = {"shape": {"kind": "stat_var"}}
+    identity = {"shape": {"kind": "stat_var", "id": "WB/SP.POP.TOTL"}}
 
     minted: dict[str, str | None] = {}
     previewed: dict[str, str | None] = {}
