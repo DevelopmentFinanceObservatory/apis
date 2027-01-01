@@ -534,25 +534,29 @@ def test_one_failed_chunk_fails_the_call(jev: _Jev) -> None:
 
 
 def test_chunks_share_one_deadline_and_count_against_the_semaphore(jev: _Jev) -> None:
+    arrived = 0
     in_flight = 0
     peak = 0
 
     async def slow(request: httpx2.Request) -> httpx2.Response:
-        nonlocal in_flight, peak
+        nonlocal arrived, in_flight, peak
+        arrived += 1
         in_flight += 1
         peak = max(peak, in_flight)
+        if arrived in (2, 3):
+            # The first two chunks answer at 0.6 s. The ceiling cuts the third, which sent after
+            # waiting for its slot, so the call fails as a queued timeout.
+            loop = cast(_FrozenLoop, asyncio.get_running_loop())
+            loop.call_soon(loop.advance, 0.6 if arrived == 2 else 0.4)
         try:
             await asyncio.sleep(0.6)
         finally:
             in_flight -= 1
         return _answers(request)
 
-    # Four or more chunks two at a time take at least 1.2 s, past the 1 s ceiling. The
-    # ceiling cuts the chunks that queued behind the first two, which sent after waiting
-    # for their slots, so the call fails as a queued timeout.
     jev.serve(slow, jev_max_concurrency=2, jev_ceiling_s=1.0)
     with pytest.raises(JevError) as raised:
-        jev.ask(_large_questions())
+        jev.ask(_large_questions(), loop_factory=_FrozenLoop)
     assert raised.value.kind == "queued_timeout"
     assert peak == 2
 
