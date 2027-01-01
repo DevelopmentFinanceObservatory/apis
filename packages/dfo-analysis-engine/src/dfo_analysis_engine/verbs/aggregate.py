@@ -447,7 +447,7 @@ class AggregateResult:
 
     `collapsed_periods` is every distinct `time_period` this call's narrowed
     input rows included, across every group, sorted, with the years without a row that a sum
-    covers (`keys.MissingYears.added`). `period_label` is the
+    covers or a mean counts (`keys.MissingYears.added`). `period_label` is the
     one `time_period` every row of `frame` includes under sum or mean with
     `time_period` outside `group_by`, `span_label(collapsed_periods)`, and
     `None` otherwise. `calls.call_verb` passes `collapsed_periods` to

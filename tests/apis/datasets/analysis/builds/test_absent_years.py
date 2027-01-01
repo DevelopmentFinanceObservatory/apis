@@ -417,26 +417,50 @@ def test_the_highest_year_counts_no_year_without_a_row():
     assert not any("counted_as_zero" in warning["params"] for warning in warnings)
 
 
-@pytest.mark.parametrize("step", [_MEAN, _RANK], ids=["total", "ranking"])
+@pytest.mark.parametrize("step", [_MEAN, _RANK], ids=["aggregate", "ranking"])
+@pytest.mark.parametrize("operation", ["sum", "mean"])
 @pytest.mark.parametrize(
-    ("until", "changes", "period", "counted"),
+    ("until", "changes", "period", "years"),
     [
-        (2022, {}, "2018/2022", True),
-        (2021, {}, "2018/2021", True),
-        (2022, {"variable": "Count_Person"}, "2019/2021", False),
+        (2022, {}, "2018/2022", 5),
+        (2021, {}, "2018/2021", 4),
+        (2022, {"variable": "Count_Person"}, "2019/2021", 2),
     ],
     ids=["asked", "not-reported", "not-declared"],
 )
-def test_a_total_is_over_the_asked_years_that_count_as_zero(step, until, changes, period, counted):
-    """Angola has rows in 2019 and 2021 alone. The total is the same over any of the years."""
+def test_the_period_has_the_years_that_count_as_zero(
+    step, operation, until, changes, period, years
+):
+    """Angola has rows in 2019 and 2021 alone, and `years` are those counted with them."""
     rows = [row for row in _ROWS if row[1] == _AGO]
     source = _source(rows, {(_FRA, _NET): range(2010, until + 1)}, **changes)
 
-    evaluation, warnings, _ = _evaluated(source, {**step, "operation": "sum"})
+    evaluation, warnings, _ = _evaluated(source, {**step, "operation": operation})
 
     [row] = evaluation.frame.table.to_pylist()
-    assert (row["time_period"], row["value"]) == (period, 12.0)
-    assert any(each["params"].get("counted_as_zero") for each in warnings) == counted
+    assert (row["time_period"], row["value"]) == (
+        period,
+        12.0 if operation == "sum" else 12.0 / years,
+    )
+    assert any(each["params"].get("counted_as_zero") for each in warnings) == (years > 2)
+
+
+def test_a_mean_by_donor_has_the_period_of_the_total_of_its_rows():
+    """Korea began to report in 2019, so 2018 counts as zero for France alone."""
+    rows = [(donor, _AGO, year, 2.0) for donor in (_FRA, _KOR) for year in (2019, 2021)]
+    reported = {(_FRA, _NET): range(2010, 2023), (_KOR, _NET): range(2019, 2023)}
+    source = _source(rows, reported, provider=(_FRA, _KOR))
+
+    found = {
+        operation: _evaluated(source, {**_MEAN, "by": "provider", "operation": operation})[0]
+        for operation in ("sum", "mean")
+    }
+
+    periods = {
+        name: {row["time_period"] for row in each.frame.table.to_pylist()}
+        for name, each in found.items()
+    }
+    assert periods == {"sum": {"2019/2022"}, "mean": {"2019/2022"}}
 
 
 @pytest.mark.parametrize(
