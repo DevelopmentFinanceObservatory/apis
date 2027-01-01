@@ -32,8 +32,11 @@ from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.jobs import prefer_wait
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
+from dfo_apis.v2.selected_columns import StoredFileDiffers, cut_csv
 from dfo_apis.v2.versions import decode_page_token
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.materialise.output.formats import Rendering, write_csv
+from dfo_data_tools.materialise.output.reshape import Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from tests.apis.v2.support import facts_of
@@ -360,3 +363,99 @@ def test_a_component_label_read_past_its_deadline_answers_a_retryable_503() -> N
 
     assert len(asked) == 1 and asked[0] is not None
     assert (raised.value.code, raised.value.retry_after) == ("service_unavailable", 3)
+
+
+class _Trickle(io.BytesIO):
+    """A file that gives fewer bytes than it is asked for before its end."""
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        return super().read(size if size is None or size < 2 else size - 1)
+
+
+@pytest.mark.parametrize("block", [64, 1 << 20])
+def test_chosen_columns_have_the_stored_text(monkeypatch, block: int) -> None:
+    """Every byte is the stored file's, whatever a cell holds and wherever a block ends."""
+    monkeypatch.setattr("dfo_apis.v2.selected_columns.BLOCK_BYTES", block)
+    cells: list[str | None] = [
+        "a,b",
+        'say "it"',
+        '"',
+        "line\nbreak",
+        "line\r\nbreak",
+        '",\r\n"',
+        "=SUM(A1)",
+        "-1",
+    ]
+    cells += [
+        "\ufeffmarked",
+        "'=quoted",
+        None,
+        "",
+        " spaced ",
+        "Côte d\u2019Ivoire",
+        "日本",
+        "NA",
+        "null",
+        "007",
+    ]
+    columns = ("stat_var", "stat_var_label", "unit", "unit_label", "value", "odd, name")
+    rows = tuple(
+        (cell, other, "USDollar", cell, number / 3, other)
+        for number, (cell, other) in enumerate((c, o) for c in cells for o in cells)
+    )
+    sink = io.BytesIO()
+    write_csv([Table(columns=columns, rows=rows)], rendering=Rendering(), sink=sink)
+    stored = sink.getvalue()
+
+    def cut(data: bytes, asked: list[str]) -> bytes:
+        return b"".join(cut_csv(_Trickle(data), size=len(stored), asked=asked))
+
+    assert cut(stored, ["unit_label", "stat_var_label"]) == stored
+    kept = [name for name in columns if name != "stat_var_label"]
+    by_hand = io.StringIO(newline="")
+    written = csv.writer(by_hand)
+    written.writerow(kept)
+    for row in csv.DictReader(io.StringIO(stored.decode(), newline="")):
+        written.writerow([row[name] for name in kept])
+    assert cut(stored, ["unit_label"]) == by_hand.getvalue().encode()
+    header_only = stored[: stored.index(b"\r\n") + 2]
+    assert (
+        b"".join(cut_csv(io.BytesIO(header_only), size=len(header_only), asked=["unit"]))
+        == b'stat_var,unit,value,"odd, name"\r\n'
+    )
+    for wrong in (stored[:-1], stored + b"x"):
+        with pytest.raises(StoredFileDiffers):
+            cut(wrong, ["unit"])
+
+
+def test_a_cell_full_of_line_ends_is_cut_in_one_pass() -> None:
+    row = b'"' + b"\r\n" * (1 << 18) + b'",label,1.0\r\n'
+    stored = b"stat_var,stat_var_label,value\r\n" + row * 2
+    started = time.thread_time()
+
+    cut = b"".join(cut_csv(io.BytesIO(stored), size=len(stored), asked=["value"]))
+
+    assert cut == stored.replace(b",stat_var_label", b"").replace(b",label", b"")
+    assert time.thread_time() - started < 3
+
+
+def test_only_what_repeats_another_column_can_be_left_out_of_a_csv() -> None:
+    """Over every column the writers make of a frame: one by class, whose class column no label
+    or code repeats, and a property whose own name ends as a code column's does."""
+    header = files.csv_column_types(
+        [
+            *("stat_var", "recipient", "recipient_party_class", "stat_var_crsPurpose"),
+            *("time_period", "value", "unit", "status", "measurementMethod", "provenance"),
+        ],
+        properties=["sector_code"],
+        held=["stat_var_crsPurpose"],
+    )
+
+    stays = set(header) - files.droppable_columns([*header, "future", "lone_code"])
+
+    assert stays == {
+        *("stat_var", "recipient", "recipient_type", "recipient_party_class"),
+        *("recipient_party_kind", "recipient_party_whole", "crsPurpose", "sector_code"),
+        *("time_period", "value", "unit", "status", "measurementMethod", "provenance"),
+        *("currency", "price_basis", "base_year"),
+    }

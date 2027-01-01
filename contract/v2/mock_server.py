@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import csv
 import hashlib
 import hmac
 import io
@@ -42,6 +43,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from referencing import Registry, Resource
 
+from dfo_apis.datasets.serving.builds.files import droppable_columns
 from dfo_apis.search.models.request import PARSED_MAX_CODE_PARTS
 from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.stores.specs import runtime
@@ -1860,6 +1862,22 @@ def storage_url(ctx: Ctx, name: str) -> str:
     return f"{ctx.prefix}/storage/{name}?{query}"
 
 
+def chosen_columns(ctx: Ctx, cv: str, entry: dict, fmt: str, asked: list[str]) -> Response:
+    header, *rows = csv.reader(io.StringIO(csv_text(entry)))
+    if fmt != "csv" or not set(asked) <= set(header):
+        detail = f"columns goes with format=csv and takes {', '.join(header)}."
+        return ctx.problem("request_invalid", detail, parameter="columns")
+    left_out = droppable_columns(header) - set(asked)
+    written = io.StringIO()
+    csv.writer(written).writerows(
+        [cell for name, cell in zip(header, row, strict=True) if name not in left_out]
+        for row in (header, *rows)
+    )
+    name = f'attachment; filename="{cv}-selected-columns.csv"'
+    headers = ctx.headers("no-store", {"Content-Disposition": name})
+    return Response(written.getvalue(), media_type="text/csv", headers=headers)
+
+
 def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
     entry, bad = version_or_problem(ctx, id, cv)
     if bad:
@@ -1867,6 +1885,8 @@ def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
     fmt = ctx.query.get("format", "csv")
     if fmt not in ("csv", "parquet", "frame", "xlsx", "bundle", "json"):
         return ctx.problem("request_invalid", f"format {fmt!r} is not offered.", parameter="format")
+    if (columns := ctx.query.get("columns")) is not None:
+        return chosen_columns(ctx, cv, entry, fmt, columns.split(","))
     if fmt == "json":
         rows = wire_rows(ctx.world, entry)
         size = min(int(ctx.query.get("page_size", 50)), 500)

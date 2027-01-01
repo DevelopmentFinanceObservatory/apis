@@ -70,7 +70,8 @@
   newest job failed for good answers that job's problem, such as `422
   too_many_rows` for an xlsx of too many rows. A bundle of a version with a source on the
   licence deny-list answers `403 licence_not_redistributable` first. It takes `GET` alone, so
-  a `POST` answers `405` with `Allow: GET`.
+  a `POST` answers `405` with `Allow: GET`. With `columns=`, the CSV is streamed by this service
+  with its other columns left out (`selected_columns`), after the checks a `302` has.
 
 `GET /internal/presentation/datasets/{id}/versions/{cv}/drawing` (`drawing_router`) serves a
 first-party drawing of a version to a caller with the `refresh` grant, `no-store`: route 10's
@@ -138,7 +139,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import saved_frames, v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import PublicFormat, Version, VersionCursor
+from dfo_apis.stores.database.v2_versions import PublicFormat, RecordedFile, Version, VersionCursor
 from dfo_apis.stores.specs.runtime import unread_members
 from dfo_apis.v2.builds import (
     Served,
@@ -177,6 +178,7 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.saved_recipe import read_saved_recipe
+from dfo_apis.v2.selected_columns import ColumnsStream, asked_columns, selected_csv
 from dfo_apis.v2.service import first_party_route_class
 from dfo_apis.v2.versions import (
     available_version,
@@ -609,11 +611,13 @@ def datasets_router(
         version_id: str,
         request: Request,
         format: Annotated[DataFormat, Query()] = "csv",
+        columns: Annotated[str | None, Query()] = None,
         page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
         runtime = cell.get()
         caller = runtime.caller_of(request)
+        asked = None if columns is None else asked_columns(columns, file_format=format)
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
@@ -632,29 +636,25 @@ def datasets_router(
         recorded = found.files.get(stored_key)
         if recorded is None:
             raise _unwritten(runtime, found, format)
-        tier, object_name = file_location(found, stored_key)
-        try:
-            url = runtime.files.signed_url(
-                tier,
-                object_name,
-                sha256=recorded.sha256,
-                content_type=_MEDIA_TYPES[format],
-                filename=f"{version_id}.{_EXTENSIONS[format]}",
-                method=read_method(),
-            )
-        except ObjectMissing:
-            raise _expired(found, what=f"{format} file") from None
-        if read_method() == "GET":
-            runtime.admission.count_file(caller)
-        response = Response(
-            status_code=302,
-            headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
-        )
         event = Delivery(spec_id=found.dataset_id)
         note_version(event, found)
         # Each file has every row of its version.
         event.rows_served = event.rows_available
-        return delivered(response, door="file_selector", event=event)
+        try:
+            if asked is None:
+                response = _file_link(runtime, found, format, recorded)
+                if read_method() == "GET":
+                    runtime.admission.count_file(caller)
+            else:
+                response = selected_csv(runtime, found, recorded, caller=caller, asked=asked)
+        except ObjectMissing:
+            raise _expired(found, what=f"{format} file") from None
+        try:
+            return delivered(response, door="file_selector", event=event)
+        except BaseException:
+            if isinstance(response, ColumnsStream):
+                response.release()
+            raise
 
     return router
 
@@ -1007,6 +1007,25 @@ def _frame_view(
         # and `q`.
         parameter = {"/dimension": "dimension", "/query": "q"}.get(exc.pointer)
         raise ProblemError("request_invalid", detail=exc.detail, parameter=parameter) from None
+
+
+def _file_link(
+    runtime: DatasetsRuntime, version: Version, file_format: PublicFormat, recorded: RecordedFile
+) -> Response:
+    """The `302` to a signed URL of `version`'s `recorded` file."""
+    tier, object_name = file_location(version, v2_versions.STORED_KEYS[file_format])
+    url = runtime.files.signed_url(
+        tier,
+        object_name,
+        sha256=recorded.sha256,
+        content_type=_MEDIA_TYPES[file_format],
+        filename=f"{version.version_id}.{_EXTENSIONS[file_format]}",
+        method=read_method(),
+    )
+    return Response(
+        status_code=302,
+        headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
+    )
 
 
 def _expired(version: Version, *, what: str) -> ProblemError:
