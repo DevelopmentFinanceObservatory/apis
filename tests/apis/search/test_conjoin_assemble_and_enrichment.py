@@ -43,7 +43,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine import conjoin
-from search.engine.conjoin import BINDING_FOLDED, assemble_region, combine_regions
+from search.engine.conjoin import BINDING_FOLDED, assemble_region
 from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_options
 from search.engine.envelope import now_ms
 from search.engine.events import SlotOptionsEvent
@@ -59,7 +59,12 @@ from search.engine.spec_build import build_spec
 from tests.apis.search.support._builders import conjoin_spec as _spec
 from tests.apis.search.support._builders import constraint_value_slot as _value_slot
 from tests.apis.search.support._builders import gref as _gr
-from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
+from tests.apis.search.support._conjoin_fixtures import (
+    ECON_SHAPE,
+    PERSON_SHAPE,
+    combine_regions,
+    region_result,
+)
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

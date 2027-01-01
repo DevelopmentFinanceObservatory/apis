@@ -13,6 +13,7 @@ REFUSING_DEPARTURES: Final[frozenset[DepartureCode]] = frozenset(
     {
         "closest_match",
         "measure_not_applied",
+        "answer_unconfirmed",
         "operation_not_applied",
         "breakdown_not_applied",
         "entity_unavailable",
@@ -23,7 +24,7 @@ REFUSING_DEPARTURES: Final[frozenset[DepartureCode]] = frozenset(
     }
 )
 """Departures that say the answer is for a different question than the
-sentence asked: another measure, no operation, no breakdown, a place, variable or
+sentence asked: another measure, a difference the check of the answer found, no operation, no breakdown, a place, variable or
 year without values, a dropped direction, an organisation named as a party read as the
 source. An answer carrying one fails the example
 (`departed`). Together with `DATA_DESCRIBING_DEPARTURES` this is every

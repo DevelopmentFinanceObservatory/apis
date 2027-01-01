@@ -91,6 +91,13 @@ _HEALTH: dict[ParserErrorKind, bool | None] = {
     "breaker_open": None,
 }
 
+
+def may_read_later(reason: str) -> bool:
+    """Whether the parser did not read a query for a `reason` that says nothing of the query, so a
+    later call may give one. A reason that is no `ParserErrorKind` is about the query."""
+    return reason in _HEALTH and _HEALTH[reason] is not True
+
+
 _REFUSED_STATUSES = frozenset({401, 403})
 
 _LIMITS = httpx.Limits(max_connections=32, max_keepalive_connections=32, keepalive_expiry=30.0)

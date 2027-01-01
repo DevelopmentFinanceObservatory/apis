@@ -279,8 +279,8 @@ class LLMOutputInvalid(LLMInfraError):
 
 
 class QuestionUnread(EngineInfraError):
-    """No reader gave a usable reading of the question: the model's output did not fit the
-    contract, and neither did a second sample. `detail` is the sentence a caller reads."""
+    """No reader gave a reading of the question in time, and a later request may get one.
+    `detail` is the sentence a caller reads."""
 
     detail = "The question could not be read this time. Ask it again, or word it another way."
 

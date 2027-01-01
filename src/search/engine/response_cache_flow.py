@@ -207,7 +207,7 @@ class CacheScope:
     the user's message and included entries apart from their stated scope.
     An answer that reads text absent from its key abandons its layer-2 lease.
     `degraded_reads.note_words_read` records this when a house move reads a part's
-    `query_text` or `bind_query`, or when a catalogue answer for several parts uses their
+    `query_text` or `bind_query`, when the check of the answer reads the question, or when a catalogue answer for several parts uses their
     places and sources from the full text. Neither the key nor a follower of another wording
     then takes an answer that wording would not give
     (`_publish`). A follower of the same wording joined the leader on layer 1, which a

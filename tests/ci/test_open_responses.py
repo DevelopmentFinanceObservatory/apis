@@ -607,3 +607,25 @@ def test_a_vary_header_names_accept_among_others(vary: str, valid: bool) -> None
     """A deployment's CORS layer adds `Origin` to the `Vary` a citation link sends."""
     schema = DOCUMENT["components"]["headers"]["VaryAccept"]["schema"]
     assert Draft202012Validator(schema).is_valid(vary) is valid
+
+
+_ANSWERS = sorted((_V2.parent / "client" / "scenarios-v2").glob("answer-*_response_json.json"))
+
+
+@pytest.mark.parametrize("path", _ANSWERS, ids=lambda path: path.name.split(".")[0])
+def test_a_recorded_answer_takes_how_the_question_was_read(path: Path) -> None:
+    """An answer can say which words of the question each part read, the measure it chose and
+    the ones it passed over, by added members and codes alone."""
+    answer = json.loads(path.read_text(encoding="utf-8"))
+    measure = {"id": "measure/population", "name": "Population"}
+    read = [{"text": "people", "as": "measure"}]
+    answer["reading"] = {"catalogue": "2027-01", "unread": ["roughly"]}
+    for part in answer.get("parts") or []:
+        part |= {"measure": measure, "read": read, "other_measures": [measure]}
+        for departure in part.get("departures") or []:
+            departure |= {"code": "another_measure", "read": read}
+    registry = Registry().with_resource("urn:contract", Resource.opaque(DOCUMENT))
+    validator = Draft202012Validator(
+        {"$ref": "urn:contract#/components/schemas/Answer"}, registry=registry
+    )
+    assert [error.message for error in validator.iter_errors(answer)] == []
