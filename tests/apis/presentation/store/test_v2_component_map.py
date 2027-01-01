@@ -1727,14 +1727,14 @@ def _latest(store, version):
         )
 
 
-def _serve(presentation, share, frame):
+def _serve(presentation, share, frame, *, card_revision=1):
     """The check of v1's daily refresh, which moved the share's first slot to `frame`."""
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
             "component_revision, frame_spec_id, frame_content_version, freshness, checked_at) "
-            "VALUES (%s, 1, %s, 1, %s, %s, 'current', now())",
-            (share, _CARD, *frame),
+            "VALUES (%s, 1, %s, %s, %s, %s, 'current', now())",
+            (share, _CARD, card_revision, *frame),
         )
 
 
@@ -3548,10 +3548,14 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
                 )
     else:
         saved, served = _calculation(store, "1"), _calculation(store, "2")
-    _card_revision(presentation, 1, saved[1], dataset=saved[0])
-    _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
-    _share(presentation, "snapOneA", dataset=saved[0], version=saved[1])
-    _serve(presentation, "liveOneA", served)
+    # An earlier revision of the card, which no name covers, keeps v1's figures too.
+    earlier = _calculation(store, "6", form="rnf_" + "6" * 32)
+    _card_revision(presentation, 1, earlier[1], dataset=earlier[0])
+    _card_revision(presentation, 2, saved[1], dataset=saved[0])
+    shown = {"card_revision": 2, "dataset": saved[0], "version": saved[1]}
+    _share(presentation, "liveOneA", mode="live", **shown)
+    _share(presentation, "snapOneA", **shown)
+    _serve(presentation, "liveOneA", served, card_revision=2)
     _latest(store, _OTHER)
     values = {"columns": ["recipient"], "rows": [["country/KEN"]], "labels": {}}
     checked = []
@@ -3580,7 +3584,7 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
 
     assert run(**follow) == unmapped | {"liveOneA": "mapped"}
     assert checked == [(*served, _OTHER)]
-    slot, card = _bars(presentation)
+    slot, card, _ = _bars(presentation)
     assert slot["editing_state"]["source"] == {"dataset": _DATASET}
     assert slot["editing_state"][ORIGINAL_VALUES] == values
     assert slot["drawn_on"] == _OTHER
@@ -3594,9 +3598,9 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
     assert run(originals=_no_originals)["liveOneA"] == "mapped"
     assert mapping.mapped_component_id(presentation, "liveOneA") == page
 
-    _share(presentation, "liveTwoA", mode="live", dataset=saved[0], version=saved[1])
+    _share(presentation, "liveTwoA", mode="live", **shown)
     with presentation.transaction() as tx:
-        selected, record = saved_card_record(tx, _CARD, 1)
+        selected, record = saved_card_record(tx, _CARD, 2)
     assert _same_frame(store, selected, record.stored_intent["frame_ref"])
     with store.transaction() as tx:
         read = _DERIVED if grouped else _INPUT
