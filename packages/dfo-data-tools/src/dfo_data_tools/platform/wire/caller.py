@@ -566,7 +566,8 @@ UNRESOLVED_IDENTITY = DeliveryIdentity(
 """The identity of a delivery made outside a request `dfo_data_tools.platform.web.app` resolved."""
 
 
-def _named_surface(request: Request) -> DeliverySurface:
+def named_surface(request: Request) -> DeliverySurface:
+    """The surface `request` names. It is a claim until the caller principal beside it is checked."""
     named = (_single(request, SURFACE_HEADER) or "").strip().lower()
     return DeliverySurface(named) if named in _NAMEABLE_SURFACES else DeliverySurface.unknown
 
@@ -631,7 +632,7 @@ def delivery_identity(request: Request, settings: CallerSettings) -> DeliveryIde
         elif conversation:
             surface = DeliverySurface.studio
         else:
-            surface = _named_surface(request)
+            surface = named_surface(request)
         turn = _single(request, TURN_HEADER)
         # `conversation` is true only for a vouched caller, so it includes the vouch.
         turn_id = turn if conversation and turn and _TURN_ID.fullmatch(turn) else None

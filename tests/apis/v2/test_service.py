@@ -94,6 +94,8 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
     assert document["caps"]["json_depth"] == contract()["x-input-bounds"]["json_depth"]
     assert set(document["limits"]) == {
         "anonymous",
+        "address",
+        "mcp-address",
         "signed-in",
         "first-party",
         "answer_parts",
