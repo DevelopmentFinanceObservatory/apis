@@ -2609,7 +2609,7 @@
      {
       "name": "columns",
       "in": "query",
-      "description": "With format=csv, the columns to keep, a comma-separated list of names as the file's header states them. A column can be left out if it repeats another as a label, code, code system, party class or party whole (its name and _label, _code, _code_system, _party_class or _party_whole), or is part_value or whole_value. A column with a label of its own stays. Every other column is always in the answer, asked for or not, since a value cannot be read right without its unit, currency, prices, period and source, or without what tells a group's total from its members. A name the version does not have answers 400 request_invalid listing its columns.",
+      "description": "With format=csv, the columns to keep, a comma-separated list of names as the file's header states them. A column can be left out if it repeats another as a label, code, code system or party class (its name and _label, _code, _code_system or _party_class), or is part_value or whole_value. A column with a label of its own stays. Every other column is always in the answer, asked for or not, since a value cannot be read right without its unit, currency, prices, period and source, or without what tells a group's total from its members. A name the version does not have answers 400 request_invalid listing its columns.",
       "schema": {
        "type": "string",
        "minLength": 1

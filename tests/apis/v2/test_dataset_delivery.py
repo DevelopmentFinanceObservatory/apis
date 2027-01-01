@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import gc
 import json
 import threading
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection, HTTPResponse, IncompleteRead
@@ -15,7 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import uvicorn
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as entrypoint
@@ -59,6 +62,8 @@ def _mounted_app(
     stored_csv: bytes = _CSV,
     lost: int = 0,
     streams: OpenWaits | None = None,
+    turn: asyncio.Lock | None = None,
+    caller: Callable[[Request], str] = lambda _: "test",
 ):
     """`lost` bytes of the recorded CSV are not in storage."""
     for flag in (
@@ -160,10 +165,11 @@ def _mounted_app(
             SimpleNamespace(
                 store=SimpleNamespace(transaction=lambda **_: nullcontext()),
                 files=SimpleNamespace(open=read_rows, signed_url=signed_url),
-                caller_of=lambda _: SimpleNamespace(key="test"),
+                caller_of=lambda request: SimpleNamespace(key=caller(request)),
                 admission=SimpleNamespace(count_file=lambda caller: counted.append(caller.key)),
                 page_reads=PageReads(),
-                column_streams=streams or OpenWaits(instance_limit=1),
+                column_streams=streams or OpenWaits(1, 8),
+                column_turn=turn or asyncio.Lock(),
                 request_scope=nullcontext,
                 principals=Principals(
                     header="x-dfo-principal", secrets=(("record-reader", Grant.refresh),)
@@ -346,9 +352,9 @@ def _served(app):
         thread.join()
 
 
-def _get(port: int, path: str) -> tuple[HTTPConnection, HTTPResponse]:
+def _get(port: int, path: str, caller: str = "a") -> tuple[HTTPConnection, HTTPResponse]:
     connection = HTTPConnection("127.0.0.1", port, timeout=30)
-    connection.request("GET", path)
+    connection.request("GET", path, headers={"X-Who": caller})
     return connection, connection.getresponse()
 
 
@@ -362,7 +368,7 @@ def _wait_until(done) -> None:
 def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(monkeypatch):
     stored = _CSV + b"Measure_B,2021,3.0,Measure B\r\n" * 1_000_000
     path = f"/v2/datasets/{_DATASET}/versions/{_CV}/data?columns=value"
-    streams = OpenWaits(instance_limit=1)
+    streams, turn = OpenWaits(1, 2), asyncio.Lock()
     app, *_ = _mounted_app(
         monkeypatch,
         with_doors=False,
@@ -370,6 +376,8 @@ def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(mo
         stored_csv=stored,
         lost=1,
         streams=streams,
+        turn=turn,
+        caller=lambda request: request.headers["x-who"],
     )
     with _served(app) as port:
         connection, answer = _get(port, path)
@@ -377,6 +385,11 @@ def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(mo
         _, busy = _get(port, path)
         assert busy.status == 503 and int(busy.headers["retry-after"]) > 0
         assert json.load(busy)["code"] == "capacity_exhausted"
+        # The names are checked first, and a stream nobody reads keeps no other from its turn.
+        assert _get(port, f"{path},nonesuch")[1].status == 400
+        with pytest.raises(IncompleteRead):
+            _get(port, path, "b")[1].read()
+        assert streams.total == 1
         with pytest.raises(IncompleteRead):
             answer.read()
         _wait_until(lambda: streams.total == 0)
@@ -392,3 +405,34 @@ def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(mo
         _wait_until(lambda: streams.total == 0)
         with pytest.raises(IncompleteRead):
             answer.read()
+
+
+def test_a_stream_that_is_never_sent_or_waits_for_its_turn_frees_its_slot(monkeypatch):
+    streams, turn = OpenWaits(1, 2), asyncio.Lock()
+    app, *_ = _mounted_app(
+        monkeypatch, with_doors=False, admission="modules", streams=streams, turn=turn
+    )
+    path = f"/v2/datasets/{_DATASET}/versions/{_CV}/data?columns=value"
+
+    with _served(app) as port:
+        # Nothing else takes the turn, and only an awaited lock belongs to a loop.
+        asyncio.run(turn.acquire())
+        connection = HTTPConnection("127.0.0.1", port, timeout=30)
+        connection.request("GET", path)
+        _wait_until(lambda: streams.total == 1)
+        connection.close()
+        _wait_until(lambda: streams.total == 0)
+        turn.release()
+        assert _get(port, path)[1].read().startswith(b"stat_var,time_period,value")
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("no log")
+
+    monkeypatch.setattr(datasets, "delivered", fail)
+    gc.disable()
+    try:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            assert client.get(path).status_code == 500
+        assert streams.total == 0
+    finally:
+        gc.enable()

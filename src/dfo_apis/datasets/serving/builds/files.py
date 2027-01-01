@@ -119,7 +119,6 @@ from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
-    PARTY_WHOLE_FIELD,
     is_party_role,
 )
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
@@ -151,7 +150,6 @@ DROPPABLE_FIELDS = (
     CODE_FIELD,
     CODE_SYSTEM_FIELD,
     PARTY_CLASS_FIELD,
-    PARTY_WHOLE_FIELD,
 )
 """The fields a download may leave out (`droppable_columns`). A row reads the same without them."""
 STAT_VAR_COLUMN = "stat_var"

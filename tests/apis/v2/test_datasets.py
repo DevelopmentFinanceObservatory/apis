@@ -365,6 +365,13 @@ def test_a_component_label_read_past_its_deadline_answers_a_retryable_503() -> N
     assert (raised.value.code, raised.value.retry_after) == ("service_unavailable", 3)
 
 
+class _Trickle(io.BytesIO):
+    """A file that gives fewer bytes than it is asked for before its end."""
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        return super().read(size if size is None or size < 2 else size - 1)
+
+
 @pytest.mark.parametrize("block", [64, 1 << 20])
 def test_chosen_columns_have_the_stored_text(monkeypatch, block: int) -> None:
     """Every byte is the stored file's, whatever a cell holds and wherever a block ends."""
@@ -379,7 +386,18 @@ def test_chosen_columns_have_the_stored_text(monkeypatch, block: int) -> None:
         "=SUM(A1)",
         "-1",
     ]
-    cells += ["'=quoted", None, "", " spaced ", "Côte d\u2019Ivoire", "日本", "NA", "null", "007"]
+    cells += [
+        "\ufeffmarked",
+        "'=quoted",
+        None,
+        "",
+        " spaced ",
+        "Côte d\u2019Ivoire",
+        "日本",
+        "NA",
+        "null",
+        "007",
+    ]
     columns = ("stat_var", "stat_var_label", "unit", "unit_label", "value", "odd, name")
     rows = tuple(
         (cell, other, "USDollar", cell, number / 3, other)
@@ -390,7 +408,7 @@ def test_chosen_columns_have_the_stored_text(monkeypatch, block: int) -> None:
     stored = sink.getvalue()
 
     def cut(data: bytes, asked: list[str]) -> bytes:
-        return b"".join(cut_csv(io.BytesIO(data), size=len(stored), asked=asked))
+        return b"".join(cut_csv(_Trickle(data), size=len(stored), asked=asked))
 
     assert cut(stored, ["unit_label", "stat_var_label"]) == stored
     kept = [name for name in columns if name != "stat_var_label"]
@@ -410,6 +428,17 @@ def test_chosen_columns_have_the_stored_text(monkeypatch, block: int) -> None:
             cut(wrong, ["unit"])
 
 
+def test_a_cell_full_of_line_ends_is_cut_in_one_pass() -> None:
+    row = b'"' + b"\r\n" * (1 << 18) + b'",label,1.0\r\n'
+    stored = b"stat_var,stat_var_label,value\r\n" + row * 2
+    started = time.thread_time()
+
+    cut = b"".join(cut_csv(io.BytesIO(stored), size=len(stored), asked=["value"]))
+
+    assert cut == stored.replace(b",stat_var_label", b"").replace(b",label", b"")
+    assert time.thread_time() - started < 3
+
+
 def test_only_what_repeats_another_column_can_be_left_out_of_a_csv() -> None:
     """Over every column the writers make of a frame: one by class, whose class column no label
     or code repeats, and a property whose own name ends as a code column's does."""
@@ -426,7 +455,7 @@ def test_only_what_repeats_another_column_can_be_left_out_of_a_csv() -> None:
 
     assert stays == {
         *("stat_var", "recipient", "recipient_type", "recipient_party_class"),
-        *("recipient_party_kind", "crsPurpose", "sector_code"),
+        *("recipient_party_kind", "recipient_party_whole", "crsPurpose", "sector_code"),
         *("time_period", "value", "unit", "status", "measurementMethod", "provenance"),
         *("currency", "price_basis", "base_year"),
     }

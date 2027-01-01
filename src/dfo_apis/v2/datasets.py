@@ -178,7 +178,7 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.saved_recipe import read_saved_recipe
-from dfo_apis.v2.selected_columns import asked_columns, selected_csv
+from dfo_apis.v2.selected_columns import ColumnsStream, asked_columns, selected_csv
 from dfo_apis.v2.service import first_party_route_class
 from dfo_apis.v2.versions import (
     available_version,
@@ -636,6 +636,10 @@ def datasets_router(
         recorded = found.files.get(stored_key)
         if recorded is None:
             raise _unwritten(runtime, found, format)
+        event = Delivery(spec_id=found.dataset_id)
+        note_version(event, found)
+        # Each file has every row of its version.
+        event.rows_served = event.rows_available
         try:
             if asked is None:
                 response = _file_link(runtime, found, format, recorded)
@@ -645,11 +649,12 @@ def datasets_router(
                 response = selected_csv(runtime, found, recorded, caller=caller, asked=asked)
         except ObjectMissing:
             raise _expired(found, what=f"{format} file") from None
-        event = Delivery(spec_id=found.dataset_id)
-        note_version(event, found)
-        # Each file has every row of its version.
-        event.rows_served = event.rows_available
-        return delivered(response, door="file_selector", event=event)
+        try:
+            return delivered(response, door="file_selector", event=event)
+        except BaseException:
+            if isinstance(response, ColumnsStream):
+                response.release()
+            raise
 
     return router
 

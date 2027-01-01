@@ -7,10 +7,12 @@ always in it (`files.droppable_columns`).
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import time
 import weakref
+from codecs import BOM_UTF8
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Any, BinaryIO
@@ -89,25 +91,37 @@ def _whole_rows(source: BinaryIO, *, size: int) -> Generator[bytes]:
     its own, which can outlast the open file.
 
     Raises:
-        StoredFileDiffers: before the last part, where the bytes read are not `size`.
+        StoredFileDiffers: before the end, where the bytes read are not `size`.
     """
     held = b""
     read = 0
-    ended = False
-    while not ended:
-        block = source.read(BLOCK_BYTES)
+    odd = False
+    while block := source.read(BLOCK_BYTES):
         read += len(block)
-        ended = len(block) < BLOCK_BYTES
-        if read > size or (ended and read != size):
-            raise StoredFileDiffers(f"read {read} bytes of a file recorded with {size}")
+        if read > size:
+            break
+        new = max(len(held) - 1, 0)
         held += block
-        # A line end inside a quoted cell follows an odd number of quotes.
-        end = len(held) if ended else held.rfind(_EOL) + len(_EOL)
-        while not ended and end >= len(_EOL) and held.count(b'"', 0, end) % 2:
-            end = held.rfind(_EOL, 0, end - len(_EOL)) + len(_EOL)
-        if end >= len(_EOL):
+        odd ^= block.count(b'"') % 2 == 1
+        if end := _last_row_end(held, start=new, odd=odd):
             yield held[:end]
             held = held[end:]
+    if read != size:
+        raise StoredFileDiffers(f"read {read} bytes of a file recorded with {size}")
+    if held:
+        yield held
+
+
+def _last_row_end(held: bytes, *, start: int, odd: bool) -> int:
+    """Where the last whole row of `held` ends, 0 where no row ends from `start` on. A line end
+    inside a quoted cell follows an odd number of quotes, and `odd` is whether `held` has one."""
+    upto = len(held)
+    while (at := held.rfind(_EOL, start, upto)) >= 0:
+        odd ^= held.count(b'"', at, upto) % 2 == 1
+        if not odd:
+            return at + len(_EOL)
+        upto = at
+    return 0
 
 
 def _written(cells: pa.Array) -> pa.Array:
@@ -126,10 +140,11 @@ def _cut(rows: bytes, *, header: Sequence[str], kept: Sequence[str]) -> bytes:
     """The `kept` columns of `rows`, whole rows of a CSV with `header`."""
     if not rows:
         return b""
+    # The reader drops one byte order mark at the start of what it is given.
     table = read_csv(
-        io.BytesIO(rows),
+        io.BytesIO(BOM_UTF8 + rows),
         read_options=ReadOptions(
-            column_names=list(header), block_size=len(rows) + 1, use_threads=False
+            column_names=list(header), block_size=len(rows) + len(BOM_UTF8) + 1, use_threads=False
         ),
         parse_options=ParseOptions(newlines_in_values=True),
         convert_options=ConvertOptions(
@@ -171,54 +186,59 @@ def cut_csv(source: BinaryIO, *, size: int, asked: Sequence[str]) -> Generator[b
     return cut()
 
 
-async def _sent(first: bytes, blocks: Generator[bytes]) -> AsyncGenerator[bytes]:
-    """`first` and the rest of `blocks`, with a pause after each block as long as it took to make,
-    so that one stream leaves half of a processor to the other requests of the instance."""
-    yield first
-    started = time.monotonic()
-    while block := await run_in_threadpool(_next, blocks):
-        made = time.monotonic() - started
+async def _in_turn(blocks: Generator[bytes], turn: asyncio.Lock) -> AsyncGenerator[bytes]:
+    """`blocks`, each made while this stream has the `turn` of the process. It keeps the turn for as
+    long again as the block took, so all streams together use at most half of a processor, and
+    gives it back before the block is sent, so a slow reader keeps no other stream waiting."""
+    while True:
+        async with turn:
+            started = time.monotonic()
+            block = await run_in_threadpool(lambda: next(blocks, b""))
+            await anyio.sleep(time.monotonic() - started)
+        if not block:
+            return
         yield block
-        await anyio.sleep(made)
-        started = time.monotonic()
 
 
-def _next(blocks: Generator[bytes]) -> bytes:
-    return next(blocks, b"")
-
-
-class _ColumnsStream(StreamingResponse):
-    """The `200` of `first` and `blocks`, which closes `held` however it ends, and where it is never
-    sent. A send that stalls for `SEND_STALL_SECONDS`, a stream past `STREAM_SECONDS` and a failed
-    read raise, so the connection ends with the body unfinished."""
+class ColumnsStream(StreamingResponse):
+    """The `200` of `blocks`, which closes `held` however it ends, and where it is never sent. The
+    first block is made before the `200`. A send that stalls for `SEND_STALL_SECONDS`, a stream past
+    `STREAM_SECONDS` and a failed read raise, so the connection ends with the body unfinished."""
 
     def __init__(
         self,
-        first: bytes,
-        blocks: Generator[bytes],
+        blocks: AsyncGenerator[bytes],
         *,
         held: ExitStack[Any],
         headers: Mapping[str, str],
     ) -> None:
-        super().__init__(_sent(first, blocks), media_type="text/csv", headers=headers)
-        self._end = weakref.finalize(self, held.close)
+        super().__init__(blocks, media_type="text/csv", headers=headers)
+        self._started = False
+        self.release = weakref.finalize(self, held.close)
 
     async def stream_response(self, send: Send) -> None:
         async def accepted(message: Message) -> None:
             with anyio.fail_after(SEND_STALL_SECONDS):
                 await send(message)
 
+        start = {"type": "http.response.start", "status": 200, "headers": self.raw_headers}
         with anyio.fail_after(STREAM_SECONDS):
-            await super().stream_response(accepted)
+            async for block in self.body_iterator:
+                if not self._started:
+                    self._started = True
+                    await accepted(start)
+                await accepted({"type": "http.response.body", "body": block, "more_body": True})
+            await accepted({"type": "http.response.body", "body": b"", "more_body": False})
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             await super().__call__(scope, receive, send)
         except BaseException:
-            mark_unfinished(scope)
+            if self._started:
+                mark_unfinished(scope)
             raise
         finally:
-            self._end()
+            self.release()
 
 
 def selected_csv(
@@ -229,9 +249,8 @@ def selected_csv(
     caller: V2Caller,
     asked: Sequence[str],
 ) -> Response:
-    """The `200` with the `asked` columns of `version`'s CSV, `recorded`. Its first block is made and
-    the file counted before it is returned. A `HEAD` checks the names, takes no slot and counts
-    nothing.
+    """The `200` with the `asked` columns of `version`'s CSV, `recorded`. The names are checked before
+    a slot is taken, and the file is counted once it is. A `HEAD` ends at the names.
 
     Raises:
         ProblemError: `400 request_invalid` for an unknown name, `503 capacity_exhausted` with no
@@ -244,20 +263,20 @@ def selected_csv(
             f'attachment; filename="{version.version_id}-selected-columns.csv"'
         ),
     }
-    get = read_method() == "GET"
     with ExitStack() as held:
-        if get and not held.enter_context(runtime.column_streams.holding(caller.key)):
-            raise ProblemError(
-                "capacity_exhausted",
-                detail="Another download of chosen columns is running. Ask again when it ends, or "
-                "leave out columns for the whole file.",
-                retry_after=RETRY_AFTER_SECONDS,
-            )
         tier, name = file_location(version, "csv")
         source = held.enter_context(runtime.files.open(tier, name, size=recorded.bytes))
         blocks = cut_csv(source, size=recorded.bytes, asked=asked)
-        if not get:
+        if read_method() == "HEAD":
             return StreamingResponse(iter(()), media_type="text/csv", headers=headers)
-        first = next(blocks)
+        if not held.enter_context(runtime.column_streams.holding(caller.key)):
+            raise ProblemError(
+                "capacity_exhausted",
+                detail="A caller has one download of chosen columns at a time, and an instance has "
+                "a few in all. Ask again when one ends, or leave out columns for the whole file.",
+                retry_after=RETRY_AFTER_SECONDS,
+            )
         runtime.admission.count_file(caller)
-        return _ColumnsStream(first, blocks, held=held.pop_all(), headers=headers)
+        return ColumnsStream(
+            _in_turn(blocks, runtime.column_turn), held=held.pop_all(), headers=headers
+        )
