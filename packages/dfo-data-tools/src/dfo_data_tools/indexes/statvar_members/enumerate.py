@@ -516,13 +516,14 @@ def enumerate_resolved(
     window = Window(cap=candidate_cap, deadline=deadline)
     if deadline is not None or full_read_deadline is not None:
         graph = DeadlineReader(graph, window)
-    if five_tuple.denominator_unresolved:
-        graph = ProvisionalDenominatorReader(graph)
+    provisional = ProvisionalDenominatorReader(graph) if five_tuple.denominator_unresolved else None
+    if provisional is not None:
+        graph = provisional
     try:
         page = reverse_query(graph, five_tuple, slots=slots, max_results=candidate_cap)
         window.considered = len(page.dcids)
         if subject_ceiling is None or not page.truncated:
-            return _confirm_group(
+            group = _confirm_group(
                 five_tuple,
                 page.dcids,
                 slots=slots,
@@ -536,28 +537,32 @@ def enumerate_resolved(
                 open_role_keys=frozenset(open_role_keys),
                 arcs_complete=arcs_complete,
             )
-        return _read_whole_set(
-            five_tuple,
-            page.dcids,
-            window=window,
-            subject_ceiling=subject_ceiling,
-            full_read_deadline=full_read_deadline,
-            slots=slots,
-            graph=graph,
-            readings=readings,
-            member_cap=member_cap,
-            extra_candidates=extra_candidates,
-            role_keys=frozenset(role_keys),
-            open_role_keys=frozenset(open_role_keys),
-            candidate_cap=candidate_cap,
-            arcs_complete=arcs_complete,
-        )
+        else:
+            group = _read_whole_set(
+                five_tuple,
+                page.dcids,
+                window=window,
+                subject_ceiling=subject_ceiling,
+                full_read_deadline=full_read_deadline,
+                slots=slots,
+                graph=graph,
+                readings=readings,
+                member_cap=member_cap,
+                extra_candidates=extra_candidates,
+                role_keys=frozenset(role_keys),
+                open_role_keys=frozenset(open_role_keys),
+                candidate_cap=candidate_cap,
+                arcs_complete=arcs_complete,
+            )
     except DeadlineCrossed as exc:
         raise MemberReadDeadline(
             five_tuple=five_tuple,
             candidates_considered=window.considered,
             candidate_cap=window.cap,
         ) from exc.__cause__
+    if provisional is None:
+        return group
+    return replace(group, members=provisional.naming_denominators(group.members))
 
 
 def _read_whole_set(
