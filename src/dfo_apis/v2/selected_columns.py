@@ -87,8 +87,8 @@ def _kept(header: Sequence[str], asked: Sequence[str]) -> list[str]:
 def _whole_rows(source: BinaryIO, *, size: int) -> Generator[bytes]:
     """The bytes of the CSV `source` in parts of about `BLOCK_BYTES`, each of whole rows.
 
-    `pyarrow.csv.open_csv` splits rows too, but reads 32 blocks ahead of its caller on a thread of
-    its own, which can outlast the open file.
+    `pyarrow.csv.open_csv` splits rows too, but reads 32 blocks ahead of its caller on another
+    thread, which can outlast the open file.
 
     Raises:
         StoredFileDiffers: before the end, where the bytes read are not `size`.

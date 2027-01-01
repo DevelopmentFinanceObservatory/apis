@@ -310,7 +310,7 @@ def file_columns(names: Iterable[str], held: Sequence[str]) -> tuple[str, ...]:
 def droppable_columns(header: Sequence[str]) -> frozenset[str]:
     """The columns of a CSV with `header` that a reader can do without: what the writers put beside
     another column of it (`DROPPABLE_FIELDS`), and the amounts of a share. Any column the rule does
-    not know stays. So does one that has a label of its own, which the rows are by, such as the
+    not know stays. So does one that has a label column, which the rows are by, such as the
     `recipient_party_class` of a calculation by class."""
     names = set(header)
     beside = {f"{name}_{field}" for name in header for field in DROPPABLE_FIELDS}
