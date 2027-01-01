@@ -95,7 +95,6 @@ def fixed_day(day: date) -> Generator[None]:
         ):
             stack.enter_context(patch(f"{module}.date", FixedDate))
         for module in (
-            "search.engine.core",
             "dfo_apis.search.runtime.request_clock",
             "dfo_data_tools.indexes.origin_catalogue.serving.graph_reads",
             "dfo_data_tools.indexes.origin_catalogue.serving.catalogue",

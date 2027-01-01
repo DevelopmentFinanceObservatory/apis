@@ -17,7 +17,7 @@ from collections.abc import AsyncGenerator, Callable, Generator, Iterable
 from contextlib import aclosing, asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date
 from functools import partial
 from typing import Protocol
 
@@ -56,7 +56,7 @@ from dfo_apis.search.runtime.clients.llm import (
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
-from dfo_apis.search.runtime.request_clock import request_day
+from dfo_apis.search.runtime.request_clock import request_day, today
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.specs.issued import IdentityVersion, validate_identity_version
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
@@ -593,7 +593,7 @@ def request_budget(*, kind: str) -> RequestBudget:
         start_ms=start_ms,
         soft=soft,
         hard=last_read + settings.finalise_grace_s,
-        day=datetime.now(UTC).date(),
+        day=today(),
     )
 
 

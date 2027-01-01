@@ -34,6 +34,7 @@ from tests.apis.v2.answer.recorded_questions import READINGS, QuestionLLM
 from tests.apis.v2.test_api_keys import Issuer
 from tests.apis.v2.test_versions_live import _sql
 from tests.apis.v2.token_support import install_signer
+from tests.fixtures import PinnedDatetime
 
 pytestmark = [
     pytest.mark.live,
@@ -276,7 +277,11 @@ def test_after_a_takedown_no_address_serves_the_figure_or_confirms_a_held_copy(
     assert _sql(builds) == [(2,)], "a read or a refused request started a build"
 
 
-def test_a_cached_answer_leaves_out_the_years_of_a_dataset_withdrawn_since(client, model) -> None:
+def test_a_cached_answer_leaves_out_the_years_of_a_dataset_withdrawn_since(
+    client, model, monkeypatch
+) -> None:
+    # The recorded reading states the pinned year.
+    monkeypatch.setattr("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime)
     question = "life expectancy in Kenya"
     before = _ask(client, question, _OUTSIDE).json()
     dataset = before["parts"][0]["dataset"]["id"]

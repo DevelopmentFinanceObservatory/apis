@@ -78,7 +78,7 @@ async def _probe() -> dict[str, Any]:
     from search.eval.native_replay import native_app, replay_case, request_headers
     from search.eval.v2_requests import route_4_body
     from tests.class_admission import class_admission
-    from tests.fixtures import FakeLLM
+    from tests.fixtures import FakeLLM, PinnedDatetime
 
     graphs: list[Any] = []
     real = checks_module.edit_checks
@@ -97,7 +97,12 @@ async def _probe() -> dict[str, Any]:
     with patch.object(checks_module, "edit_checks", spied):
         app = offline_app(llm=FakeLLM(), generation=None, rate_cache=None, deps_cell=cell)
         mount_v2(app, native_app(cell))
-        with class_admission(), replay_case(PROBE_REQUEST):
+        # The recorded reading states the pinned year.
+        with (
+            patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime),
+            class_admission(),
+            replay_case(PROBE_REQUEST),
+        ):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://replay"
             ) as client:

@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from dfo_apis.search.retrieval.plans.read_plan import current_year
+from dfo_apis.search.runtime import request_clock
 from dfo_apis.search.runtime.request_clock import request_day
 from dfo_apis.search.scope.axes.provider import IdentityWindowLatest, window_days
 
@@ -33,6 +34,8 @@ def test_latest_memberships_read_the_utc_day_on_a_host_far_from_utc(monkeypatch,
     with monkeypatch.context() as zoned:
         zoned.setenv("TZ", zone)
         time.tzset()
+        # The clock of the host, which the suite pins.
+        zoned.setattr(request_clock, "datetime", datetime)
         before = datetime.now(UTC).date()
         first, last = window_days(IdentityWindowLatest())
         after = datetime.now(UTC).date()

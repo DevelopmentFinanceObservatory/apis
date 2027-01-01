@@ -75,7 +75,6 @@ from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR, JsonFormatter
-from search.engine import core
 from search.engine.core import RequestBudget, ResolveRecord
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.withheld_figures import WithdrawnReader
@@ -89,7 +88,7 @@ from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS, Question
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
 from tests.class_admission import every_seat_taken
-from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
+from tests.fixtures import FakeGraph, PinnedDatetime
 from tests.service_accounts import granting, service_headers
 
 pytestmark = pytest.mark.usefixtures("_related_reads_inline")
@@ -333,16 +332,6 @@ async def _drained() -> None:
     await asyncio.gather(*pending, return_exceptions=True)
 
 
-class _PinnedClock(datetime):
-    """The request budget's clock stopped at noon UTC on `PINNED_DATE`."""
-
-    @classmethod
-    def now(cls, tz: tzinfo | None = None) -> datetime:
-        return datetime(
-            PINNED_DATE.year, PINNED_DATE.month, PINNED_DATE.day, 12, tzinfo=UTC
-        ).astimezone(tz)
-
-
 def _both(app, body: object, **kwargs: Any) -> tuple[Reply, Reply]:
     """The buffered reply, then the streamed one, both read on one UTC day.
 
@@ -356,7 +345,7 @@ def _both(app, body: object, **kwargs: Any) -> tuple[Reply, Reply]:
         await _drained()
         return buffered, streamed
 
-    with patch.object(core, "datetime", _PinnedClock):
+    with _pinned_date():
         return asyncio.run(run())
 
 
@@ -1611,7 +1600,7 @@ def test_a_question_running_across_midnight_reads_one_day_in_every_run_and_in_as
             reads.append(None)
             return datetime(2026, 12, 17, 23, 59, 59, tzinfo=UTC) + timedelta(seconds=len(reads))
 
-    monkeypatch.setattr(core, "datetime", Rolling)
+    monkeypatch.setattr("dfo_apis.search.runtime.request_clock.datetime", Rolling)
     congo = _offline("ent-congo-ambiguous")
     assert congo is not None
     days: list[date] = []

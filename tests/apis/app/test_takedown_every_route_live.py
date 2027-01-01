@@ -43,6 +43,7 @@ from tests.apis.stores.database.live_database import (
     live_params,
 )
 from tests.apis.v2.support import contract
+from tests.fixtures import PinnedDatetime
 from tests.service_accounts import service_headers
 from tests.stored_components import create_component
 
@@ -203,6 +204,8 @@ def test_no_route_serves_a_version_that_was_taken_down(
     tmp_path, serve_catalogue, monkeypatch, request
 ):
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    # The recorded readings state the pinned year.
+    monkeypatch.setattr("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime)
     for name, value in live_params().items():
         monkeypatch.setenv(name.replace("MIGRATOR", "RUNTIME"), value)
     # Search reads the withdrawn datasets again for each answer.
