@@ -34,12 +34,22 @@ FACTS_FORMAT = 2
 """The `facts_format` of every stored document."""
 
 BUILD_RULES = 1
-"""The version of the rules by which a build makes rows. It is raised with a change of code that can
-give a dataset other rows from the same reads. Each version states the number it was made under
-(`BuildFacts.rules`). A dataset whose latest version has a lower number is built again
-(`staleness.StaleReason.RULES`), and a rebuild of a version by its id builds under the current
-number. The rules of the check for a double count, which change no rows, have a number of their own
+"""The version of the rules by which a build reads the rows of a base version. It is raised with a
+change of code that can give such a dataset other rows from the same reads. Each version states the
+number it was made under (`BuildFacts.rules`). A dataset whose latest version has a lower number
+is built again (`staleness.StaleReason.RULES`)."""
+
+CALCULATION_RULES = 2
+"""The version of the rules by which a build computes the rows of a derived version, used as
+`BUILD_RULES` is. A rebuild of a version by its id builds under the current number. The rules of
+the check for a double count, which change no rows, have a number of their own
 (`memberships.SHARED_AMOUNTS_RULES`)."""
+
+
+def build_rules(inputs: Mapping[str, object] | None) -> int:
+    """The number of the rules of today by which a version over `inputs` is made."""
+    return CALCULATION_RULES if inputs else BUILD_RULES
+
 
 AMOUNT_COLUMNS = ("part_value", "whole_value")
 """The names under which a version whose rows are shares holds the two amounts of each share, in its
@@ -273,7 +283,8 @@ class BuildFacts(_Member):
     """What a build records and no route serves. A base version records its `rules`, `declared` and
     `amounts` alone.
 
-    - `rules`: the `BUILD_RULES` the version was made under, 0 for an import of a v1 version.
+    - `rules`: the `BUILD_RULES` or, of a derived version, the `CALCULATION_RULES` it was
+      made under, 0 for an import of a v1 version.
     - `declared`: the digest of what the declared tables of prices, wrong figures and exclusions had
       for the series under the version (`series_prices.declared_digest`).
     - `check`: how the check of its amounts ended.
@@ -543,6 +554,7 @@ __all__ = [
     "BOUND_MEMBERS",
     "BUILD",
     "BUILD_RULES",
+    "CALCULATION_RULES",
     "FACTS_FORMAT",
     "LABELS_UNREAD",
     "ONE_YEAR_MEMBERS",
@@ -568,6 +580,7 @@ __all__ = [
     "ZeroFacts",
     "bound_facts",
     "build_facts",
+    "build_rules",
     "cautions_digest",
     "cautions_of",
     "findings_of",

@@ -111,6 +111,7 @@ from dfo_analysis_engine.kernel.common import (
     record_exclusion,
     role_columns,
     smallest_distinct,
+    with_gaps,
 )
 from dfo_analysis_engine.kernel.party_totals import PartyMembers, totals_left_out
 from dfo_analysis_engine.verbs.side_read import SideRead, same_names
@@ -589,16 +590,18 @@ def _totals_beside(
             if predicate not in apart:
                 read = array_kernel("and", read, _predicate_mask(table, predicate))
         rows = pa.array(range(table.num_rows), type=pa.int64()).filter(read)
-        left_out = totals_left_out(table.take(rows), role=role, members=members, told_apart=True)
+        left_out = totals_left_out(table.take(rows), role=role, members=members)
         found = array_kernel(
             "is_in",
             pa.array(range(table.num_rows), type=pa.int64()),
             value_set=rows.filter(left_out),
         )
-        asked = found
+        asked, stays = found, pa.repeat(pa.scalar(True), table.num_rows)
         for predicate in apart:
             cells = table.column(predicate.column).combine_chunks()
-            matched = array_kernel("or", _predicate_mask(table, predicate), _untyped(cells))
+            matched = _predicate_mask(table, predicate)
+            stays = array_kernel("and", stays, matched)
+            matched = array_kernel("or", matched, _untyped(cells))
             asked = array_kernel("and", asked, matched)
         parties = distinct(table.filter(asked), role)
         exclusions = record_counted_exclusion(
@@ -607,6 +610,14 @@ def _totals_beside(
             row_count=table.filter(asked).num_rows,
             entities={role: parties},
             parties=tuple(parties),
+        )
+        kept = rows.filter(array_kernel("invert", left_out))
+        exclusions = with_gaps(
+            exclusions,
+            {role: table.filter(asked)},
+            table.take(kept),
+            members=members,
+            stays=stays.take(kept),
         )
         beside = array_kernel("or", beside, found)
     return beside, exclusions

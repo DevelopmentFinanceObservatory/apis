@@ -63,7 +63,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.serving.reads.changed_sums import added_inputs, changed_inputs, is_a_sum
 from dfo_apis.stores.database.stored_facts import (
-    BUILD_RULES,
+    CALCULATION_RULES,
     build_facts,
 )
 from dfo_apis.stores.database.v2_versions import (
@@ -270,7 +270,7 @@ def _computed_again(
     Raises:
         InputUnreadable: It, or a sum that it adds, cannot be computed again.
     """
-    if build_facts(version.facts).rules != BUILD_RULES:
+    if build_facts(version.facts).rules != CALCULATION_RULES:
         raise InputUnreadable(f"version {version.version_id} was made under other build rules")
     versions = built.stored_inputs.below(version)
     definition, lines = built.stored_inputs.calculation(version)

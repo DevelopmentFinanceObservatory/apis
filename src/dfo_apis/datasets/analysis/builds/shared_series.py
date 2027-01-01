@@ -586,6 +586,7 @@ def _refusal(fault: Fault, *, step: str, words: SeriesWords) -> SharedAmountsRef
                 part,
                 whole,
                 whole_inside_part=fault.fault is ShareFault.REVERSED,
+                larger_total=fault.fault is ShareFault.LARGER,
                 coded_under_whole=words.coded_under_whole(fault),
             )
     raise ValueError(f"{fault} is no certain fault")

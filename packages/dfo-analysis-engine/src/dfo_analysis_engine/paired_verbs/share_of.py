@@ -120,12 +120,14 @@ from dfo_analysis_engine.kernel.common import (
     frame_keeping_role_types,
 )
 from dfo_analysis_engine.kernel.compared_units import ComparesUnits, UnitVerdict, compare_cells
-from dfo_analysis_engine.kernel.memberships import Memberships
+from dfo_analysis_engine.kernel.memberships import Memberships, PartOfNoWhole, ShareFault
+from dfo_analysis_engine.kernel.party_totals import SAME_TOTAL
 from dfo_analysis_engine.paired_verbs.two_sided import (
     DenominatorByPartialError,
     KeyPeriods,
     NonFiniteCellError,
     ResultCoverage,
+    SideSums,
     SummedRows,
     denominator_key_columns,
     divide_cell,
@@ -136,9 +138,12 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
     record_unmatched_periods,
     refuse_untyped_key_matches,
     result_coverage,
+    rows_of_totals,
     split_keys,
     sum_side,
+    sum_sides,
     totals_only_one_side_keeps,
+    totals_the_whole_lacks,
 )
 from dfo_analysis_engine.verbs.side_read import SideRead, same_names
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT
@@ -361,7 +366,8 @@ class ShareOfResult:
     more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
-    None when no cell names any beside the member it shows.
+    None when no cell names any beside the member it shows. `outside` has the rows of
+    `frame`, by their number, that are no share of the denominator (`_outside_the_whole`).
     """
 
     frame: Frame
@@ -396,6 +402,9 @@ class ShareOfResult:
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
     reads: tuple[SideRead, ...] = field(repr=False, metadata={NOT_A_FACT: True})
+    outside: Mapping[int, PartOfNoWhole] = field(
+        default_factory=dict, repr=False, metadata={NOT_A_FACT: True}
+    )
 
     @property
     def dropped_key_count(self) -> int:
@@ -558,24 +567,28 @@ def run_share_of(
         denominator_columns = denominator_key_columns(
             numerator_by=numerator_by, denominator_by=denominator_by
         )
-        numerator = sum_side(
-            numerator_frame,
-            side="numerator",
-            entity=numerator_entity,
-            by=numerator_by,
-            pinned_unit=numerator_pinned_unit,
-            memberships=memberships,
-            summed=summed,
-        )
-        denominator = sum_side(
-            denominator_frame,
-            side="denominator",
-            entity=denominator_entity,
-            by=denominator_columns,
-            pinned_unit=denominator_pinned_unit,
-            numerator_by=numerator_by,
-            memberships=memberships,
-            summed=summed,
+        numerator, denominator = sum_sides(
+            lambda whole_lacks: sum_side(
+                numerator_frame,
+                side="numerator",
+                entity=numerator_entity,
+                by=numerator_by,
+                pinned_unit=numerator_pinned_unit,
+                memberships=memberships,
+                summed=summed,
+                whole_lacks=whole_lacks,
+            ),
+            lambda: sum_side(
+                denominator_frame,
+                side="denominator",
+                entity=denominator_entity,
+                by=denominator_columns,
+                pinned_unit=denominator_pinned_unit,
+                numerator_by=numerator_by,
+                memberships=memberships,
+                summed=summed,
+            ),
+            pooled=memberships is not None and not denominator_columns,
         )
     refuse_untyped_key_matches(
         numerator_frame,
@@ -601,6 +614,14 @@ def run_share_of(
     # "matched nothing" fault the un-keyed case already refuses, rather
     # than a pairing of no key silently returning a vacuous success.
     if numerator_by and not numerator_cells.keys:
+        if memberships is not None and (lacking := totals_the_whole_lacks(numerator)):
+            raise ShareOfKeyUnmatchedError(
+                numerator_keys=(),
+                denominator_keys=(),
+                numerator_key_count=0,
+                denominator_key_count=len(denominator_cells.keys),
+                totals_left_out=lacking,
+            )
         raise ShareOfGrainMismatchError(numerator_periods=(), denominator_periods=())
 
     # Both checks only run when both sides have rows -- an empty
@@ -780,6 +801,9 @@ def run_share_of(
     )
     numerator_only_periods = pairing.numerator_only_periods
     denominator_only_periods = pairing.denominator_only_periods
+    outside = _outside_the_whole(
+        numerator, denominator, cells=pairing.matched, wholes=pairing.matched_denominator
+    )
     del numerator, denominator, numerator_cells, denominator_cells, pairing
 
     count = len(percents)
@@ -863,7 +887,67 @@ def run_share_of(
         summed_reporters=summed_sets_of(numerator_members, denominator_members),
         reporter_cells=reporter_cells,
         reads=reads,
+        outside=_by_row(outside, output_frame, by=numerator_by) if outside else {},
     )
+
+
+def _outside_the_whole(
+    numerator: SideSums, denominator: SideSums, *, cells: pa.Array, wholes: pa.Array
+) -> dict[tuple[str, ...], PartOfNoWhole]:
+    """The figures, by key and period, that are no share of the denominator: one has a row of a group
+    total that the denominator left out, and is larger than the denominator's amounts of its sign
+    together, which no part of them can be. `cells` and `wholes` are the cells of the two sides
+    that divide."""
+    if not denominator.totals_left_out:
+        return {}
+    values = denominator.table.column(VALUE_COLUMN).combine_chunks()
+    signs = array_kernel("sign", denominator.cells.value)
+    signed = array_kernel("multiply", values, signs.take(denominator.row_cells))
+    alike = pa.table({"cell": denominator.row_cells, "value": signed})
+    alike = alike.filter(array_kernel("greater", signed, 0.0))
+    most = alike.group_by("cell").aggregate([("value", "sum")])
+    at = array_kernel("index_in", wholes, value_set=most.column("cell").combine_chunks())
+    larger = array_kernel(
+        "greater",
+        array_kernel("multiply", numerator.cells.value.take(cells), signs.take(wholes)),
+        array_kernel(
+            "multiply", most.column("value_sum").combine_chunks().take(at), 1 + SAME_TOTAL
+        ),
+    )
+    if not scalar_kernel("any", larger, min_count=0).as_py():
+        return {}
+    rows = array_kernel("is_in", numerator.row_cells, value_set=cells.filter(larger))
+    found: dict[tuple[str, ...], PartOfNoWhole] = {}
+    for role, left_out in denominator.totals_left_out.items():
+        if role not in numerator.table.column_names:
+            continue
+        of_total = array_kernel("and", rows, rows_of_totals(numerator.table, left_out, role=role))
+        parties = numerator.table.column(role).filter(of_total).to_pylist()
+        figures = numerator.cells.pairs(numerator.row_cells.filter(of_total))
+        for party, (key, period) in zip(parties, figures, strict=True):
+            found.setdefault(
+                (*key, period),
+                PartOfNoWhole(
+                    ShareFault.LARGER,
+                    series=(numerator.stat_var, denominator.stat_var),
+                    refs=(cast("str", party),),
+                    dimension=role,
+                    period=period,
+                ),
+            )
+    return found
+
+
+def _by_row(
+    outside: Mapping[tuple[str, ...], PartOfNoWhole], frame: Frame, *, by: Sequence[str]
+) -> dict[int, PartOfNoWhole]:
+    """`outside` by the number of the row of `frame` that each figure is."""
+    columns = [frame.table.column(name).to_pylist() for name in (*by, TIME_PERIOD_COLUMN)]
+    return {
+        row: outside[figure]
+        for row, figure in enumerate(zip(*columns, strict=True))
+        if figure in outside
+    }
 
 
 def _percents(
