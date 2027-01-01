@@ -115,7 +115,9 @@ from dfo_analysis_engine.paired_verbs.two_sided import (
     result_coverage,
     split_keys,
     sum_side,
+    sum_sides,
     totals_only_one_side_keeps,
+    totals_the_whole_lacks,
 )
 from dfo_analysis_engine.verbs.aggregate import ComposedUnitSumError
 from dfo_analysis_engine.verbs.side_read import SideRead, same_names
@@ -354,6 +356,7 @@ def _sum_side(
     numerator_by: Sequence[str] = (),
     memberships: Memberships | None = None,
     summed: SummedRows | None = None,
+    whole_lacks: Mapping[str, pa.Table] | None = None,
 ) -> SideSums:
     """`sum_side` for `side`. A composed side refuses as `_unit_part`
     refuses it (`QuotientOfSideUnitUnsupportedError`) whether its cells have
@@ -368,6 +371,7 @@ def _sum_side(
             numerator_by=numerator_by,
             memberships=memberships,
             summed=summed,
+            whole_lacks=whole_lacks,
         )
     except ComposedUnitSumError as exc:
         raise QuotientOfSideUnitUnsupportedError(
@@ -410,24 +414,28 @@ def run_quotient_of(
     denominator_columns = denominator_key_columns(
         numerator_by=numerator_by, denominator_by=dict(denominator_by or {})
     )
-    numerator = _sum_side(
-        numerator_frame,
-        side="numerator",
-        entity=numerator_entity,
-        by=numerator_by,
-        pinned_unit=numerator_pinned_unit,
-        memberships=memberships,
-        summed=summed,
-    )
-    denominator = _sum_side(
-        denominator_frame,
-        side="denominator",
-        entity=denominator_entity,
-        by=denominator_columns,
-        pinned_unit=denominator_pinned_unit,
-        numerator_by=numerator_by,
-        memberships=memberships,
-        summed=summed,
+    numerator, denominator = sum_sides(
+        lambda whole_lacks: _sum_side(
+            numerator_frame,
+            side="numerator",
+            entity=numerator_entity,
+            by=numerator_by,
+            pinned_unit=numerator_pinned_unit,
+            memberships=memberships,
+            summed=summed,
+            whole_lacks=whole_lacks,
+        ),
+        lambda: _sum_side(
+            denominator_frame,
+            side="denominator",
+            entity=denominator_entity,
+            by=denominator_columns,
+            pinned_unit=denominator_pinned_unit,
+            numerator_by=numerator_by,
+            memberships=memberships,
+            summed=summed,
+        ),
+        pooled=memberships is not None and not denominator_columns,
     )
     refuse_untyped_key_matches(
         numerator_frame,
@@ -461,6 +469,18 @@ def run_quotient_of(
     # A keyed side whose slice has no row has no key to pair, which no
     # `denominator_by` mapping changes, so it refuses as an un-keyed side
     # with no rows does.
+    if (
+        memberships is not None
+        and not numerator_keys
+        and (lacking := totals_the_whole_lacks(numerator))
+    ):
+        raise QuotientOfNoKeyMatchedError(
+            numerator_keys=(),
+            denominator_keys=(),
+            numerator_key_count=0,
+            denominator_key_count=len(denominator.cells.keys),
+            totals_left_out=lacking,
+        )
     if not numerator_keys or not (pooled or denominator.cells.keys):
         raise QuotientOfPeriodsDisjointError(
             numerator_periods=numerator.cells.periods,

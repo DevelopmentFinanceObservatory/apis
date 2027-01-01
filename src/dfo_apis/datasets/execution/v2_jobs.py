@@ -250,6 +250,7 @@ from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.stored_facts import build_rules
 from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
@@ -673,6 +674,7 @@ def _fail_refused(
         inputs=inputs,
         activation=current_release().activation,
         read_at=began if input_read_at is None else min(began, input_read_at),
+        build_rules=build_rules(inputs),
         input_cautions=cautions_read(read),
     )
     with services.store.transaction() as tx:

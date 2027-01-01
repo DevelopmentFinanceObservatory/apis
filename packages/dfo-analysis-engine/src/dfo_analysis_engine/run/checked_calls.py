@@ -1551,7 +1551,7 @@ def _share_of(
     return Outcome(
         result=result,
         feeds=summed.feeds,
-        divisor=summed.divisor,
+        divisor=None if summed.divisor is None else replace(summed.divisor, outside=result.outside),
         input_content_versions=input_content_versions(
             numerator, denominator, second_set=op_spec.denominator_frame_ref is not None
         ),

@@ -57,11 +57,13 @@ from dfo_data_tools.indexes.code_index.model.series_relations import (
     SeriesRelations,
     at_one_date,
     counts_payment,
+    donors_in,
     gives_bilaterally,
     party_inside,
     passes_on,
     receives_core,
 )
+from dfo_data_tools.indexes.code_index.model.shared import per_index
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
@@ -204,8 +206,8 @@ def funders_in(provider: str, period: str) -> frozenset[str] | None:
 
 def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
     """The parties and unallocated residuals the code index and the membership policy declare
-    inside the party total `total`, with those `PARTIES_COUNTED_IN_TOTALS` adds, `None` where they
-    declare none. A regional total includes aid to states outside the United Nations, to
+    inside the party total `total`, with those `PARTIES_COUNTED_IN_TOTALS` adds, or the donors
+    of its class (`donors_in`), `None` where they declare none. A regional total includes aid to states outside the United Nations, to
     territories and to former states, so the members come from every country projection
     (`countries_of`). The policy is imported here, as `requests.policy_members` imports it, since
     building it loads resolvekit."""
@@ -213,8 +215,10 @@ def total_members(codes: CodeIndex, total: str) -> frozenset[str] | None:
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     row = codes.parties.get(total)
-    if row is None or row.totals is None:
+    if row is None:
         return None
+    if row.totals is None:
+        return donors_in(codes).get(total)
     members = countries_of(shared_membership_policy(), row.totals)
     if members is None:
         return None
@@ -419,4 +423,20 @@ def _party(
         period=period,
         provenance=provenance,
     )
-    return PartyCells(kind=cell(PARTY_KIND_FIELD), party_class=cell(PARTY_CLASS_FIELD))
+    return PartyCells(
+        kind=cell(PARTY_KIND_FIELD),
+        party_class=cell(PARTY_CLASS_FIELD) or _class_of_members(codes).get(ref),
+    )
+
+
+@per_index
+def _class_of_members(codes: CodeIndex) -> Mapping[str, str]:
+    """The class of each party total whose declared members are all of one, unallocated amounts
+    apart."""
+    found: dict[str, str] = {}
+    for total in codes.parties:
+        members = (codes.parties.get(ref) for ref in total_members(codes, total) or ())
+        classes = {row.party_class for row in members if row is not None and row.kind == "party"}
+        if len(classes) == 1 and (of_class := classes.pop()) is not None:
+            found[total] = of_class
+    return found

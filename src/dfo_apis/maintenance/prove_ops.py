@@ -36,6 +36,7 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
 from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsSettings
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.maintenance import conversation_export
 from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
@@ -52,6 +53,7 @@ from dfo_data_tools.indexes.binding.release import bound_served_release, current
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
@@ -144,7 +146,8 @@ def by_reference(
 def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generator[OpsProver]:
     """The prover over `store` and the datasets buckets `settings` names, on the graph release
     the process serves, bound for the length of the block. The source reads a ranked place's type
-    from the graph, as the derived build does, so a run needs the settings a build reads."""
+    from the graph and counts years without a row as zero, as the derived build does, so a run
+    needs the settings a build reads."""
     artifacts = LiveArtifactStore(
         buckets={
             Tier.working: settings.artifact_bucket_working,
@@ -167,6 +170,7 @@ def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generato
             **datasets.graph_cache_options(),
         )
         stack.callback(graph.close)
+        serving = ServingRelease.of(current_release())
         yield OpsProver(
             store=store,
             source=StoredVersions(
@@ -174,8 +178,11 @@ def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generato
                 reads={tier: artifacts.named_objects(tier) for tier in Tier},
                 enrichment=EnrichmentLookup(graph),
                 groupby_index=get_index(),
+                serving=serving,
+                coverage=get_coverage_service().current,
             ),
             release=current_release().release_id,
+            serving=serving,
             rules=enabled_rules(),
         )
 

@@ -90,6 +90,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.stored_facts import (
     BUILD_RULES,
+    CALCULATION_RULES,
     ZeroFacts,
     build_facts,
     cautions_of,
@@ -832,18 +833,18 @@ def test_the_codes_a_stored_sum_lacks_are_stated_once_where_the_rows_read_lack_t
 
 
 @pytest.mark.parametrize(
-    ("value", "chosen", "named"),
-    [(4.0, False, []), (8.0, False, ["DACAfrica"]), (4.0, True, ["DACAfrica"])],
+    ("total", "chosen", "named"),
+    [("DACAfrica", False, []), ("DACAsia", False, ["DACAsia"]), ("DACAfrica", True, ["DACAfrica"])],
     ids=["left-out", "kept", "rows-chosen-by-value"],
 )
 @pytest.mark.parametrize("stored", [False, True], ids=["read", "stored-sum"])
 def test_a_group_total_that_a_sum_leaves_out_is_not_said_to_lack_a_code(
-    rig, monkeypatch, stored, value, chosen, named
+    rig, monkeypatch, stored, total, chosen, named
 ):
     """In 2024 the total has one purpose alone, and the countries have both. The sum leaves it out
-    where their figures for that purpose add up to its `value`. A row that a later step cuts off by
-    its value may have the total all the same."""
-    _, base = _recipients(rig, {"country/GHA": 1000, "country/KEN": 1000, "DACAfrica": 2000})
+    where they are inside it. A row that a later step cuts off by its value may have the total all
+    the same."""
+    _, base = _recipients(rig, {"country/GHA": 1000, "country/KEN": 1000, total: 2000})
     assert _build(rig, base).status_code == 201
     filed = [
         (code, by, place, year, 2.0)
@@ -851,17 +852,16 @@ def test_a_group_total_that_a_sum_leaves_out_is_not_said_to_lack_a_code(
         for place in ("country/GHA", "country/KEN")
         for year in range(2021, 2025)
     ]
-    filed += [("SV_health", _NORTH, "DACAfrica", year, 4.0) for year in range(2021, 2024)]
-    filed += [("SV_malaria", _NORTH, "DACAfrica", year, 4.0) for year in range(2021, 2024)]
-    filed.append(("SV_malaria", _NORTH, "DACAfrica", 2024, value))
+    filed += [("SV_health", _NORTH, total, year, 4.0) for year in range(2021, 2024)]
+    filed += [("SV_malaria", _NORTH, total, year, 4.0) for year in range(2021, 2025)]
     _two_purposes(rig, monkeypatch, base, filed, adds_up=False)
     where = {"column": "value", "comparison": ">", "value": 1}
     kept = [{"as": "kept", "op": "filter", "input": "total", "where": where}] if chosen else []
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM, *kept]})
     if stored:
         assert _build(rig, derived).status_code == 201
-        total = {**_SUM, "by": ["period"], "input": "sum"}
-        derived = _derived(rig, {"inputs": {"sum": derived}, "steps": [total]})
+        again = {**_SUM, "by": ["period"], "input": "sum"}
+        derived = _derived(rig, {"inputs": {"sum": derived}, "steps": [again]})
 
     built = _build(rig, derived)
 
@@ -1915,7 +1915,7 @@ def test_a_calculation_leaves_out_the_group_totals_of_a_party_its_input_does_not
     """Germany's aid, whose definition names no recipient: a sum of it adds the countries alone. A
     version that earlier rules computed over every row is built again, and a rebuild of it by its id
     gives the version of today's rules and says so."""
-    values = {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 6000}
+    values = {"country/GHA": 1000, "country/KEN": 3000, "DACAsia": 6000}
     _, peer = _recipients(rig, values)
     # A build registers the definition it builds.
     assert _build(rig, peer).status_code == 201
@@ -1947,7 +1947,7 @@ def test_a_calculation_leaves_out_the_group_totals_of_a_party_its_input_does_not
     facts = created.json()
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     assert _values_of(rig, facts["id"]) == [4000]
-    assert [party["id"] for party in facts["party_totals_left_out"]] == ["DACAfrica"]
+    assert [party["id"] for party in facts["party_totals_left_out"]] == ["DACAsia"]
     [warning] = facts["warnings"]
     assert warning["code"] == "members_left_out"
     assert (warning["params"]["input"], warning["params"]["rows"]) == ("aid", 1)
@@ -2191,13 +2191,53 @@ def test_a_sum_over_a_party_of_no_known_kind_fails_with_the_steps_refusal(rig, r
     ) == [("failed",)]
 
 
+@pytest.mark.parametrize("named", [True, False], ids=["named-recipients", "every-recipient-kept"])
 @pytest.mark.parametrize("ranked", [False, True], ids=["sum", "rank-of-a-sum"])
-def test_a_sum_adds_a_total_its_members_do_not_add_up_to(rig, ranked):
-    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 9000})
+def test_a_sum_leaves_out_a_total_its_members_miss_and_states_the_gap(
+    rig, monkeypatch, ranked, named
+):
+    base, peer = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 9000})
+    if not named:
+        assert _build(rig, peer).status_code == 201
+        with rig.store.transaction() as tx:
+            canonical = json.loads(read_stored_definitions(tx, [peer])[1][peer].identity_bytes)
+        canonical["roles"] = {"provider": canonical["roles"]["provider"]}
+        base, stated = prepare_definition(canonical, rules=enabled_rules())
+        _store_definition(rig.store, base, json.loads(stated))
+        assert _build(rig, base).json()["coverage"]["rows"] == 3
+        # A definition that names a variable opens no party, so the read of it says so here.
+        kept = {**json.loads(stated), "open_roles": ["recipient"], "party_totals": "kept"}
+        monkeypatch.setattr(
+            stored_versions.StoredVersions, "_definition", lambda _source, _dataset_id: kept
+        )
     steps = [{**_SUM, "by": ["provider", "period"]}, _rank("total")] if ranked else [_SUM]
-    derived = _derived(rig, {"inputs": {"aid": base}, "steps": steps})
 
-    created = _build(rig, derived)
+    created = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": steps}))
+
+    assert created.status_code == 201, created.text
+    facts = created.json()
+    assert not schema_errors("VersionFacts", facts)
+    assert _values_of(rig, facts["id"]) == [4000]
+    [warning] = facts["warnings"]
+    assert warning["code"] == "members_left_out"
+    assert [each["id"] for each in warning["params"]["members"]] == ["DACAfrica"]
+    assert "9,000" in warning["detail"] and "4,000" in warning["detail"]
+
+
+# Two countries of Africa, and then the total of Africa.
+_COUNTRIES = {"column": "recipient", "in": ["country/GHA", "country/KEN"]}
+_WITH_ITS_TOTAL = [
+    {"as": "countries", "op": "filter", "input": "aid", "where": _COUNTRIES},
+    {**_SUM, "as": "members", "input": "countries"},
+    _keeps("aid", "DACAfrica"),
+    {**_SUM, "as": "whole", "input": "kept"},
+    {"as": "t", "op": "compare", "input": "members", "of": "whole", "operation": "sum"},
+]
+
+
+def test_a_total_added_to_the_sum_of_its_members_is_named_with_its_own_figure(rig):
+    base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 9000})
+    created = _build(rig, _derived(rig, {"inputs": {"aid": base}, "steps": _WITH_ITS_TOTAL}))
 
     assert created.status_code == 201, created.text
     assert _values_of(rig, created.json()["id"]) == [13000]
@@ -2216,7 +2256,7 @@ def test_a_sum_adds_a_total_its_members_do_not_add_up_to(rig, ranked):
 def test_a_version_whose_check_could_not_be_made_says_so(rig, monkeypatch: pytest.MonkeyPatch):
     """The time of the check is over before it compares two places."""
     base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 9000})
-    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": _WITH_ITS_TOTAL})
     monkeypatch.setattr(counted_twice, "CHECK_BUDGET_S", 0.0)
 
     created = _build(rig, derived)
@@ -2230,7 +2270,7 @@ def test_a_check_cut_short_is_tried_three_times_then_each_day_until_one_settles_
 ):
     """One series, whose places alone can overlap. The build that ends the check names two."""
     base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 9000})
-    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": _WITH_ITS_TOTAL})
     with monkeypatch.context() as slow:
         slow.setattr(counted_twice, "CHECK_BUDGET_S", 0.0)
         version = _build(rig, derived).json()["id"]
@@ -2267,7 +2307,7 @@ def test_a_calculation_is_built_again_with_the_input_whose_check_was_cut_short(
 ):
     """Its own check is made to the end, and the input settles first, at the same version."""
     base, _ = _recipients(rig, {"country/GHA": 1000, "country/KEN": 3000, "DACAfrica": 9000})
-    summed = _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
+    summed = _derived(rig, {"inputs": {"aid": base}, "steps": _WITH_ITS_TOTAL})
     with monkeypatch.context() as slow:
         slow.setattr(counted_twice, "CHECK_BUDGET_S", 0.0)
         assert _build(rig, summed).status_code == 201
@@ -2481,6 +2521,55 @@ def _reported_to(year: int, *recipients: str) -> FakeCoverageService:
             },
         )
     )
+
+
+def test_a_release_that_leaves_the_rows_as_they_are_changes_no_year_counted_as_zero(
+    rig, monkeypatch
+):
+    """Germany gives Kenya an amount in 2016 and reports 2017 too. The next release gives the source
+    another revision and the same rows."""
+    monkeypatch.setattr(
+        dependencies,
+        "run_imported_data",
+        lambda *, stat_vars, provenances: current_release().imported_data,
+    )
+    monkeypatch.setattr(absent_years, "reported_with", lambda *_: (_STAT_VAR,))
+    kenya = "country/KEN"
+    _, base = _recipients(rig, {kenya: 10.0})
+    rig.deps = dataclasses.replace(rig.deps, coverage=_reported_to(2017, kenya))
+    until = {"column": "period", "comparison": "<=", "value": 2017}
+    years = {"as": "years", "op": "filter", "input": "aid", "where": until}
+    over_years = {**_SUM, "input": "years", "by": "recipient", "period": "all"}
+    mean, lowest = (
+        _derived(rig, {"inputs": {"aid": base}, "steps": [years, {**over_years, "operation": of}]})
+        for of in ("mean", "min")
+    )
+    first = _build(rig, mean).json()["id"]
+    assert _values_of(rig, first) == [5.0]
+    source, under = _latest(rig, base), current_release()
+    assert under.activation is not None
+    later = release_with(
+        read_timestamp=(release_read_time(under) + timedelta(days=1)).isoformat(),
+        import_execution_id="exec-2",
+        activation=under.activation + 1,
+    )
+
+    with bound_release(later):
+        second = _build(rig, lowest)
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+            "built_at = now() - interval '31 days' WHERE id = %s",
+            first,
+        )
+        rebuilt = _build(rig, mean, rebuild=first)
+
+    assert _sql("SELECT release FROM datasets.v2_version WHERE id = %s", source) == [
+        (under.release_id,)
+    ]
+    assert _latest(rig, base) == source
+    assert second.status_code == 201, second.text
+    assert _values_of(rig, second.json()["id"]) == [0.0]
+    assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, first), rebuilt.text
 
 
 def _altered(version: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2711,8 +2800,10 @@ def test_a_stored_total_divides_by_another_over_the_years_it_counts_as_zero(rig,
     assert not _stale(rig, one)
 
 
-@pytest.mark.parametrize("kind", ["base", "calculation"])
-def test_a_version_of_earlier_rules_is_due_one_build_that_states_todays(rig, kind):
+@pytest.mark.parametrize(
+    ("kind", "rules"), [("base", BUILD_RULES), ("calculation", CALCULATION_RULES)]
+)
+def test_a_version_of_earlier_rules_is_due_one_build_that_states_todays(rig, kind, rules):
     """The rules change none of its rows, so the build gives the same version."""
     _, base = _recipients(rig, {"country/KEN": 10.0})
     dataset = base if kind == "base" else _derived(rig, {"inputs": {"aid": base}, "steps": [_SUM]})
@@ -2726,7 +2817,7 @@ def test_a_version_of_earlier_rules_is_due_one_build_that_states_todays(rig, kin
 
     assert [each.json()["id"] for each in built] == [version, version]
     assert _builds_of(dataset) == builds + 1
-    assert _facts_of(version)["build"]["rules"] == BUILD_RULES
+    assert _facts_of(version)["build"]["rules"] == rules
     assert not _stale(rig, dataset)
 
 

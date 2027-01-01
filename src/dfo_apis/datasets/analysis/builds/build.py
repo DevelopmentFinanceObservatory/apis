@@ -197,7 +197,7 @@ from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.database import takedown_causes, v2_versions, withheld_rows, write_grants
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.stored_facts import (
-    BUILD_RULES,
+    CALCULATION_RULES,
     BuildFacts,
     Caution,
     findings_of,
@@ -324,7 +324,7 @@ def build_derived(
         deadline=deps.deadline,
         recorded_years=recorded.years_reported,
         recorded_left_out=recorded.left_out,
-        release=release.release_id,
+        serving=ServingRelease.of(release),
         coverage=deps.coverage.current,
         checks_codes=checks_amounts(definition["steps"]),
         units_as_stated=stored_fault is not None,
@@ -1007,7 +1007,7 @@ class DerivedBuild:
             sentence=sentence,
             bases=bases,
             build=BuildFacts(
-                rules=BUILD_RULES,
+                rules=CALCULATION_RULES,
                 declared=declared_digest(declared),
                 check=AmountsCheck.after(stored, settled=settled).stated,
                 amounts=stored_amounts(made.known.stored_prices),
