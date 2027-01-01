@@ -120,7 +120,7 @@ def test_force_full_facets_upgrades_needs_dates_false_to_true(monkeypatch) -> No
 
     def fake_post(self, path, payload, *, deadline=None):
         seen_bodies.append(payload)
-        return {"byVariable": {}, "facets": {}}
+        return {"byVariable": {each: {} for each in payload["variable"]["dcids"]}, "facets": {}}
 
     monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
@@ -138,7 +138,7 @@ def test_force_full_facets_false_is_a_no_op(monkeypatch) -> None:
 
     def fake_post(self, path, payload, *, deadline=None):
         seen_bodies.append(payload)
-        return {"byVariable": {}, "facets": {}}
+        return {"byVariable": {each: {} for each in payload["variable"]["dcids"]}, "facets": {}}
 
     monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
@@ -156,7 +156,7 @@ def test_force_full_facets_nested_false_overrides_ambient_true(monkeypatch) -> N
 
     def fake_post(self, path, payload, *, deadline=None):
         seen_bodies.append(payload)
-        return {"byVariable": {}, "facets": {}}
+        return {"byVariable": {each: {} for each in payload["variable"]["dcids"]}, "facets": {}}
 
     monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
@@ -184,7 +184,7 @@ def test_force_full_facets_applies_to_single_pair_observation_facets(monkeypatch
 
     def fake_post(self, path, payload, *, deadline=None):
         seen_bodies.append(payload)
-        return {"byVariable": {}, "facets": {}}
+        return {"byVariable": {each: {} for each in payload["variable"]["dcids"]}, "facets": {}}
 
     monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
@@ -208,7 +208,7 @@ def test_force_full_facets_collapses_probe_and_observations_fetch_to_one_post(
         seen_bodies.append(payload)
         return {
             "byVariable": {
-                sv: {
+                payload["variable"]["dcids"][0]: {
                     "byEntity": {
                         entity: {
                             "orderedFacets": [

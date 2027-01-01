@@ -8,6 +8,8 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
+from typing import Any
+
 import pytest
 
 from dfo_data_tools.datacommons.graph.errors import (
@@ -134,12 +136,14 @@ class FakeGraph:
         if "variable" not in payload:
             pairs = [(v, p) for p in places for v in self.existence.get(p, [])]
             self._check_size(pairs)
+            if not pairs:
+                return {}
             body: dict = {"byVariable": {}}
             for variable, place in pairs:
                 body["byVariable"].setdefault(variable, {"byEntity": {}})["byEntity"][place] = {}
             return body
         assert "filter" not in payload
-        body = {"byVariable": {}, "facets": {}}
+        body = {"byVariable": {v: {} for v in payload["variable"]["dcids"]}, "facets": {}}
         pairs = []
         for variable in payload["variable"]["dcids"]:
             for place in places:
@@ -147,10 +151,10 @@ class FakeGraph:
                     pairs.append((variable, place))
                     facet_id = f"f-{provenance}"
                     body["facets"][facet_id] = {"provenanceId": provenance}
-                    entry = body["byVariable"].setdefault(variable, {"byEntity": {}})
-                    entry["byEntity"].setdefault(place, {"orderedFacets": []})[
-                        "orderedFacets"
-                    ].append({"facetId": facet_id, "obsCount": 3})
+                    entry = body["byVariable"][variable].setdefault("byEntity", {})
+                    entry.setdefault(place, {"orderedFacets": []})["orderedFacets"].append(
+                        {"facetId": facet_id, "obsCount": 3}
+                    )
         self._check_size(pairs)
         return body
 
@@ -483,6 +487,31 @@ def test_persistent_error_fails_the_build() -> None:
     with pytest.raises(EnumerationError, match="failed 3 times") as info:
         _build(graph)
     assert info.value.__cause__ is error
+
+
+@pytest.mark.parametrize(
+    ("pass_", "reply"),
+    [(1, {"byVariable": None}), (1, []), (2, {}), (2, {"byVariable": {}, "facets": {}})],
+)
+def test_a_malformed_reply_is_read_again_then_fails_the_build(
+    monkeypatch: pytest.MonkeyPatch, pass_: int, reply: object
+) -> None:
+    graph = _graph()
+    answer, malformed = graph.post_capped_bytes, [1]
+
+    def post(path: str, payload: dict, **options: Any) -> Any:
+        body = answer(path, payload, **options)
+        if ("variable" in payload) == (pass_ == 2) and malformed[0] > 0:
+            malformed[0] -= 1
+            return reply
+        return body
+
+    monkeypatch.setattr(graph, "post_capped_bytes", post)
+    assert _build(graph).base_variables == _build(_graph()).base_variables
+
+    malformed[0] = 99
+    with pytest.raises(EnumerationError, match="failed 3 times"):
+        _build(graph)
 
 
 def test_client_error_fails_without_retry() -> None:

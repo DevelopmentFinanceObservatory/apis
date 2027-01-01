@@ -52,7 +52,6 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
-from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -701,7 +700,10 @@ def test_recover_restarts_a_failed_file_job_only_for_action_retry_under_the_cap(
     assert after.attempt_count == attempts
 
 
-def test_a_file_job_renders_under_the_ledger_charge(store, jobs, objects, services, caplog):
+def test_a_file_job_that_finds_no_room_goes_back_to_the_queue_until_its_limit(
+    store, jobs, objects, services, caplog
+):
+    dispatched: list[Job] = []
     dataset, version_id = _published(store, jobs, services)
     deps = build_deps(store)
     charge = deps.settings.materialise_build_charge_bytes
@@ -720,19 +722,28 @@ def test_a_file_job_renders_under_the_ledger_charge(store, jobs, objects, servic
     holder.join()
     assert held[0] is not None
     job_id = _file_jobs(dataset, version_id)["xlsx"][0]
-    job = jobs.get(job_id)
-    assert job is not None
-    claimed = jobs.claim(job_id, submission_count=job.submission_count)
-    assert claimed is not None
+    services = replace(services, dispatch=dispatched.append)
 
-    with pytest.raises(MintBackpressure):
-        run_file_job(job=claimed, job_store=jobs, deps=deps, services=services)
+    refused = _run_file(jobs, store, services, job_id, deps=deps)
 
+    assert (refused.status, refused.deferrals) == ("queued", 1)
+    assert [(job.id, job.submission_count) for job in dispatched] == [
+        (job_id, refused.submission_count)
+    ]
     assert not [name for name in objects.names() if name.endswith(XLSX_FILE)]
     events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
     assert [event for event in events if event.get("event") == v2_jobs.LEDGER_REFUSED] == [
         {"event": v2_jobs.LEDGER_REFUSED, "job_id": job_id, "job_kind": "xlsx", "ask_bytes": charge}
     ]
+    assert not [event for event in events if event.get("event") == v2_jobs.SWAP_DEFERRED]
+    _sql(_FIRST_DEFERRED_AN_HOUR_AGO, job_id)
+    ended = [_run_file(jobs, store, services, job_id, deps=deps) for _ in range(3)]
+    assert [job.status for job in ended] == ["queued", "queued", "failed"]
+    assert ended[-1].problem is not None
+    assert (ended[-1].problem["code"], ended[-1].problem["action"]) == (
+        "service_unavailable",
+        "retry",
+    )
 
 
 @pytest.mark.parametrize("kind", ["xlsx", "bundle"])

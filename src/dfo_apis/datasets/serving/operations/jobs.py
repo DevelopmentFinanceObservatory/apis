@@ -470,7 +470,8 @@ class Job:
     attempt can read that job's outcome, and cleared when the attempt records its inputs
     (`record_inputs`). `options` is the JSON object the insert stored: for a build started for
     an anonymous caller, `guest_options`, and empty for any other. A later joiner of any tier
-    leaves it as it is. `swap_deferrals` counts the deferrals for a release swap alone, and
+    leaves it as it is. `swap_deferrals` counts the deferrals for a release swap, or of a file job for
+    want of memory, and
     `swap_deferred_since` is when the first of them was (`defer_job`). `refused` is what a build had
     read when it was refused (`builds.refused_reads.RefusedRead`). `read_at` is the store's clock at the statement that returned the
     row."""
@@ -711,7 +712,7 @@ def defer_job(
     so a later claim takes a new token. `waiting_on` names the job whose finish dispatches it
     (`LiveJobStore.waiters`). Without one, the `recover` task's re-dispatch of a queued job
     with no recorded dispatch (`dispatch.claim_and_dispatch_job`) dispatches it once
-    `ENQUEUE_RECOVERY_SECONDS` have passed. `for_swap` says a release swap caused the deferral, and
+    `ENQUEUE_RECOVERY_SECONDS` have passed. `for_swap` says a release swap, or for a file job a full ledger, caused the deferral, and
     `resume_state` keeps the count of those and the instant of the first (`Job.swap_deferrals`, `Job.swap_deferred_since`). Returns `None` when the attempt is stale or
     the job left `running`. `at` replaces the database clock in tests."""
     counted = f", resume_state = {_SWAP_DEFERRED}" if for_swap else ""
@@ -1471,7 +1472,7 @@ class LiveJobStore:
         self, id: str, *, attempt: int, waiting_on: str | None, for_swap: bool = False
     ) -> Job | None:
         """`defer_job` in a new transaction, for an attempt that found the job `waiting_on`
-        running elsewhere, or `for_swap` for one that a release swap refused, which its caller
+        running elsewhere, or `for_swap` for one that was refused its memory, which its caller
         dispatches. The finish of `waiting_on` dispatches the job (`waiters`), and the
         re-dispatch of a queued job whose create was lost (`dispatch.claim_and_dispatch_job`,
         the `recover` task) does once `ENQUEUE_RECOVERY_SECONDS` have passed."""

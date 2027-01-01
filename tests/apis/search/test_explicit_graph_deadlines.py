@@ -32,7 +32,7 @@ def test_slow_interactive_read_keeps_explicit_deadline(kind, monkeypatch):
                 return httpx.Response(200, json=data)
         else:
             assert request.url.path.endswith("/observation")
-            data = {"byVariable": {}}
+            data = {"byVariable": {"Count_Person": {}}}
         seen.append(request.extensions["timeout"]["read"])
         time.sleep(2.7)
         return httpx.Response(200, json=data)
@@ -122,7 +122,7 @@ def test_required_standard_retrieval_uses_request_budget(monkeypatch):
 
     def respond(request):
         timeouts.append(request.extensions["timeout"]["read"])
-        return httpx.Response(200, json={"byVariable": {}})
+        return httpx.Response(200, json={"byVariable": {"Count_Person": {}}})
 
     with LiveGraphClient(base="https://graph.invalid") as client, interactive_graph_reads():
         transport = client._client._ours._transport._client._transport

@@ -41,15 +41,15 @@ failing it. Past that point an error hands the job off too, unless its problem i
 retry cannot clear (`_is_refusal`), which fails the job as it would at any time.
 A worker attempt that a graph release swap refused its ledger bytes
 (`MintBackpressure.for_swap`), as one claimed while a swap outlasts the refresh cap, goes back on
-the queue and is dispatched at once (`_defer_for_swap`), using no attempt: its next delivery waits for the swap
+the queue and is dispatched at once (`_defer_refused`), using no attempt: its next delivery waits for the swap
 before it claims. A file job goes back the same way. From the `SWAP_DEFERRALS_FLAGGED`th such
 deferral of a job each logs a `SWAP_DEFERRED` warning, and a job deferred that often and
 still refused `SWAP_WAIT_LIMIT` after its first fails with the retryable `503` of a full ledger. An inline attempt the ledger
 refuses, for a swap or for want of room, hands its job to the worker and logs
 `LEDGER_HANDED_OFF`. Route 8 gives such an attempt a short wait for its bytes
 (`dfo_apis.v2.builds.INLINE_LEDGER_WAIT_SECONDS`). A worker attempt refused for want
-of room logs `LEDGER_REFUSED`: a build then fails with a retryable `503`, and a file job leaves
-its lease to lapse. Work priced past what the ledger ever admits (`ledger.CapacityOverCeiling`)
+of room logs `LEDGER_REFUSED`: a build then fails with a retryable `503`, and a file job goes
+back on the queue under the limit for a swap. Work priced past what the ledger ever admits (`ledger.CapacityOverCeiling`)
 fails at once wherever it runs.
 A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`,
 and one that moved the head of a dataset that live share slots keep a version of hands it
@@ -822,7 +822,7 @@ def _run_build(
                 return
             if not exc.for_swap:
                 _log_ledger_refused(job, exc)
-            elif _defer_for_swap(job, job_store=job_store, services=services):
+            elif _defer_refused(job, exc, job_store=job_store, services=services):
                 return
         if _kept_after(job, services=services, exc=exc):
             return
@@ -1368,14 +1368,17 @@ def _log_ledger_refused(job: Job, exc: MintBackpressure) -> None:
     )
 
 
-def _defer_for_swap(job: Job, *, job_store: JobStore, services: BuildServices) -> bool:
-    """Put `job`, whose worker attempt a release swap refused its ledger bytes, back on the
+def _defer_refused(
+    job: Job, exc: MintBackpressure, *, job_store: JobStore, services: BuildServices
+) -> bool:
+    """Put `job`, whose worker attempt was refused its ledger bytes, back on the
     queue with no attempt used, waiting on no job (`LiveJobStore.defer`), and dispatch it. The
-    worker's delivery waits for a running swap before it claims, so the job meets the release
-    the swap serves. `False`, with the job left running for its caller to fail, once
+    worker's delivery waits for a running swap before it claims, so a job that a swap refused meets
+    the release the swap serves. `False`, with the job left running for its caller to fail, once
     the job has `SWAP_DEFERRALS_FLAGGED` such deferrals and `SWAP_WAIT_LIMIT` has passed since
     the first: each deferral starts the
-    operation deadline again, so nothing else ends a job that swaps keep refusing."""
+    operation deadline again, so nothing else ends a job that is refused each time. Only a
+    refusal for a swap logs `SWAP_DEFERRED`."""
     since = job.swap_deferred_since
     ended = (
         since is not None
@@ -1383,15 +1386,16 @@ def _defer_for_swap(job: Job, *, job_store: JobStore, services: BuildServices) -
         and job.read_at - since >= SWAP_WAIT_LIMIT
     )
     deferrals = job.swap_deferrals if ended else job.swap_deferrals + 1
-    log_event(
-        logger,
-        logging.WARNING if ended or deferrals >= SWAP_DEFERRALS_FLAGGED else logging.INFO,
-        SWAP_DEFERRED,
-        job_id=job.id,
-        job_kind=job.kind,
-        deferrals=deferrals,
-        ended=ended,
-    )
+    if exc.for_swap:
+        log_event(
+            logger,
+            logging.WARNING if ended or deferrals >= SWAP_DEFERRALS_FLAGGED else logging.INFO,
+            SWAP_DEFERRED,
+            job_id=job.id,
+            job_kind=job.kind,
+            deferrals=deferrals,
+            ended=ended,
+        )
     if ended:
         return False
     deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=None, for_swap=True)
@@ -1937,15 +1941,15 @@ def run_file_job(
 ) -> None:
     """Prepares and records the file a claimed `xlsx` or `bundle` job asks for, as the
     module docstring describes. A job a release swap refused its bytes goes back on the queue,
-    or fails once swaps have refused it for `SWAP_WAIT_LIMIT`."""
+    or fails once swaps have refused it for `SWAP_WAIT_LIMIT`. So does one that found no room in
+    the ledger within its wait, which makes each of its attempts at least that long."""
     try:
         with _logging_phases(job, inline=False):
             _run_file(job=job, job_store=job_store, deps=deps, services=services)
     except MintBackpressure as exc:
         if not exc.for_swap:
             _log_ledger_refused(job, exc)
-            raise
-        if not _defer_for_swap(job, job_store=job_store, services=services):
+        if not _defer_refused(job, exc, job_store=job_store, services=services):
             _fail(job, job_store=job_store, exc=exc)
 
 

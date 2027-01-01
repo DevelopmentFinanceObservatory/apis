@@ -2796,12 +2796,18 @@ def cited_version(ctx: Ctx, cv: str) -> tuple[dict | None, Response | None]:
 
 
 def get_citation(ctx: Ctx, cv: str) -> Response:
-    """/v/{cv}: the landing page for a browser, else 303 to the version's facts."""
+    """/v/{cv}: the landing page for a browser, which for a withdrawn version is a 410 page, else
+    303 to the version's facts."""
     entry, bad = cited_version(ctx, cv)
-    if bad:
-        return bad
     vary = {"Vary": "Accept"}
-    if "text/html" in ctx.request.headers.get("accept", ""):
+    html = "text/html" in ctx.request.headers.get("accept", "")
+    if bad:
+        if html and json.loads(bad.body)["code"] in ("version_withdrawn", "version_replaced"):
+            page = f"<!doctype html><title>{cv}</title><h1>Version withdrawn</h1>"
+            headers = ctx.headers("no-store", vary)
+            return Response(page, status_code=410, media_type="text/html", headers=headers)
+        return bad
+    if html:
         page = f"<!doctype html><title>{cv}</title><h1>{entry['sentence']}</h1>"
         return Response(page, media_type="text/html", headers=ctx.headers("short", vary))
     location = f"/v2/datasets/{entry['dataset']}/versions/{cv}"

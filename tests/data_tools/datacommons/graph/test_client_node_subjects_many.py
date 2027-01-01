@@ -496,3 +496,43 @@ def test_plain_subject_reads_hand_no_entry_to_any_fold(monkeypatch) -> None:
         ("single", False),
         ("many", False),
     ]
+
+
+def _walked_subjects(client: GraphClient, leads: list[str]) -> dict:
+    pages = client.node_subjects_many(leads, property="typeOf", max_results=3)
+    return {lead: (subjects, flag == "capped") for lead, (subjects, flag) in pages.items()}
+
+
+def _walked_in_arcs(client: GraphClient, leads: list[str]) -> dict:
+    read = client.node_in_arcs(leads, properties=["typeOf"], max_results=3)
+    return {
+        lead: (tuple(subject.dcid for subject in arcs.subjects), bool(arcs.capped))
+        for lead, arcs in read.items()
+    }
+
+
+@pytest.mark.parametrize("walk", [_walked_subjects, _walked_in_arcs])
+def test_a_lead_past_its_cap_leaves_the_leads_after_it_whole(monkeypatch, walk) -> None:
+    """The graph lists one lead after another, and a token gives nothing for other leads than
+    those it was given for."""
+    subjects = {"wide/LEAD": "abcdef", "late/LEAD": "xyz"}
+
+    def fake_post(self, path, payload, *, deadline=None):
+        named = ",".join(payload["nodes"])
+        listed, _, start = payload.get("nextToken", f"{named}@0").rpartition("@")
+        if listed != named:
+            return {"data": {}}
+        rows = [(lead, subject) for lead in payload["nodes"] for subject in subjects[lead]]
+        end = int(start) + 2
+        data: dict = {}
+        for lead, subject in rows[int(start) : end]:
+            arcs = data.setdefault(lead, {"arcs": {"typeOf": {"nodes": []}}})
+            arcs["arcs"]["typeOf"]["nodes"].append({"dcid": subject})
+        return {"data": data} | ({"nextToken": f"{named}@{end}"} if end < len(rows) else {})
+
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
+
+    assert walk(GraphClient(base_url="http://fake/core/api"), list(subjects)) == {
+        "wide/LEAD": (("a", "b", "c"), True),
+        "late/LEAD": (("x", "y", "z"), False),
+    }

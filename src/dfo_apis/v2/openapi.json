@@ -4432,7 +4432,7 @@
      "versions"
     ],
     "summary": "The citation link of a version",
-    "description": "The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.",
+    "description": "The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, each as a page where Accept prefers text/html, an unknown cv_ 404 version_unknown, and an id that is no cv_ 404 not_found. Responses vary on Accept.",
     "x-cache-class": "short",
     "x-caller": "any",
     "x-reads-headers": [
@@ -4506,7 +4506,36 @@
       "$ref": "#/components/responses/Problem"
      },
      "410": {
-      "$ref": "#/components/responses/Problem"
+      "description": "The version was withdrawn or replaced. A page that says so where Accept prefers text/html, else the problem.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "Vary": {
+        "$ref": "#/components/headers/VaryAccept"
+       }
+      },
+      "content": {
+       "text/html": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
      },
      "500": {
       "$ref": "#/components/responses/ProblemRetry"

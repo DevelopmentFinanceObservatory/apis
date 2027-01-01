@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import os
 from collections.abc import Iterator
 from contextlib import nullcontext
@@ -18,7 +19,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.execution import v2_jobs
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds import keeping, publication
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
 from dfo_apis.datasets.serving.builds.takedown import reconcile_withdrawn, take_down
@@ -139,12 +140,13 @@ def test_a_run_gives_working_and_kept_versions_their_named_files(store, tmp_path
     assert (counted.working, counted.kept, counted.written, dict(counted.left)) == (1, 1, 2, {})
     assert _state(rig) == state
 
-    run = write_names(_writer(rig))
+    with caplog.at_level(logging.INFO, logger=publication.__name__):
+        run = write_names(_writer(rig))
 
     assert run == counted
-    # The kept version's old CSV stays in the pinned bucket with no row naming it.
+    # The kept version's old CSV stays in the pinned bucket until the version goes.
     orphans = [record.args for record in caplog.records if "in the pinned bucket" in record.message]
-    assert orphans == [(kept, before[kept].files["csv"].object_name)]
+    assert orphans == [(kept, 1, before[kept].files["csv"].object_name)]
     for version_id, old in before.items():
         version = _version(store, version_id)
         assert set(version.files) == _NAMED

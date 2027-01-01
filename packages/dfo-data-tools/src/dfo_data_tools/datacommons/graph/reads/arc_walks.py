@@ -320,8 +320,8 @@ class ArcWalks:
         at `max_results`, and deduplicated across provenances. A missing lead or empty reverse arc
         returns `((), "complete")`. An extra confirmed subject gives `"capped"`.
 
-        Pages share one `nextToken` walk. Capped leads leave later page requests while the rest
-        continue. A repeated token raises the read error. After `NODE_SUBJECTS_MANY_MAX_PAGES`,
+        Pages share one `nextToken` walk. A token belongs to the list of nodes it was given
+        for, so once a lead caps, the walk starts again from the first page with the rest. A repeated token raises the read error. After `NODE_SUBJECTS_MANY_MAX_PAGES`,
         uncapped leads return `"budget_exhausted"`. Capped leads retain `"capped"`.
 
         Empty reverse arcs are ordinary leaf results. One absolute `deadline` bounds every page.
@@ -427,6 +427,8 @@ class ArcWalks:
             token = next_token
             if token is None or len(capped) == len(unique_dcids):
                 return result("complete")
+            if not capped.isdisjoint(pending):
+                token = None
         return result("budget_exhausted")
 
     def node_in_arcs(
@@ -449,8 +451,8 @@ class ArcWalks:
         property capped for each node whose listing it may not have finished.
 
         A property's pages share one `nextToken` walk, which ends once the token is gone or
-        every node is capped under that property, and a capped node leaves the walk's later
-        requests. So one property with many subjects pages no further than its cap, whatever
+        every node is capped under that property. Once a node is capped, the walk starts again from
+        the first page with the rest, since a token belongs to the nodes it was given for. So one property with many subjects pages no further than its cap, whatever
         values the other properties contain. A repeated token or more than
         `NODE_SUBJECTS_MANY_MAX_PAGES` pages in one walk raises the read error. A front-door
         refusal walks the property again over two halves of the dcids. `max_bytes` caps each
@@ -559,6 +561,8 @@ class ArcWalks:
                 capped.update(pending)
             if token is None or len(capped) == len(folds):
                 return {dcid: (fold, dcid in capped) for dcid, fold in folds.items()}
+            if not capped.isdisjoint(pending):
+                token = None
         exhausted = GraphNotAdvancingError(
             f"graph still reported a nextToken after {NODE_SUBJECTS_MANY_MAX_PAGES} pages "
             f"reading {spec!r} for {list(dcids)!r}",

@@ -277,8 +277,8 @@ re-verified together before the fallback budget can apply."""
 
 
 def test_reverification_rereads_all_provisional_winners_before_using_the_budget():
-    """All 40 candidates look unconstrained in the first batch.
-    The re-read restores `bucket`; the fallback budget covers suspicious single-dcid reads."""
+    """All 40 candidates lose their constraint's name in the first batch and have its value.
+    One batched re-read restores the name; the fallback budget covers suspicious single-dcid reads."""
     reader = FlakyMemberArcReader(
         arcs=_BUDGET_ARCS,
         drop_first_batch=dict.fromkeys(_BUDGET_ARCS, "constraintProperties"),
@@ -293,6 +293,28 @@ def test_reverification_rereads_all_provisional_winners_before_using_the_budget(
 
     assert [member.stat_var for member in group.members] == list(_BUDGET_ARCS)
     assert group.inconsistent_candidates == ()
-    # One initial batch plus one uncapped batched re-verify round covering
-    # all 40 provisional winners; no single-dcid fallback is needed.
-    assert reader.calls["node_arcs_many"] == 2
+    # One initial batch, one batched re-read of the 40 suspects and one batched re-verify round
+    # covering all 40 provisional winners; no single-dcid fallback is needed.
+    assert reader.calls["node_arcs_many"] == 3
+
+
+def test_a_part_whose_constraint_is_lost_twice_is_not_served_as_the_total():
+    """Its value still comes back, which shows that the two batch reads lost the constraint's name."""
+    lost = {"Count_Person_Male": "constraintProperties"}
+    reader = FlakyMemberArcReader(
+        arcs={
+            "Count_Person": _count_arcs(),
+            "Count_Person_Male": _count_arcs(gender=("Male",)),
+        },
+        drop_first_batch=lost,
+        drop_second_batch=lost,
+    )
+
+    group = enumerate_members(
+        five_tuple=_COUNT_FIVE_TUPLE,
+        slots={"gender": _UNBOUND},
+        graph=reader,
+        subject_ceiling=5000,
+    )
+
+    assert [member.stat_var for member in group.members] == ["Count_Person"]

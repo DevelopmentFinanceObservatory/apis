@@ -1,3 +1,7 @@
 {
-  "byVariable": {}
+  "byVariable": {
+    "dcid:Whatever": {
+      "byEntity": {}
+    }
+  }
 }
