@@ -1646,7 +1646,6 @@ def test_a_six_part_answer_page_is_cut_to_the_cap():
     assert compact_size(r.structured) <= STRUCTURED_CHARS, compact_size(r.structured)
     assert len(r.text) <= 2000
     assert "open_axes" not in r.structured
-    assert not schema_errors(r.structured, "McpAnswer"), schema_errors(r.structured, "McpAnswer")
     first = r.structured["parts"][0]
     relations = [a["relation"] for a in first["alternatives"]]
     assert {"measure", "related", "scope"} <= set(relations), relations

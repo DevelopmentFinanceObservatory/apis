@@ -5,8 +5,7 @@ Run `python contract/tools/served_openapi.py --check` from the repository root
 with the app environment active. The scenario source identifies the original
 recordings. Regenerating the served document leaves those recordings alone.
 
-[openapi.yaml](openapi.yaml) defines the preview routes, schemas, limits and
-tool descriptions. Run these commands from this directory after an edit.
+[openapi.yaml](openapi.yaml) defines the preview routes, schemas and limits. Run these commands from this directory after an edit.
 
 ```sh
 python gen_identity_schemas.py

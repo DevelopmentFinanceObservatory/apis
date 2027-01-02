@@ -17,8 +17,6 @@ import yaml
 _ROOT = Path(__file__).resolve().parents[2]
 _V2_SOURCE = _ROOT / "src" / "dfo_apis" / "v2"
 DOCUMENT = yaml.safe_load((_ROOT / "contract" / "v2" / "openapi.yaml").read_text(encoding="utf-8"))
-# Documented and served by the MCP servers, outside this repository.
-_SERVED_ELSEWHERE = {("post", "/v2/mcp")}
 # What stands between the phrases of the text on the Origin check that each name routes.
 _PHRASES = re.compile(r"^A request to |, | or ")
 _METHODS = {"get", "post", "put", "patch", "delete"}
@@ -212,11 +210,11 @@ def test_the_document_lists_every_route_that_refuses_a_foreign_origin() -> None:
         if "Origin" in operation.get("x-reads-headers", [])
     }
     assert refusing <= documented.keys(), refusing - documented.keys()
-    assert reading - _SERVED_ELSEWHERE == refusing
+    assert reading == refusing
     sentence = DOCUMENT["x-request-checks"]["origin"].split(" whose ")[0]
     named = [_named(phrase, documented) for phrase in _PHRASES.split(sentence)[1:]]
     assert all(named), f"a phrase of the origin check names no route: {sentence}"
-    assert set().union(*named) == refusing | _SERVED_ELSEWHERE
+    assert set().union(*named) == refusing
 
 
 _SYNTHETIC = """

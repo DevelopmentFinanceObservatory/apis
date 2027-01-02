@@ -267,10 +267,7 @@ _OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
     "the body is the request the next step sends, in that operation's own schema": (
         "NextRequest/body",
     ),
-    "another specification defines the body": (
-        "GET /v2/openapi.json 200 application/json",
-        "POST /v2/mcp 200 application/json",
-    ),
+    "another specification defines the body": ("GET /v2/openapi.json 200 application/json",),
     "the build's own record of a facet or conversion, served as it was stored": (
         "VersionFactsBaseExtensible/trace/conversions/items",
         "VersionFactsBaseExtensible/trace/facets/items",

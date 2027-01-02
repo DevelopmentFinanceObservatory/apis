@@ -433,9 +433,6 @@ def run_probes(base: str, world: str) -> None:
         call("POST", f"/v2/components/{cid}/fix", json={}, headers=patch)
         now = call("GET", f"/v2/components/{cid}", headers=TOKEN).headers["etag"]
         call("DELETE", f"/v2/components/{cid}", headers=TOKEN | {"If-Match": now})
-        call("POST", "/v2/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
-        call("POST", "/v2/mcp", json=[{"jsonrpc": "2.0", "id": 1, "method": "ping"}])
-        call("GET", "/v2/mcp")
         call("GET", f"/v/{cv}", headers={"Accept": "text/html"})
         call("GET", f"/v/{cv}")
         call("GET", f"/v/{cv}/data", params={"format": "csv"})
