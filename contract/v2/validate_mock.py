@@ -357,6 +357,7 @@ def run_probes(base: str, world: str) -> None:
         call("GET", f"{ds}/versions/{cv}")
         call("GET", f"{ds}/versions/{cv}", params={"view": "full"})
         call("GET", f"{ds}/versions/{cv}/data", params={"format": "json"})
+        call("GET", f"{ds}/versions/{cv}/data", params={"format": "json", "order": "newest"})
         call("GET", f"{ds}/versions/{cv}/data", params={"format": "csv"})
         call("GET", f"{ds}/versions/{cv}/data", params={"columns": "value"})
         job = call("POST", f"/v2/datasets/{ids['job202']}/versions", json={}, headers=TOKEN)

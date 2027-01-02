@@ -933,6 +933,10 @@ paths:
           schema: { type: string, minLength: 1 }
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
+        - name: order
+          in: query
+          description: With format=json, the order of the rows. file is the order of the version's files. newest puts the latest time_period first and, within one, the largest value first, with a row without a value last. A page_token continues the order it was given in, so send the same order with it. order=newest with another format answers 400 request_invalid.
+          schema: { type: string, enum: [file, newest], default: file }
         - $ref: "#/components/parameters/IfNoneMatch"
       x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, allowance_exhausted, not_found, version_unknown, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, licence_not_redistributable, provenance_unavailable, too_many_rows, capacity_exhausted, service_unavailable, internal_error]
       responses:
@@ -10481,7 +10485,7 @@ components:
       properties:
         items:
           type: array
-          description: At most page_size rows, in frame order.
+          description: At most page_size rows, in the order asked for, which is the files' own by default.
           items: { $ref: "#/components/schemas/FrameRow" }
         next_page_token: { type: string }
 

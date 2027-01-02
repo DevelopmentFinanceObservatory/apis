@@ -27,7 +27,7 @@ from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_a
 from dfo_apis.presentation.components.row_projection import page_rows, read_enrichment
 from dfo_apis.presentation.components.selection import read_rows
 from dfo_apis.stores.database.stored_facts import BuildFacts
-from dfo_apis.v2.datasets import page_table
+from dfo_apis.v2.datasets import newest_page, page_table
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.jobs import prefer_wait
 from dfo_apis.v2.problems import ProblemError
@@ -77,6 +77,26 @@ def test_a_page_reads_only_the_row_groups_holding_its_rows(
     assert table.column("n").to_pylist() == values
     assert total == 30
     assert read == ([groups] if groups else [])
+
+
+@pytest.mark.parametrize(
+    ("offset", "page_size", "rows"),
+    [(0, 3, [4, 1, 5]), (3, 9, [0, 3, 2]), (6, 2, []), (9, 2, [])],
+)
+def test_the_newest_page_sorts_rows_across_row_groups(offset, page_size, rows) -> None:
+    """Equal rows keep the file's order, and a row without a value is the last of its period."""
+    sink = io.BytesIO()
+    stored = {
+        "row": [0, 1, 2, 3, 4, 5],
+        "time_period": ["2021", "2022", "2020", "2021", "2022", "2022"],
+        "value": [7.0, 5.0, 9.0, None, 8.0, 5.0],
+    }
+    pq.write_table(pa.table(stored), sink, row_group_size=2)
+
+    table, total = newest_page(sink, offset=offset, page_size=page_size)
+
+    assert table.column("row").to_pylist() == rows
+    assert total == 6
 
 
 @pytest.mark.parametrize(

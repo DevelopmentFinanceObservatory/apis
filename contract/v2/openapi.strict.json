@@ -2622,6 +2622,19 @@
       "$ref": "#/components/parameters/PageToken"
      },
      {
+      "name": "order",
+      "in": "query",
+      "description": "With format=json, the order of the rows. file is the order of the version's files. newest puts the latest time_period first and, within one, the largest value first, with a row without a value last. A page_token continues the order it was given in, so send the same order with it. order=newest with another format answers 400 request_invalid.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "file",
+        "newest"
+       ],
+       "default": "file"
+      }
+     },
+     {
       "$ref": "#/components/parameters/IfNoneMatch"
      }
     ],
@@ -23023,7 +23036,7 @@
     "properties": {
      "items": {
       "type": "array",
-      "description": "At most page_size rows, in frame order.",
+      "description": "At most page_size rows, in the order asked for, which is the files' own by default.",
       "items": {
        "$ref": "#/components/schemas/FrameRow"
       }
