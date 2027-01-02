@@ -1,19 +1,7 @@
-"""What a verb call returns beside its frame: `VerbResult`, its declared JSON
-Schema, and each verb's declared implementation version.
+"""What a verb call returns beside its frame: `VerbResult`, its JSON Schema and each verb's
+implementation version.
 
-`calls.call_verb` builds a `VerbResult` for every result and puts its JSON
-form in the call's `summary`, so a service returning it and an MCP tool
-declaring `VERB_OUTPUT_SCHEMA` as its output schema state one shape. A
-refusal (`refusal.Refusal.as_json`) never goes through `VerbResult`.
-
-`role_keys` and `stat_var_count` are read off the result frame via
-`observed_shape` below. `dropped_key_count` and `right_dropped_key_count` are
-the shape facts a frame cannot state, the keys a verb left out of it.
-`StatVarsSummed` is a fact of the roots a call read, which the verb never
-sees, so `VerbResult` has none: the analysis answer states it beside the
-summary (`dfo_apis.datasets.doors.computed.analysis.AnalysisReady.stat_vars_summed`).
-
-Every verb declares version "1" until the toolkit's first release.
+A service and an MCP tool state this one shape. A refusal never goes through `VerbResult`.
 """
 
 from __future__ import annotations
@@ -113,11 +101,8 @@ IMPLEMENTATION_VERSIONS: Mapping[str, str] = {
 
 
 def observed_shape(frame: Frame) -> tuple[tuple[str, ...], int]:
-    """`frame`'s role columns and its distinct `stat_var` count, read off
-    the built frame. `grammar.derive_columns` pins the column order as
-    `stat_var`, the role columns, `time_period`, `value`, `unit`, the facet
-    columns, `status`, so the role columns are every column between the
-    first and `time_period`.
+    """`frame`'s role columns and distinct `stat_var` count. The column order of
+    `grammar.derive_columns` puts the role columns between `stat_var` and `time_period`.
     """
     roles = frame.columns[1 : frame.columns.index(TIME_PERIOD_COLUMN)]
     return roles, len(frame.table.column(0).unique())

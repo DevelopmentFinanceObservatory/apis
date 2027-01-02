@@ -1,18 +1,6 @@
 """Where a frame ref's stored frame is, and its bytes, for `LiveFrameStore.load` and the pins.
 
-Which store records a ref is decided by `frame_record.resolve_frame`: the v1 records first, and
-on a v1 miss the `datasets.v2_version` row of the ref's `content_version` under its `spec_id`,
-read by key with the store's keeping deps, whatever `DFO_V2_KEEPING` says.
-
-A v1 ref resolves through the version record and the artefact locations linked to it
-(`read_servable_version`), and its bytes are read by digest.
-
-A v2 ref resolves from its row: its `manifest` gives the version's facts as v1's version record
-stores them (`BuildRecord.facts`), and its canonical Parquet, read by object
-name from the bucket `keeping.file_location` gives, is its stored frame (`NamedFileLocation`). A
-`withdrawal` row refuses `revoked`, and a version past its `expires_at`, or whose Parquet has
-gone, refuses `expired`. A failed keyed read refuses `io` while a v2 setting is on
-(`v2_serving.v2_serving_enabled`), and leaves the v1 refusal with both off.
+v1 records are read first, and `datasets.v2_version` only on a v1 miss.
 """
 
 from __future__ import annotations
@@ -54,30 +42,25 @@ __all__ = [
     "fetch_bytes",
     "resolve",
     "revoked_ids",
-    "v1_location",
 ]
 
-# The definition schema version a v2 version's `StoredVersion` states. No frame read reads it.
+# No frame read reads it.
 _V2_SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True)
 class NamedFileLocation(StoredArtifactLocation):
-    """A v2 version's canonical Parquet, read by `object_name` from `tier`'s bucket
-    (`KeepingDeps.objects`) and checked against the SHA-256 its version row records, the
-    hex of `artifact_digest`. No artefact inventory row names it."""
+    """Read by name and checked against the SHA-256 in its version row. No artefact inventory row
+    names it.
+    """
 
 
 def drawable_frame(stored: ServableVersion, *, now: datetime.datetime) -> StoredArtifactLocation:
-    """The servable stored frame of the version `stored` at `now`
-    (`dfo_apis.datasets.render.renditions.servable_frame_location`), the one `LiveFrameStore.load` reads, for
-    a dataset and an `ops_` version alike. The version is read already, so its revocation is
-    settled.
+    """The servable stored frame of `stored`, whose revocation the read already settled.
 
     Raises:
-        FrameUnavailable: `expired` when no location of the version is servable, as for a
-            version whose working links aged out, and `missing_rendering` when no servable
-            location has a canonical frame or a frame1 document.
+        FrameUnavailable: `expired` when no location is servable, `missing_rendering` when none has
+            a canonical frame or frame1 document.
     """
     version = stored.version
     if not stored.servable:
@@ -101,9 +84,7 @@ def drawable_frame(stored: ServableVersion, *, now: datetime.datetime) -> Stored
 
 
 def _revoked(*, spec_id: str, content_version: str, reason: str | None) -> FrameUnavailable:
-    """Build a revoked-frame refusal using the requested IDs, including when its base was
-    revoked.
-    """
+    """Uses the requested ids, even when the base was revoked."""
     detail = f"{spec_id!r} at content_version {content_version!r} was taken down"
     if reason is not None:
         detail += f": {reason}"
@@ -111,17 +92,12 @@ def _revoked(*, spec_id: str, content_version: str, reason: str | None) -> Frame
 
 
 def revoked_ids(deps, spec_id: str) -> tuple[str, ...]:
-    """The ids whose revocation withdraws a frame ref naming `spec_id`, as for a Datasets
-    request: a ref naming a served id honours revocations under it, and a ref naming a
-    posted id honours revocations under the posted id and every served id the registry
-    binds to it (`dfo_apis.datasets.wire.records.subject_ids.served_subject_ids`). An id no definition
-    registers, such as an `ops_` op-spec, has no served id, nor does any id when the store
-    has no spec reader.
+    """The ids whose revocation withdraws a ref naming `spec_id`: itself and any served ids bound to
+    it.
 
-    The check fails closed: a quarantined id, or a quarantined served id bound to it,
-    refuses `quarantined`, and a registry that cannot answer raises
-    `SpecRegistryUnavailable` or `SpecRegistryStoreError`, which the doors answer as
-    retryable 503."""
+    Fails closed: a quarantined id refuses `quarantined`, and a registry that cannot answer raises
+    `SpecRegistryUnavailable` or `SpecRegistryStoreError`, both retryable 503.
+    """
     if deps.spec_reader is None:
         return ()
     try:
@@ -135,14 +111,9 @@ def revoked_ids(deps, spec_id: str) -> tuple[str, ...]:
 def canonical_location(
     deps, frame_ref: FrameRef, *, revoked_under: Sequence[str] | None = None
 ) -> tuple[ServableVersion, StoredArtifactLocation]:
-    """Resolve a frame ref to its stored version and servable stored frame location. The v1
-    read is one `read_servable_version` transaction, the check the snapshot door makes. A
-    missing `spec_` row is `unknown`. A missing `ops_` row is `ops_unsupported` until published.
-    Revocation of the requested or base version yields `revoked`, under the ref's id and,
-    for a ref naming a posted id, its served id too (`revoked_ids`, read here unless the
-    caller passes `revoked_under`). The stored frame is the version's `drawable_frame`.
-    On a v1 miss a v2 version resolves from its row (`frame_record.resolve_frame`,
-    `v2_location`).
+    """Resolve a frame ref to its stored version and servable frame location.
+
+    `revoked_under` is read here unless the caller passes it.
     """
     now = deps.now()
     under = revoked_ids(deps, frame_ref.spec_id) if revoked_under is None else revoked_under
@@ -163,13 +134,9 @@ def canonical_location(
 def resolve(
     deps, frame_ref: FrameRef, *, revoked_under: Sequence[str], now: datetime.datetime
 ) -> ServableVersion | frame_record.V2Frame:
-    """The record of the ref: its v1 version, or on a v1 miss its `datasets.v2_version` row
-    read through the store's keeping deps (`frame_record.resolve_frame`).
-
-    Raises:
-        FrameUnavailable: `unknown` or `ops_unsupported` for a ref neither store records,
-            `revoked` for a revoked v1 version or base version, and `io` for a failed keyed
-            read while a v2 setting is on.
+    """Raises:
+    FrameUnavailable: `unknown` or `ops_unsupported` for an unrecorded ref, `revoked` for a
+        revoked v1 version or base version, and `io` for a failed keyed read.
     """
     kept: KeepingDeps | None = deps.keeping
     try:
@@ -185,28 +152,13 @@ def resolve(
         raise FrameUnavailable(reason="io", detail=str(exc)) from None
 
 
-def v1_location(
-    deps, frame_ref: FrameRef, *, revoked_under: Sequence[str] | None = None
-) -> tuple[ServableVersion, StoredArtifactLocation]:
-    """`canonical_location` on the v1 records alone, with no v2 query: the path of a pin
-    that does not keep a v2 version, as every pin while `DFO_V2_KEEPING` is off, and of a
-    release of a ref v1 records."""
-    now = deps.now()
-    under = revoked_ids(deps, frame_ref.spec_id) if revoked_under is None else revoked_under
-    try:
-        stored = _v1_servable(deps, frame_ref, revoked_under=under, now=now)
-    except SnapshotNotFound:
-        raise _not_found(frame_ref) from None
-    return stored, drawable_frame(stored, now=now)
-
-
 def _v1_servable(
     deps, frame_ref: FrameRef, *, revoked_under: Sequence[str], now: datetime.datetime
 ) -> ServableVersion:
-    """The v1 record of the ref, raising `SnapshotNotFound` for none, `revoked` for a revoked
-    version or base version or an analysis frame computed from a withdrawn one, `unknown` for an
-    analysis frame whose inputs the store cannot name, and `DatasetsStoreUnavailable` for a store
-    that cannot answer."""
+    """Raises `SnapshotNotFound` for no record, `revoked` for a withdrawn version, base or input,
+    `unknown` for inputs that cannot be named, and `DatasetsStoreUnavailable` when the store cannot
+    answer.
+    """
     try:
         with store_answering("the check of a stored frame"):
             return read_servable_version(
@@ -226,9 +178,19 @@ def _v1_servable(
         ) from None
 
 
+def v1_location(
+    deps, frame_ref: FrameRef, *, revoked_under: Sequence[str]
+) -> tuple[ServableVersion, StoredArtifactLocation]:
+    """The v1 records alone, for the v1 frame a live share slot shows."""
+    now = deps.now()
+    try:
+        stored = _v1_servable(deps, frame_ref, revoked_under=revoked_under, now=now)
+    except SnapshotNotFound:
+        raise _not_found(frame_ref) from None
+    return stored, drawable_frame(stored, now=now)
+
+
 def _not_found(frame_ref: FrameRef) -> FrameUnavailable:
-    """The refusal of a ref neither store records: `ops_unsupported` for an `ops_` id, else
-    `unknown`."""
     if frame_ref.spec_id.startswith("ops_"):
         return FrameUnavailable(
             reason="ops_unsupported",
@@ -255,14 +217,9 @@ def v2_location(
     withdrawal: v2_versions.Withdrawal | None,
     now: datetime.datetime,
 ) -> tuple[ServableVersion, NamedFileLocation]:
-    """The `StoredVersion` a v2 version's row gives, its facts from the row's `manifest`, and
-    its canonical Parquet as its one servable location, in the bucket `bucket_of` names for the
-    tier `keeping.file_location` gives.
-
-    Raises:
-        FrameUnavailable: `revoked` for a withdrawn or replaced version, `expired` for one past
-            its `expires_at`, and `missing_rendering` for one whose row has no manifest or no
-            Parquet file.
+    """Raises:
+    FrameUnavailable: `revoked` for a withdrawn or replaced version, `expired` past
+        `expires_at`, and `missing_rendering` with no manifest or Parquet.
     """
     if withdrawal is not None:
         reason = withdrawal.reason
@@ -318,7 +275,6 @@ def _rows_sha256(version: v2_versions.Version) -> str | None:
 
 
 def _fetch_named(deps, location: NamedFileLocation) -> bytes:
-    """The bytes of a v2 version's Parquet, read by name from its tier's bucket."""
     kept: KeepingDeps | None = deps.keeping
     assert kept is not None, "a v2 location is resolved only with keeping deps"
     try:
@@ -356,5 +312,4 @@ def fetch_bytes(deps, canonical: StoredArtifactLocation) -> bytes:
             detail=f"artifact_digest {canonical.artifact_digest!r} is no longer stored",
         ) from exc
     except Exception as exc:
-        # Transport/driver failure -- see `io_failure`.
         raise io_failure(action="fetching", digest=canonical.artifact_digest, exc=exc) from None

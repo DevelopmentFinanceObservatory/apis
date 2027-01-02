@@ -1,30 +1,7 @@
-"""The names of the variables that the steps of a calculation write.
-
-A step of two sides writes its rows under an id of its own (`dcid:ops_...`), and a sum of a dataset
-under the dataset's (`dcid:spec_...`, with `.<variable>` where the dataset has several measures).
-The graph names neither. `written_labels` names them, from the stored definitions of the version
-and of the calculations it reads (`calculation_steps`). A build makes the names once, puts them in the
-files and the facts, and stores them with the version (`stored_facts.BuildFacts.names`), from which
-`variable_labels` gives them to every reader.
-
-The words are those `/api` gives a computed frame (`step_names`). A base
-dataset has the title its version states (`v2_versions.version_title`), then the label of what it measures,
-then the graph's name of its one variable. A calculation it reads is followed to its own steps.
-
-The id of a step is not made again from a definition, so a build records which step wrote each id
-(`stored_facts.VariableFacts.step`). Where a `join` keeps the rows of two such steps and the version does not
-record it, each has both names, since either could be the wrong one.
-
-A row can have a code above others in its column, such as education beside primary education, where
-amounts are recorded on that code itself. It is no total of the others, so its label says "no
-further detail given" (`_parts_on_itself`).
-
-Two bases of one title can be at two kinds of prices, as growth in constant prices is beside growth
-in current ones. The title of each then says which: "gross ODA (constant 2024 US dollars)"
-(`_priced_apart`).
-
-After a `growth` step the values are changes, so the label of any variable then says "Change in",
-and after a `rank` that gives positions it says "Rank by".
+"""The names of the variables that the steps of a calculation write, which the graph does not name.
+A build makes them once from the stored definitions and stores them with the version, and every
+reader takes them from there. The id of a step cannot be made again from a definition, so the
+build records which step wrote each id.
 """
 
 from __future__ import annotations
@@ -52,6 +29,7 @@ from dfo_apis.datasets.analysis.builds.reader_words import DATA
 from dfo_apis.datasets.serving.builds.price_basis import series_prices
 from dfo_apis.datasets.serving.builds.publisher_names import LabelLookup, PublisherNames
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
+from dfo_apis.datasets.versions.manifests.member_names import names_to_read, with_known_names
 from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
 from dfo_apis.stores.database.errors import STORE_FAILURES
 from dfo_apis.stores.database.stored_facts import build_facts
@@ -110,18 +88,11 @@ _SUM = "spec_"
 _RESULT = re.compile(
     r"(?:dcid:)?((?:ops_|mv_)[0-9a-f]{6,64}|spec_[0-9a-f]{32}(?:\.[\w./-]*\w)?)", re.ASCII
 )
-"""An id that a calculation writes its rows under, in a text or alone."""
-
 _ON_ITSELF = ", no further detail given"
-"""What follows the name of a code in a row of the amounts recorded on the code itself."""
-
 CALCULATED = "Calculated value"
-"""What a reader calls a variable that a calculation wrote and nothing names."""
 
 
 def _parts_on_itself(code: str, split: Mapping[str, int | None], *, index: CodeIndex) -> bool:
-    """Whether a row of `code`, in a column of `split`, has the amounts recorded on the code itself
-    and none of those on the codes below it, which have rows of their own."""
     code = code.removeprefix("dcid:")
     row = index.code_by_dcid(code)
     if (
@@ -136,17 +107,14 @@ def _parts_on_itself(code: str, split: Mapping[str, int | None], *, index: CodeI
 
 
 def _of_code_itself(label: str) -> str:
-    """The `label` of a code for the amounts recorded on the code itself, as in "education, no
-    further detail given (CRS Purpose)"."""
     start, ending = split_name(cut_name(label, LABEL_MAX - len(_ON_ITSELF)))
     return f"{start}{_ON_ITSELF}{ending}"
 
 
 def joined_within_label_max(first: Name, joiner: str, second: Name) -> Name:
-    """Two sides of a variable's name joined within `LABEL_MAX`, so both sides and the joiner stay
-    in the name. A side is shortened before the members listed at its end. Where those lists of
-    both sides would take more than half of `LABEL_MAX`, both are dropped. A name that says who is
-    left out is kept in its parts, which `as_label` fits."""
+    """A side is shortened before the members listed at its end, and a name that says who is left
+    out is kept in its parts.
+    """
     joined = first.joined(joiner, second)
     if joined.omits or len(str(joined)) <= LABEL_MAX:
         return joined
@@ -164,24 +132,20 @@ def step_names(
     *,
     families: Mapping[str, FlowFamily] = MappingProxyType({}),
 ) -> dict[str, Name]:
-    """The name of what each of `steps` gives, by its id, its two sides within `LABEL_MAX`
-    characters. `families` has the flow family of the datasets read, by id. The computed frames of
-    `/api` (`dfo_apis.presentation.frames.labels`) and the calculations of `/v2` both have their
-    names from here."""
+    """The name of what each step gives, by id. Saved cards and `/v2` calculations both take their
+    names from here.
+    """
     return step_output_names(steps, vocabulary, join=joined_within_label_max, families=families)
 
 
 _JOINED_ROOM = 40
-"""The characters of `LABEL_MAX` that a name that says who is left out keeps free among the names of
-several variables. A chart of them joins an observation group's place labels to its variable's and
-shortens the longest from its end (`dfo_data_tools.assembler.mint.builders.build_line_chart`), where
-the members left out are, and `names_apart` puts words after it."""
+"""Room kept free for a name that says who is left out: a chart shortens the longest label from its
+end, where those members are, and `names_apart` puts words after it.
+"""
 
 
 def as_label(name: Name | str, *, several: bool = False) -> str:
-    """The `name` of a variable as a label of its own, or as one of `several`: capitalised and
-    within `LABEL_MAX`. One that says who is left out is shortened in the names of its inputs, so
-    that it still says so."""
+    """A name that says who is left out is shortened in its inputs' names, so it still says so."""
     if isinstance(name, Name) and name.omits:
         text = name.within(LABEL_MAX - (_JOINED_ROOM if several else 0))
         return text[:1].upper() + text[1:]
@@ -190,7 +154,6 @@ def as_label(name: Name | str, *, several: bool = False) -> str:
 
 
 def family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | None:
-    """What the base `definition` measures, by its family, `None` where that has no name."""
     return family_label(
         registry_projection(dict(definition), str(definition["identity_version"])),
         index=index,
@@ -199,8 +162,6 @@ def family_name(definition: Mapping[str, Any], *, index: CodeIndex) -> str | Non
 
 
 def resolved_variables(version: Version) -> tuple[str, ...]:
-    """The `dcid:` statistical variables that the trace of a base `version` records its definition
-    resolved to, none for a derived version."""
     trace = None if version.inputs else version.record.trace
     if trace is None:
         return ()
@@ -208,8 +169,7 @@ def resolved_variables(version: Version) -> tuple[str, ...]:
 
 
 def variable_count(version: Version) -> int | None:
-    """How many variables the rows of `version` have. `None` where a base version was stored
-    before builds counted the rows of each variable, or a calculation records none for its rows."""
+    """`None` where a version records no count per variable."""
     if version.inputs:
         written = len(build_facts(version.facts).variables)
         coverage = version.facts.get("coverage")
@@ -221,7 +181,6 @@ def variable_count(version: Version) -> int | None:
 
 
 def frame_variables(table: pa.Table) -> list[str]:
-    """The bare id of each variable that the rows of `table` are under."""
     if STAT_VAR_COLUMN not in table.column_names:
         return []
     cells = table.column(STAT_VAR_COLUMN).unique().to_pylist()
@@ -229,7 +188,6 @@ def frame_variables(table: pa.Table) -> list[str]:
 
 
 def frame_codes(table: pa.Table) -> list[str]:
-    """Each code in the code columns of `table`, as its cells state it."""
     cells = {
         cell
         for name in table.column_names
@@ -246,10 +204,9 @@ def variable_labels(
     version: Version | None,
     units: Iterable[str] = (),
 ) -> dict[str, str]:
-    """The labels that `written_labels` gave the build of `version`, which its facts record
-    (`stored_facts.BuildFacts.names`): that of each id of `refs` and of the unit texts `units` that a
-    calculation wrote, and of each of `refs` and `codes` that it calls otherwise than the graph. An
-    id that `version` has no name for is called `CALCULATED`."""
+    """The labels `written_labels` gave the build of `version`, which its facts record. An id it has
+    no name for is called `CALCULATED`.
+    """
     names = {} if version is None else build_facts(version.facts).names
     refs = tuple(refs)
     return {ref: names.get(ref, CALCULATED) for ref in _wanted(refs, units)} | {
@@ -266,11 +223,9 @@ def plain_labels(
     deadline: float | None,
     units: Iterable[str] = (),
 ) -> dict[str, str]:
-    """The labels of a card that was saved before names said that values are ranks or changes, or
-    at what prices they are (`written_labels` without `led`). No version stores them, so
-    they are made from the definitions under it. A failed read of the store or of a definition
-    costs only the names: each id is then called `CALCULATED`. A failed read of the graph costs only
-    the names it gives."""
+    """The labels of a card saved before names said ranks, changes or prices, made from the
+    definitions under it. A failed store or graph read costs only the names it would give.
+    """
 
     try:
         return written_labels(
@@ -293,8 +248,6 @@ def plain_labels(
 
 @dataclass(frozen=True)
 class _ReaderLabels:
-    """`enrichment`, without the labels of a read that fails."""
-
     enrichment: LabelLookup
 
     def lookup(
@@ -323,22 +276,15 @@ def written_labels(
     units: Iterable[str] = (),
     led: bool = True,
 ) -> dict[str, str]:
-    """The label of each of `refs`, the ids of the rows' variables without their `dcid:`, that a
-    calculation wrote, and of each such id in the unit texts `units`. An id that no step of
-    `version` is known by is called `CALCULATED`, so a reader never sees the id. `refs` has the
-    graph's label of each other variable, which is in the result only where the values are changes
-    of it, "Change in ...", or ranks by it, "Rank by ...". No two labels in the result are the same.
-    `codes` has the graph's label of each code of the rows, which is in the result only where its
-    rows are the amounts recorded on the code itself (`_parts_on_itself`).
-
-    Without `led`, the labels come from the same steps but leave out "Change in" and "Rank by",
-    the words for prices (`Calculation`), and the publisher's name for a series the graph
-    misnames (`PublisherNames`). A card whose label was made without them has these labels.
+    """The label of each id in `refs` (no `dcid:`) that a calculation wrote, with no two alike. A
+    reader never sees an id: an unknown one is `CALCULATED`. Without `led`, labels leave out
+    "Change in", "Rank by", the price words and the publisher's name for a series the graph
+    misnames.
 
     Raises:
-        DatasetStoreError: the store did not answer.
-        GraphReadError: the graph did not, so a build is tried again and stores no lesser name.
-        SpecRegistryError, IdentityError: a definition cannot be read.
+        DatasetStoreError: The store did not answer.
+        GraphReadError: The graph did not, so a build is retried and stores no lesser name.
+        SpecRegistryError, IdentityError: A definition cannot be read.
     """
     wanted = _wanted(refs, units)
     plain = {ref: label for ref, label in refs.items() if label and not _RESULT.fullmatch(ref)}
@@ -409,15 +355,9 @@ def written_labels(
 
 @dataclass(frozen=True)
 class CalculationWords:
-    """What the stored definitions say of a calculation.
-
-    `titles` is what each base dataset under it is called, by dataset id, and `labels` the graph's
-    name of each member its filters keep, by dcid. `steps` are its steps and those of every
-    calculation under it, down to the base datasets, in one list whose last step gives its rows.
-    No step has a count or a unit, which no definition states. They are `None` where a `growth`
-    starts or ends at a period that only a build knows. `worded` are the same steps with such a
-    period in words, and `made` has the one that each step of the calculation's own definition is,
-    by its name there. `families` has the flow family of each base dataset that has one."""
+    """What the stored definitions say of a calculation. `steps` is `None` where a `growth` starts
+    or ends at a period only a build knows, and `worded` has such periods in words.
+    """
 
     titles: Mapping[str, str]
     labels: Mapping[str, str]
@@ -437,10 +377,7 @@ class CalculationWords:
         counts: PartyCounts = MappingProxyType({}),
         zero_years: Collection[str] = (),
     ) -> dict[str, str]:
-        """What each step of the calculation's own definition does and to what, by its name there, in
-        the words that the description of a card gives that step. `parties` are the nouns of the
-        parties of each base version, by its id, and `counts` how many it has. `zero_years` are the
-        steps that count a year without a figure as zero."""
+        """`zero_years` are the steps that count a year without a figure as zero."""
         served = describe_steps(
             self.worded,
             self.vocabulary,
@@ -460,8 +397,7 @@ def calculation_words(
     enrichment: LabelLookup,
     deadline: float | None,
 ) -> CalculationWords | None:
-    """The words of the calculation `version`, from the names `written_labels` gives. `None` where
-    a version or a definition under it is not stored.
+    """`None` where a version or definition under it is not stored.
 
     Raises:
         As `written_labels`.
@@ -485,7 +421,6 @@ def calculation_words(
 
 
 def _families(calculation: Calculation) -> dict[str, FlowFamily]:
-    """The flow family of each base dataset under the calculation that has one, by id."""
     index = current_release().views.code_index
     families: dict[str, FlowFamily] = {}
     for version in calculation.versions.values():
@@ -506,7 +441,6 @@ def _families(calculation: Calculation) -> dict[str, FlowFamily]:
 
 
 def _shared(datasets: Collection[str], families: Mapping[str, FlowFamily]) -> FlowFamily | None:
-    """The one family of `datasets`, `None` where they have several or one has none."""
     found = {families.get(each) for each in datasets}
     return found.pop() if len(found) == 1 else None
 
@@ -514,9 +448,9 @@ def _shared(datasets: Collection[str], families: Mapping[str, FlowFamily]) -> Fl
 def _leads(
     ref: str, output: Output, calculation: Calculation
 ) -> tuple[tuple[Lead, ...], frozenset[str]]:
-    """What the values under `ref`, a variable that no step of two sides wrote, are of it
-    (`lead_of`), and the base datasets under the result. No leads where the rows can have `ref` in two ways. A base whose trace
-    names no variables can have any variable."""
+    """No leads where the rows can have `ref` in two ways. A base whose trace names no variables can
+    have any variable.
+    """
     own = output.own
     if ref.startswith(_SUM):
         own = [each for each in own if each[0] == ref.partition(".")[0]]
@@ -532,9 +466,6 @@ def _leads(
 
 
 def with_names[T](value: T, names: Mapping[str, str]) -> T:
-    """`value`, a member of a version's facts, with each id that a calculation wrote replaced in its
-    texts by its name in `names`."""
-
     def words(each: Any) -> Any:
         if isinstance(each, dict):
             return {key: words(held) for key, held in each.items()}
@@ -554,20 +485,19 @@ def with_names[T](value: T, names: Mapping[str, str]) -> T:
 
 
 def _summed_datasets(refs: Iterable[str]) -> list[str]:
-    """The dataset that each of `refs` that is a sum of one names."""
     return [ref.partition(".")[0] for ref in refs if ref.startswith(_SUM)]
 
 
 def is_calculated(ref: str) -> bool:
-    """Whether `ref` is an id that a calculation wrote."""
     return _RESULT.fullmatch(ref) is not None
 
 
 def _step_name(
     ref: str, written: Sequence[Written], names: Mapping[str, Name], *, sure: bool
 ) -> Name | str | None:
-    """The name of the variable `ref`, one of `written`. With `sure`, `ref` may also be outside
-    `written`, so only the step on record for it, or the only step there is, names it."""
+    """With `sure`, `ref` may be outside `written`, so only the step on record or the only step
+    names it.
+    """
     found = [each for each in written if each.ref == ref]
     if not found:
         found = [each for each in written if each.ref is None]
@@ -584,7 +514,6 @@ def _sum_name(
     titles: Mapping[str, str],
     names: Mapping[str, Name],
 ) -> Name | str | None:
-    """The name of a sum of a dataset, or of one of its measures."""
     dataset_id, _, variable = ref.partition(".")
     views = current_release().views
     if variable and (row := views.code_index.statvar_by_dcid(variable)) is not None:
@@ -607,8 +536,6 @@ def _sum_name(
 def _base_titles(
     calculation: Calculation, *, enrichment: LabelLookup, deadline: float | None
 ) -> dict[str, str]:
-    """What each base dataset under the calculation is called, by its id, with the graph's name of
-    each member that a filter keeps and the code index does not name."""
     titles: dict[str, str] = {}
     index = current_release().views.code_index
     for version in calculation.versions.values():
@@ -618,13 +545,13 @@ def _base_titles(
             calculation.definitions[version.dataset_id], index=index
         )
         if title and calculation.led:
-            # A version stored with the graph's name of its series has it in its title.
             for ref in version.resolved:
                 title = with_publisher_name(title, ref.removeprefix("dcid:"))
         titles[version.dataset_id] = title or DATA
     alone, members = _named_by_the_graph(calculation.versions, calculation.definitions)
-    refs = sorted(members | set(alone.values()))
+    refs = sorted({*names_to_read(members), *alone.values()})
     fields = enrichment.lookup(refs, deadline=deadline) if refs else {}
+    fields = with_known_names(fields, sorted(members), index=index)
     named = {ref: label for ref in refs if (label := fields.get(ref, {}).get("label"))}
     titles.update((dataset, named[ref]) for dataset, ref in alone.items() if ref in named)
     if calculation.led:
@@ -635,8 +562,6 @@ def _base_titles(
 def _named_by_the_graph(
     versions: Mapping[str, Naming], definitions: Mapping[str, Mapping[str, Any]]
 ) -> tuple[dict[str, str], set[str]]:
-    """The one variable of each base dataset that has no title but its name, by dataset id, and
-    each member that a filter keeps, or a sum leaves out, and the code index does not name."""
     index = current_release().views.code_index
     alone = {
         version.dataset_id: version.resolved[0].removeprefix("dcid:")
@@ -666,8 +591,7 @@ def _named_by_the_graph(
 
 @dataclass(frozen=True)
 class LabelsRead:
-    """The graph's labels in `fields`, which `labels_under` read of `enrichment`, or why it could
-    not, which each lookup then raises. A ref it did not read is looked up when it is asked for."""
+    """A failed read is raised by each lookup. A ref not read is looked up when asked for."""
 
     enrichment: LabelLookup
     fields: Mapping[str, Mapping[str, str]]
@@ -686,21 +610,21 @@ class LabelsRead:
 def labels_under(
     version: Naming, *, lineage: ReadLineage, enrichment: LabelLookup, deadline: float | None
 ) -> LabelsRead:
-    """Every label of the graph that `written_labels` and `calculation_words` look up for
-    `version`. They rest on its definition and its inputs, so a build reads them before it computes
-    its rows. A failed read is raised where a name needs it."""
+    """A build reads these before it computes its rows. A failed read is raised where a name needs
+    it.
+    """
     try:
         alone, members = _named_by_the_graph(*lineage(version, also=()))
-        refs = sorted(members | set(alone.values()))
+        refs = sorted({*names_to_read(members), *alone.values()})
         return LabelsRead(enrichment, enrichment.lookup(refs, deadline=deadline) if refs else {})
     except Exception as exc:
         return LabelsRead(enrichment, {}, failure=exc)
 
 
 def _priced_apart(titles: Mapping[str, str], calculation: Calculation) -> dict[str, str]:
-    """`titles`, the title of each base dataset, with its prices in brackets for those that have one
-    title and are at two kinds of prices. Bases of one kind keep the title, whatever their
-    currencies. `DATA` is no title, so what has it need not be money."""
+    """Bases of one kind of price keep their title, whatever their currencies. `DATA` is no title,
+    so what has it need not be money.
+    """
     alike: dict[str, list[str]] = {}
     for dataset, title in titles.items():
         if title != DATA:
@@ -721,9 +645,7 @@ def _priced_apart(titles: Mapping[str, str], calculation: Calculation) -> dict[s
 def _stated_prices(
     definition: Mapping[str, Any], resolved: Sequence[str]
 ) -> tuple[PriceBasis, str] | None:
-    """The prices of the base `definition`, an amount of money, and their words: those of the unit
-    it converts to, else those that its statistical variables, `resolved`, are at. `None` where
-    they are at several, or not known."""
+    """`None` where the variables are at several prices or they are not known."""
     if definition.get("identity_version") == SPEC1:
         definition = public_definition(dict(definition))
     if unit := definition.get("unit"):
@@ -740,7 +662,6 @@ def _stated_prices(
 
 
 def naming_of(version: Version) -> Naming:
-    """What the names of the variables of the stored `version` rest on."""
     return Naming(
         version_id=version.version_id,
         dataset_id=version.dataset_id,
@@ -753,10 +674,9 @@ def naming_of(version: Version) -> Naming:
 
 
 def variables_here(tx: Transaction, refs: Collection[str], *, version: Version) -> dict[str, str]:
-    """The id in `version` of each of `refs`, bare ids that a step wrote in another version of its
-    dataset. A step writes each version under another id, and the definition of the dataset is the
-    same for them all, so the id here is the one that the same step wrote. One that no step or more
-    than one id here answers to is left out."""
+    """A step writes each version under another id, so the id here is the one the same step wrote.
+    One that not exactly one id answers to is left out.
+    """
     here = naming_of(version)
     written: dict[tuple[str, str], list[str]] = {}
     for ref in build_facts(version.facts).variables:
@@ -774,8 +694,6 @@ def variables_here(tx: Transaction, refs: Collection[str], *, version: Version) 
 
 
 def _step_that_wrote(tx: Transaction, ref: str, *, version: Naming) -> tuple[str, str] | None:
-    """The dataset and the step of its definition that wrote the variable `ref` of `version`, which
-    can be a calculation under it."""
     level = [version]
     while level:
         for each in level:
@@ -788,17 +706,12 @@ def _step_that_wrote(tx: Transaction, ref: str, *, version: Naming) -> tuple[str
 
 
 class ReadLineage(Protocol):
-    """Gives `version` and every version under it by id, and their definitions and those of the
-    datasets `also` by dataset id, as `_read_lineage` does."""
-
     def __call__(
         self, version: Naming, *, also: Collection[str]
     ) -> tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]: ...
 
 
 def stored_lineage(datasets: DatasetStore, *, deadline: float | None) -> ReadLineage:
-    """The lineages that `datasets` stores, each read in a transaction of its own."""
-
     def read(
         version: Naming, *, also: Collection[str]
     ) -> tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]:
@@ -811,9 +724,9 @@ def stored_lineage(datasets: DatasetStore, *, deadline: float | None) -> ReadLin
 def _read_lineage(
     tx: Transaction, version: Naming, *, also: Collection[str]
 ) -> tuple[dict[str, Naming], dict[str, Mapping[str, Any]]]:
-    """`version` and every version under it by id, one read for each level, and their definitions
-    and those of the datasets `also` by dataset id. There are no versions where one of them or its
-    definition is not stored, since every name of a step would rest on it."""
+    """No versions where one of them or its definition is not stored, since every step name rests on
+    it.
+    """
     versions = {version.version_id: version}
     unread = set(version.inputs.values())
     while unread:

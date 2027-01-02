@@ -23,8 +23,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-# Kept for consumers that previously requested the Arrow integration extra.
-# PyArrow is now a core dependency, so this extra intentionally adds nothing.
+# Empty, since PyArrow is a core dependency. Kept for consumers that request the extra.
 arrow = []
 
 [build-system]
@@ -35,15 +34,9 @@ build-backend = "uv_build"
 exclude-newer = "7 days"
 
 [tool.uv.build-backend]
-# The distribution name (dfo-spec-kit-frame-grammar) does not match the
-# import name (dfo_frame_grammar) uv_build would otherwise infer it from --
-# the import name stays dfo_frame_grammar regardless of what this
-# distribution is called, so it must be pinned explicitly.
+# uv_build would infer another import name from the distribution name.
 module-name = ["dfo_frame_grammar"]
-# uv_build already ships every non-.py file under the module root by
-# default, so this is belt-and-braces: an explicit pin for the golden
-# vector suite and its record schema rather than reliance on that default
-# staying unchanged.
+# Pins files that uv_build ships by default.
 source-include = ["src/dfo_frame_grammar/vectors/frame/*.json"]
 
 [dependency-groups]
@@ -99,14 +92,11 @@ ignore = [
     "ANN401",   # Allow `Any` in typed signatures
 ]
 
-# Allow autofix for all enabled rules
 fixable = ["ALL"]
 unfixable = []
 
 [tool.ruff.lint.per-file-ignores]
-# Tests don't need annotations or pylint-complexity gates.
 "tests/**/*.py" = ["ANN", "PLR2004"]
-# Notebooks: don't require annotations; allow REPL-style patterns.
 "**/*.ipynb" = ["ANN", "F401", "F811", "E402"]
 
 [tool.ruff.lint.pydocstyle]

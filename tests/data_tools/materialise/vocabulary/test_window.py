@@ -1,5 +1,3 @@
-"""Tests window filtering, applied-window origins, and coverage shortfalls."""
-
 from __future__ import annotations
 
 import pytest
@@ -37,9 +35,6 @@ def _row(*, time_period: str | None, recipient: str = "country/TGO") -> SdmxObse
 
 def _table(rows):
     return table_from_observations(rows, roles=_ROLES)
-
-
-# --- range_window_mask / latest_rows ----------------------------------------
 
 
 def test_range_window_mask_with_no_bounds_keeps_every_row():
@@ -116,9 +111,6 @@ def test_a_latest_year_fell_back_when_it_serves_another_year(
     assert LatestYear(elected=elected, served=served).fell_back is fell_back
 
 
-# --- compute_applied_window -----------------------------------------------
-
-
 def test_applied_window_zero_rows_returns_none():
     assert compute_applied_window(RequestedWindow(kind="all"), None) is None
 
@@ -161,9 +153,6 @@ def test_applied_window_b7_case3_stated_start_narrowed_by_source_clamps():
     assert applied.origin == "coverage_clamp"
     assert applied.start_year == 2015
     assert applied.end_year == 2020
-
-
-# --- coverage / coverage_below_scope ----------------------------------------
 
 
 def test_coverage_dimension_counts():
@@ -213,8 +202,6 @@ def test_coverage_below_scope_true_on_window_clamp():
             id="fully_served",
         ),
         pytest.param(
-            # A ContainedIn-bound role is omitted from role_bindings. Treating
-            # this served-only role as a shortfall would be a false positive.
             {},
             {"recipient": {"country/TGO"}},
             False,
@@ -240,10 +227,7 @@ def test_coverage_below_scope_for_entity_bindings(
 
 
 def test_coverage_below_scope_false_on_zero_rows_even_with_bound_unserved_entity():
-    # An empty served set is trivially a strict subset of any non-empty bound
-    # set -- without the rows==0 short-circuit this would also fire
-    # coverage_below_scope alongside empty_result, contradicting the rule
-    # that an empty result is served with the empty_result warning alone.
+    # An empty result must warn `empty_result` alone, not `coverage_below_scope` too.
     coverage = Coverage(rows=0, dimensions=(), window=None)
 
     result = coverage_below_scope(
@@ -253,9 +237,6 @@ def test_coverage_below_scope_false_on_zero_rows_even_with_bound_unserved_entity
     )
 
     assert result is False
-
-
-# --- unserved_entities -------------------------------------------------------
 
 
 def test_unserved_entities_returns_sorted_deduplicated_union():
@@ -277,18 +258,13 @@ def test_unserved_entities_empty_when_every_bound_entity_is_served():
 
 
 def test_unserved_entities_ignores_served_roles_absent_from_bindings():
-    # A ContainedIn-bound role is omitted from role_bindings entirely; its
-    # served set alone is not a shortfall.
     result = unserved_entities({}, {"recipient": {"country/TGO"}})
 
     assert result == ()
 
 
 def test_served_entity_outside_the_bound_set_is_not_a_shortfall():
-    # The shortfall is bound-minus-served, one direction only. A served
-    # entity the request never bound ("B" bound and unserved, "C" served and
-    # unbound) leaves the unbound one out of the tuple, and
-    # coverage_below_scope reads that tuple alone -- no clamp is involved.
+    # The shortfall is bound minus served, one direction only.
     assert unserved_entities({"recipient": ["A", "B"]}, {"recipient": {"A", "C"}}) == ("B",)
     assert unserved_entities({"recipient": ["A"]}, {"recipient": {"A", "C"}}) == ()
 

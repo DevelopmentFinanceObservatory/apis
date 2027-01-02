@@ -1,7 +1,3 @@
-"""Every warning code the engine can emit is one the v2 contract declares or one
-`served_warnings.DROPPED` leaves out with a reason, and every param the engine sends with a
-declared code is one the contract lists for it."""
-
 from __future__ import annotations
 
 import ast
@@ -44,9 +40,6 @@ def test_the_codes_dropped_as_not_emitted_are_the_dropped_codes_no_engine_path_e
 
 
 def _codes_of_built_warnings() -> set[str]:
-    """The code of each warning the materialiser and Datasets make: a dict display or a call
-    with a `code` and a `severity`, a `code_warning` call, or the `code` of a `Finding` class. A
-    code held in a variable that is no module constant is one passed on from such a place."""
     root = Path(__file__).parents[4]
     sources = [
         path
@@ -100,8 +93,6 @@ def _codes_of_built_warnings() -> set[str]:
 
 
 def test_every_warning_code_a_build_can_write_is_declared() -> None:
-    """A version's facts have the warnings its build made, and an imported version's those of
-    its stored manifest, whose codes `WARNING_KIND_BY_CODE` lists."""
     built = _codes_of_built_warnings()
     assert {"members_left_out", "places_or_donors_overlap", "empty_result"} <= built
     declared = contract()["x-warning-codes"].keys()
@@ -109,11 +100,6 @@ def test_every_warning_code_a_build_can_write_is_declared() -> None:
 
 
 class _ParamNames:
-    """The keys an expression for a warning's `params` can hold, read from the source: a dict
-    display, a conditional, a comprehension over a tuple of names, a name's assignments in its
-    function, a call's returned expressions, or an object's `params` property. Any other form
-    fails the sweep."""
-
     def __init__(self, trees: list[ast.Module]) -> None:
         self._functions: dict[str, list[_Function]] = defaultdict(list)
         self._properties: dict[str, list[_Function]] = defaultdict(list)
@@ -162,8 +148,9 @@ class _ParamNames:
         return set().union(*(self.of(value, function) for value in returns))
 
     def _assigned(self, name: str, within: _Function) -> set[str]:
-        """The keys the assignments of `name` and of its items in `within` give it. Its other
-        uses may only pass it on as a `params` argument or test it: any other could add a key."""
+        """The other uses of `name` may only pass it on as a `params` argument or test it: any other
+        could add a key.
+        """
         names: set[str] = set()
         found = False
         read: set[int] = set()
@@ -195,7 +182,6 @@ class _ParamNames:
 
 
 def _branches(expr: ast.expr) -> list[ast.expr]:
-    """`expr`, or the parts of the conditional it is."""
     return [expr.test, expr.body, expr.orelse] if isinstance(expr, ast.IfExp) else [expr]
 
 
@@ -203,11 +189,9 @@ _COPIED_WITH_PARAMS = {
     "_dedupe_merged_warnings": "elected_shape_no_data",
     "state_reelected_reading": "elected_shape_no_data",
 }
-"""The code of the warning each engine function copies with other params, by function name."""
 
 
 def _params_displays(tree: ast.Module) -> set[int]:
-    """The dict displays of `tree` with a `params` key, by id."""
     return {
         id(node)
         for node in ast.walk(tree)
@@ -217,9 +201,6 @@ def _params_displays(tree: ast.Module) -> set[int]:
 
 
 def _copied_params(function: _Function, names: _ParamNames) -> tuple[set[str], set[int]]:
-    """The keys `function` gives the params of a warning it copies
-    (`model_copy(update={"params": ...})`), leaving out those the warning already has, and the
-    `update` displays read, by id."""
     keys: set[str] = set()
     read: set[int] = set()
     for call in ast.walk(function):
@@ -249,7 +230,6 @@ def _copied_params(function: _Function, names: _ParamNames) -> tuple[set[str], s
 
 
 def _emitted_params() -> dict[str, set[str]]:
-    """The params each warning code is built with, or copied with, across the engine's sources."""
     trees = [ast.parse(path.read_text(), filename=str(path)) for path in _search_source_paths()]
     constants: dict[str, str] = {}
     for tree in trees:
@@ -313,12 +293,12 @@ def test_the_params_sweep_fails_on_a_way_of_adding_a_key_it_cannot_read(body: st
 def test_the_contract_lists_exactly_the_params_the_engine_sends_with_each_declared_code() -> None:
     emitted = _emitted_params()
     assert emitted["whole_total_available"], "the sweep found no params"
-    # A code a build writes too has the params of a version's warning, which no answer sends.
+    # A code a build writes has a version warning's params, which no answer sends.
     built = _codes_of_built_warnings()
     codes = (WARNING_CODES & warning_codes()) - {code for code in built if not emitted[code]}
     rows = contract()["x-warning-codes"]
     listed = {c: set(warning_params()[c]) for c in codes}
-    # The contract describes under `x-` a param that a version alone has.
+    # The contract describes a version-only param under `x-`.
     for code in codes & built:
         listed[code] -= {p for p in listed[code] - emitted[code] if f"x-{p}" in rows[code]}
     assert {c: sorted(emitted[c]) for c in codes if emitted[c]} == {

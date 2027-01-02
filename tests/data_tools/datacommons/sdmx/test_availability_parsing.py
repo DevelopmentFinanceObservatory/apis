@@ -1,5 +1,3 @@
-"""Parse SDMX-JSON 2.0.0 availability fixtures from the mixer."""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +31,7 @@ def test_multiple_components_golden():
 def test_empty_cube_regions_golden_yields_no_components():
     result = parse_availability_json(_load("availability_time_period_empty.json"))
     assert result.components == {}
-    # raw is preserved verbatim even though this view has nothing to show.
+    # `raw` is preserved verbatim even with nothing to show.
     assert result.raw["data"]["dataConstraints"][0]["role"] == "Actual"
 
 
@@ -95,12 +93,12 @@ def test_non_object_json_body_raises_response_error(body):
 
 @pytest.mark.parametrize("data", [["not", "an", "object"], "a bare string", 42])
 def test_non_object_data_field_raises_response_error(data):
-    # This malformed `data` field would otherwise raise an unwrapped AttributeError.
+    # Would otherwise raise an unwrapped AttributeError.
     with pytest.raises(SdmxResponseError, match="'data' is not a JSON object"):
         parse_availability_json({"data": data})
 
 
-# The mixer requires `data` and `dataConstraints`; nested cube-region fields may be omitted.
+# The mixer requires `data` and `dataConstraints`; cube-region fields may be omitted.
 
 
 @pytest.mark.parametrize(
@@ -122,7 +120,7 @@ def test_missing_data_constraints_key_raises_response_error():
         parse_availability_json({"data": {}})
 
 
-# The mixer emits `include=true`; the client rejects unsupported exclusions.
+# The mixer emits `include=true`, and exclusions are rejected.
 
 
 def test_region_level_include_false_raises_response_error():
@@ -174,8 +172,7 @@ def test_key_value_level_include_false_raises_response_error():
     [(True, True), (True, None), (None, True), (None, None)],
 )
 def test_include_true_or_missing_never_raises(region_include, key_value_include):
-    # A missing "include" key defaults to true (the schema's own default),
-    # matching an explicit include=true -- neither should raise.
+    # A missing `include` defaults to true.
     key_value = {"id": "observationAbout", "values": ["country/USA"]}
     if key_value_include is not None:
         key_value["include"] = key_value_include
@@ -221,16 +218,13 @@ def test_include_true_or_missing_never_raises(region_include, key_value_include)
     ],
 )
 def test_malformed_nested_shape_raises_response_error_not_a_builtin_exception(body):
-    # These malformed levels would otherwise raise unwrapped TypeError or AttributeError.
+    # These would otherwise raise unwrapped TypeError or AttributeError.
     with pytest.raises(SdmxResponseError):
         parse_availability_json(body)
 
 
-# Mixer `id` and `values` fields are strings; reject malformed scalar types.
-
-
 def test_null_key_values_inside_excluded_region_raises_response_error():
-    # Validate the shape before the include=false diagnostic iterates `keyValues`.
+    # The shape is validated before the include=false diagnostic iterates `keyValues`.
     body = {"data": {"dataConstraints": [{"cubeRegions": [{"include": False, "keyValues": None}]}]}}
     with pytest.raises(SdmxResponseError, match="'keyValues' is not a JSON array"):
         parse_availability_json(body)

@@ -1,5 +1,3 @@
-"""A generation acquired by Search may no longer be current at Graph startup."""
-
 from unittest.mock import AsyncMock
 
 import pytest

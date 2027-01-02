@@ -1,41 +1,11 @@
-"""`build_derived`: builds a version of a derived dataset from the versions of its inputs and
-publishes it.
+"""Builds and publishes a version of a derived dataset from the versions of its inputs.
 
-The caller resolves the version of every input (`doors.worker.v2_jobs`) and records them on the
-job. A build then does this, in order:
-
-1. It reads the versions under the calculation and the lines of each input (`stored_inputs`), and
-   refuses a step that adds ratios of different wholes (`tree.refuse_added_wholes`). A stored input
-   can have source rows that an operator named since it was built (`withheld_inputs.refused_input`),
-   and the build is refused for them here, before it computes anything or reads a label. The failed
-   job keeps the versions it followed (`refused_reads.RefusedRead`), so a repeat starts no job.
-2. It computes a derived input again where the build must know what its rows add up
-   (`inputs_again`).
-3. It picks the start of each `growth` that states none (`growth_starts`).
-4. It turns the steps into one plan (`tree.calculation_plan`) and computes it with
-   nothing stored (`plan.compute_plan`) over `stored_versions.StoredVersions`.
-5. Inside that run it makes the version (`DerivedBuild.version`): it refuses a certain fault,
-   names the `cv_`, registers the names of the files, collects the findings, reads the names,
-   writes the files and states the facts.
-6. It publishes the version, which locks the input versions and refuses a version one of whose
-   inputs is withdrawn (`publication.publish_version`).
-
-Each read of input rows, and the evaluation, runs under a reservation of its analysis price on the
-ledger of the process the build runs in (`derived_permit`). The price comes from the rows of each
-input version (`version_frames.version_rows`). It is checked against the cap of the caller's class
-first, so a read past the cap is refused (`ledger.CapacityOverCeiling`) before the inputs it
-prices are read. The tree's reservation lasts until the version's files are written and its facts
-stated, so the frame is freed before its bytes go back. Publication runs after.
-
-`cv_` hashes the dataset, the rows, every input's `cv_`, the resolved periods and whether party
-totals were left out (`version_id.derived_version_id`). The names of the files are registered under
-the `cv_` with the input versions (`write_grants.register`). Registration refuses a withdrawn `cv_`
-or input before anything is uploaded, and lets an input's takedown find the names.
-
-The check of what the values count twice reads the graph (`counted_twice.run_memberships`). A
-failed read ends the build for a retry, as a failed read of the labels does, unless the check's
-finding is certain without it. A stored version keeps its facts, so the build stores no doubt that
-another attempt can settle (`counted_twice.BuildReads`).
+Faults that can refuse the build are found before anything is computed. Each read of input rows and
+the evaluation run under a ledger reservation of their price, which for the tree lasts until the
+files are written. File names are registered before anything is uploaded, so a withdrawn input
+refuses first and a takedown can find them. A failed graph read in the check of what values count
+twice ends the build for a retry unless the finding is certain without it, because a stored version
+keeps its facts.
 """
 
 from __future__ import annotations
@@ -190,6 +160,7 @@ from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.changed_sums import changes_a_sum
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.serving.reads.other_amounts import names_under
+from dfo_apis.datasets.versions.manifests.member_names import names_to_read, with_known_names
 from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.datasets.versions.storage.withheld_inputs import refused_input, v2_base
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
@@ -219,8 +190,6 @@ logger = logging.getLogger(__name__)
 
 
 def derived_definition(stored: StoredDefinition | None) -> dict[str, Any] | None:
-    """The canonical derived definition `stored` registers, `None` for a base definition or
-    none."""
     if stored is None or stored.identity_version != "2":
         return None
     definition = json.loads(stored.identity_bytes)
@@ -235,9 +204,9 @@ def named_row(
     deps: DefinitionDeps,
     services: BuildServices,
 ) -> tuple[WithheldRows | None, RowsChecked]:
-    """A row that an operator named and that lies under the input `versions`, for which a build that
-    began reading at `read_at` is refused (`withheld_inputs.refused_input`), with what the build
-    compared."""
+    """A row an operator named under `versions`, for which a build that began reading at `read_at`
+    is refused, with what was compared.
+    """
     with services.store.transaction() as tx:
         named = withheld_rows.refusing(tx, read_at=read_at)
     bases = [
@@ -262,23 +231,16 @@ def build_derived(
     progress: JobProgress | None = None,
     stored_fault: AnalysisRefused | None = None,
 ) -> Publication:
-    """Build and publish the version of `job.dataset` over the input `versions`, as the module
-    docstring describes. `definition` is the dataset's canonical derived definition. The build
-    replaces the files of a row that lost one (`keeping.lost_files`).
+    """Build and publish the version of `job.dataset` over the input `versions`.
 
-    With `stored_fault`, the refusal of a step that `STORED_FAULTS` names, the build gives the
-    stored version that `recorded` is of again. Its units are compared by their cells alone, its
-    ratios are added, over years and of different wholes, and it has a warning of what is wrong
-    with it.
+    With `stored_fault`, it gives the recorded version again, with a warning.
 
     Raises:
         AnalysisRefused: `stored_fault`, where the build gives another version.
         DefinitionNotBuildable: A summed root sums nothing.
-        GraphReadError: The graph failed the check of what the values count twice, or the labels.
+        GraphReadError: The graph failed a check or the labels.
         InputUnreadable: An input version cannot be read.
-        SharedAmountsRefused: A step surely counts the same amounts twice, and the version is not
-            the stored one that `recorded` is of.
-        As `compute_plan` and the publication.
+        SharedAmountsRefused: A step surely counts amounts twice in a version not already stored.
     """
     release = current_release()
     read_at = began_reading_at(services.store, job)
@@ -364,8 +326,7 @@ def build_derived(
         period=recorded.period,
         counts_pairs=True,
     )
-    # What the names and the descriptions of the inputs rest on is read before the run, whose permit
-    # holds memory that other builds wait for.
+    # Read before the run, whose permit holds memory other builds wait for.
     with phase("labels"):
         before = build.read_before()
     built = evaluate_derived(
@@ -393,7 +354,6 @@ def evaluate_derived[T](
     then: Callable[[Computed[FrameFacts]], T],
     bounds: AnalysisBounds = DEFAULT_BOUNDS,
 ) -> T:
-    """Evaluate a derived plan under the build's policies, keeping its frame inside the permit."""
     memberships = replace(source.memberships, states_result=True)
     if unlisted is not None:
         memberships = replace(memberships, series=series_facts(deps.code_index, unlisted=unlisted))
@@ -421,8 +381,6 @@ def derived_rows(
     growth_from: Mapping[str, str],
     columns: Collection[str],
 ) -> tuple[Frame, str, dict[str, Any] | None, str]:
-    """The version's frame, row hash, resolved periods, and content version before publication.
-    `columns` are those its lines have by definition (`Lines.names`)."""
     supplied = source.run.temporary_fields
     frame = without_columns(
         evaluation.frame,
@@ -459,8 +417,7 @@ def _leaves_out_places(definition: Mapping[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class _Withdrawn:
-    """A build whose `cv_` or an input is withdrawn: it uploads nothing more and publication refuses
-    it (`publication.refuse_withdrawn`)."""
+    """A build whose `cv_` or an input is withdrawn: it uploads nothing more."""
 
     version_id: str
     sources: tuple[VersionSource, ...]
@@ -468,10 +425,7 @@ class _Withdrawn:
 
 @dataclass(frozen=True, kw_only=True)
 class _ReadBefore:
-    """What a build reads of its inputs before its run. `labels` are what names are made of.
-    `descriptions` are the stored ones, `None` where they cannot be read. Where the build
-    `compares` amounts, `unlisted` has the definitions of the series the code index does not list,
-    `None` where that read failed."""
+    """`descriptions` is `None` where they cannot be read, and `unlisted` where that read failed."""
 
     labels: LabelsRead
     descriptions: Mapping[str, StoredDescription] | None
@@ -481,9 +435,6 @@ class _ReadBefore:
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedBuild:
-    """One build of the version of a derived dataset: what it was given and what it chose before its
-    run (`build_derived`), and the steps that make the version of what the run computed."""
-
     job: Job
     definition: Mapping[str, Any]
     versions: Mapping[str, InputVersion]
@@ -505,7 +456,6 @@ class DerivedBuild:
 
     @functools.cached_property
     def inputs(self) -> dict[str, str]:
-        """The version of each input, by its name."""
         return {name: version.version_id for name, version in sorted(self.versions.items())}
 
     @functools.cached_property
@@ -514,7 +464,6 @@ class DerivedBuild:
 
     @functools.cached_property
     def measured(self) -> dict[str, Measured]:
-        """What each input measures."""
         return {
             name: measured(version, inputs=self.stored_inputs, index=self.deps.code_index)
             for name, version in self.versions.items()
@@ -522,7 +471,6 @@ class DerivedBuild:
 
     @functools.cached_property
     def held(self) -> dict[str, frozenset[str]]:
-        """The statistical variables under each input."""
         return {
             name: self.stored_inputs.variables_under(version.version_id)
             for name, version in self.versions.items()
@@ -533,14 +481,12 @@ class DerivedBuild:
         return takedown_causes.Build(read_at=self.read_at, knows_source=True)
 
     def has_step(self, such: Callable[[Mapping[str, Any]], bool]) -> bool:
-        """Whether `such` is true of a step of the definition, or of a calculation it is made
-        from."""
+        """Also looks in the calculations the definition is made from."""
         return any(map(such, self.definition["steps"])) or any(
             self.stored_inputs.has_step(version_id, such) for version_id in self.input_ids
         )
 
     def read_before(self) -> _ReadBefore:
-        """What the build reads of its inputs before its run."""
         deps, dataset_id = self.deps, self.job.dataset
         labels = labels_under(
             v2_versions.Naming("", dataset_id, self.inputs),
@@ -567,7 +513,6 @@ class DerivedBuild:
     def version(
         self, computed: Computed[FrameFacts], before: _ReadBefore
     ) -> BuiltVersion | _Withdrawn:
-        """The version's files and facts from the computed frame, inside the run's permit."""
         evaluation = computed.evaluation
         absent = codes_lacking(self.source, computed, chooses=self.has_step(chooses_by_value))
         if self.recorded.version_id is None:
@@ -592,7 +537,10 @@ class DerivedBuild:
         named = named_version(
             made,
             divided=evaluation.divided,
-            named=[*self._series_refs(evaluation), *(ref for each in found for ref in each.refs)],
+            named=[
+                *self._series_refs(evaluation),
+                *names_to_read(ref for each in found for ref in each.refs),
+            ],
             attributes=frozenset().union(*self.source.asked.attributes.values()),
             lineage=self.stored_inputs.lineage,
             labels=before.labels,
@@ -642,7 +590,6 @@ class DerivedBuild:
         )
 
     def published(self, built: BuiltVersion | _Withdrawn) -> Publication:
-        """Publish `built`, or refuse it where it or an input is withdrawn."""
         store = self.services.store
         if self.progress is not None:
             self.progress.stop()
@@ -669,10 +616,9 @@ class DerivedBuild:
             )
 
     def _refuse_faulty_inputs(self) -> None:
-        """Refuse an input whose steps, or those under it, are certain to count amounts twice. A
-        version stored before builds refused such steps can do so. For the first version of the
-        dataset, an input in a wrong unit is refused too. A calculation that has a version goes on
-        with the input's caution."""
+        """Refuse an input certain to count amounts twice, which only a version stored before builds
+        refused such steps can do. A first version is refused for a wrong unit too.
+        """
         with self.services.store.transaction() as tx:
             first = not v2_versions.has_version(tx, self.job.dataset)
         for name, version in sorted(self.versions.items()):
@@ -689,7 +635,6 @@ class DerivedBuild:
                 )
 
     def _refuse_certain_faults(self, evaluation: Evaluation[FrameFacts]) -> None:
-        """Refuse a certain fault of the inputs or of `evaluation`."""
         self._refuse_faulty_inputs()
         if not (faults := certain_faults(evaluation)):
             return
@@ -702,14 +647,12 @@ class DerivedBuild:
     def _one_year(
         self, evaluation: Evaluation[FrameFacts]
     ) -> list[tuple[str, OneYearMembers]] | None:
-        """The one-year members behind each change of the version, `None` where the rows of a sum
-        that a change reads are not known (`inputs_again`)."""
+        """`None` where the rows of a sum that a change reads are not known."""
         if any(sums is None for sums in self.source.shared.sums.values()):
             return None
         return one_year_entries(evaluation, self.definition, versions=self.versions)
 
     def _changes_a_sum(self) -> bool:
-        """Whether the calculation has a change over a sum, or over an input that may be one."""
         found = changes_a_sum(
             self.definition["steps"],
             {name: each.version_id for name, each in self.versions.items()},
@@ -719,9 +662,9 @@ class DerivedBuild:
         return found is not False
 
     def _raise_unread(self, evaluation: Evaluation[FrameFacts]) -> None:
-        """End the build for a retry where a graph read of the check of what the values count twice
-        failed, unless what it found is certain without it. A sum that adds places up without some reads what
-        the regions beside them hold, and nothing else tells that a region has one of them."""
+        """End the build for a retry where a graph read of the double-count check failed, unless
+        what it found is certain without it.
+        """
         found = evaluation.counted_twice.found
         unread = self.source.overlap_reads.unread
         if unread is not None and (
@@ -730,7 +673,6 @@ class DerivedBuild:
             raise unread
 
     def _series_refs(self, evaluation: Evaluation[FrameFacts]) -> list[str]:
-        """What the sentences about the series of `evaluation` name, but for the summed roots."""
         refs = {
             variable
             for ref in named_refs(series_faults(evaluation))
@@ -750,11 +692,11 @@ class DerivedBuild:
         )
 
     def _identified(self, evaluation: Evaluation[FrameFacts]) -> IdentifiedVersion | _Withdrawn:
-        """The version that `evaluation` computed, with the names of its files registered.
+        """Register the names of the version's files.
 
         Raises:
-            AnalysisRefused: It is not the version that `recorded` is of, and has a certain fault,
-                or the stored one was to be given again.
+            AnalysisRefused: The version is not the recorded one and has a certain fault, or the stored
+                one was to be given again.
         """
         frame, rows_sha256, resolved, version_id = derived_rows(
             evaluation,
@@ -801,9 +743,7 @@ class DerivedBuild:
         )
 
     def _root_years(self, computed: Computed[FrameFacts]) -> dict[int, frozenset[int]]:
-        """The years from the first to the last that the rows of each root name, by its index in the
-        tree. A root whose version records none, or whose rows do not each name a year
-        (`_mixes_years`), has no entry."""
+        """A root whose version records no years, or whose rows do not each name one, has no entry."""
         held = {}
         for index, root in enumerate(computed.roots):
             version_id = root.dataset.content_version
@@ -815,9 +755,7 @@ class DerivedBuild:
     def _years_read(
         self, computed: Computed[FrameFacts], *, held: Mapping[int, frozenset[int]]
     ) -> dict[str, frozenset[int]]:
-        """The years that the steps read of each input version, every year of one whose rows do not
-        tell the years they come from (`_mixes_years`). `held` are those of each root
-        (`_root_years`)."""
+        """Every year of a version whose rows do not tell the years they come from."""
         years = {
             each: ALL_YEARS if self._mixes_years(each) else frozenset[int]()
             for each in self.input_ids
@@ -827,8 +765,6 @@ class DerivedBuild:
         return years
 
     def _mixes_years(self, version_id: str) -> bool:
-        """Whether the input version, or a calculation it is made from, takes several years together
-        or chooses between them, so that its rows do not tell every year they come from."""
         return self.stored_inputs.has_step(
             version_id,
             lambda step: (
@@ -847,7 +783,6 @@ class DerivedBuild:
         years: Mapping[str, frozenset[int]],
         root_years: Mapping[int, frozenset[int]],
     ) -> Checked:
-        """What the checks beside the evaluation found."""
         run, version = self.source.run, self.source.version
         known = made.known
         return Checked(
@@ -887,15 +822,18 @@ class DerivedBuild:
         found: Sequence[Finding],
         years: Mapping[str, frozenset[int]],
     ) -> tuple[Words, list[Caution]]:
-        """What the sentences of the version call things, and its cautions: those of the findings
-        `found`, then those of its inputs that hold for the `years` read of each."""
         periods = cast("list[str]", made.frame.table.column("time_period").unique().to_pylist())
         sides = Sides(
             self.definition["steps"],
             measure_names(self.measured, fields=named.fields),
             period=reader_words.period_word(periods),
         )
-        words = Words(fields=named.fields, series=self._series_words(sides, named.fields))
+        fields = with_known_names(
+            named.fields,
+            [ref for each in found for ref in each.refs],
+            index=self.deps.code_index,
+        )
+        words = Words(fields=fields, series=self._series_words(sides, named.fields))
         own = worded(found, words)
         passed = cautions_passed_on(
             self.source,
@@ -911,7 +849,7 @@ class DerivedBuild:
     def _files(
         self, made: IdentifiedVersion, named: NamedVersion
     ) -> Mapping[FileFormat, RecordedFile] | None:
-        """The files of the version, written, and `None` where a takedown took their names."""
+        """`None` where a takedown took their names."""
         services = self.services
         try:
             return write_version_files(
@@ -924,8 +862,7 @@ class DerivedBuild:
                 enrichment=CsvEnrichment(
                     fields=named.row_fields,
                     code_index=self.deps.code_index,
-                    price_basis=named.prices.named_basis(),
-                    quotient_prices=named.prices.one,
+                    units=named.units,
                     amounts=None if named.share is None else named.share.values,
                 ),
                 progress=self.progress,
@@ -949,9 +886,8 @@ class DerivedBuild:
         one_year: Sequence[Mapping[str, object]] | None,
         settled: bool,
     ) -> dict[str, object]:
-        """The facts of the version, with the cautions `stated`. `left_out` are the group totals its
-        inputs were read without, `one_year` its `one_year_members`, and `settled` says that no check of it is left open."""
-        source, prices = self.source, named.prices
+        """`settled` says no check of the version is left open."""
+        source = self.source
         under, definitions = self.stored_inputs.lineage(made.naming, also=())
         bases = [source.version(each) for each, row in under.items() if not row.inputs]
 
@@ -988,8 +924,7 @@ class DerivedBuild:
             files=files,
             release=self.release.release_id,
             continuing=made.continuing,
-            price_basis=prices.named_basis(),
-            quotient_prices=prices.one,
+            units=named.units,
             warnings=[each.warning for each in stated],
             party_totals_left_out=left_out,
             one_year_members=one_year,
@@ -1002,6 +937,7 @@ class DerivedBuild:
                 declared=declared_digest(declared),
                 check=AmountsCheck.after(stored, settled=settled).stated,
                 amounts=stored_amounts(made.known.stored_prices),
+                units=tuple(named.units.stored.values()),
                 variables=named.variables,
                 names=named.names,
                 years_reported=source.years_reported,
@@ -1019,9 +955,9 @@ class DerivedBuild:
         words: CalculationWords | None,
         read: Mapping[str, StoredDescription] | None,
     ) -> StoredDescription | None:
-        """How the version was made (`description`). `None` where the descriptions `read` of its
-        inputs are not known. Also `None` where it goes past what a description may contain. That is
-        logged, and the version is served without it."""
+        """`None` where the inputs' descriptions are not known, or it goes past what a description
+        may contain, which is logged and does not stop the build.
+        """
         if read is None:
             return None
         run = self.source.run
@@ -1051,9 +987,7 @@ class DerivedBuild:
 def _input_descriptions(
     version_ids: Sequence[str], *, dataset_id: str, deps: DefinitionDeps, store: DatasetStore
 ) -> Mapping[str, StoredDescription] | None:
-    """The descriptions of `version_ids`, the inputs of a build of `dataset_id`. `None` where one
-    goes past what a description may contain. That is logged, and the version being built is then
-    stored without a description."""
+    """`None` where one goes past what a description may contain, which is logged."""
     reads = DescriptionReads(
         datasets=store,
         code_index=deps.code_index,
@@ -1068,10 +1002,6 @@ def _input_descriptions(
 
 
 def derived_permit(deps: DefinitionDeps) -> Permit:
-    """The permit a derived build's input reads and evaluation run under: a reservation of the
-    run's analysis price (`computing.run_price`) on the ledger of the process the build runs
-    in, as an analysis run's (`doors.computed.analysis.analysis_permit`)."""
-
     def permit(price: Price) -> AbstractContextManager[object]:
         return bounded_materialise_slot(
             deps.materialise_ledger,

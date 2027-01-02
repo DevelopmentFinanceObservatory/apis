@@ -1,43 +1,8 @@
-"""Global and country counts from one origin catalogue build and one coverage
-index build.
+"""Global and country counts from one origin catalogue build and one coverage index build.
 
-- Indicators (global only): the statistical variables search can serve, meaning the
-  origin catalogue's base variables, its DFO variables, the coverage
-  variables it does not withhold, and the UN variables (none with the UN
-  origin off), as `dfo_data_tools.indexes.series_coverage.served_variables.served_variables` gives
-  them.
-- Datasets (global only): distinct source-index entries (`entry_ref`) over
-  the admitted provenances.
-- Publishers: distinct `ProvenanceRow.source.ref` over the admitted
-  provenances. At a country, the sources of the base provenances with a
-  variable there (`CatalogueTables.provenance_places`) and of the coverage
-  facets with a row naming it.
-- Countries: `country/` dcids with a base variable's place bit set, or named
-  as provider or recipient on a coverage row.
-- Aid: providers, recipients and years over the coverage rows on a facet of a
-  declared dataset (`CodeIndex.datasets`). A variable that declares one
-  role does not add any entity on the role it lacks. A party the code index declares
-  a total of other parties (`CodeIndex.parties`) does not count as a provider or recipient. At a country, the providers to it, the recipients of its aid,
-  and the years of either.
-- Origin split (`Counts.by_origin`, global only): one group per origin, and
-  a provenance belongs to the group of its `ProvenanceRow.data_commons`. The
-  dfo group (`DFO`) has the DFO variables, the provenances of that origin
-  and the coverage variables search serves on a facet of one of them. The
-  data_commons group (`BASE`) has the base variables, the base provenances
-  and the coverage variables search serves on a facet of one of them. The un
-  group (`UN_SYSTEM`) has the UN variables of the origin catalogue's
-  `un_variables.parquet`, the UN provenances and the coverage variables
-  search serves on a facet of one of them. With the UN origin off it admits
-  no UN provenance and contains nothing. A coverage variable therefore follows
-  the origin of its facet's provenance. An item in several groups,
-  such as a publisher with a dfo and a base provenance, counts in each, so
-  the split can exceed the global figure. The provenance ids of each group
-  are kept beside the counts (`CatalogueCounts.provenances`). The global
-  `indicators` is the union of the groups' indicators, so a `StatVar` in two
-  groups counts once there. A coverage facet with no provenance, or one the
-  catalogue does not admit, adds to no group.
-- Variables (per country only): base variables with data there, plus
-  coverage variables with a row naming it.
+A party the code index declares a total of other parties is not counted as a provider or recipient.
+In the origin split an item in several groups counts in each, so the split can exceed the global
+figure, while global `indicators` counts each `StatVar` once.
 """
 
 from __future__ import annotations
@@ -88,9 +53,6 @@ _ROLES: Final[tuple[Role, ...]] = ("donor", "recipient")
 
 @dataclass(frozen=True, slots=True)
 class CatalogueCounts:
-    """The global counts and the counts at each country `counts.countries`
-    counts, keyed by dcid."""
-
     counts: Counts
     provenances: OriginProvenances
     places: Mapping[str, PlaceCounts]
@@ -105,11 +67,7 @@ class _BaseByCountry:
 
 @dataclass(frozen=True, slots=True)
 class _CoverageByCountry:
-    """Counts from coverage rows that name a country as provider or recipient.
-    `overlap` counts the variables that are also base variables with data
-    there.
-    `aid_donors` counts the providers of aid to the country and
-    `aid_recipients` the recipients of its aid."""
+    """`overlap` counts the variables that are also base variables with data in the country."""
 
     variables: Mapping[str, int]
     overlap: Mapping[str, int]
@@ -127,15 +85,11 @@ def catalogue_counts(
     datasets: Collection[str],
     parties: Mapping[str, PartyRow],
 ) -> CatalogueCounts:
-    """Counts over `catalogue`'s admitted provenances and base variable
-    table and every row of `coverage`. `datasets` has the ids of the
-    declared datasets (`CodeIndex.datasets`). Their coverage rows are the
-    aid rows, a member provenance's rows read as its dataset's in the bound
-    release's code index (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`). The aid counts
-    leave out each aid row's party that totals other parties on its role's
-    axis in the row's dataset (`parties`, `PartyRow.kind_over` of `total` on
-    `COVERAGE_ROLE_AXES` for the facet's dataset), so the IMF trust funds, a
-    total as a provider in some datasets, count as a provider in the others."""
+    """Counts over the admitted provenances, the base variable table and every coverage row.
+
+    A party's total status is judged per dataset (`datasets`, `PartyRow.kind_over`), so the IMF
+    trust funds, a total as a provider in some datasets, count as a provider in the others.
+    """
     provenances = catalogue.provenance_rows()
     source_of = {row.id: row.source.ref for row in provenances}
     base = _base_by_country(catalogue, source_of)
@@ -192,7 +146,6 @@ def catalogue_counts(
 
 
 def _origin_split(indicators: Collection[str], rows: Collection[ProvenanceRow]) -> OriginSplit:
-    """`indicators` counted, with the distinct datasets and publishers of `rows`."""
     return OriginSplit(
         indicators=len(indicators),
         datasets=len({entry_ref(row) for row in rows}),
@@ -209,13 +162,10 @@ def _coverage_by_country(
     datasets: Collection[str],
     parties: Mapping[str, PartyRow],
 ) -> _CoverageByCountry:
-    """Every country's coverage summary from five grouped passes over the
-    index: each role by facet and by variable, and the provider and recipient
-    pairs by facet."""
     provenance_of = {
         facet_id: meta.provenance_id for facet_id, meta in coverage.facet_metadata.items()
     }
-    # A declared dataset's facets include member provenances. Its rows count under its id.
+    # A declared dataset's facets include member provenances, whose rows count under its id.
     dataset_by_facet = {
         facet_id: dataset_of(provenance)
         for facet_id, provenance in provenance_of.items()
@@ -247,7 +197,7 @@ def _coverage_by_country(
             if facet in aid_facets:
                 spans[place].append((first, last))
 
-    # Pairs repeat a party across many rows, so each (party, role, dataset) is judged once.
+    # Pairs repeat a party across many rows.
     @functools.cache
     def counted(dcid: str, role: Role, dataset: str) -> bool:
         # A one-role variable's rows have `ABSENT_ENTITY` on the role it lacks.
@@ -293,8 +243,6 @@ def _coverage_by_country(
 def _variables_by_country(
     coverage: CoverageIndex, *, catalogue: CatalogueSnapshot, base: _BaseByCountry
 ) -> tuple[dict[str, int], dict[str, int]]:
-    """Each country's count of coverage variables with a row naming it in
-    either role, and how many of those are base variables with data there."""
     place_ids: dict[str, int] = {}
     variable_ids: dict[str, int] = {}
     held: list[tuple[np.ndarray, np.ndarray]] = []
@@ -336,8 +284,6 @@ def _variables_by_country(
 
 
 def _base_by_country(catalogue: CatalogueSnapshot, source_of: Mapping[str, str]) -> _BaseByCountry:
-    """Each country's base variable count, from one pass over the variable
-    table, and the sources of the base provenances with a variable there, from the provenance place bitsets."""
     tables = catalogue.tables
     index = {
         place: bit
@@ -379,9 +325,7 @@ def _ints(column: pa.ChunkedArray) -> list[int]:
 
 
 def _ids(column: pa.ChunkedArray, ids: dict[str, int]) -> np.ndarray:
-    """Each row's id in `ids`, which gains an id for every value of the
-    dictionary-encoded `column` it lacks. Rows are read as dictionary codes,
-    so no string is built per row."""
+    """Read dictionary codes, so no string is built per row."""
     array = cast("pa.DictionaryArray", column.combine_chunks())
     lookup = np.array(
         [

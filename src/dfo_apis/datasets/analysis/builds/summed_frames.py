@@ -1,12 +1,4 @@
-"""Sums the rows of stored frames, working on frames alone.
-
-Some reads take their version's canonical frame summed as v1 renders the same `groupby`
-(`grouped_frame`): a root read summed over statistical variables, an input whose lines keep a slot,
-an `aggregate` by a role at a level or by a code column the input leaves out, and an input with
-several statistical variables under any step but a `filter`. Each kept axis is then a
-`stat_var_<axis>` column rolled up to its level. `summed_roots.SummedRoot` says which rows of a
-version are summed together.
-"""
+"""Sums the rows of stored frames as v1 renders the same `groupby`."""
 
 from __future__ import annotations
 
@@ -59,14 +51,13 @@ from dfo_data_tools.materialise.output.formats import (
 )
 
 TOTAL = {"by": [TIME_PERIOD_COLUMN], "op": "sum"}
-"""The sum of every statistical variable, which v1 reads a root of several with
-(`analysis_roots.implied_groupby`)."""
+"""v1 reads a root of several variables with this sum."""
 
 
 def keeping_apart(index: CodeIndex, by: Collection[str]) -> CodeIndex:
-    """`index` for a read that keeps the code systems among `by` apart. v1 refuses to group by a
-    system it does not declare summable, though the read adds none of the codes it keeps apart, so
-    each of `by` is declared summable here. Every other system keeps its declaration."""
+    """`index` with the code systems in `by` declared summable: v1 refuses to group by an undeclared
+    system, although the read adds none of the codes it keeps apart.
+    """
     kept = {
         name: replace(index.declarations[name], summable=True)
         for name in by
@@ -80,14 +71,12 @@ def keeping_apart(index: CodeIndex, by: Collection[str]) -> CodeIndex:
 
 
 def rows_under(frame: Frame, refs: Collection[str]) -> Frame:
-    """The rows of `frame` under the statistical variables `refs`."""
     named = frame.table.column(STAT_VAR_WORD).cast(pa.string())
     table = frame.table.filter(pc.is_in(named, value_set=pa.array(refs, pa.string())))
     return Frame.from_table(columns=frame.columns, table=table)
 
 
 def stacked(tables: Sequence[pa.Table], *, roles: Collection[str]) -> Frame:
-    """One frame of the rows of `tables`. A column that one table lacks is null in its rows."""
     table = pa.concat_tables(
         [table.drop([STATUS_COLUMN]) for table in tables], promote_options="permissive"
     )
@@ -95,9 +84,9 @@ def stacked(tables: Sequence[pa.Table], *, roles: Collection[str]) -> Frame:
 
 
 def lines_with_rows(frame: Frame, by: Collection[str], *, names: Mapping[str, str]) -> Frame:
-    """One row of `frame` for each line and period. It has no code column outside `by`, and is under
-    the name that `names` gives its statistical variable. A latest period is counted over the lines
-    that have a row in it, so each row takes the value of the first of those it stands for."""
+    """A latest period is counted over lines with a row in it, so each row takes the value of the
+    first of those it stands for.
+    """
     dropped = {
         column
         for column in frame.columns
@@ -117,7 +106,6 @@ def lines_with_rows(frame: Frame, by: Collection[str], *, names: Mapping[str, st
 
 
 def one_row_a_line(frame: Frame) -> bool:
-    """Whether each member of `frame` has one row at most in each period."""
     keys = [*role_columns(frame), TIME_PERIOD_COLUMN]
     return frame.table.group_by(keys).aggregate([]).num_rows == frame.num_rows
 
@@ -125,14 +113,6 @@ def one_row_a_line(frame: Frame) -> bool:
 def grouped_frame(
     frame: Frame, *, groupby: Mapping[str, Any], code_index: CodeIndex, subject_id: str
 ) -> Frame:
-    """`frame` summed as v1 renders `options.groupby` (`render.reshape.reshape_frame`): every
-    summable axis outside `by` summed away, each kept code axis a `stat_var_<axis>` column,
-    rolled up to its `levels`. The statistical variables and provenances its rows name stand
-    for the version's members and sources.
-
-    Raises:
-        As `collapsed`.
-    """
     return collapsed(
         frame, groupby=groupby, code_index=code_index, subject_id=subject_id, coverage=None
     ).frame
@@ -147,12 +127,11 @@ def collapsed(
     coverage: MemberCoverage | None,
     resolved: Collection[str] = (),
 ) -> GroupbyCollapseRendering:
-    """The collapse behind `grouped_frame`, which reads a code with no row of a reporting
-    organisation as zero only in the years `coverage` has data of it. `resolved` names the
-    statistical variables the definition resolved to, whether or not they have rows in `frame`.
+    """A code with no row of a reporting organisation is read as zero only in the years `coverage`
+    has data of it.
 
     Raises:
-        DefinitionNotBuildable: The sum leaves the frame as it was, so nothing was summed.
+        DefinitionNotBuildable: Nothing was summed.
         As `reshape_frame`, `rollup_not_summable` among them.
     """
     table = frame.table
@@ -167,7 +146,7 @@ def collapsed(
         resolved_stat_var_refs=sorted({*distinct_cells(table, STAT_VAR_WORD), *resolved}),
         provenance_refs=distinct_cells(table, "provenance"),
         subject_id=subject_id,
-        # Slices are summed in Arrow, on which a summed read is priced (`pricing.grouped_read_bytes`).
+        # A summed read is priced on Arrow slices.
         frame_chunks=reslice_chunks((frame,)),
         member_coverage=coverage,
     )
@@ -176,7 +155,6 @@ def collapsed(
     return result.collapse
 
 
-# The column of the variable a sum gives each row it adds, beside the row's own (`summed_amounts`).
 _SUMMED_AS = "summed_as"
 
 
@@ -188,11 +166,10 @@ def summed_amounts(
     code_index: CodeIndex | None,
     apart: Mapping[str, Collection[str]],
 ) -> Amounts:
-    """What each row of `summed`, the `grouped_frame` of `stored`, adds up: the rows of `stored`
-    with its codes, each under its own statistical variable. The summed rows are under a variable
-    named for the dataset, so the same data in two datasets compares equal only by the variables of
-    the stored rows. `apart` gives the variables that each name of a measure summed apart stands
-    for."""
+    """What each row of `summed` adds up: the `stored` rows with its codes, each under its own
+    variable. The summed rows are named for the dataset, so two datasets compare equal only by
+    the stored rows' variables.
+    """
     if code_index is None:
         return NOT_KNOWN
     table = stored.table

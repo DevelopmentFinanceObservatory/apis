@@ -1,5 +1,3 @@
-"""An average over years that counts a year with no recorded aid as zero (`absent_years`)."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -56,7 +54,7 @@ _PURPOSES = ("11330", "15110")
 
 type _Row = tuple[str, str, int, float]
 
-# Angola has a row for two of the five years, as France's health aid to it does.
+# Angola has rows in two of the five years, as France's health aid to it does.
 _ROWS: list[_Row] = [
     *((_FRA, _KEN, year, 10.0) for year in range(2018, 2023)),
     (_FRA, _AGO, 2019, 10.0),
@@ -109,8 +107,6 @@ class _Aid(OwnInputs, StoredVersions):
 
 
 class _Index:
-    """`held`, with the rows `statvars` alone."""
-
     def __init__(self, held: Any, *, statvars: tuple[Any, ...]) -> None:
         self.held, self.statvars = held, statvars
 
@@ -160,7 +156,6 @@ def _source(
 
 
 def _run(source: _Aid, *steps: Mapping[str, Any], keys: Sequence[str] = ("provider", "recipient")):
-    """The figures of the last step by member, and the warnings about years."""
     evaluation, warnings, read = _evaluated(source, *steps, keys=keys)
     member = next(
         (
@@ -198,7 +193,7 @@ def _evaluated(
     warnings = warnings_of(
         years_lacking(evaluation, definition=definition, lines=lines),
         sides=Sides(definition["steps"], {}),
-        fields={},
+        fields={_AGO: {"label": _AGO}},
     )
     for warning in warnings:
         assert not schema_errors("Warning", warning)
@@ -297,7 +292,7 @@ _KEPT = {
     ids=["all", "one-late"],
 )
 def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, newer):
-    """Korea reported in every year up to `until`, and has a loan in 2019 alone."""
+    """Korea reported every year up to `until` and has a loan in 2019 alone."""
     rows = [*((_FRA, _KEN, year, 10.0) for year in range(2018, 2023)), (_KOR, _KEN, 2019, 5.0)]
     source = _source(
         rows,
@@ -363,7 +358,7 @@ def test_a_named_donor_has_the_latest_year_it_reported_in(steps, until, period, 
     ids=["one-table", "another-table"],
 )
 def test_a_recipient_counts_as_zero_between_its_first_and_last_year_of_aid(of_grants, mean):
-    """Angola has aid in 2019 and 2021 alone, or up to 2022 in another table of the OECD."""
+    """Angola has aid in 2019 and 2021 alone, or up to 2022 in another OECD table."""
     rows = [row for row in _ROWS if row[1] == _AGO]
     aid = [
         (_NET, "f0", _FRA, _KEN, list(range(2010, 2023))),
@@ -431,7 +426,7 @@ def test_the_highest_year_counts_no_year_without_a_row():
 def test_the_period_has_the_years_that_count_as_zero(
     step, operation, until, changes, period, years
 ):
-    """Angola has rows in 2019 and 2021 alone, and `years` are those counted with them."""
+    """Angola has rows in 2019 and 2021 alone. `years` is how many years its mean divides by."""
     rows = [row for row in _ROWS if row[1] == _AGO]
     source = _source(rows, {(_FRA, _NET): range(2010, until + 1)}, **changes)
 
@@ -468,7 +463,7 @@ def test_a_mean_by_donor_has_the_period_of_the_total_of_its_rows():
     [
         ({(_FRA, _NET): range(2019, 2023)}, 4),
         ({(_FRA, _NET): range(2010, 2022)}, 4),
-        # Other loans say that the donor reported, and gross amounts say nothing of net ones.
+        # Other loans say the donor reported, and gross amounts say nothing of net ones.
         (
             {
                 (_FRA, _NET): [2019, 2021],
@@ -508,7 +503,6 @@ def test_a_year_the_source_has_only_part_of_does_not_count(bind_catalogue):
 
 
 def test_the_codes_of_a_line_say_which_variables_it_adds():
-    """France's health aid by purpose: each purpose came into use in its own year."""
     index = load_index(INDEX_FIXTURE)
     prefix = "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     refs = [f"dcid:{prefix}CRSCooperationModalityA01_CRSPurposeCode{n}_Nominal" for n in _PURPOSES]
@@ -523,7 +517,6 @@ def test_the_codes_of_a_line_say_which_variables_it_adds():
     assert under("stat_var_crsPurpose", "CRSPurposeCode99999") == (set(), "CRSPurposeCode99999")
     training = frozenset({("stat_var_crsPurpose", frozenset({first}))})
     assert with_codes(refs, index)(frozenset(), training) == ({budgets}, f"but {first}")
-    # Neither the name of a sum nor a code that every variable has leaves one out.
     assert under("stat_var", "ops_" + "a" * 32) is None
     assert under("stat_var_crsTypeOfFlow", "CRSTypeOfFlow10") is None
 
@@ -538,14 +531,11 @@ def test_a_total_of_donors_counts_a_year_any_of_them_reported():
     apart, _, _ = _run(_source(rows, reported, provider=(_FRA, _KOR, _DEU)), each)
 
     assert together == {_AGO: 12 / 5}
-    # Each has its own years, and Germany, with no row at all, has no average.
     assert apart == {_FRA: 10 / 3, _KOR: 1.0}
 
 
 @dataclass(kw_only=True)
 class _Health(_Aid):
-    """Health aid to Angola by its purpose, a row's first cell."""
-
     def version(self, version_id: str) -> Any:
         version = super().version(version_id)
         version.manifest["trace"]["resolved_stat_vars"] = [
@@ -577,8 +567,7 @@ _ALL, _LATE = range(2018, 2023), range(2020, 2023)
     ids=["average", "change"],
 )
 def test_a_year_that_only_a_member_left_out_reported_is_no_year_of_the_others(then, column, named):
-    """One member has 10 in each of five years, and the others 5 in the last three of them. The
-    total of all donors reported in every year, as the member did."""
+    """The total of all donors reported in every year, as the left-out member did."""
     gone, kept = {
         "provider": (_FRA, _DEU),
         "recipient": (_KEN, _AGO),
@@ -637,7 +626,6 @@ def test_a_year_that_only_a_member_left_out_reported_is_no_year_of_the_others(th
 
 
 def _divided(operation: str, where: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The total to Angola over the total to all, of the rows that `where` keeps."""
     total = {"op": "aggregate", "by": [], "operation": "sum", "period": "all", "allow_sparse": True}
     return [
         {"as": "f", "op": "filter", "where": where},
@@ -775,7 +763,6 @@ def test_an_input_whose_gaps_may_say_something_else_keeps_the_years_with_a_row(c
 
 
 def test_a_rebuild_repeats_the_years_its_version_read():
-    """Also where its base has no row in the last year, and was or was not the release's."""
     rows = [row for row in _ROWS if row[0:2] == (_FRA, _AGO)]
     later = {(_FRA, _NET): [2019]}
     means = []
@@ -792,7 +779,7 @@ def test_a_rebuild_repeats_the_years_its_version_read():
 
 
 def test_a_run_asks_once_whether_the_rows_of_a_base_are_those_of_the_release(monkeypatch):
-    """A build of the base that ends within the run could change the answer between two donors."""
+    """A build of the base ending within the run could change the answer between two donors."""
     asked = []
     monkeypatch.setattr(
         _Aid, "has_rows_of_release", lambda self, version: bool(asked.append(version))
@@ -806,7 +793,7 @@ def test_a_run_asks_once_whether_the_rows_of_a_base_are_those_of_the_release(mon
 
 
 def test_two_steps_over_one_base_look_for_its_variables_once(monkeypatch):
-    """The code index has tens of thousands of variables, and each look goes through all of them."""
+    """The code index has tens of thousands of variables and each look goes through them all."""
     looked = []
     found = absent_years.reported_with
     monkeypatch.setattr(

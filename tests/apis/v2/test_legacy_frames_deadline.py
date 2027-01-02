@@ -1,7 +1,3 @@
-"""A `/v2` component read of a saved legacy card (`component_render.open_legacy_frames`) borrows
-each connection within the request's time left, through the saved-card store and the shared
-version and spec readers, while the v1 readers keep the configured borrow timeout."""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +18,10 @@ from dfo_apis.stores.dataset_records.snapshot import read_servable_version
 from dfo_apis.v2 import component_render, components
 from dfo_data_tools.assembler.core.ports import FrameRef
 
-_TIMEOUT_S = 5
+_TIMEOUT_S = 5.0
+"""Below each store's borrow timeout. No test waits for it, since an exhausted pool refuses at once.
+"""
+
 _FRAME = FrameRef(spec_id="spec_" + "a" * 64, content_version="cv_" + "b" * 32)
 _DATASETS_ENV = {
     "DATASETS_GRAPH_BASE_URL": "https://mixer/core/api",
@@ -34,8 +33,6 @@ _CARD = SimpleNamespace(editing_state={"legacy_component_id": "cmp_x", "legacy_r
 
 
 class _ExhaustedSource:
-    """Record each borrow timeout and refuse the borrow, as an exhausted pool does."""
-
     connect_timeout = 30.0
 
     def __init__(self) -> None:
@@ -68,7 +65,6 @@ def datasets_pool(monkeypatch) -> _ExhaustedSource:
 
 @pytest.fixture
 def readers(monkeypatch) -> dict[str, list[Any]]:
-    """The version and spec readers each frame store is built with, by class name."""
     built: dict[str, list[Any]] = {}
     for name in ("LiveSnapshotReader", "LiveSpecReader"):
         real = getattr(live_module, name)
@@ -83,8 +79,6 @@ def readers(monkeypatch) -> dict[str, list[Any]]:
 
 
 def _within_the_read(read) -> None:
-    """Run `read` as a `/v2` component read runs (`components.run_read`)."""
-
     def call() -> None:
         with pytest.raises(Exception):  # noqa: B017 - each read fails on the exhausted pool
             read()
@@ -154,23 +148,19 @@ def test_a_spec_read_borrows_within_the_request(datasets_pool, readers):
     _assert_within_the_request(datasets_pool.borrow_timeouts)
 
 
-def test_a_v1_frame_store_keeps_the_configured_borrow_timeout(datasets_pool):
-    """The frame store a v1 door builds reads the plain store, so a bound request deadline
-    leaves its borrow at the configured timeout."""
-    from dfo_apis.presentation.config import PresentationSettings
+def test_a_read_outside_a_request_keeps_the_configured_borrow_timeout(datasets_pool):
     from dfo_apis.stores.database.bounds import BORROW_TIMEOUT_SECONDS
 
     live = live_module.build_live_frame_store(
         settings=PresentationSettings.from_env(), allowances=None
     )
 
-    _within_the_read(
-        lambda: read_servable_version(
+    with pytest.raises(Exception):  # noqa: B017 - the read fails on the exhausted pool
+        read_servable_version(
             live.snapshot_reader,
             subject_id=_FRAME.spec_id,
             content_version=_FRAME.content_version,
             now=utc_now(),
         )
-    )
 
     assert datasets_pool.borrow_timeouts == [BORROW_TIMEOUT_SECONDS]

@@ -1,13 +1,13 @@
-"""Protected record reads use the exact named versions, without a build."""
-
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import cast
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.runtime.config import PrincipalSettings
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.v2.mount import RequestLine
 from dfo_apis.v2.problems import install_problem_handlers
@@ -23,19 +23,23 @@ from tests.apis.stores.database.test_v2_versions_live import (
     pytestmark,  # noqa: F401
     store,  # noqa: F401
 )
+from tests.service_accounts import accepting_test_tokens, principal_settings, service_headers
 
 _BASE = f"/internal/datasets/records/{_DATASET}"
 _DRAWN = f"{_BASE}/versions/{_cv(2)}"
-_RECORDS = {"x-dfo-principal": "records"}
-_VERIFY = {"x-dfo-principal": "verify"}
+_RECORDS = service_headers("records")
+_VERIFY = service_headers("verify")
+
+
+@pytest.fixture(autouse=True)
+def _test_tokens():
+    with accepting_test_tokens():
+        yield
 
 
 def _client(db, *, verify=None, **options):
-    from dfo_apis.datasets.runtime.config import PrincipalSettings
-
-    settings = PrincipalSettings(
-        live_refresh_principal="refresh", verify_principal="verify", records_principal="records"
-    )
+    held = {name: Grant(name) for name in ("refresh", "verify", "records")}
+    settings = PrincipalSettings(**principal_settings(held))
     principals = Principals.resolve(settings=settings)
     deps = SimpleNamespace(deadline=None, **options)
     runtime = cast(
@@ -65,12 +69,12 @@ def test_record_access_does_not_authorise_replay(store):  # noqa: F811
             ("POST", f"{_DRAWN}/verify"),
         ):
             assert client.request(method, path).status_code == 401
-            refused = client.request(method, path, headers={"x-dfo-principal": "refresh"})
+            refused = client.request(method, path, headers=service_headers("refresh"))
             assert refused.status_code == 403
             assert refused.json()["code"] == "forbidden"
         denied = client.post(f"{_DRAWN}/verify", headers=_RECORDS)
-        assert denied.status_code == 401
-        assert denied.json()["code"] == "unauthenticated"
+        assert denied.status_code == 403
+        assert denied.json()["code"] == "forbidden"
         missing = client.get(f"{_BASE}/members", headers=_RECORDS)
         assert missing.status_code == 404
         assert missing.json()["code"] == "dataset_unknown"
@@ -126,12 +130,9 @@ def test_inputs_include_the_drawn_version_and_owner_even_after_a_newer_read(stor
 
 
 def test_members_read_search_rows_without_promotion(store, monkeypatch, request):  # noqa: F811
-    from dfo_apis.datasets.identities.adapter import build_identity_document
-    from dfo_apis.datasets.identities.shape import resolve_shape
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.wire.codes.materialise import SpecNotExportable
     from dfo_apis.stores.database import v2_versions as v2
-    from dfo_apis.stores.database.definition_rows import write_definition_rows
     from dfo_apis.stores.specs.identity import recompute_identity
     from dfo_apis.stores.specs.registry import LiveSpecRegistry, store_v2_definition
     from dfo_apis.v2 import records
@@ -139,10 +140,11 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
     from dfo_data_tools.indexes.code_index.model.shared import get_index
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+    from tests.apis.datasets._identity_documents import identity_document
     from tests.apis.v2.test_versions_live import (
-        _V2_DEFINITION,
         _enable_v2_identity,
-        _rows_search_writes,
+        _promotable,
+        _store_definition,
     )
 
     ref = "MalariaGrantDisbursements"
@@ -155,8 +157,7 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
             }
         }
     )
-    shape = resolve_shape("dcid:" + ref, graph=graph)
-    document = build_identity_document(shape, scope=None)
+    document = identity_document(ref)
     spec_id = recompute_identity(document).spec_id
     LiveSpecRegistry(store=store).register_definition(
         identity_definition=document, schema_version=1, supplied_spec_id=spec_id
@@ -173,12 +174,10 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
         assert response.json() == {"members": [{"ref": "dcid:" + ref}], "served_count": 1}
 
         _enable_v2_identity(monkeypatch, request)
-        rows = _rows_search_writes(_V2_DEFINITION)
-        (search_id,) = rows
+        search_id, definition_row = _promotable()
         assert search_id != spec_id
         reader = LiveSpecReader(store=store)
-        with store.transaction() as tx:
-            write_definition_rows(tx, rows)
+        _store_definition(store, search_id, definition_row)
         assert reader.read_definition(search_id) is None
         found = client.get(f"/internal/datasets/records/{search_id}/members", headers=_RECORDS)
         assert found.status_code == 200, found.text
@@ -193,7 +192,7 @@ def test_members_read_search_rows_without_promotion(store, monkeypatch, request)
             absent = client.get(f"/internal/datasets/records/{search_id}/members", headers=_RECORDS)
             assert (absent.status_code, absent.json()["code"]) == (422, "member_not_resolvable")
 
-        # Unused-dataset cleanup retains the registry definition after the public row expires.
+        # Unused-dataset cleanup keeps the registry definition after the public row expires.
         with store.transaction() as tx:
             definition = definition_at_id(tx, search_id).stored
             assert definition is not None

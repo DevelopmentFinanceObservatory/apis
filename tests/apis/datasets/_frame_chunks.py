@@ -1,5 +1,3 @@
-"""Frames from rows written as tuples, for render tests that state a frame's rows by hand."""
-
 from __future__ import annotations
 
 import itertools
@@ -11,9 +9,9 @@ from dfo_data_tools.materialise.output.formats import frame_entity_columns
 
 
 def frame_of_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> Frame:
-    """The frame of `rows`, each a tuple of cells in `columns` order as `Frame.rows` gives
-    them, in grammar row order. A null cell is left out of its row, and `status` is the
-    grammar's to fill."""
+    """Rows are tuples in `columns` order. A null cell is left out of its row, and `status` is the
+    grammar's to fill.
+    """
     return Frame.build(
         role_keys=frame_entity_columns(columns),
         rows=[
@@ -30,8 +28,6 @@ def frame_of_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> F
 def frame_chunks_of(
     columns: Sequence[str], chunks: Sequence[Sequence[Sequence[object]]]
 ) -> Callable[[], Iterator[Frame]]:
-    """A fresh pass over the frame of every row of `chunks`, cut into chunks of their sizes, as
-    a materialiser streams one frame in grammar row order."""
     frame = frame_of_rows(columns, [row for chunk in chunks for row in chunk])
     starts = [0]
     for chunk in chunks:

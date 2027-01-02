@@ -1,5 +1,3 @@
-"""A stored result measures what the same steps in one definition do."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -30,8 +28,7 @@ type _Steps = Sequence[Mapping[str, Any]]
 _PARTIES = ["provider", "recipient"]
 _BASE = Lines(keys=frozenset(_PARTIES), base=True)
 _BOTH = ["country/KEN", "country/UGA"]
-# Kenya has the large values of one side and Uganda those of the other, so a filter on `value`
-# leaves each line one row, and the rows of both sides.
+# So that a filter on `value` leaves each line one row, and rows of both sides.
 _LEFT, _RIGHT = {"KEN": 100.0, "UGA": 1.0}, {"KEN": 1.0, "UGA": 100.0}
 
 
@@ -49,18 +46,14 @@ def _version(name: str) -> InputVersion:
 
 
 def _name(held: str) -> str:
-    """The name of the dataset or version `held` is the id of."""
     return _NAMES.get(held[-1], held[-1])
 
 
 @dataclass(kw_only=True)
 class _Datasets(OwnInputs, StoredVersions):
-    """`StoredVersions` over `bases` and the results `stored` holds of steps over them, by name."""
-
     bases_of: Mapping[str, Frame]
     stored: Mapping[str, _Steps] = field(default_factory=dict)
     gone: frozenset[str] = frozenset()
-    # The lines of each base.
     lines: Lines = _BASE
 
     def version(self, version_id: str) -> Any:
@@ -120,7 +113,6 @@ class _Datasets(OwnInputs, StoredVersions):
         return self.evaluated_when_stored(name).frame
 
     def evaluated_when_stored(self, name: str) -> Evaluation:
-        """The run that made the result `name`, whose definitions were all there."""
         source = replace(self, gone=frozenset(), stored_inputs=no_store())
         return source.evaluated(self.stored[name])
 
@@ -145,8 +137,8 @@ def _aid(basis: str, times: Mapping[str, float], *purposes: str) -> Frame:
     return _measures_by_place(purposes, dict.fromkeys(times, (basis,)), times=times)
 
 
-# `a` and `b` are gross and `c` net, each of purposes of its own, `d` to `f` the same amounts
-# less, and `g` gross in Kenya and net in Uganda.
+# `a` and `b` are gross and `c` net, `d` to `f` the same amounts less, `g` gross in Kenya and net in
+# Uganda.
 _FRAMES = {
     "a": _aid("Gross", _LEFT, "15110", "15130"),
     "b": _aid("Gross", _RIGHT, "16010", "24010"),
@@ -208,13 +200,10 @@ _LAST = pytest.mark.parametrize(
 _JOIN = {"as": "j", "op": "join", "input": "x", "of": "y", "by": _PARTIES}
 
 
-# The refusal of rows of two measures where a name says nothing of what it measures.
 _APART = RefusalCode.STAT_VAR_UNRESOLVED, "its variables are of two measures", None
 
 
 def _answer(source: _Datasets, steps: _Steps) -> Any:
-    """The rows of `steps`, less the names their sums and steps have and the columns a build does
-    not store, or the refusal of them."""
     try:
         rows = source.rows_of_steps(steps).table.to_pylist()
     except AnalysisRefused as refused:
@@ -235,8 +224,6 @@ def _renamed(steps: _Steps, names: Mapping[str, str]) -> list[dict[str, Any]]:
 
 
 def _every_way(sides: _Steps, above: _Steps) -> list[Any]:
-    """The answers of `sides`, joined, filtered and read `above`, in one definition, with each side
-    stored, with the join stored, and with its filter stored."""
     filtered, last = above[:-1], above[-1:]
     apart = {name: [side] for name, side in zip("xy", sides, strict=False)}
     return [
@@ -332,7 +319,6 @@ def test_a_step_over_a_stored_filter_on_members_reads_its_totals(step, places):
     assert isinstance(inline, list), inline
     assert inline
     assert _answer(_source(z=[kept]), [above]) == inline
-    # A stored filter over a stored filter has the rows of the same base.
     assert _answer(_source(y=[kept], z=[again]), [above]) == inline
 
 
@@ -360,7 +346,7 @@ def test_a_step_over_a_stored_filter_on_value_reads_no_total(step):
 
 
 def test_a_step_over_a_stored_filter_of_a_base_that_keeps_its_codes_reads_each():
-    """The filter stored a row for each purpose, which no total may add."""
+    """A row for each purpose, which no total may add."""
     codes = frozenset({"crsPurpose"})
     lines = Lines(keys=_BASE.keys | codes, slots=codes, base=True)
     kept = _of(*_BOTH, source="a")
@@ -385,5 +371,4 @@ def test_a_stored_filter_keeps_no_more_groups_than_its_base():
     assert bound < 100_000
     assert source.fold_groups(kept, groupby, rows=100_000) == bound
     assert source.fold_groups(kept, groupby, rows=bound - 1) == bound - 1
-    # No record bounds the rows of any other result.
     assert source.fold_groups(grown, groupby, rows=100_000) is None

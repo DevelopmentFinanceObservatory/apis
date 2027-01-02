@@ -1,22 +1,7 @@
 """Observation rows for one fetch, from the Data Commons that has its variables.
 
-DFO and base variables stream from our mixer's SDMX service. UN System Data
-Commons variables (`undata/`) are absent there, so their rows come from the
-UN deployment through the origin graph client, whose dated facet read includes
-each observation's date and value. Those rows are laid out as the SDMX service
-uses: `observation_schema(("observationAbout",))`, observation group sorted
-by variable, place and facet id, newest period first, one row per observation group under
-`LATEST`, narrowed to the requested facet ids and capped at `max_rows`. Every
-later stage reads them as it reads SDMX rows, and the read fails as an SDMX
-read does.
-
-A row's `provenance` cell has its dataset's id from the read on
-(`dfo_data_tools.indexes.code_index.model.shared.dataset_of`). A row of a declared dataset's member provenance has the
-dataset's id and names the member in `reporting_organisation`, and a plain table's row has
-its provenance and names none.
-
-One fetch names variables of one origin: `generation.request_batch_key` keeps
-UN variables out of chunks with the others.
+UN variables are absent from our SDMX service, so their rows come from the UN deployment's dated
+facet read, laid out and failing as SDMX rows do. One fetch names variables of one origin.
 """
 
 from __future__ import annotations
@@ -70,19 +55,12 @@ from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
 _SUBJECT_ROLE: Final = "observationAbout"
 UN_OBSERVATION_ROLES: Final[tuple[str, ...]] = (_SUBJECT_ROLE,)
-"""The UN deployment's observations name one entity, the subject."""
-
 _DEADLINE_EXCEEDED_DETAIL: Final = (
     "the UN System Data Commons observation read exceeded its absolute caller deadline"
 )
 
 UN_READ_MAX_BYTES: Final = 64 * 1024 * 1024
-"""The response bytes one UN dated read may spend: 64 MiB, the cap search's SDMX
-reads apply to one read (`SEARCH_SDMX_MAX_BYTES`). The SDMX service stops
-reading once rows pass `max_rows`; the UN read is one JSON body parsed whole,
-so this cap bounds its memory instead. A dated read of WHO's under-five
-mortality by wealth quintile at 20 countries spends 61 bytes per observation,
-so the cap holds about a million observations."""
+"""The UN read is one JSON body parsed whole, so this cap bounds its memory."""
 
 
 @contextmanager
@@ -101,27 +79,11 @@ def stream_observation_batches(
     stated_units: Mapping[str, str] = MappingProxyType({}),
     filled: set[str] | None = None,
 ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
-    """Yields `(roles, batches)` for `variables`, as `SdmxClient.stream_data_batches` does,
-    each row's `provenance` cell with its dataset's id (`columnar.dataset_cells`), less each
-    row of a provider its variable leaves out on that dataset (`official_rows`).
+    """Yields `(roles, batches)` as `SdmxClient.stream_data_batches` does, with dataset provenances.
 
-    Variables with no UN dcid stream through `sdmx` with every argument
-    passed on, `time_period` as `LATEST` or a list of exact periods. A UN read takes
-    `LATEST` alone and returns every period for a list, which its caller filters, unless
-    `exact_periods` marks the list as the periods wanted (a rebuild's recorded periods): the
-    read then keeps only the observations at them, so the row cap counts the rows asked for.
-    A subject place list too long for one request's URL budget is read in slices
-    (`dfo_data_tools.datacommons.sdmx.query.place_slices`) one after another, every
-    slice under the first slice's roles and the rows of all of them counted
-    against one `max_rows`. UN variables are read by `un_observation_batches` from
-    `graph.un_observation_reader()`, which is `None` unless `graph` is or wraps
-    the origin graph client. A `None` reader, or a mix of the two kinds of
-    variable, raises `MaterialisationUsageError`.
-
-    Each row's null `unit` cell gets the unit `stated_units` names for its variable (bare
-    dcids), so every reader after the read (the selection, the masks, the frame) sees the
-    unit a mint states, and each variable whose cells were filled joins `filled`
-    (`stated_unit.fill_stated_units`).
+    A UN read takes `LATEST` and returns every period for a list, which the caller filters, unless
+    `exact_periods` is set, so that the row cap counts the rows asked for. A mix of UN and other
+    variables, or no UN reader, raises `MaterialisationUsageError`.
     """
     un_variables = [variable for variable in variables if is_un_dcid(variable)]
     if not un_variables:
@@ -180,7 +142,6 @@ def stream_observation_batches(
 def _with_stated_units(
     batches: Iterable[pa.RecordBatch], units: Mapping[str, str], *, filled: set[str] | None
 ) -> Iterator[pa.RecordBatch]:
-    """`batches`, each through `stated_unit.fill_stated_units`."""
     for batch in batches:
         yield fill_stated_units(batch, units, filled=filled)
 
@@ -188,11 +149,10 @@ def _with_stated_units(
 def official_rows(
     roles: Sequence[str], batches: Iterable[pa.RecordBatch]
 ) -> Iterator[pa.RecordBatch]:
-    """`batches`, SDMX observation rows under `roles` whose `provenance` cells contain dataset
-    ids, less each row whose provider its variable excludes on that dataset, since the variable
-    counts official finance alone there (`CodeIndex.official_exclusions`). Rows with no provider
-    role pass unchanged. Every SDMX observation read of a mint or of Search reads through
-    it."""
+    """Drops rows of providers a variable excludes, since it counts official finance alone.
+
+    Every SDMX observation read of a mint or of Search must pass through this.
+    """
     donor = next((role for role in roles if axis_for_role(role) == "origin"), None)
     exclusions = get_index().official_exclusions
     if donor is None or not exclusions:
@@ -220,10 +180,7 @@ def _stream_place_slices(
     max_rows: int | None,
     deadline: float | None,
 ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
-    """`sdmx.stream_data_batches`, reading a plain subject place list in URL-budget slices.
-
-    The first slice's stream supplies the roles. Each later slice opens once the one before it
-    is exhausted, names those roles, and gets what is left of `max_rows`."""
+    """The first slice supplies the roles; later slices get what is left of `max_rows`."""
     subject = entities.get(_SUBJECT_ROLE)
     places = subject.members if isinstance(subject, Among) else subject
     slice_entities: list[Mapping[str, EntityFilter]] = (
@@ -285,24 +242,11 @@ def un_observation_batches(
     deadline: float | None,
     periods: AbstractSet[str] | None = None,
 ) -> Iterator[pa.RecordBatch]:
-    """Reads UN rows in one dated facet read, at once, and returns one batch per variable,
-    each built as the iterator reaches it.
+    """One dated facet read of UN rows, one batch per variable.
 
-    Only facets named in `facet_ids` are kept. An empty or absent
-    `facet_ids` keeps every facet, as the SDMX `facetId` filter does.
-    `latest` keeps each observation group's newest observation. `periods` keeps the
-    observations at those exact periods, and the row cap counts only them. The read passes through
-    admission, and places the UN front door refuses come back empty and are
-    reported by the origin client's `un_blocked_places()`.
-
-    A failed read raises the error class a failed SDMX read raises:
-    `SdmxHttpError` with the upstream status, or `SdmxTransportError` when
-    no response arrived. Response bytes past `UN_READ_MAX_BYTES` raise
-    `SdmxCapExceededError`, and so do rows past `max_rows`, counted over the
-    kept observation group before any batch is built.
-    A kept observation group whose dated read came back short of its observation count
-    raises `SdmxResponseError`. `deadline` bounds the read, and an expired
-    one raises `TimeoutError` before it, during it and between batches.
+    Places the front door refuses come back empty and are reported by `un_blocked_places()`.
+    Failures raise the classes SDMX reads raise, `SdmxCapExceededError` and `SdmxResponseError` (a
+    short series) included, and an expired `deadline` raises `TimeoutError`.
     """
     places = _subject_places(entities)
     _check_deadline(deadline)
@@ -353,8 +297,7 @@ def un_observation_batches(
 def _refuse_truncated_series(
     facets: Mapping[str, Mapping[str, Sequence[Facet]]], *, wanted: frozenset[str] | None
 ) -> None:
-    """Raises `SdmxResponseError` when a kept observation group includes fewer dated observations than its
-    observation count, so a short read fails instead of yielding a short observation group."""
+    """A short read fails rather than yielding a short observation group."""
     for variable, by_place in facets.items():
         for place, place_facets in by_place.items():
             for facet in place_facets:
@@ -369,7 +312,6 @@ def _refuse_truncated_series(
 
 
 def _subject_places(entities: Mapping[str, EntityFilter]) -> list[str]:
-    """The places a UN read names: the subject's plain dcids, deduplicated in order."""
     if set(entities) != {_SUBJECT_ROLE}:
         raise MaterialisationUsageError(
             f"a UN System Data Commons read binds only {_SUBJECT_ROLE!r}; got roles "
@@ -387,7 +329,6 @@ def _subject_places(entities: Mapping[str, EntityFilter]) -> list[str]:
 def _kept_series(
     by_place: Mapping[str, Sequence[Facet]], *, wanted: frozenset[str] | None
 ) -> list[tuple[str, Facet]]:
-    """One variable's kept observation group as `(place, facet)`, sorted by place and facet id."""
     return sorted(
         (
             (place, facet)
@@ -400,7 +341,6 @@ def _kept_series(
 
 
 def _at_periods(facet: Facet, periods: AbstractSet[str]) -> Facet:
-    """`facet` with only its observations dated in `periods`."""
     wanted = [i for i, date in enumerate(facet.dates) if date in periods]
     return replace(
         facet,
@@ -420,9 +360,6 @@ def _variable_batches(
 def variable_batch(
     variable: str, series: Sequence[tuple[str, Facet]], *, latest: bool
 ) -> pa.RecordBatch:
-    """One variable's rows, in `series` order, newest period first. Each distinct provenance
-    is read as its dataset (`dataset_of`) once, and a row of a member provenance names it in
-    `reporting_organisation`, as `columnar.dataset_cells` writes an SDMX row."""
     columns: dict[str, list[str | None]] = {
         name: [] for name in observation_columns(UN_OBSERVATION_ROLES)
     }

@@ -1,8 +1,4 @@
-"""`GraphClient.default_facet_policy` reads a StatVar's `defaultMeasurementMethod` arc.
-
-Offline only: `GraphClient.post` is monkeypatched. The StatVar and method are a ONE Data
-Climate Finance received StatVar and the method its pipeline declares on it.
-"""
+"""The StatVar and method are a ONE Data Climate Finance received StatVar and its pipeline's method."""
 
 from __future__ import annotations
 
@@ -21,9 +17,6 @@ _ONE_WEIGHTING = "ONEClimateFinanceWeighting"
 
 
 def _client(monkeypatch: pytest.MonkeyPatch, arcs: dict | None, posted: list[dict]) -> GraphClient:
-    """A client whose `/v2/node` answers `arcs` for `_STAT_VAR` (`None` omits the node's
-    arcs), recording each payload in `posted`."""
-
     def fake_post(self, path, payload, *, deadline=None):
         posted.append(payload)
         return {"data": {_STAT_VAR: {} if arcs is None else {"arcs": arcs}}}
@@ -41,8 +34,7 @@ def _method_arc(*methods: str) -> dict:
 
 @pytest.mark.parametrize("stat_var", [_STAT_VAR, f"dcid:{_STAT_VAR}"])
 def test_declared_method_resolves_from_the_arc(monkeypatch, stat_var) -> None:
-    """The arc's method is the policy's ref, read for the bare dcid whether or not the
-    caller passes materialise's `dcid:` prefix."""
+    """The read is for the bare dcid, with or without materialise's `dcid:` prefix."""
     posted: list[dict] = []
     client = _client(monkeypatch, _method_arc(_ONE_WEIGHTING), posted)
 
@@ -80,8 +72,6 @@ def test_axis_without_a_default_arc_reads_nothing(monkeypatch, axis) -> None:
 
 
 def test_repeat_reads_share_the_arcs_cache(monkeypatch) -> None:
-    """Every member of a request asks for the same StatVar's policy, and the StatVar's
-    arcs are read once."""
     posted: list[dict] = []
     client = _client(monkeypatch, _method_arc(_ONE_WEIGHTING), posted)
 
@@ -94,8 +84,7 @@ def test_repeat_reads_share_the_arcs_cache(monkeypatch) -> None:
 
 
 def test_two_declared_methods_declare_nothing_and_log_an_error_once(monkeypatch, caplog) -> None:
-    """Two defaults decide nothing, so the read returns no policy, leaving the axis to the
-    deployment ranking, and logs the StatVar once however often it is read."""
+    """Two defaults decide nothing, leaving the axis to the deployment ranking, and log once."""
     monkeypatch.setattr(facets, "CONFLICTING_DECLARATIONS_LOGGED", LruMemo(16))
     client = _client(monkeypatch, _method_arc(_ONE_WEIGHTING, "OECDClimateFinanceFullValue"), [])
 

@@ -1,28 +1,8 @@
-"""Derives which UN variable stands for each superseded base variable.
+"""Derives which UN variable stands for each superseded base variable: the successor agency's
+variable with the same indicator code and constraint pairs, order ignored.
 
-A base provenance the registry excludes as `superseded_by_un_system` keeps
-its variables in the withheld set, and the registry entry says how one of
-their ids reads as an indicator code and a set of constraint pairs
-(`registry.UnSupersededProvenance.constraint_key`). `derive_successors`
-reads withheld variables with an entry's `variable_prefix`, excluding variables
-DFO publishes, and gives each a row naming its
-successor: the successor agency's variable of the same code whose
-constraint pairs equal the superseded variable's, order ignored, when the
-UN tables admit it.
-
-A row names no successor when the agency's variable of that code and pairs
-belongs to an indicator the registry excludes, and when the UN tables have no
-such variable, whether the UN names a dimension or spells a value otherwise
-or has the breakdown not at all. Two agency variables with one code and
-one set of pairs make the declared rule pick none, even when one of them
-has the superseded variable's id: the row names no successor and the
-variable is listed in `Successors.ambiguous`, which the job refuses. A variable DFO
-publishes has no row, since DFO's data stands.
-Every superseded variable stays withheld.
-
-Every successor is a key of `UnMirror.variables`, so no row identifies an
-excluded or absent variable. `unheld_successors` checks a table against UN
-tables.
+Every superseded variable stays withheld, with or without a successor. A variable DFO publishes has
+no row, since DFO's data stands.
 """
 
 from __future__ import annotations
@@ -42,15 +22,8 @@ from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnMirror
 
 @dataclass(frozen=True, slots=True)
 class Successors:
-    """The successor table and how each superseded variable fared.
-
-    `rows` maps each superseded variable to its successor UN variable, or
-    to `None`. `twins` counts the rows naming the UN variable of the same
-    id and `reordered` those naming one that has the same pairs in
-    another order. `series_excluded` and `unmatched` count the rows naming
-    no successor, by cause, and `held_by_dfo` the variables left without a
-    row. `ambiguous` maps each variable whose code and pairs two UN
-    variables share to those variables.
+    """The successor table. `rows` maps a superseded variable to its UN successor or `None`.
+    `ambiguous` are those two UN variables match, which the job refuses.
     """
 
     rows: Mapping[str, str | None]
@@ -72,9 +45,6 @@ def derive_successors(
     dfo_variables: Set[str],
     mirror: UnMirror,
 ) -> Successors:
-    """A row for every withheld variable a registry supersession's
-    `variable_prefix` starts, excluding variables DFO publishes, naming its successor
-    from `mirror`. Rows are in variable order."""
     supersessions = registry.un_supersessions()
     if not supersessions:
         return EMPTY_SUCCESSORS
@@ -124,8 +94,7 @@ def derive_successors(
 def _by_constraint_key(
     supersession: UnSupersededProvenance, agency: UnAgency, mirror: UnMirror
 ) -> dict[ConstraintKey, tuple[str, ...]]:
-    """The agency's variables, admitted and excluded, by code and pairs, each
-    key's variables sorted."""
+    """Admitted and excluded variables alike."""
     found: dict[ConstraintKey, list[str]] = {}
     prefix = agency.id_prefix
     for dcid in sorted((*mirror.variables, *mirror.excluded_variables)):
@@ -135,8 +104,7 @@ def _by_constraint_key(
 
 
 def unheld_successors(rows: Mapping[str, str | None], mirror: UnMirror) -> list[str]:
-    """The variables of `rows` naming a successor that is not an admitted
-    variable of `mirror`, sorted. A table the same build derived has none."""
+    """Rows naming a successor that `mirror` does not admit."""
     return sorted(
         variable
         for variable, successor in rows.items()

@@ -1,6 +1,3 @@
-"""Tests for the stored description types: the record's facts and evidence, the step records,
-and a card's selection facts."""
-
 from __future__ import annotations
 
 import json
@@ -82,8 +79,7 @@ def _dimension(
 
 
 def _worked_example(**overrides: Any) -> DescriptionRecord:
-    """The record behind "Gross disbursements to Nigeria for health", prepared 28 September
-    2026: 505 variables admitted, 154 with data, 523 series, no status recorded."""
+    """505 variables admitted, 154 with data, 523 series, no status recorded."""
     fields: dict[str, Any] = {
         "id": _SPEC_ID,
         "content_version": _CV,
@@ -166,7 +162,6 @@ def _worked_example(**overrides: Any) -> DescriptionRecord:
 
 
 def _quotient_record() -> DescriptionRecord:
-    """An `ops_` record whose step records arrived after it was written."""
     gni = VersionRef(id="spec_7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d", content_version=f"cv_{'1' * 32}")
     oda = VersionRef(id=_SPEC_ID, content_version=_CV, label="Gross ODA disbursements")
     record = _worked_example(
@@ -229,7 +224,7 @@ def _selection() -> SelectionFacts:
 
 
 def _shuffled(value: Any) -> Any:
-    """Reverses every object's key order, as jsonb's own key order would differ."""
+    """jsonb orders keys differently."""
     if isinstance(value, dict):
         return {key: _shuffled(value[key]) for key in reversed(list(value))}
     if isinstance(value, list):
@@ -302,8 +297,7 @@ def test_an_unrecorded_count_stays_null(build, path):
     ids=["status-absent", "provisional-absent", "with-data-absent"],
 )
 def test_an_unknown_must_be_stated(model, payload):
-    """An unknown count has no default, so a writer that omits it is refused instead of
-    storing a 0 or a silent null."""
+    """A writer that omits an unknown count must not store a 0 or a silent null."""
     with pytest.raises(ValidationError, match="missing"):
         model.model_validate(payload)
 
@@ -553,9 +547,6 @@ def test_importing_the_facts_loads_no_reader_or_extra():
     assert result.returncode == 0, result.stderr
 
 
-# The kit's step schema and vectors.
-
-
 def _kit_vectors() -> list[dict[str, Any]]:
     from importlib import resources
 
@@ -567,19 +558,14 @@ def _kit_vectors() -> list[dict[str, Any]]:
     ]
 
 
-# The structure rules the step models check as well as the kit's `check_steps`.
+# Structure rules the step models check as well as the kit's `check_steps`.
 _MODEL_STRUCTURE_RULES = frozenset({"unranked_role_not_ranked"})
 
 
 def test_step_models_agree_with_every_kit_vector():
-    """Every steps vector the kit's schema accepts validates and dumps back to the same
-    JSON; every one it refuses is refused. A structure-rule rejection passes the schema, so
-    the models accept it, unless they check the rule too (`_MODEL_STRUCTURE_RULES`), and the
-    kit's `check_steps` (a steps vector) or `check_description`
-    (a description vector) refuses it with the vector's reason. A description vector's step
-    list is checked when the description is accepted or breaks a structure rule. The run
-    sees a vector of each kind, accepted, schema and structure. A value JSON cannot carry
-    (`not_i_json`) breaks a structure rule, so it is not dumped back."""
+    """A structure-rule vector passes the kit's schema, so the models accept it unless they check
+    the rule too. A `not_i_json` value cannot be dumped back.
+    """
     schema = Draft202012Validator(steps_schema())
     seen: set[str] = set()
     checked = 0
@@ -595,7 +581,7 @@ def test_step_models_agree_with_every_kit_vector():
             steps = vector["input"].get("steps")
             check = check_description
             if isinstance(steps, list):
-                # A served step is its stored record plus the composer's `text`.
+                # A served step is its stored record plus `text`.
                 steps = [
                     {key: value for key, value in step.items() if key != "text"} for step in steps
                 ]
@@ -621,7 +607,6 @@ def test_step_models_agree_with_every_kit_vector():
 
 
 def test_the_served_step_bound_is_the_kits():
-    """`dfo_data_tools.description.records.steps` restates the kit's count bound, so it imports without the kit."""
     assert MAX_SERVED_STEPS == MAX_STEPS
 
 
@@ -635,8 +620,7 @@ def test_step_models_dump_what_the_kit_schema_accepts():
 
 
 def test_step_text_bounds_are_the_kits():
-    """Stored step text and periods hold what the kit's step schema allows and no more, and
-    served step text is clipped to the kit's bound on a served step's `text`."""
+    """Served step text is clipped to the kit's bound."""
     step_defs = steps_schema()["$defs"]
     text = step_defs["text"]["maxLength"]
     period = step_defs["step_members"]["properties"]["period_coverage"]["items"]["properties"][
@@ -658,7 +642,7 @@ _CONSTANT_NGN_BY_DONOR = {
 }
 
 
-# A rank of providers that left one provider total out, its members counted or not.
+# A provider total left out, its members counted or not.
 _PROVIDER_TOTAL_LEFT_OUT = {"reason": "party_total", "count": 1, "of": "pooled_entities"}
 
 
@@ -692,11 +676,9 @@ def test_a_record_is_of_the_lowest_version_that_describes_it_or_a_later_one(
     left_out: dict[str, object] | None,
     lowest: int,
 ):
-    """Version 1 lacks `within_set`, version 2 `deflation_basis` and version 6
-    `unranked_members` and `undeclared_totals`, so a record narrowing a dimension to a set is of version 2 or later,
-    one holding a unit that names its deflation basis of version 3, one whose rank step counts
-    the members of the totals it left out of version 7, and any other record of version 1 or
-    later."""
+    """The versions add `within_set` (2), `deflation_basis` (3), and `unranked_members` with
+    `undeclared_totals` (7, for counted members of left-out totals).
+    """
     variables = _worked_example().variables
     assert variables is not None
     assert variables.dimensions is not None

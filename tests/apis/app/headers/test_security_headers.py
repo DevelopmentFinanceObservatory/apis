@@ -1,5 +1,3 @@
-"""Checks the HSTS header on success, refusal, 500, preflight, and cacheable static responses."""
-
 from __future__ import annotations
 
 import pytest
@@ -11,7 +9,7 @@ from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
 class _RefusedError(Exception):
-    """A surface-classified exception type, dispatched via ExceptionMiddleware."""
+    """A surface-classified exception."""
 
 
 def _make_app(*, cors_origins: tuple[str, ...] = ()) -> object:
@@ -90,7 +88,6 @@ def test_cors_preflight_carries_the_hsts_header():
 
 @pytest.fixture
 def _static_route_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     monkeypatch.delenv("DFO_GRAPH_SURFACE", raising=False)
     monkeypatch.delenv("DFO_PRESENTATION_SURFACE", raising=False)
     from dfo_apis.app import create_v2_app as create_deployed_app

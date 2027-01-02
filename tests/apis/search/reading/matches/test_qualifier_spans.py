@@ -1,5 +1,3 @@
-"""Test claimed spans per vocabulary, including ambiguity, and the one-row projections."""
-
 from __future__ import annotations
 
 import pytest
@@ -34,14 +32,11 @@ def _by_text(spans: tuple[QualifierSpan, ...]) -> dict[str, QualifierSpan]:
 
 
 def _crs(query: str, index: CodeIndex = _REAL_INDEX) -> VocabularyReading:
-    """`query` read in a CRS shape's vocabulary."""
     return read_text(query, index, vocabularies=[_CRS]).by_vocabulary[_CRS]
 
 
 def _with_dac2a_oda_grant() -> CodeIndex:
-    """The fixture index with DAC2a aid type 201, "ODA grant", whose label covers "ODA
-    grants" in every code system together. The row is added when the fixture index does
-    not already hold it."""
+    """The fixture index with DAC2a aid type 201, "ODA grant", whose label covers "ODA grants"."""
     oda_grant = CodeRow(
         dcid="DAC2aAidType201",
         code_system="dac2aAidType",
@@ -60,15 +55,7 @@ def _with_dac2a_oda_grant() -> CodeIndex:
     )
 
 
-# ---------------------------------------------------------------------------
-# A vocabulary's spans keep the ambiguity its matches drop
-# ---------------------------------------------------------------------------
-
-
 def test_the_crs_vocabulary_reads_budget_support_as_a_tie_it_does_not_match():
-    """The index maps "budget support" to CRSCooperationModalityA and CRSPurposeCode510,
-    and to two DAC1 aid types. The CRS reading's span carries its two CRS rows and its
-    matches leave the tie out, as the reading in every system does."""
     query = "ODA grants for budget support"
     reading = _crs(query)
     assert {row.dcid for row in _by_text(reading.spans)["budget support"].rows} == {
@@ -85,10 +72,9 @@ def test_the_crs_vocabulary_reads_budget_support_as_a_tie_it_does_not_match():
     ids=["fixture", "with-dac2a-oda-grant"],
 )
 def test_the_crs_vocabulary_reads_grants_as_the_type_of_finance_tie(index, claimed_everywhere):
-    """The CRS reading of "grants" is the CRSTypeOfFinance100/110 tie, also beside a DAC2a
-    "ODA grant" label that claims "ODA grants" in every system together. The every-system
-    reading of the fixture index is left unasserted, since it claims "ODA grants" once
-    the fixture index declares DAC2a."""
+    """The every-system reading of the fixture index is not asserted, since it claims "ODA grants"
+    once the index declares DAC2a.
+    """
     query = "ODA grants for budget support"
     everywhere = _by_text(read_text(query, index).everywhere.spans)
     for text in claimed_everywhere:
@@ -101,7 +87,6 @@ def test_the_crs_vocabulary_reads_grants_as_the_type_of_finance_tie(index, claim
 
 
 def test_ta_reads_as_a_modality_tie_in_every_reading():
-    # The index maps "TA" to both the modality root and CRSCooperationModalityD02.
     reading = read_text("financed through TA", _REAL_INDEX, vocabularies=[_CRS])
     for own in (reading.everywhere, reading.by_vocabulary[_CRS]):
         ta = _by_text(own.spans)["TA"]
@@ -113,8 +98,6 @@ def test_ta_reads_as_a_modality_tie_in_every_reading():
 
 
 def test_a_span_naming_one_code_of_a_vocabulary_carries_one_row():
-    """ "ODA" names a code of each of three families' systems, so read in every system it
-    carries all three, and the CRS reading carries the CRS flow type alone."""
     query = "ODA standard grants for health"
     everywhere = _by_text(read_text(query, _REAL_INDEX).everywhere.spans)
     assert {row.dcid for row in everywhere["ODA"].rows} == {
@@ -131,18 +114,11 @@ def test_a_span_naming_one_code_of_a_vocabulary_carries_one_row():
 
 
 def test_bare_code_ambiguity_across_systems_stays_unclaimed():
-    # The bare-code pass leaves ambiguous codes unclaimed. Label and synonym
-    # matches remain claimed even when ambiguous.
     reading = read_text(
         "ODA grants for records coded exactly to code 110", _REAL_INDEX, vocabularies=[_CRS]
     )
     for spans in (reading.everywhere.spans, reading.by_vocabulary[_CRS].spans):
         assert "110" not in {s.matched_text for s in spans}
-
-
-# ---------------------------------------------------------------------------
-# Matches are the spans' one-row projection
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

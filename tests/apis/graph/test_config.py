@@ -1,5 +1,3 @@
-"""`GraphSettings.from_env()` names missing, empty, and invalid settings."""
-
 from __future__ import annotations
 
 import pytest

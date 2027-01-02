@@ -1,5 +1,3 @@
-"""Build shared graph refs, slots, shapes, and specs for engine tests."""
-
 from __future__ import annotations
 
 import asyncio
@@ -69,7 +67,6 @@ from search.engine.spec_build import build_spec
 
 
 def gref(dcid: str, label: str | None = None) -> GraphRef:
-    """A GraphRef, labeled with `dcid` itself when no `label` is given."""
     return GraphRef(ref=dcid, label=label or dcid)
 
 
@@ -80,7 +77,6 @@ def value_slot(
     val_dcid: str,
     val_label: str | None = None,
 ) -> Slot:
-    """A Slot with a BindingValue and a graph-ref value."""
     return Slot(
         key=SlotKey(axis=axis, property=gref(prop_dcid, prop_label), label=prop_label),
         binding=BindingValue(
@@ -90,7 +86,6 @@ def value_slot(
 
 
 def unbound_slot(axis: Axis, prop_dcid: str, prop_label: str) -> Slot:
-    """A Slot with a BindingUnbound."""
     return Slot(
         key=SlotKey(axis=axis, property=gref(prop_dcid, prop_label), label=prop_label),
         binding=BindingUnbound(),
@@ -98,7 +93,6 @@ def unbound_slot(axis: Axis, prop_dcid: str, prop_label: str) -> Slot:
 
 
 def binding_set_slot(axis: Axis, prop_dcid: str, prop_label: str, val_dcids: list[str]) -> Slot:
-    """A Slot with a BindingSet over self-labeled graph-ref values."""
     return Slot(
         key=SlotKey(axis=axis, property=gref(prop_dcid, prop_label), label=prop_label),
         binding=BindingSet(
@@ -108,7 +102,6 @@ def binding_set_slot(axis: Axis, prop_dcid: str, prop_label: str, val_dcids: lis
 
 
 def prop_node(dcid: str, types: list[str]) -> dict:
-    """A graph node dict for a property/class node, in FakeGraph's node-fixture shape."""
     return {
         "name": dcid,
         "types": types,
@@ -120,7 +113,6 @@ def prop_node(dcid: str, types: list[str]) -> dict:
 def sv_arcs(
     *, pop_type: str, meas_prop: str, stat_type: str, label: str, gender: str | None
 ) -> dict:
-    """Arc dict for a StatisticalVariable node, optionally gender-constrained."""
     arcs: dict = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": label}]},
@@ -144,11 +136,6 @@ def shape_five_tuple(
     denom: str | None = None,
     denom_unresolved: bool = False,
 ) -> Shape:
-    """Build a five-tuple Shape with one `what` constraint slot.
-
-    `denom_unresolved` distinguishes dcid-bearing or dcid-less unresolved targets from
-    absent and resolved denominators.
-    """
     return Shape(
         shape_id=f"{pop}/{mp}/{mq or ''}/{denom or ''}{'?' if denom_unresolved else ''}",
         label="Test",
@@ -164,7 +151,6 @@ def shape_five_tuple(
 
 
 def constraint_value_slot(prop: str, val: str) -> Slot:
-    """A "what"-axis Slot binding `prop` to `val`, both self-labeled."""
     return Slot(
         key=SlotKey(axis="what", property=gref(prop), label=prop),
         binding=BindingValue(value=SlotValue(ref=gref(val), value_kind="enum_value")),
@@ -187,10 +173,6 @@ def conjoin_spec(
     measure_siblings: list[MeasurePartition] | None = None,
     grouped_properties: frozenset[str] | None = None,
 ):
-    """Build a definite Spec with one constraint value slot and one StatVar.
-
-    Provenance sets and measure-family metadata pass through to `build_spec`.
-    """
     slot = constraint_value_slot("constraintProp", constraint_val)
     return build_spec(
         identity_version="spec1",
@@ -224,10 +206,9 @@ def place_sets(
     groups: Mapping[str, Sequence[str]] | None = None,
     regions: Mapping[str, tuple[str, Sequence[str]]] | None = None,
 ) -> dict[str, PlaceSet]:
-    """The place sets of a request: each of `groups` by its member dcids, each of `regions`
-    by its node's dcid and member dcids, then each of `places` by its dcid. Place
-    resolution puts groups first too, then places and regions together in recall's order.
-    Every member is a `Country`."""
+    """Each of `groups` by its member dcids, each of `regions` by its node and member dcids, then
+    each of `places`. Order matters: place resolution puts groups first.
+    """
     sets = {
         name: PlaceSet(
             name=name, kind="group", node=None, members=tuple(members), member_type="Country"
@@ -250,8 +231,6 @@ def place_sets(
 
 
 def settled_place_roles(shape: ShapeDraft, assignment: PlaceAssignment) -> PlaceRoles:
-    """`shape`'s binding of `assignment` when no set binds its node: a place is bound
-    itself and every set that expands at its members."""
     places = settle_place_sets(
         assignment,
         admits=lambda _key, _graph_type: True,
@@ -263,7 +242,6 @@ def settled_place_roles(shape: ShapeDraft, assignment: PlaceAssignment) -> Place
 
 
 def subject_place_roles(*dcids: str) -> PlaceRoles:
-    """A subject-only shape's binding of `dcids`, as `bind_place_roles` builds it."""
     return PlaceRoles(
         destination_dcids=[],
         origin_dcids=[],
@@ -282,9 +260,6 @@ def bound_place(
     origin_dcids: Sequence[str] = (),
     probe_dcids: Sequence[str] | None = None,
 ) -> PlaceContext:
-    """A place context bound to named places: `roles` on the wire's role keys, `entities` by
-    the shape's role names, `destination_dcid` as the observation fallback place, and
-    `probe_dcids` as the probe places (`None` probes the one bound place unexpanded)."""
     return PlaceContext(
         roles=PlaceRoles(
             destination_dcids=[],
@@ -303,8 +278,6 @@ def bound_place(
 def flow_place_roles(
     shape: ShapeDraft, *, destination: Sequence[str] = (), origin: Sequence[str] = ()
 ) -> PlaceRoles:
-    """A role-bearing shape's binding of places on each flow axis, as `bind_place_roles`
-    builds it."""
     destination_dcids, origin_dcids = list(destination), list(origin)
     return PlaceRoles(
         destination_dcids=destination_dcids,
@@ -320,8 +293,6 @@ def flow_place_roles(
 
 
 def bound_place_context(roles: PlaceRoles, *probe_dcids: str) -> PlaceContext:
-    """The place context of a shape bound to `roles`, probed at `probe_dcids`, or at its one
-    bound place unexpanded when none are given."""
     return PlaceContext(
         roles=roles, probe_dcids=probe_dcids or None, mode="bound", scope_warning=None
     )
@@ -337,11 +308,6 @@ def materialise_alternates(
     role_class_walks: RoleClassWalks | None = None,
     **kwargs: Any,
 ) -> tuple[list[_Candidate], UnsupportedDraft | None]:
-    """Walk each alternate under its place context's roles and the bindings of the StatVar
-    it is offered as (`alternate_representative`), as a registry twin is walked
-    (`phase_place_materialise._walk_plan`), through `role_class_walks` when given, and
-    materialise the ones the walk keeps, as candidate admission does."""
-
     def walked(shape: ShapeDraft, place: PlaceContext) -> _Alternate | None:
         rep_sv = alternate_representative(
             shape, elected_bindings=elected_bindings, elected_has_data=elected_has_data
@@ -377,10 +343,9 @@ def materialise_alternates(
 def slow_related_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[list[RelatedRead], asyncio.Event]:
-    """Every related-measures read the pass starts from here on, each a task that settles
-    only once the returned event is set, so a read nothing cancels stays pending until the
-    test releases it. The timeout only fails a test that never does. The answers here
-    qualify for none of their own."""
+    """A read stays pending until the returned event is set, so a read nothing cancels shows; the
+    timeout only fails a test that never sets it.
+    """
     started: list[RelatedRead] = []
     release = asyncio.Event()
 
@@ -402,10 +367,6 @@ def slow_related_reads(
 
 
 def raise_answer_warnings(state: Any) -> None:
-    """Raise on `state` what a definite answer raises as it is assembled: a
-    `currency_unmapped_omitted` warning, an option coverage warning, each with a departure
-    fact, and a rewording of each `role_scope_defaulted` warning already raised, as a Spec
-    minted as a composite counts its defaulted scope (`CompositeMint.role_scope_warnings`)."""
     for code in ("currency_unmapped_omitted", "option_coverage_timed_out"):
         warning = Warning(code=code, severity="warn", message=f"{code} raised by the answer.")
         state.depart(warning, DepartureFact(code=code, binding_ref=None, shown=code))

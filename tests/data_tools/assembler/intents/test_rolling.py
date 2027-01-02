@@ -1,7 +1,3 @@
-"""Checks that relative periods in an intent resolve on the frame the component is drawn on,
-that the stored intent keeps them, and that the series a rolling component leaves out are
-named in its provenance."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -30,12 +26,13 @@ from dfo_data_tools.assembler.mint.provenance import with_left_out_warning
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.assembler.pipeline.render import render_component
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from dfo_data_tools.assembler.testing.frames import (
     build_resolved_frame,
     malaria_ethiopia_resolved_frame,
 )
 from tests.data_tools.assembler._pipeline_support import malaria_intent, stat_card_intent
+from tests.stored_components import create_component
 
 _SPEC_ID = "spec_" + "a" * 32
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
@@ -54,8 +51,7 @@ def _back(offset: int) -> dict[str, object]:
 
 
 def _frame(periods_by_recipient, *, version: str = "1", **overrides):
-    """One series per recipient, holding `periods_by_recipient[recipient]`. A value is its
-    period's last two characters, plus 100 per recipient before it."""
+    """A value is its period's last two characters, plus 100 per recipient before it."""
     frame = build_resolved_frame(
         frame_ref=FrameRef(spec_id=_SPEC_ID, content_version="cv_" + version * 32),
         role_keys=("recipient",),
@@ -93,7 +89,8 @@ def _intent(frame, *, member: str, recipients, **fields):
 def write(frame_store, revision_store, release_registry):
     def _write(frame, intent, **kwargs):
         frame_store.put(resolved_frame=frame)
-        return write_component(
+        written = write_revision if "component_id" in kwargs else create_component
+        return written(
             intent=intent,
             frame_store=frame_store,
             revision_store=revision_store,
@@ -113,7 +110,6 @@ def _warnings(reply):
 
 
 def _relative_periods(node) -> list[object]:
-    """Every `relative_period` object anywhere under `node`."""
     if isinstance(node, dict):
         found = [node] if "anchor" in node else []
         return found + [one for value in node.values() for one in _relative_periods(value)]
@@ -124,9 +120,6 @@ def _relative_periods(node) -> list[object]:
 
 _THREE_YEARS = ("2022", "2023", "2024")
 _TWO_YEARS = ("2022", "2023")
-
-
-# -- the window ------------------------------------------------------------------
 
 
 def test_a_relative_window_is_drawn_as_labels_and_stored_as_written(write, revision_store, release):
@@ -182,8 +175,6 @@ def test_a_month_frame_moves_a_relative_period_by_months(write):
 
     assert _component(reply)["x_axis"]["window"] == {"start": "2023-12", "end": "2024-02"}
 
-
-# -- refusals --------------------------------------------------------------------
 
 _DAYS = ("2024-03-01", "2024-03-02", "2024-03-04")
 _SPAN = ("2019/2024",)
@@ -279,11 +270,7 @@ def test_a_day_frame_resolves_the_anchor_itself(write):
     ]
 
 
-# -- the stat card ---------------------------------------------------------------
-
-
 def test_a_stat_card_with_a_change_shows_the_value_its_change_ends_at(write):
-    """The malaria series runs to 2024. A basis ending at 2022 puts the headline there."""
     frame, intent = stat_card_intent(change={"basis": ["2021", "2022"]})
 
     component = _component(write(frame, intent))
@@ -312,8 +299,7 @@ def test_a_relative_change_basis_resolves_to_labels_the_headline_follows(
 
 
 def test_a_relative_basis_period_without_a_value_leaves_the_change_out(write):
-    """The malaria series holds no 2018 row, six periods back from 2024. The card draws its
-    2024 value with no change and names 2018 in a `change_left_out` warning."""
+    """The malaria series has no 2018 row, six periods back from 2024."""
     frame, intent = stat_card_intent(change={"basis": [_back(-6), _LATEST]})
 
     reply = write(frame, intent)
@@ -329,8 +315,6 @@ def test_a_relative_basis_period_without_a_value_leaves_the_change_out(write):
     ]
     assert reply.period["period_mode"] == "rolling"
 
-
-# -- the bar chart ---------------------------------------------------------------
 
 _KENYA_LAGS = {
     "country/ETH": _THREE_YEARS,
@@ -420,7 +404,6 @@ def test_a_bar_chart_with_a_stated_window_keeps_the_latest_shared_period(write):
 
 
 def test_a_bar_chart_no_series_can_draw_at_its_relative_end_is_refused(write):
-    """The frame's anchor is 2024 and the listed series stop at 2023."""
     frame = _frame(
         {"country/ETH": _TWO_YEARS, "country/GHA": _TWO_YEARS},
         anchor=RollingAnchor(period="2024", rule="half1"),
@@ -452,8 +435,7 @@ def test_a_bar_chart_no_series_can_draw_at_its_relative_end_is_refused(write):
 def test_a_recorded_anchor_names_left_out_series_only_when_none_were_recorded(
     write, left_out, warnings
 ):
-    """The anchor is 2024 and Ghana stops at 2023. A recipe that recorded an empty
-    `left_out` names no one; an anchor with no recorded `left_out` names Ghana."""
+    """A recorded empty `left_out` names no one; an anchor with no `left_out` names Ghana."""
     frame = _frame(
         {"country/ETH": _THREE_YEARS, "country/GHA": _TWO_YEARS},
         anchor=RollingAnchor(period="2024", rule="half1", left_out=left_out),
@@ -468,9 +450,6 @@ def test_a_recorded_anchor_names_left_out_series_only_when_none_were_recorded(
     reply = write(frame, intent)
 
     assert _warnings(reply) == warnings
-
-
-# -- left-out series -------------------------------------------------------------
 
 
 def test_left_out_series_are_named_once_ahead_of_the_frame_warnings(write):
@@ -548,8 +527,7 @@ def test_a_select_value_the_frame_lacks_is_named_when_rolling_and_refused_when_f
 
 
 def test_a_frame_anchor_sets_latest_and_names_the_series_its_recipe_left_out(write):
-    """The series hold 2024, and the recipe's anchor is 2023. The select admits Chad and
-    leaves Mali out, so only Chad is named."""
+    """The anchor is 2023 though the series hold 2024."""
     frame = _frame(
         {"country/ETH": _THREE_YEARS, "country/TCD": ("2022",)},
         anchor=RollingAnchor(
@@ -594,8 +572,6 @@ def test_the_left_out_warning_fits_the_envelope_bounds():
     # One more name would pass the bound.
     assert len(detail) + len(", " + names[len(shown)]) > 500
 
-
-# -- rendering on another frame --------------------------------------------------
 
 _FOUR = ("country/ETH", "country/GHA", "country/KEN", "country/TCD")
 
@@ -683,16 +659,14 @@ def test_a_stored_relative_intent_resolves_again_on_each_frame_it_is_rendered_on
 def test_a_revise_between_a_label_and_the_relative_period_it_resolves_to_appends_a_revision(
     write, revision_store, first, second
 ):
-    """Both forms mint the same envelope on this frame, and the stored intent must change."""
+    """Both forms mint the same envelope on this frame, but the stored intent must change."""
     frame, intent = malaria_intent(**first)
     if intent["type"] == "stat_card":
         del intent["window"]
     created = write(frame, intent)
 
-    revised = write(
-        frame, second, component_id=created.component_id, write_token=created.write_token
-    )
-    again = write(frame, second, component_id=created.component_id, write_token=created.write_token)
+    revised = write(frame, second, component_id=created.component_id)
+    again = write(frame, second, component_id=created.component_id)
 
     assert (revised.revision, again.revision) == (2, 2)
     assert revised.resolved_payload["component"] == created.resolved_payload["component"]
@@ -703,16 +677,12 @@ def test_a_revise_between_a_label_and_the_relative_period_it_resolves_to_appends
 def test_a_revise_stating_the_window_the_head_leaves_to_coverage_pins_it(
     write, frame_store, revision_store, release_registry
 ):
-    """The head omits its window, so it follows coverage. Stating that coverage mints the
-    same envelope today and holds the window on a frame with one more year."""
     frame = _frame({"country/ETH": _THREE_YEARS})
     created = write(frame, _intent(frame, member="line_chart", recipients="country/ETH"))
     stated = {"window": {"start": "2022", "end": "2024"}}
 
-    revised = write(
-        frame, stated, component_id=created.component_id, write_token=created.write_token
-    )
-    again = write(frame, stated, component_id=created.component_id, write_token=created.write_token)
+    revised = write(frame, stated, component_id=created.component_id)
+    again = write(frame, stated, component_id=created.component_id)
 
     assert (revised.revision, again.revision) == (2, 2)
     assert revised.resolved_payload["component"] == created.resolved_payload["component"]
@@ -737,7 +707,6 @@ def test_a_revise_stating_the_window_the_head_leaves_to_coverage_pins_it(
 
 
 def test_an_intent_without_a_relative_period_keeps_its_frame_anchor_out_of_the_card(write):
-    """A stated window on a frame with an anchor draws the stated periods and names no one."""
     frame = dataclasses.replace(
         malaria_ethiopia_resolved_frame(),
         anchor=RollingAnchor(
@@ -752,9 +721,6 @@ def test_an_intent_without_a_relative_period_keeps_its_frame_anchor_out_of_the_c
 
     assert _component(reply)["x_axis"]["window"] == {"start": "2015", "end": "2024"}
     assert _warnings(reply) == []
-
-
-# -- a stored select on a frame that moved ---------------------------------------
 
 
 @pytest.fixture
@@ -801,9 +767,6 @@ def _left_out(*recipients: str) -> tuple[LeftOutSeries, ...]:
 def test_a_select_of_every_value_follows_the_target_and_names_the_left_out_series(
     monkeypatch, write, render, frame_store, revision_store, target_holds, stored_refusal, bars
 ):
-    """A bar chart on a growth frame, every row one span, selects all four recipients. On the
-    refreshed frame the anchor moved to 2025 and two recipients hold no value there. When the
-    stored frame cannot be loaded, the select keeps the values the target holds."""
     stored = _frame(dict.fromkeys(_FOUR, ("2019/2024",)))
     created = write(stored, _intent(stored, member="bar_chart", recipients=list(_FOUR)))
     target = _frame(
@@ -841,8 +804,9 @@ def test_a_select_of_every_value_follows_the_target_and_names_the_left_out_serie
 def test_a_stored_frame_a_retry_may_load_refuses_the_render(
     monkeypatch, write, render, frame_store, reason
 ):
-    """Only a frame that cannot be loaded leaves the select to the target; a read a retry may
-    pass refuses with its own reason and wait."""
+    """Only a frame that cannot be loaded leaves the select to the target; a read a retry may pass
+    refuses.
+    """
     stored = _frame(dict.fromkeys(_FOUR, ("2019/2024",)))
     created = write(stored, _intent(stored, member="bar_chart", recipients=list(_FOUR)))
     target = _frame(
@@ -887,7 +851,6 @@ def test_a_select_of_some_values_drops_the_value_the_target_lacks_and_names_it(w
 
 
 def _provenance_frame(series, *, version: str):
-    """One `country/ETH` series per `(provenance, periods)` in `series`."""
     return build_resolved_frame(
         frame_ref=FrameRef(spec_id=_SPEC_ID, content_version="cv_" + version * 32),
         role_keys=("recipient",),
@@ -1003,8 +966,7 @@ def test_a_card_names_the_anchor_left_out_series_its_select_admits(
 
 
 def test_a_widened_bar_chart_draws_at_the_period_every_bar_shares(write, render):
-    """Kenya joins in Ghana's place and stops at 2023, so Ethiopia's bar is drawn at 2023
-    too. Ghana, which the stored frame held, is named at the window's end."""
+    """Kenya stops at 2023, so Ethiopia's bar is drawn there too."""
     stored = _frame({"country/ETH": _THREE_YEARS, "country/GHA": _THREE_YEARS})
     created = write(
         stored, _intent(stored, member="bar_chart", recipients=["country/ETH", "country/GHA"])
@@ -1021,11 +983,7 @@ def test_a_widened_bar_chart_draws_at_the_period_every_bar_shares(write, render)
     ]
 
 
-# -- period mode -----------------------------------------------------------------
-
-
 def _drawn(member: str, *, through: str, **fields) -> dict[str, object]:
-    """A minted `member` whose one series holds a value up to `through` and a status after."""
     points = [
         {"period": "2015", "value": 1.0},
         {"period": through, "value": 2.0},
@@ -1212,8 +1170,6 @@ def test_period_mode_reads_whether_the_drawn_periods_stay_put(intent, component,
 
 
 def _line(start: str, end: str, *, values: tuple[str, ...]) -> dict[str, object]:
-    """A minted line chart over the resolved window `start`..`end`, holding a value in each
-    period of `values`."""
     return {
         "type": "line_chart",
         "x_axis": {"window": {"start": start, "end": end}},
@@ -1222,8 +1178,6 @@ def _line(start: str, end: str, *, values: tuple[str, ...]) -> dict[str, object]
 
 
 def _table(periods: tuple[str, ...], *, values: tuple[str, ...]) -> dict[str, object]:
-    """A minted table with one row per period of `periods`, a value in those of `values`
-    and a `missing` status in the rest, as a bound series covers its whole window."""
     return {
         "type": "table",
         "rows": [
@@ -1409,8 +1363,6 @@ def test_period_fields_state_the_window_a_card_draws(intent, component, expected
 
 
 def test_a_stored_window_a_render_draws_again_states_its_period_mode(write):
-    """The bar chart the stated-window test draws picks 2023 inside 2022..2024, so a newer
-    frame with 2024 for every series moves it."""
     frame = _frame(_KENYA_LAGS)
     intent = _intent(
         frame,

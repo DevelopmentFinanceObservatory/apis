@@ -21,8 +21,6 @@ from dfo_apis.search.models.terms.vocab import (
     PreviewOrder,
 )
 
-# SpecObservations: the observation values behind a Spec's coverage
-
 
 class ObservationPoint(StrictModel):
     """One (date, value) pair from a resolved StatVar's observation series."""
@@ -38,10 +36,9 @@ class ObservationPoint(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler):
-        # Unannotated on purpose. Pydantic publishes a wrap serialiser's return annotation as
-        # the model's serialisation schema, and `dict[str, Any]` reads as an open object.
-        # Null marks a reported observation point without a measurement. Both serialisers
-        # use exclude_none, so restore it to preserve the observation count and gaps.
+        # Unannotated, so pydantic does not publish an open object as the schema. Null marks a
+        # reported point without a measurement; `exclude_none` drops it, so restore it to keep the
+        # counts and gaps.
         data = handler(self)
         if "value" not in data:
             data["value"] = None
@@ -73,10 +70,7 @@ class SeriesFacetRef(StrictModel):
     )
     documentation: str | None = Field(
         default=None,
-        description=(
-            "provenance axis only: the Graph API route of the provenance's document, "
-            "GET /api/graph/documentation/{dcid}"
-        ),
+        description=("provenance axis only: the link of the provenance's documentation"),
     )
     reporting_organisation: SeriesFacetRef | None = Field(
         default=None,
@@ -250,27 +244,22 @@ class ObservationSeries(StrictModel):
             "currency; absent on a series served in its native facet"
         ),
     )
-    # Whether the observations include a measurement method classed estimated
-    # (`dfo_data_tools.indexes.source_facts.member_folds.status_of`), such as estimates continuing a reported observation group
-    # past its last period. The part states it in a `modelled_values` departure
-    # (`engine.departures`), so it reaches the wire there alone, and observations read back from
-    # the cache does not contain it. Equality compares the wire state (`__eq__`).
+    # Not on the wire: it becomes a `modelled_values` departure.
     _holds_estimates: bool = PrivateAttr(default=False)
 
     @property
     def holds_estimates(self) -> bool:
-        """Whether a served point includes a method classed estimated."""
         return self._holds_estimates
 
     def stating_estimates(self, held: bool) -> ObservationSeries:
-        """A copy whose `holds_estimates` is `held`."""
         stated = self.model_copy()
         stated._holds_estimates = held
         return stated
 
     def __eq__(self, other: object) -> bool:
-        """Equal when the wire state is: `holds_estimates` is an input to the part's
-        departures, which a cached response includes already written."""
+        """Wire state only, since a cached response already has the departures written from private
+        facts.
+        """
         if not isinstance(other, ObservationSeries):
             return NotImplemented
         return self.__dict__ == other.__dict__
@@ -376,12 +365,7 @@ class ObservationsOmission(StrictModel):
 
 @dataclass(frozen=True)
 class ServedLatest:
-    """The year served by a `latest` preview, with the graph roles' distinct dcids
-    (`read_plan.served_latest`). `served` keys every variable and role tuple the preview
-    served; `read` keys those it successfully read, or is None when the plan selected them
-    but the preview did not read them. The headline's `missing_year` compares the coverage
-    index with these keys (`dfo_data_tools.indexes.series_coverage.reads.latest.LatestRead`). Keys outside `read` retain
-    the index's dating."""
+    """`read` is None when the plan selected the keys but the preview did not read them."""
 
     year: int
     series: int
@@ -457,60 +441,44 @@ class SpecObservations(StrictModel):
             "preview is not a role-bearing bulk one"
         ),
     )
-    # Whether the reads behind a composite's preview, its component answers, include
-    # estimates continuing an indicator past its last period (`ResolvedSpec.continued`), None
-    # where the preview states nothing of it. The part states it in a `modelled_values`
-    # departure in place of the Spec's departure (`engine.departures`), so it reaches the wire
-    # there alone. Equality compares the wire state (`__eq__`).
+    # Not on the wire: it becomes a `modelled_values` departure that replaces the Spec's.
     _continued: bool | None = PrivateAttr(default=None)
-    # The period a role-bearing `latest` preview served and the observation group serving it
-    # (`ServedLatest`), None otherwise. The answer restates its headline from it
-    # (`fetch._restated_headline`) when the read differs from the plan, as a mint
-    # of the Spec serves that period. It reaches the wire there alone.
+    # Lets the answer restate its headline when the read differs from the plan.
     _served_latest: ServedLatest | None = PrivateAttr(default=None)
-    # The headline the answer states once the read departs from its plan's
-    # (`fetch._restated_headline`):
-    # the buffered path replaces the Spec's with it (`dispatch._attach_observations`) and the
-    # streamed path sends it with the trailing event (`ObservationsEvent.headline`).
+    # Replaces the Spec's headline once the read departs from the plan.
     _headline: Headline | None = PrivateAttr(default=None)
 
     @property
     def served_latest(self) -> ServedLatest | None:
-        """The period a role-bearing `latest` preview served and its observation group, None for any
-        other preview."""
         return self._served_latest
 
     def stating_served_latest(self, served: ServedLatest | None) -> SpecObservations:
-        """A copy whose `served_latest` is `served`."""
         stated = self.model_copy()
         stated._served_latest = served
         return stated
 
     @property
     def headline(self) -> Headline | None:
-        """The headline the read restates, None when the plan's describes it."""
         return self._headline
 
     def stating_headline(self, headline: Headline | None) -> SpecObservations:
-        """A copy whose `headline` is `headline`."""
         stated = self.model_copy()
         stated._headline = headline
         return stated
 
     @property
     def continued(self) -> bool | None:
-        """Whether the reads behind the preview serve a continuation, None when unstated."""
         return self._continued
 
     def stating_continued(self, continued: bool | None) -> SpecObservations:
-        """A copy whose `continued` is `continued`."""
         stated = self.model_copy()
         stated._continued = continued
         return stated
 
     def __eq__(self, other: object) -> bool:
-        """Equal when the wire state is equal, since `continued` is an input to the part's
-        departures, which a cached response includes already written."""
+        """Wire state only, since a cached response already has the departures written from private
+        facts.
+        """
         if not isinstance(other, SpecObservations):
             return NotImplemented
         return self.__dict__ == other.__dict__
@@ -527,10 +495,6 @@ def omitted_observations(
     hard_failed: int | None = None,
     facet_rejected: int | None = None,
 ) -> SpecObservations:
-    """Build an omitted payload with an empty point list, zero observations, and ``truncated=False``.
-
-    Centralizing these values keeps them consistent with the ``omitted`` reason and counts.
-    """
     return SpecObservations(
         series=[],
         total_obs=0,

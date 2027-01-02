@@ -1,42 +1,28 @@
-# Runs the invariant grids over their full products. On a pull request
-# ci.yml runs each grid's committed covering array (tests/_covering_array.py,
-# tests/apis/search/support/_grid_cells.py): every four factor values some cell holds, in
-# about a twentieth of the answer grid's cells and half the cells of the role
-# and pinned-resubmit read-plan grids. The standard read-plan grid has four
-# factors, so its covering array is its full product and it always runs whole.
-# DFO_FULL_GRIDS=1 runs every cell, which catches a fault that needs five or
-# more factor values together. It checks every invariant on every cell except
-# I9, the recorded request bound, which runs on the covering array alone, so
-# the nightly needs no fixture of its own.
+# Runs the invariant grids over their full products, which catches a fault that needs five or more
+# factor values together. Pull requests run the covering arrays (tests/_covering_array.py), which
+# hold every four. I9, the recorded request bound, runs on the covering array alone, so this run
+# does not need a fixture.
 #
-# The nightly schedule runs the full products against dev, which covers every
-# merge from the day before, so a push runs nothing. workflow_dispatch runs
-# them on any branch.
-#
-# A failed nightly opens one issue, or comments on it when it is already open,
-# with the run link and pytest's summary line. A dispatched run alerts no one.
-#
-# Install and test environment copy ci.yml's test-shard job.
+# A failed nightly opens one issue, or comments on it when it is open. A dispatched run alerts no
+# one.
 name: Full grids
 
 on:
   schedule:
-    # 03:41 UTC daily. GitHub cron is always UTC, and a scheduled run can be
-    # delayed or dropped under load.
+    # A scheduled run can be delayed or dropped under load.
     - cron: "41 3 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Runs queue rather than cancel, so a dispatch never cancels the nightly run
-# on the same branch.
+# A dispatch must not cancel the nightly run on the same branch.
 concurrency:
   group: full-grids-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  # The same extras and sync behaviour as ci.yml.
+  # The same extras and sync behaviour as ci.yml's test-shard job.
   UV_SYNC_ARGS: --frozen --extra engine --extra eval --extra datasets --extra graph
   UV_NO_SYNC: "1"
   ISSUE_TITLE: "Nightly full grids: failing"

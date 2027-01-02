@@ -1,5 +1,3 @@
-"""Tests date parsing of observation facets in live and fake graph clients."""
-
 from __future__ import annotations
 
 import pytest
@@ -17,17 +15,13 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Admission drops a facet whose metadata names no provenance.
 _FACETS = {
     "f1": {"provenanceId": "dc/base/TestProvenance"},
     "facet-a": {"provenanceId": "dc/base/TestProvenance"},
 }
 
-# LiveGraphClient: observation_facets parses dates
-
 
 def test_live_observation_facets_parses_dates(monkeypatch) -> None:
-    """An observations array populates `Facet.dates`."""
     sv = "SomeVar"
     entity = "country/TEST"
 
@@ -68,7 +62,6 @@ def test_live_observation_facets_parses_dates(monkeypatch) -> None:
 
 
 def test_live_observation_facets_skips_missing_dates(monkeypatch) -> None:
-    """Observation entries without a 'date' field are skipped."""
     sv = "SomeVar"
     entity = "country/TEST"
 
@@ -106,9 +99,6 @@ def test_live_observation_facets_skips_missing_dates(monkeypatch) -> None:
     assert facets[0].dates == ("2020", "2021")
 
 
-# LiveGraphClient: an incomplete facet keeps its known dates
-
-
 def test_live_observation_facets_preserve_known_dates_from_an_incomplete_facet(
     monkeypatch,
 ) -> None:
@@ -143,9 +133,6 @@ def test_live_observation_facets_preserve_known_dates_from_an_incomplete_facet(
     assert [d for f in facets for d in f.dates] == ["2020"]
 
 
-# FakeGraph: observation_facets populates dates from observations array
-
-
 def test_fake_observation_facets_populates_dates_from_observations_array() -> None:
     obs_fixture = {
         "testSV|testEntity": [
@@ -168,7 +155,6 @@ def test_fake_observation_facets_populates_dates_from_observations_array() -> No
 
 
 def test_fake_observation_facets_populates_dates_from_dates_key() -> None:
-    """Fixture entry with explicit 'dates' key takes precedence over observations."""
     obs_fixture = {
         "testSV|testEntity": [
             {
@@ -185,7 +171,6 @@ def test_fake_observation_facets_populates_dates_from_dates_key() -> None:
 
 
 def test_fake_observation_facets_empty_dates_when_no_observations_key() -> None:
-    """Fixtures without dates or observations yield an empty date list."""
     g = FakeGraph()
     facets = g.observation_facets(
         stat_var="FertilityRate_Person_Female",

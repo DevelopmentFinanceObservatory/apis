@@ -1,18 +1,9 @@
-"""Search adapter over the origin graph client, which routes each read between our mixer and the
-UN System Data Commons and admits every facet against the request's origin catalogue.
+"""Search adapter over the origin graph client, which routes each read between our mixer and the UN
+System Data Commons and admits every facet against the request's catalogue.
 
-The shared client supplies primitive, observation-facet and `dfo_data_tools.materialise.reads.graph` reads. This adapter
-adds Search's recall over our resolve and the UN's (`detect_svs`), the `force_full_facets` upgrade
-on observation reads, observation counts, subject-page coverage, and the release's code index's
-label override. Search uses one attempt by default and substitutes `GraphReadFailure`,
-`GraphDeadlineFailure` and `GraphCapExceededError`, catchable as both Search and `dfo_data_tools.datacommons.graph` errors.
-
-The adapter also satisfies `dfo_data_tools.materialise.reads.graph.GraphReader`. Separate node-arc pools keep role
-refresh capacity free during large options enumerations. `node_arc_total_concurrency`, configured
-by `SEARCH_NODE_ARC_TOTAL_CONCURRENCY`, bounds role refreshes and `node_arcs_batch`.
-`node_arc_many_total_concurrency` bounds `node_arcs_many` and `node_names_many` at the graph
-client's default. The adapter also satisfies the eval graph protocol. This module must not import
-`search.eval`.
+Search uses one attempt by default. Its errors are catchable as Search and
+`dfo_data_tools.datacommons.graph` errors. Separate node-arc pools keep role refresh capacity free
+during large options reads. This module must not import `search.eval`.
 """
 
 from __future__ import annotations
@@ -88,14 +79,12 @@ logger = logging.getLogger(__name__)
 _ttu_from_stamp_key = ttu_from_stamp_key
 
 _SUBJECTS_CACHE_MAXSIZE: Final[int] = ARCS_CACHE_SIZE
-"""Complete subject pages kept, by lead, property and cap, the size of the default arcs cache.
-A resubmit checks each posted group's members against one, so a warm resubmit reads none."""
+"""Complete subject pages kept, so a warm resubmit reads none."""
 
 UN_RESOLVE_WORKERS: Final[int] = 16
-"""Threads that run UN System Data Commons resolves, process-wide. A resolve holds one for at
-most `SEARCH_UN_RESOLVE_TIMEOUT_S` (3 s by default), so 16 sustain about five resolves a
-second when every one runs to its deadline. Past that, new ones queue. A queued resolve spends
-its deadline in the queue and fails without a request once it has run out."""
+"""Threads for UN resolves, process-wide. A queued resolve spends its deadline in the queue and
+fails without a request once it has run out.
+"""
 
 _UN_RESOLVE_POOL: Final = ThreadPoolExecutor(
     max_workers=UN_RESOLVE_WORKERS, thread_name_prefix="detect-un"
@@ -103,9 +92,9 @@ _UN_RESOLVE_POOL: Final = ThreadPoolExecutor(
 
 
 def _log_un_leg(done: Future[UnResolve], started: float) -> None:
-    """One line per UN resolve: its time from submission, queue included, and whether it
-    answered. A part waits `SEARCH_UN_FIRST_PASS_WAIT_S` for it, a bound set from these
-    times."""
+    """One line per UN resolve, timed from submission. `SEARCH_UN_FIRST_PASS_WAIT_S` is set from
+    these times.
+    """
     answered = (
         not done.cancelled() and done.exception() is None and isinstance(done.result(), tuple)
     )
@@ -115,8 +104,6 @@ def _log_un_leg(done: Future[UnResolve], started: float) -> None:
 
 
 def parse_detect_candidates(body: dict) -> list[DetectedSV]:
-    """`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.parse_indicator_candidates` as `DetectedSV`s, a malformed body
-    raised as `GraphInfraError`."""
     try:
         return [
             DetectedSV(
@@ -149,15 +136,12 @@ def _build_dc_graph_client(
     node_arc_total_concurrency: int | None,
     node_arc_call_concurrency: int | None,
 ) -> OriginGraphClient:
-    """Build the wrapped client, omitting optional settings when their value is `None` so its
-    defaults remain authoritative. `base` is a service root, to which `/core/api` is appended.
-    `un_base_url` is the UN deployment's API root, passed as given, which also serves the UN
-    SDMX availability read.
+    """`base` is a service root, to which `/core/api` is appended. `un_base_url` is an API root.
+    Settings that are None are omitted so the wrapped client's defaults apply.
     """
     kwargs: dict[str, object] = {
         "base_url": f"{base.rstrip('/')}/core/api",
         "token": token or None,
-        "interactive_reads": True,
         "un_base_url": un_base_url,
         "un_availability": SdmxClient(base_url=un_base_url)
         if timeout is None
@@ -184,17 +168,11 @@ def _build_dc_graph_client(
         kwargs["node_arc_total_concurrency"] = node_arc_total_concurrency
     if node_arc_call_concurrency is not None:
         kwargs["node_arc_call_concurrency"] = node_arc_call_concurrency
-    # A dict lets None-valued options be omitted to match the wrapped client's strict types.
     return build_graph_client(**kwargs)  # ty: ignore[invalid-argument-type]
 
 
 class LiveGraphClient:
-    """Synchronous Search graph client. Async callers use `asyncio.to_thread`. Appends `/core/api`
-    to `base`, while `un_base_url` is already an API root. `max_attempts` defaults to 1, while
-    `dfo_data_tools.datacommons.graph.client.GraphClient` defaults to 3. The UN backend's caches key on the request's bound
-    catalogue build. `observation_properties_flight_timeout_s` set to `None` keeps
-    `dfo_data_tools.datacommons.graph.client.GraphClient`'s default.
-    """
+    """Synchronous Search graph client. Async callers use `asyncio.to_thread`."""
 
     def __init__(
         self,
@@ -248,7 +226,7 @@ class LiveGraphClient:
             )
         )
         self._cache_lock = threading.Lock()
-        # UN resolves queued or running, by query, so concurrent detections of one query share one.
+        # Concurrent detections of one query share one UN resolve.
         self._un_resolves: dict[str, Future[UnResolve]] = {}
         self._detect_hits = 0
         self._detect_misses = 0
@@ -260,9 +238,9 @@ class LiveGraphClient:
         *,
         generation: GenerationProvider = UNKNOWN_GENERATION,
     ) -> LiveGraphClient:
-        """Build from Search settings, or from the supplied `SearchSettings` instance. A shared
-        observation-property read gets the longest hard cap of a request that makes one, a
-        `dataset_resubmit`'s: `resubmit_full_read_timeout_s` plus `finalise_grace_s`."""
+        """A shared observation-property read gets the longest hard cap of any request that makes
+        one.
+        """
         s = settings if settings is not None else search_settings()
         return cls(
             base=s.graph_base,
@@ -406,19 +384,15 @@ class LiveGraphClient:
         )
 
     def un_observation_reader(self) -> OriginGraphClient:
-        """The wrapped origin client, which reads UN rows."""
         return self._client
 
     def un_availability(self) -> UnAvailabilityClient | None:
-        """The wrapped origin client's UN availability read."""
         return self._client.un_availability()
 
     def generation_stamp(self) -> GenerationStamp:
-        """The wrapped origin client's stamp, which its caches key on."""
         return self._client.generation_stamp()
 
     def source_key(self) -> str:
-        """The wrapped origin client's backends."""
         return self._client.source_key()
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> facets.FacetDefaultPolicy | None:
@@ -461,22 +435,14 @@ class LiveGraphClient:
     def withheld_provenances(
         self, variables: Sequence[str], entities: Sequence[str], *, deadline: float | None = None
     ) -> tuple[str, ...]:
-        """Provenances that have data for `variables` at `entities` that the request's
-        catalogue does not admit, from one read per backend bounded by `deadline`
-        (`OriginGraphClient.withheld_provenances`)."""
         return self._client.withheld_provenances(variables, entities, deadline=deadline)
 
     def detect_svs(self, query: str) -> Detection:
-        """Our resolve, and the UN resolve started beside it, each admitted by the request's
-        catalogue (`admit_candidates`). Returns once ours finishes. `Detection.un` settles when
-        the UN resolve does.
+        """Our resolve and the UN resolve beside it, returning once ours finishes.
 
-        The cache keys on the generation stamp and the catalogue's build, UN setting and
-        source scope, since admission ran before the cut and the scope adds rows past it
-        (`with_rival_families`), and on the served code index's content hash, since the rival
-        rows come from the bound release's index. A
-        detection enters the cache when its UN resolve succeeds, before `Detection.un` settles,
-        so a failed or unfinished one is never served from it.
+        The cache key covers the generation stamp, catalogue build, UN setting, source scope and
+        code index hash, since admission precedes the cut. A detection is cached only once its UN
+        resolve succeeds, so a failed or unfinished one is never served.
         """
         catalogue = current_catalogue()
         stamp = self._generation.stamp()
@@ -526,18 +492,13 @@ class LiveGraphClient:
         return detection
 
     def detect_legs(self, query: str) -> DetectLegs:
-        """Both resolves, unadmitted, once both finish (`detect_svs` for the resolves)."""
         un = self._start_un(query)
         ours = self._resolve_ours(query)
         return DetectLegs(ours=ours, un=un.result())
 
     def _start_un(self, query: str) -> Future[UnResolve]:
-        """The UN resolve of `query`, unadmitted, on the process-wide UN resolve pool in the
-        caller's context less its request deadline (`submit_detached`), without waiting for it,
-        when the request's catalogue has the UN origin on, and an empty resolve when it is off. A detection of a query whose resolve is still
-        queued or running shares it, since the resolve posts only `query` and no other request
-        state changes its answer. Its deadline starts at submission, so time in the queue counts
-        against it.
+        """Start the UN resolve without waiting, detached from the request deadline. Queries share
+        an in-flight resolve since only `query` is posted, and its deadline starts at submission.
         """
         if not current_catalogue().un_system_enabled:
             return settled_un(())
@@ -567,10 +528,9 @@ class LiveGraphClient:
         return tuple(parse_detect_candidates(body))
 
     def _resolve_un(self, query: str, *, deadline: float) -> UnResolve:
-        """The UN resolve's candidates, or its failure: `None` when `query` may answer later
-        (`may_answer_later`) and `UN_REFUSED` when it will fail again. The resolve may outlive
-        the request, so an unexpected error is logged with its traceback, and `query` meets it
-        again."""
+        """None when `query` may answer later, `UN_REFUSED` when it will fail again. The resolve can
+        outlive the request, so an unexpected error is logged with its traceback.
+        """
         try:
             body = self._client.resolve_indicators(
                 query, target="custom_only", un=True, deadline=deadline
@@ -605,8 +565,8 @@ class LiveGraphClient:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        # Standard retrieval requires these facets. It passes the request
-        # budget through context, and a short default would refuse the answer.
+        # Standard retrieval needs these facets. The request budget arrives through context, and a
+        # short default would refuse the answer.
         return self._client.observation_facets_batch(
             stat_vars,
             entities,
@@ -630,11 +590,9 @@ class LiveGraphClient:
         max_results: int,
         deadline: float | None = None,
     ) -> dict[str, SubjectsPage]:
-        """Map the shared client's subject pages and coverage flags to Search's result types.
-
-        A `complete` page is cached under the generation stamp, so a later read of the same
-        lead, property and cap reads nothing. A capped or budget-cut page is read again,
-        since another batch may complete it."""
+        """Only a `complete` page is cached, since another batch may complete a capped or budget-cut
+        one.
+        """
         stamp_key = self._generation.stamp().key
         with self._cache_lock:
             cached = {
@@ -658,10 +616,6 @@ class LiveGraphClient:
                 if page.coverage is SubjectsCoverage.complete:
                     self._subjects_cache[(stamp_key, property, max_results, dcid)] = page
         return {**cached, **read}
-
-    # -- stats/clear: this instance's detect cache, merged with
-    # dfo_data_tools.datacommons.graph.client.GraphClient's (label, type, arcs, observations, observation
-    # properties, single-value memos). --
 
     def stats(self) -> Mapping[str, int]:
         with self._cache_lock:

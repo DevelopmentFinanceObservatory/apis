@@ -1,13 +1,7 @@
-"""Pins that every surface starts, and answers, with no graph release bound when it starts.
+"""Every surface must start and answer with no release bound.
 
-A production process starts its lifespans with nothing bound: a request binds its release at
-entry, and startup is no request. A code index, measure index or coverage read with no release
-bound raises `ReleaseNotBound`, so a lifespan that warms one up must bind the served release
-around the read. These tests build the apis service's composed app,
-every surface it mounts, and the datasets worker app over a release with views, run their
-lifespans from an unbound context, and send one request through a route that reads the code
-index. Live clients are injected or replaced, and every startup step that reads an index runs
-as in production.
+A read with none raises `ReleaseNotBound`, so a lifespan warming an index must bind the served
+release around it.
 """
 
 from __future__ import annotations
@@ -27,7 +21,7 @@ from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH, build_worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.graph.reads.deps import GraphDepsCell
 from dfo_apis.presentation.app import presentation_surface
@@ -38,8 +32,7 @@ from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.release.serving.service import ReleaseService
 from search.engine.app import search_surface
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets._operation_store import FakeOperationDatasetStore
-from tests.apis.datasets.doors.worker.test_worker_app import _complete_run, _submit, _task_body
+from tests.apis.datasets.doors.worker.test_worker_app import _FakeJobStore, _job, _task_body
 from tests.apis.graph.conftest import FakeGraphNodeReader
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
@@ -52,13 +45,8 @@ _DATASETS_LIVE_DEPENDENCIES = (
     "registry",
     "spec_reader",
     "snapshot_reader",
-    "version_writer",
-    "head_writer",
     "version_lister",
-    "operation_store",
     "recipe_store",
-    "export_store",
-    "description_store",
     "reference_writer",
     "allowances",
     "graph",
@@ -69,8 +57,6 @@ _DATASETS_LIVE_DEPENDENCIES = (
 
 @pytest.fixture
 def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[ReleaseService]:
-    """The process's release service, over a published release with views, configured as on the
-    apis service."""
     root = (tmp_path / "releases").as_uri()
     build_view_release(root)
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
@@ -124,34 +110,32 @@ def test_the_datasets_worker_starts_and_runs_on_the_served_code_index_with_no_re
     for name in ("shared_pool", "LiveDatasetStore", "LiveArtifactStore", "LiveArtifactInventory"):
         monkeypatch.setattr(worker_module, name, lambda **_: object())
     monkeypatch.setattr(worker_module, "close_shared_pool", lambda: None)
-    # The run reads neither client.
     for name in ("build_graph_client", "SdmxClient"):
         monkeypatch.setattr(worker_module, name, lambda **_: SimpleNamespace(close=lambda: None))
-    # A run's deps are the code index the route reads for it.
     monkeypatch.setattr(
         worker_module, "live_deps_factory", lambda **_: lambda *, code_index: code_index
     )
     run_indexes: list[CodeIndex] = []
 
-    def run(*, deps: CodeIndex, **kwargs: Any) -> None:
+    def run(*, job: Any, job_store: Any, deps: CodeIndex, **_: Any) -> None:
         run_indexes.append(deps)
-        _complete_run(deps=deps, **kwargs)
+        job_store.fail(job.id, attempt=job.attempt_count, problem=INTERNAL_ERROR)
 
-    operation_store = LiveOperationStore(store=FakeOperationDatasetStore())
-    operation_id = _submit(operation_store)
+    job_store = _FakeJobStore(_job())
     app = build_worker_app(
         settings=DatasetsBuildSettings(),
-        operation_store=operation_store,
         oidc_verifier=FakeOidcVerifier(),
         worker_url="https://worker.example.org",
         worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
-        run_in_thread=run,
+        job_store=job_store,
+        job_runners={"build": run},
+        build_services=object(),
         catalogue=fake_catalogue_service(),
     )
 
     with TestClient(app) as client:
         response = client.post(
-            RUN_ROUTE_PATH.format(operation_id=operation_id),
+            RUN_ROUTE_PATH.format(operation_id=job_store.job.id),
             json=_task_body(),
             headers={"Authorization": "Bearer t"},
         )

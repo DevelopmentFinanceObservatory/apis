@@ -1,21 +1,7 @@
-"""Resolve a `dcid:` `StatVar`'s roles, constraint bindings, measured property,
-population type, `statType` and `measurementDenominator` for materialisation and role
-validation.
-
-`observationProperties` declares entity roles. Absent and empty arcs both
-read as `()` and default to `observationAbout`. `constraintProperties`
-names fixed values on the `StatVar` itself. The two sets are independent,
-and `slots` contains only constraint bindings. Other arcs, including
-`statType` and `measurementQualifier`, also distinguish quantities.
-
-The reader requires `typeOf=StatisticalVariable`. It refuses `member_not_resolvable` for a missing or
-wrongly typed node or a constraint with multiple values, and refuses a declared
-`observationAbout` role. Measured property and population type stay
-optional because `node_arcs` cannot distinguish an absent node from an
+"""Reads a `dcid:` `StatVar`'s roles and constraint bindings from the graph. Absent or empty
+`observationProperties` mean `observationAbout`, so a declared `observationAbout` is refused.
+Measured property and population type stay optional, since an absent node cannot be told from an
 absent arc.
-
-Materialisation and role validation use the returned shape. Minted identities include the
-caller's dcid, and those operations re-read the graph when they run.
 """
 
 from __future__ import annotations
@@ -46,25 +32,10 @@ _MEASUREMENT_DENOMINATOR = "measurementDenominator"
 
 @dataclass(frozen=True)
 class StatVarShape:
-    """`slots` pairs each declared constraint with its value, or `None` if unbound.
-    Materialisation and role validation use these fields. Minted identities use the caller's dcid.
-    `dataset` is the dataset elected for a family the code index resolved, and `None` for a
-    shape read from the graph. `family` is the whole population the identity the shape was
-    resolved for admits, and `None` when member resolution could not state it.
-    `stub_candidates` has the `dcid:` refs the graph walk left out of that family because
-    a trusted read of each has no definition arc or does not find any node, and no read showed one
-    (`MemberGroup.stub_candidates`). `multi_valued_candidates` has those it left out of
-    that family because a constraint arc of each includes two values
-    (`MemberGroup.multi_valued_candidates`), empty when `family` is `None`. Its entries keep
-    batch-read standing: their `typeOf` is unchecked.
-    `component` is the component of a composite identity the shape was resolved for
-    (`dfo_data_tools.indexes.code_index.model.composites.component_identities`), and `None` for a plain identity's shape.
-    `stat_type` and `measurement_denominator` are the `StatVar`'s arcs, `None` when it has none.
-    Neither has a default, so every builder of a shape states both: `resolve_shape` as the graph
-    reads them, and member resolution as the described identity's five-tuple does, which each
-    member matches on every arc. A mint reads the unit of a row with none from `stat_type`
-    (`dfo_data_tools.materialise.frames.stated_unit`). A denominator the identity leaves
-    unresolved is `None` here.
+    """`slots` pairs each constraint with its value, or `None` if unbound. `dataset` is `None` for a
+    shape read from the graph, and `family` is `None` when resolution could not state it.
+    `multi_valued_candidates` entries have an unchecked `typeOf`. `stat_type` and
+    `measurement_denominator` have no default, so every builder states both.
     """
 
     stat_var: str
@@ -82,8 +53,6 @@ class StatVarShape:
 
 
 def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
-    # Callers supply `dcid:`-prefixed refs.
-    # This assertion checks that precondition.
     assert stat_var.startswith(_STAT_VAR_PREFIX), (
         f"resolve_shape received a non-dcid-prefixed statvar {stat_var!r}"
     )
@@ -119,7 +88,7 @@ def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
     for prop in constraint_properties:
         values = constraint_values.get(prop, ())
         if len(values) > 1:
-            # A first-value choice would hide data. `issue["member"]` names the `StatVar`.
+            # A first-value choice would hide data.
             raise MemberNotResolvable(members=(stat_var,)) from ValueError(
                 f"constraint property {prop!r} on {stat_var!r} carries {len(values)} "
                 f"bound values, not one: {values!r}"

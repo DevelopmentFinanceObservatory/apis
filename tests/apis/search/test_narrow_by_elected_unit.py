@@ -1,6 +1,5 @@
-"""Tests that `narrow_by_elected_unit` filters each StatVar's facets by its own
-elected unit refs, and that `FacetAdmission` narrows a bulk plan's role candidates the
-same way.
+"""Facets narrow by each StatVar's elected unit, in `narrow_by_elected_unit` and in
+`FacetAdmission`'s bulk role candidates.
 """
 
 from __future__ import annotations
@@ -43,15 +42,7 @@ def _facet(facet_id: str, unit: str) -> Facet:
     )
 
 
-# ---------------------------------------------------------------------------
-# facets_by_sv
-# ---------------------------------------------------------------------------
-
-
 def test_two_stat_vars_each_keep_only_their_own_elected_unit():
-    """Both StatVars share F1 under different units. `sv_a` keeps USD F1 over
-    EUR F2; `sv_b` keeps EUR F1 over GBP F3.
-    """
     facets_by_sv = {
         "sv_a": [_facet("F1", "USD"), _facet("F2", "EUR")],
         "sv_b": [_facet("F1", "EUR"), _facet("F3", "GBP")],
@@ -79,11 +70,6 @@ def test_facets_by_sv_none_raises():
         narrow_by_elected_unit(None, {"sv_a": frozenset({"USD"})})
 
 
-# ---------------------------------------------------------------------------
-# role candidates of a bulk plan
-# ---------------------------------------------------------------------------
-
-
 def _candidate(facet_id: str, unit: str):
     return role_candidate(
         facet_id=facet_id,
@@ -95,9 +81,6 @@ def _candidate(facet_id: str, unit: str):
 
 
 def test_role_candidates_narrow_per_stat_var():
-    """Both StatVars hold USD `F1` and EUR `F2`. `sv_a` elects USD and `sv_b` EUR, so `F1`
-    keeps `sv_a` alone and `F2` keeps `sv_b` alone: `sv_a` drops its EUR candidate although
-    `sv_b` elects EUR."""
     index = {sv: [_candidate("F1", "USD"), _candidate("F2", "EUR")] for sv in ("sv_a", "sv_b")}
     plan = BulkPlan(
         members=("sv_a", "sv_b"),

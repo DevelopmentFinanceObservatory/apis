@@ -1,8 +1,5 @@
-"""Batched `/v2/node` reads that meet the UN front door's refusal.
-
-The UN System Data Commons front door refuses some POST bodies naming several dcids that it
-serves one by one: `undata/sdg/SERIES-EN_TWT_GENV`, `undata/sdg/SERIES-EN_HAZ_GENV` and
-`undata/sdg/SERIES-EN_MAT_FTPRPC` together draw its 403 page, each alone does not.
+"""The UN System Data Commons front door answers 403 to some POST bodies naming several dcids that
+it serves one by one.
 """
 
 from __future__ import annotations
@@ -27,7 +24,6 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 _BASE_URL = "https://graph.example.org/core/api"
 _NODE_PATH = "/core/api/v2/node"
 
-# The UN front door's refusal page.
 _FRONT_DOOR_PAGE = (
     '<!doctype html><meta charset="utf-8"><meta name=viewport '
     'content="width=device-width, initial-scale=1"><title>403</title>403 Forbidden'
@@ -51,9 +47,6 @@ _DCIDS = [
 
 
 class _NodeServer:
-    """Answer `/v2/node` POSTs with a name and a type per dcid, and refuse any body naming every
-    dcid in `refused` with `status`, `page` and `content_type`."""
-
     def __init__(
         self,
         refused: frozenset[str],

@@ -1,20 +1,3 @@
-"""A constraint slot picked from route 7 and stored on route 5: route 4 describes a stored
-dataset, route 7 lists its `crsPurpose` codes with rows, parents and the edit that binds each,
-route 5 stores the edit posted as route 7 wrote it, and routes 6, 4 and 7 read the new dataset.
-
-The dataset is `test_provider`'s health aid from the United States to Kenya on the CRS,
-stored at identity version 2 as minted, with `crsPurpose` bound to the set of health
-(`CRSPurposeCode120`) and population policy (`CRSPurposeCode130`), whose parent is social
-infrastructure (`CRSPurposeCode100`). Its coverage holds CRS rows and imputed multilateral
-rows, two facets of two provenances, of which the CRS dataset reads only the CRS facet.
-
-Route 5 refuses an exact slot binding (`{"exact": code}`), which no Search door reads. Not
-covered offline: route 8, whose build reads the live dataset store
-(`tests/apis/v2/test_versions_live.py` builds a stored definition), and a multi-part answer,
-since a first route 4 answer of several parts needs the extraction model and this app has
-none to call.
-"""
-
 from __future__ import annotations
 
 from contextlib import nullcontext
@@ -30,7 +13,6 @@ import dfo_apis.v2.definitions as definitions_module
 import search.engine.core as search_core
 from dfo_apis import contract
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -43,9 +25,9 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.withheld_options import Picks
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.scope import test_basis as basis
@@ -92,7 +74,6 @@ _DATASET = jsonschema.Draft202012Validator(
 
 @pytest.fixture
 def first(monkeypatch: pytest.MonkeyPatch) -> Spec:
-    """The health aid answer, over coverage the edit arms of route 5 read too."""
     provider._cover(monkeypatch, provider._ALL_YEARS)
     for module in (definitions_module, answer_edits):
         monkeypatch.setattr(
@@ -104,8 +85,6 @@ def first(monkeypatch: pytest.MonkeyPatch) -> Spec:
 
 
 def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
-    """Routes 4 to 7 over `store`, with no model to call, and route 5's checks reading the
-    bound release's code index and `graph`."""
     cell = SearchDepsCell()
     cell.set(
         search_deps(
@@ -113,7 +92,6 @@ def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
             resolver=make_resolver(graph),
             llm=llm,
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
             materialise_graph=member_walk_reader(graph),
             skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
         ),
@@ -137,7 +115,6 @@ def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
 
 
 def _items(client: TestClient, dataset_id: str, role: str) -> list[dict[str, Any]]:
-    """Route 7's items of `role` on `dataset_id`, checked against the contract."""
     response = client.get(f"/v2/datasets/{dataset_id}/options", params={"axis": role})
     assert response.status_code == 200, response.text
     page = response.json()
@@ -146,14 +123,12 @@ def _items(client: TestClient, dataset_id: str, role: str) -> list[dict[str, Any
 
 
 def _posted(client: TestClient, edit: dict[str, Any], status: int) -> dict[str, Any]:
-    """Route 5's dataset for `edit`, posted as written, at `status`."""
     response = client.post("/v2/datasets", json=edit)
     assert response.status_code == status, response.text
     return response.json()
 
 
 def _read(client: TestClient, dataset_id: str) -> dict[str, Any]:
-    """Route 6's dataset `dataset_id`, checked against the contract."""
     response = client.get(f"/v2/datasets/{dataset_id}")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -170,8 +145,6 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
     base_slots = stored.identity["shape"]["slots"]
     assert base_slots[_PURPOSE] == {"set": [_HEALTH, _POPULATION]}
 
-    # The definition binds the purpose to two codes and the two variables state one each, so
-    # the answer lists the axis as bound.
     (purpose,) = [a for a in _described(app, stored.spec_id)["open_axes"] if a.get("bound")]
     assert (purpose["axis"], purpose["distinct"], purpose["summable"]) == (_PURPOSE, 2, True)
     purposes = {item["id"]: item for item in _items(client, stored.spec_id, _PURPOSE)}
@@ -183,15 +156,12 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
         (_POPULATION, 6, True, _SOCIAL),
     ]
 
-    # The health item's edit, posted as route 7 wrote it, binds the slot to health and its
-    # descendants, keeping the measure and every other slot.
     health_edit = edit_of(purposes[_HEALTH])
     assert health_edit == {"base": stored.spec_id, "set": {"slots": {_PURPOSE: _HEALTH}}}
     health = _posted(client, health_edit, 201)
     assert health["id"] not in (stored.spec_id,)
     assert health["definition"]["shape"]["slots"] == base_slots | {_PURPOSE: _HEALTH}
     assert _read(client, health["id"])["definition"] == health["definition"]
-    # The same edit names the same dataset.
     assert _posted(client, health_edit, 200)["id"] == health["id"]
 
     # Route 5 refuses the exact form of a code, which no Search door reads, and stores
@@ -206,13 +176,9 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
         isinstance(edit_of(item)["set"]["slots"][_PURPOSE], str) for item in purposes.values()
     )
 
-    # Route 4 describes the inexact dataset, and route 7 lists its codes, each with its own
-    # edit of that dataset.
     described = _described(app, health["id"])
     # One variable states a purpose under health, so the bound axis does not vary.
     assert not any(axis.get("bound") for axis in described.get("open_axes", []))
-    # Route 7 on the health dataset offers health's child, general health, with its rows
-    # and parent, and its edit of the health dataset stores and describes too.
     again = {item["id"]: item for item in _items(client, health["id"], _PURPOSE)}
     child = again[_GENERAL_HEALTH]
     assert (child["rows"], child["rows_exact"], child["parent"]) == (6, True, _HEALTH)
@@ -224,8 +190,6 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
     # Of the two facets the coverage holds, the CRS dataset lists the CRS provenance alone.
     assert [item["id"] for item in _items(client, health["id"], "source")] == [_CRS]
 
-    # A role item's edit posts too: the bound provider is the only one with data, and its
-    # edit is the dataset itself.
     (usa,) = _items(client, health["id"], "provider")
     assert usa["id"] == provider._USA
     assert _posted(client, edit_of(usa), 200)["id"] == health["id"]
@@ -252,8 +216,6 @@ def test_a_slot_code_route_7_does_not_list_refuses_by_code(first: Spec):
 
 @pytest.fixture
 def two_donors(monkeypatch: pytest.MonkeyPatch) -> Spec:
-    """The health aid answer over coverage that holds CRS rows to Kenya from the United
-    States and from the United Kingdom, read by the edit arms of route 5 too."""
     rows, extra = provider._coverage_rows(provider._ALL_YEARS)
     patch_coverage(monkeypatch, [*rows, *provider._rows_for((provider._GBR,), imputed=())], **extra)
     for module in (definitions_module, answer_edits):
@@ -266,7 +228,6 @@ def two_donors(monkeypatch: pytest.MonkeyPatch) -> Spec:
 
 
 def _page(client: TestClient, dataset_id: str, role: str) -> dict[str, Any]:
-    """Route 7's page of `role` on `dataset_id`, checked against the contract."""
     response = client.get(f"/v2/datasets/{dataset_id}/options", params={"axis": role})
     assert response.status_code == 200, response.text
     page = response.json()
@@ -277,7 +238,7 @@ def _page(client: TestClient, dataset_id: str, role: str) -> dict[str, Any]:
 def test_entity_items_add_remove_and_clear_post_on_route_5(two_donors: Spec):
     stored = _stored(two_donors)
     store = StoredDatasets({stored.spec_id: stored})
-    # The registry row of the stored base, which route 5 promotes again when an edit names it.
+    # Route 5 promotes this registry row again when an edit names the base.
     store.registered[stored.spec_id] = {
         "identity_version": stored.identity_version,
         "identity_bytes": stored.identity_bytes,
@@ -296,9 +257,8 @@ def test_entity_items_add_remove_and_clear_post_on_route_5(two_donors: Spec):
     client = TestClient(_app(store, graph, FailingLLM()))
     usa, gbr = provider._USA, provider._GBR
 
-    # On the dataset bound to the United States, the United Kingdom's item adds it, and the
-    # United States' item, the role's one member, offers no remove, which would leave the
-    # role empty.
+    # The United States is the role's one member, so it offers no remove, which would leave the role
+    # empty.
     page = _page(client, stored.spec_id, "provider")
     items = {item["id"]: item for item in page["items"]}
     assert set(items) == {usa, gbr}
@@ -311,8 +271,6 @@ def test_entity_items_add_remove_and_clear_post_on_route_5(two_donors: Spec):
     both = _posted(client, edit_of(items[gbr], "add"), 201)
     assert both["definition"]["roles"]["provider"] == [gbr, usa]
 
-    # On the two-member dataset both items are bound, each with the remove that keeps the
-    # other.
     again = {item["id"]: item for item in _page(client, both["id"], "provider")["items"]}
     assert {i: changes(item) for i, item in again.items()} == {
         usa: ["set", "remove"],
@@ -326,7 +284,6 @@ def test_entity_items_add_remove_and_clear_post_on_route_5(two_donors: Spec):
     assert alone["id"] == stored.spec_id
     assert alone["definition"]["roles"]["provider"] == [usa]
 
-    # The page's clear leaves the provider unstated.
     clear = _page(client, both["id"], "provider")["clear"]
     assert clear == {"base": both["id"], "clear": ["roles.provider"]}
     unstated = _posted(client, clear, 201)
@@ -339,8 +296,7 @@ _FLOW_TYPE = "financialFlowType"
 _GUARANTEED = {"guaranteeStatus": "PublicOrPubliclyGuaranteed"}
 _SERVICE = "debt_service"
 _INTEREST = "debt_interest"
-# Debt service and interest have rows to Kenya. Disbursements have none, and grants have a
-# flow type no variable includes beside a guarantee status.
+# Disbursements have no rows, and grants have a flow type no variable includes.
 _DEBT_FAMILY = {
     _SERVICE: {_FLOW_TYPE: "ServicingPayment", **_GUARANTEED},
     _INTEREST: {_FLOW_TYPE: "InterestPayment", **_GUARANTEED},
@@ -366,11 +322,6 @@ def _debt_row(dcid: str) -> StatVarRow:
 def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
     source: str, unlisted_index: CodeIndex, monkeypatch: pytest.MonkeyPatch
 ):
-    """Debt service to Kenya is a family the code index does not decide. Route 7 lists its
-    flow type's other values with rows, from the variables the index lists for the five-tuple
-    or from the graph's, and the edit each carries stores a dataset route 4 describes with
-    those rows. When the graph read is lost, route 7 answers a partial page no cache may keep.
-    Route 4, which shows no menu, does not ask for it."""
     rows = [_debt_row(dcid) for dcid in _DEBT_FAMILY]
     if source == "listed":
 
@@ -417,9 +368,9 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
         entities=[destination_entity(kenya)],
     )
     with bound_release(origin_release({dcid: node["arcs"] for dcid, node in nodes.items()})):
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version=2,
-            inp=ResubmitIdentityPayload(identity=identity),
+            inp=DefinitionPayload(identity=identity),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=search_core.get_coverage_service().snapshot(),
@@ -429,7 +380,7 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
         stored = _stored(region.specs[0])
         app = _app(StoredDatasets({stored.spec_id: stored}), graph, FailingLLM())
         client = TestClient(app)
-        # The three sources describe one dataset, whose page the process keeps by its id.
+        # The process keeps the three sources' shared page by dataset id.
         PARTS.clear()
 
         if source == "lost":
@@ -479,8 +430,6 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
 def test_an_option_states_nothing_of_the_dataset_route_5_gives_for_it_while_that_is_withdrawn(
     monkeypatch: pytest.MonkeyPatch, first: Spec, asked: tuple[str, str]
 ):
-    """Every pick is posted to route 5 and the dataset it answers is withdrawn. The option
-    loses its rows or its years, and the others keep theirs."""
     # The imputed table starts later than the CRS, so the inclusive scope states its years.
     provider._cover(monkeypatch, range(2016, 2024))
     words, time = asked

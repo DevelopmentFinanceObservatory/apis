@@ -35,8 +35,7 @@ def _runtime_user() -> str:
 
 @job_entry
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run a migration command. Configuration or migration errors print to stderr and return 1.
-    `verify-compatible` prints its `config_invalid` line and returns `UNCHECKED_EXIT` instead."""
+    """`verify-compatible` returns `UNCHECKED_EXIT` on a configuration error, not 1."""
     import argparse
 
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.presentation.store.migrate")

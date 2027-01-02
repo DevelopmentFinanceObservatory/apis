@@ -1,14 +1,10 @@
-"""Wire tests for `ResolvedSpec.equivalent_readings`: default omission,
-serialization, recursion limits, and resubmit-ready entries.
-"""
-
 from __future__ import annotations
 
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import ResolvedSpec
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 
 pytestmark = pytest.mark.usefixtures(
@@ -66,7 +62,6 @@ def test_recursion_guard_allows_a_twin_with_no_equivalent_readings_of_its_own() 
     twin = _twin_spec()
     spec = conjoin_spec(_SHAPE, "Val", equivalent_readings=[twin])
 
-    # No error: a single level of nesting is the supported shape.
     ResolvedSpec.model_validate(spec.resolved.model_dump())
 
 
@@ -80,7 +75,7 @@ def test_populated_entry_carries_everything_a_resubmit_identity_requires() -> No
     assert entry.resolved.slots
     assert entry.resolved.members
 
-    resubmit_input = ResubmitIdentityPayload(
+    resubmit_input = DefinitionPayload(
         identity=entry.definition.identity,
     )
 

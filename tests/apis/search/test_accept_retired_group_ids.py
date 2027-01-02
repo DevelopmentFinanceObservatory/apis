@@ -1,28 +1,18 @@
-"""A resubmit posting an `entity_groups` entry under a group id the Graph API design retired
-refuses with a pointer at that id, where today it drops the group and its total silently (P6).
-An entry under a current id, the G7's and OECD's graph node ids among them, or naming no
-node, still resubmits, and the G7's id keeps its group.
-
-The rows come from `accept-graph.md`."""
+"""A resubmit posting an `entity_groups` id the Graph API design retired refuses at that id (P6),
+where it would otherwise drop the group and its total silently. Rows come from `accept-graph.md`.
+"""
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.entry.dataset_entries import resolve_candidates_entry
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -90,9 +80,9 @@ def _identity():
 def _resubmit(group: EntityGroup):
     identity = _identity()
     graph = FakeGraph(nodes=_NODES, obs=_OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group}),
+        inp=DefinitionPayload(identity=identity, entity_groups={"observationAbout": group}),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -119,46 +109,6 @@ def test_a_posted_group_id_the_registry_does_not_hold_is_refused_at_its_pointer(
     assert refused.value.pointer == "/input/entity_groups/observationAbout/group_id"
 
 
-def test_a_retired_group_id_on_a_posted_candidate_is_refused_at_that_candidates_pointer():
-    entry = ResubmitCandidatesEntry(
-        variable_text="population",
-        ordering="broadest_first",
-        truncated=False,
-        candidates=[
-            ResubmitCandidate(identity=_identity(), entity_groups={}),
-            ResubmitCandidate(
-                identity=_identity(),
-                entity_groups={"observationAbout": EntityGroup(ref="groups/G7", label="G7")},
-            ),
-        ],
-    )
-    graph = FakeGraph(nodes=_NODES, obs=_OBS)
-
-    with pytest.raises(EngineInputError) as refused:
-        asyncio.run(
-            resolve_candidates_entry(
-                3,
-                entry,
-                identity_version="spec1",
-                graph=graph,
-                sdmx=FakeSdmxClient(observations={}, availability={}),
-                materialise_graph=walk_options(graph).materialise_graph,
-                materialise_sdmx=None,
-                rate_cache=None,
-                population_memo=None,
-                place_options_pool=None,
-                deadline=None,
-                full_read_deadline=None,
-                sem=asyncio.Semaphore(1),
-                coverage=empty_coverage_snapshot(),
-            )
-        )
-
-    assert (
-        refused.value.pointer == "/input/entries/3/candidates/1/entity_groups/observationAbout/ref"
-    )
-
-
 @pytest.mark.parametrize(
     "group",
     [
@@ -177,8 +127,9 @@ def test_a_posted_group_under_a_current_id_or_none_resubmits(group):
 
 
 def test_a_posted_g7_under_its_node_id_keeps_the_group():
-    """The graph's G7 node has no member arcs, so the group is kept only once Search reads its
-    members from the membership registry."""
+    """The graph's G7 node has no member arcs, so Search must read its members from the membership
+    registry to keep the group.
+    """
     region = _resubmit(EntityGroup(ref="GroupOfSeven", label="G7"))
 
     assert region.specs[0].resolved.entity_groups["observationAbout"].ref == "GroupOfSeven"

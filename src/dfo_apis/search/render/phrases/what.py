@@ -1,5 +1,3 @@
-"""Render what-axis labels, qualifiers, and unit or denominator phrases."""
-
 from __future__ import annotations
 
 import re
@@ -34,24 +32,20 @@ if TYPE_CHECKING:
     from dfo_apis.search.render.heading import ShapeLike
 
 
-# Generic measured properties use a more specific `StatVar` or population label when available.
+# Generic measured properties give way to a more specific `StatVar` or population label.
 _STOPWORD_MEASURED_PROPS = frozenset({"amount", "count", "value"})
 
 
-# Match uppercase dcid tails that the fallback cannot split into words.
 _ALLCAPS_UNSPLITTABLE_TAIL = re.compile(r"^[A-Z][A-Z0-9]*$")
 
 
-# Strip symbol-only parentheticals and trailing periods from indicator labels.
 _TRAILING_SYMBOL_PAREN = re.compile(r"\s*\([^\w\s]+\)\s*$")
 
 
-# Convert trailing bracketed slice qualifiers to parentheticals.
 _TRAILING_BRACKET = re.compile(r"\[([^\[\]]*)\]\s*$")
 
 
 def _is_unsplittable_allcaps_dcid(dcid: str, label: str | None) -> bool:
-    """Return whether a fallback dcid has an unsplittable uppercase tail."""
     if label and label != dcid:
         return False
     tail = dcid.rsplit("/", 1)[-1]
@@ -59,11 +53,6 @@ def _is_unsplittable_allcaps_dcid(dcid: str, label: str | None) -> bool:
 
 
 def _is_plain_title_case(word: str) -> bool:
-    """Return whether a token has an initial capital and lowercase remainder, with no digits.
-
-    Strip edge punctuation first. A single capital letter passes. Acronyms,
-    digit-bearing, and mixed-case words fail.
-    """
     if any(ch.isdigit() for ch in word):
         return False
     core = word.strip(string.punctuation)
@@ -72,13 +61,8 @@ def _is_plain_title_case(word: str) -> bool:
     return core[0].isupper() and (len(core) == 1 or core[1:].islower())
 
 
-# Closed function-word list: tokens ignored when (1) checking whether a
-# candidate `StatVar` label adds a real content word over the humanised
-# property text it might replace (_content_words, the what-fallback
-# promotion gate) and (2) deciding whether a label's head is Title Case
-# throughout (_head_is_title_case, the sentence-casing gate). A lowercase
-# connective ("of", "for", "the") is expected even in a properly authored
-# Title-Case heading and never blocks either check. Compared case-folded.
+# Ignored when checking whether a `StatVar` label adds a content word over the property text, and
+# whether a label's head is Title Case. Compared case-folded.
 _WHAT_FUNCTION_WORDS = frozenset(
     {
         "a",
@@ -102,17 +86,11 @@ _WHAT_FUNCTION_WORDS = frozenset(
 
 
 def _recase_words(text: str) -> str:
-    """Lower every plain Title-Case word. The plan builder restores sentence capitals.
-
-    Callers gate whole labels first. Bracketed qualifier content is always
-    recased because it is subordinate to the label.
-    """
+    """Callers gate whole labels first. Bracketed qualifiers are always recased."""
     return " ".join(w.lower() if _is_plain_title_case(w) else w for w in text.split(" "))
 
 
 def lower_first_word(text: str) -> str:
-    """Lower the first word when it is plain Title Case, for a phrase that does not
-    start the sentence ("Kenya's external debt stocks"). Acronyms stay."""
     first, _, rest = text.partition(" ")
     if not _is_plain_title_case(first):
         return text
@@ -120,23 +98,17 @@ def lower_first_word(text: str) -> str:
 
 
 def breakdown_phrase(slot_labels: Sequence[str]) -> str:
-    """The slots an answer groups observations by, as a phrase inside a sentence: each
-    label's first word lowered (`lower_first_word`), joined ("sex and age")."""
     return join_labels([lower_first_word(label) for label in slot_labels])
 
 
 def _label_head(text: str) -> str:
-    """Return the label head without a trailing parenthetical."""
     match = TRAILING_PARENTHETICAL.search(text)
     return text[: match.start()] if match else text
 
 
 def _head_is_title_case(head: str) -> bool:
-    """Return whether a label head is Title Case and worth sentence-casing.
-
-    It needs at least two plain Title-Case words. Function words, acronyms,
-    digit-bearing words, and mixed-case words do not count. Any other
-    lowercase word rejects the whole head to preserve authored sentence case.
+    """At least two plain Title-Case words, and no other lowercase word, which would mean authored
+    sentence case.
     """
     title_case_count = 0
     for word in head.split(" "):
@@ -154,15 +126,6 @@ def _head_is_title_case(head: str) -> bool:
 
 
 def normalize_what_label(text: str) -> str:
-    """Clean a catalogue label for sentence rendering.
-
-    Repeatedly strip trailing symbol-only parentheses and periods, then turn
-    a trailing bracketed qualifier into a recased parenthetical of its values
-    (`_slice_values`), or drop it when the head names every value. Lower
-    plain Title-Case words only when the head has at least two such words and
-    no lowercase content words. Acronyms, digits, and mixed case stay intact.
-    Other labels keep their authored casing.
-    """
     while True:
         stripped = _TRAILING_SYMBOL_PAREN.sub("", text)
         if stripped.endswith("."):
@@ -181,13 +144,11 @@ def normalize_what_label(text: str) -> str:
 
 
 def _slice_values(content: str, *, head: str) -> list[str]:
-    """The recased values of a bracketed slice list, without their keys, that ``head`` does
-    not already name: "15 years old and over, Female, Disability status = Persons with
-    disability" gives "15 years old and over", "female" and "persons with disability".
+    """The recased values of a bracketed slice list that `head` does not name.
 
-    Graph labels list positional values first and ``Key=Value`` items after them, so a
-    comma before the first key separates items and a comma after a key stays inside that
-    key's value."""
+    Graph labels list positional values first and `Key=Value` items after, so a comma after a key
+    stays inside that key's value.
+    """
     values: list[str] = []
     keyed = False
     for fragment in content.split(","):
@@ -207,7 +168,6 @@ def _slice_values(content: str, *, head: str) -> list[str]:
 
 
 def _content_words(text: str) -> set[str]:
-    """Return case-folded content words after stripping edge punctuation and function words."""
     words: set[str] = set()
     for word in text.lower().split():
         core = word.strip(string.punctuation)
@@ -217,7 +177,6 @@ def _content_words(text: str) -> set[str]:
 
 
 def _first_content_word(text: str) -> str | None:
-    """Return the first non-function word, case-folded, or None when absent."""
     for word in text.split():
         folded = word.lower()
         if folded not in _WHAT_FUNCTION_WORDS:
@@ -226,7 +185,6 @@ def _first_content_word(text: str) -> str | None:
 
 
 def _names_every_adjectival_how_value(sv_text: str, slots: list[Slot]) -> bool:
-    """Return whether every bound adjectival how value appears in ``sv_text``."""
     for slot in slots:
         if slot.key.axis != "how" or not is_adjectival(slot):
             continue
@@ -237,7 +195,6 @@ def _names_every_adjectival_how_value(sv_text: str, slots: list[Slot]) -> bool:
 
 
 def _names_every_measure_extra(sv_text: str, shape: ShapeLike) -> bool:
-    """Return whether ``sv_text`` names each emitted measure extra's first content word."""
     for extra in measure_extras(shape):
         word = _first_content_word(extra)
         if word and not already_named_in(word, sv_text):
@@ -250,17 +207,9 @@ def fallback_what(
 ) -> tuple[str, bool]:
     """Choose fallback what-text and report whether it names one `StatVar`.
 
-    A bound what slot takes precedence upstream. The engine's ``measure_label``
-    also bypasses this ladder when available. Otherwise, prefer a non-generic
-    measured property. Promote one `StatVar`'s normalised label only when its
-    content words strictly extend the property and it names every adjectival
-    how value and measure extra. Generic properties prefer a single `StatVar`
-    label, then population type, the property, and finally the shape label.
-    Reject unsplittable uppercase dcids at both property rungs. Normalise all
-    returned labels except the final shape label.
-
-    Pre-materialisation callers pass ``sv_labels=None``. They cannot use a
-    `StatVar` label or set ``used_sv_name``, so their how clauses remain visible.
+    A `StatVar` label replaces the property only when it strictly extends it and names every
+    adjectival how value and measure extra. Pre-materialisation callers pass `sv_labels=None`, so
+    their how clauses stay visible.
     """
     measured_property = shape.measured_property
     has_property = measured_property is not None and (
@@ -290,13 +239,8 @@ def fallback_what(
 
 
 def measure_extras(shape: ShapeLike) -> list[str]:
-    """The stat type's and measurement qualifier's phrases that qualify a graph name.
-
-    Preserve that order and omit defaults. Normalise catalogue labels. A heading states
-    them only beside a graph name (`MeasureNoun.kind` "graph_name"). A qualifier that
-    states a price basis (`is_price_basis`: nominal, real) belongs to the unit and is left
-    out.
-    A denominator is the unit's (`unit_heading_phrase`).
+    """The stat type's and measurement qualifier's phrases that qualify a graph name. Defaults are
+    omitted, and a price basis belongs to the unit.
     """
     extras: list[str] = []
     stat_type = shape.stat_type
@@ -308,16 +252,11 @@ def measure_extras(shape: ShapeLike) -> list[str]:
     return extras
 
 
-# The property whose short names modify the measure noun. Other codes' short names read
-# as how values (`how._how_value_text`).
+# Other codes' short names read as how values.
 _FLOW_TYPE_PROPERTY = "crsTypeOfFlow"
 
 
 def flow_short_names(constraints: Mapping[str, str]) -> list[tuple[str, str]]:
-    """Return ``(property dcid, short name)`` for the shared CRS flow type's short name
-    ("ODA", "OOF"), or an empty list. A value whose code row belongs to another property
-    is skipped.
-    """
     value_dcid = constraints.get(_FLOW_TYPE_PROPERTY)
     row = get_index().code_by_dcid(value_dcid) if value_dcid is not None else None
     if row is None or not row.short_name or row.code_system != _FLOW_TYPE_PROPERTY:
@@ -326,7 +265,6 @@ def flow_short_names(constraints: Mapping[str, str]) -> list[tuple[str, str]]:
 
 
 def authored_measure_noun(shape: ShapeLike, constraints: Mapping[str, str]) -> AuthoredNoun | None:
-    """Return the authored IDS or WEO noun (`measure_noun`) for the shape, or None."""
     return measure_noun(
         population_type=shape.population_type.ref if shape.population_type else None,
         measured_property=shape.measured_property.ref if shape.measured_property else None,
@@ -335,17 +273,11 @@ def authored_measure_noun(shape: ShapeLike, constraints: Mapping[str, str]) -> A
     )
 
 
-# Leading netting words of a measure noun. A flow short name follows them and precedes
-# the head noun: "gross" + "ODA" + "disbursements".
+# A flow short name follows these and precedes the head noun: "gross ODA disbursements".
 _NETTING_WORDS = frozenset({"gross", "net"})
 
 
 def with_short_names(noun: str, names: Sequence[str]) -> str:
-    """Insert flow short names before a measure noun's head, after its netting words.
-
-    "gross disbursements" with "ODA" reads "gross ODA disbursements". "commitments"
-    reads "ODA commitments".
-    """
     if not names:
         return noun
     words = noun.split(" ")
@@ -355,14 +287,12 @@ def with_short_names(noun: str, names: Sequence[str]) -> str:
     return " ".join([*words[:head], *names, *words[head:]])
 
 
-# Ratio terms in the heading text already state a share. Bare "ratio" is excluded because
-# a ratio measure can still need a unit.
+# Bare "ratio" is excluded because a ratio measure can still need a unit.
 _RATIO_WORDS = frozenset(
     {"%", "percent", "percentage", "prevalence", "share of", "proportion of", "fraction of"}
 )
-# A base a graph name states after "per": a number in digits grouped by commas, spaces or
-# nothing, scaled by words ("per 100 000", "per 5 million", "per 100k"), scale words alone
-# ("per hundred thousand"), or one of a thing ("per capita").
+# A base a graph name states after "per": digits, grouped and perhaps scaled by words, scale words
+# alone, or one of a thing ("per capita").
 _SCALES: Mapping[str, int] = {
     "k": 1_000,
     "hundred": 100,
@@ -379,9 +309,7 @@ _STATED_BASE = re.compile(
 
 
 def _stated_bases(graph_text: str | None) -> frozenset[int]:
-    """The count bases ``graph_text``, a graph name, states after "per", as numbers: 100,000
-    for "per 100,000 people", "per 100 000 population" and "per hundred thousand people", 1
-    for "per capita". A None ``graph_text`` (an authored noun) states none."""
+    """The count bases a graph name states after "per", 1 for "per capita"."""
     bases: set[int] = set()
     for match in _STATED_BASE.finditer(graph_text or ""):
         if match["one"]:
@@ -397,11 +325,7 @@ def _stated_bases(graph_text: str | None) -> frozenset[int]:
 
 
 def _graph_text_names_any(graph_text: str | None, words: frozenset[str]) -> bool:
-    """Return whether any basis term occurs in a graph name's ``graph_text``. A None
-    ``graph_text`` (an authored noun) names none.
-
-    Use word boundaries except for ``%``, which uses substring matching.
-    """
+    """Word boundaries, except `%`, which matches as a substring."""
     if graph_text is None:
         return False
     if "%" in words and "%" in graph_text:
@@ -409,7 +333,6 @@ def _graph_text_names_any(graph_text: str | None, words: frozenset[str]) -> bool
     return any(already_named_in(word, graph_text) for word in words)
 
 
-# The plural phrase for each purchasing-power unit `classify_unit` reads.
 _PURCHASING_POWER_PHRASES: Mapping[str, str] = {
     "PPPInternationalDollar": "PPP international dollars",
     "InternationalDollar": "international dollars",
@@ -420,28 +343,22 @@ _PURCHASING_POWER_PHRASES: Mapping[str, str] = {
 _CURRENCY_NAMES: Mapping[str, re.Pattern[str]] = {
     "USD": re.compile(r"(?<!\w)(?:US|United States) dollars?(?!\w)|(?<!\w)US\$", re.IGNORECASE),
 }
-"""The names a graph measure name gives a currency, by ISO 4217 code: "US dollars",
-"United States dollars", "(current US$)"."""
 
 
 def names_currency(measure_name: str, currency: str | None) -> bool:
-    """Whether a graph measure name names ``currency`` (`_CURRENCY_NAMES`). The graph
-    has no fact saying a name includes its unit, so this matches the name's text."""
+    """The graph has no fact saying a name includes its unit, so this matches the name's text."""
     pattern = _CURRENCY_NAMES.get(currency or "")
     return pattern is not None and pattern.search(measure_name) is not None
 
 
 def facet_currency_units(unit: ResolvedFacet | None) -> dict[str, str]:
-    """The unit facet's ref and ISO 4217 code as `classify_unit` reads currencies, or
-    empty when the facet names no currency."""
     if unit is None or unit.ref is None or unit.currency is None:
         return {}
     return {unit.ref: unit.currency}
 
 
 class UnitPhrase(NamedTuple):
-    """The unit phrase a heading states (`unit_heading_phrase`), and whether it names the
-    unit itself, so its token states `UNIT_REF`."""
+    """The unit phrase a heading states. `names_unit` makes its token state `UNIT_REF`."""
 
     text: str
     names_unit: bool
@@ -454,32 +371,12 @@ def unit_heading_phrase(
     *,
     wording: RoleWording,
 ) -> UnitPhrase:
-    """Return the unit phrase a heading states, empty when the unit leaves it alone.
+    """The unit phrase a heading states, empty when the unit leaves it alone.
 
-    A unit stays in the heading when it changes the magnitude and is no currency: the base
-    of a rate ("per 1,000 people", `unit_class.rate_phrase`), "per capita" for a per-head
-    denominator (`UnitClass.per_head`: `PerCapita` or `Count_Person` under any unit but a
-    rate or a per cent), "as a share of exports of goods, services and primary income", "in
-    PPP international dollars", or `"in percent"`. A currency, whatever its code, is the
-    byline's (`heading._byline_unit`), so a per-capita amount in euros reads "per capita"
-    here and "current euros" there. Units outside these classes return empty.
-    ``graph_heading_text`` is the heading so far when a graph name states the measure,
-    and None when an authored noun or measure label does. A base a graph name already
-    states after "per" (`_stated_bases`) is left out, so no unit reads twice: "CO2
-    emissions per capita" does not add "per capita", and a rate whose base the name states adds
-    nothing, while a murder rate named "per capita" and served per 100,000 people adds
-    "per 100,000 people". An authored noun never names a unit, so it is not inspected.
-    Before facets resolve (``facets`` None) the unit is unknown, so the phrase is empty:
-    "per capita" waits for a unit that is no per cent or rate, and the final sentence adds
-    to the streamed one without contradicting it. A variable-level unit selection
-    (``per_series``) reads per head when every unit does (`_per_head`), and its unit has no
-    other class.
-    A ratio whose dataset declares whose total it divides by (`_ratio_base_owner`) names
-    that party in ``wording``'s noun: DAC2a's "as a share of the recipient's GNI" and "per
-    head of the recipient's population", DAC1's "as a share of the provider's GNI".
-
-    The phrase names the unit (`UnitPhrase.names_unit`) when it states a per cent (`"in percent"`, "as a share of ..."), a rate's base, or a purchasing-power unit. "per capita"
-    and "relative to ..." name only the denominator.
+    A unit stays only when it changes the magnitude and is no currency, which is the byline's.
+    `graph_heading_text` is None for an authored noun or measure label. A base a graph name already
+    states is left out. With `facets` None the unit is unknown, so the phrase is empty: "per capita"
+    waits for a unit that is no per cent or rate.
     """
     if facets is None:
         return UnitPhrase("", names_unit=False)
@@ -532,13 +429,8 @@ def unit_heading_phrase(
 def _per_head(
     unit: ResolvedFacet | None, unit_class: UnitClass, *, denominator: str | None
 ) -> bool:
-    """Whether the heading reads "per capita", over the units selected for the answer.
-
-    Different units selected per variable (``per_series``) read per head only when every unit
-    does (`ResolvedFacet.refs`). A variable with no unit qualifies, so it does not add a
-    ref, and a facet listing no refs reads as an unknown unit does. Any other answer reads
-    its one unit's class, ``unit_class``. Whether a unit reads per head turns only on its
-    rate and per cent classes, so no currency read applies.
+    """Whether the heading reads "per capita". Units selected per variable (`per_series`) read so
+    only when every unit does.
     """
     if unit is None or unit.selection != "per_series" or unit.refs is None:
         return unit_class.per_head
@@ -549,8 +441,6 @@ def _per_head(
 
 
 def _ratio_base_owner(facets: Mapping[str, ResolvedFacet], wording: RoleWording) -> str | None:
-    """The noun of the party whose total the answer's ratio divides by (`ratio_base_owner`), else
-    `None`."""
     provenance = facets.get("provenance")
     if provenance is None or provenance.ref is None:
         return None

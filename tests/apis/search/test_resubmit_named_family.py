@@ -1,19 +1,14 @@
-"""A named measure-family identity can recover its StatVar without a posted
-seed. The real FinancialFlow/grantEquivalent fixture also pins shape mismatch,
-empty election, and the standard-shape refusal.
-"""
-
 from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region import promote_reread
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region import definition_reread
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     make_base,
@@ -48,10 +43,7 @@ _B_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
-# The posted what/how slots: every constraint property _B_SV's own graph node
-# declares below, financialFlowType included. It appears on both the base
-# and the posted identity below, satisfying identity_edit.check_slots_declared's
-# posted-covers-base requirement.
+# Every constraint property of `_B_SV`'s node, posted on base and posted identity alike.
 _CONSTRAINT_SLOTS = [
     value_slot("how", "crsTypeOfFlow", "crsTypeOfFlow", "CRSTypeOfFlow10"),
     value_slot("how", "crsTypeOfFinance", "crsTypeOfFinance", "CRSTypeOfFinance110"),
@@ -104,8 +96,7 @@ def _graph(*, sv_arcs: dict | None = None) -> FakeGraph:
     }
     obs = {
         f"{_B_SV}|{_ENTITY_DCID}": [
-            # No `provenanceId`: the member's facet is its code-index dataset's
-            # (`fixtures.provenance.facet_provenance`), the one a resubmit reads it from.
+            # No `provenanceId`: a resubmit reads it from the member's code-index dataset.
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1}
         ]
     }
@@ -118,10 +109,9 @@ def _b_identity(slots: list = _CONSTRAINT_SLOTS) -> tuple[str, BaseIdentity]:
 
 
 def test_named_family_round_trip_with_no_seed():
-    """Recover the named-family member without a posted seed."""
     _spec_id, identity = _b_identity()
-    inp = ResubmitIdentityPayload(identity=identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -134,11 +124,10 @@ def test_named_family_round_trip_with_no_seed():
 
 
 def test_a_standard_identity_declaring_none_of_its_members_constraints_answers_no_data():
-    """A catch-all identity elects its members by the graph walk. GDP's members each assert
-    `activitySource`, which the identity does not declare, so no member answers."""
+    """GDP's members each assert `activitySource`, which a catch-all identity does not declare."""
     entities = [subject_entity(_ENTITY_DCID)]
-    inp = ResubmitIdentityPayload(identity=make_identity(GDP_SHAPE, entities=entities))
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=make_identity(GDP_SHAPE, entities=entities))
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -150,13 +139,11 @@ def test_a_standard_identity_declaring_none_of_its_members_constraints_answers_n
 
 
 def test_recovered_member_disagreeing_with_posted_shape_raises_shape_mismatch():
-    """Recovered arcs that disagree with the posted five-tuple raise
-    `shape_mismatch`."""
     _spec_id, identity = _b_identity()
-    inp = ResubmitIdentityPayload(identity=identity)
+    inp = DefinitionPayload(identity=identity)
     graph = _graph(sv_arcs=_sv_arcs(stat_type="medianValue"))
     with pytest.raises(EngineInputError) as exc_info:
-        resolve_spec_resubmit(
+        resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -168,7 +155,6 @@ def test_recovered_member_disagreeing_with_posted_shape_raises_shape_mismatch():
 
 
 def test_named_family_with_no_recoverable_members_refuses_as_no_data():
-    """A constraint combination with no indexed member returns no_data."""
     bogus_slots = [
         value_slot("how", "crsTypeOfFlow", "crsTypeOfFlow", "CRSTypeOfFlow10"),
         value_slot("how", "crsTypeOfFinance", "crsTypeOfFinance", "CRSTypeOfFinance110"),
@@ -182,8 +168,8 @@ def test_named_family_with_no_recoverable_members_refuses_as_no_data():
         value_slot("how", "financialFlowType", "financialFlowType", "Disbursement"),
     ]
     _spec_id, identity = _b_identity(bogus_slots)
-    inp = ResubmitIdentityPayload(identity=identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -195,8 +181,7 @@ def test_named_family_with_no_recoverable_members_refuses_as_no_data():
 
 
 def test_named_family_with_an_empty_election_answers_no_data_beside_a_posted_seed(monkeypatch):
-    """If election returns no rows, the posted seed does not stand in for the family. The
-    test patches only recovery's index; validation sees the real family."""
+    """The patch covers only recovery's index; validation sees the real family."""
     real_index = get_index()
     empty_statvars_index = CodeIndex(
         stamp=real_index.stamp,
@@ -205,12 +190,12 @@ def test_named_family_with_an_empty_election_answers_no_data_beside_a_posted_see
         statvars=(),
         datasets=real_index.datasets.values(),
     )
-    monkeypatch.setattr(promote_reread, "get_index", lambda: empty_statvars_index)
+    monkeypatch.setattr(definition_reread, "get_index", lambda: empty_statvars_index)
     _spec_id, identity = _b_identity()
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=identity,
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_graph(),
@@ -223,14 +208,12 @@ def test_named_family_with_an_empty_election_answers_no_data_beside_a_posted_see
 
 
 def test_named_family_whose_index_family_holds_no_row_answers_no_matching_slice(monkeypatch):
-    """An election that settles values but whose index family reads no row, as when the
-    family's dataset election refuses (`shape_member_facts`), answers `no_matching_slice`,
-    where the mint refuses `spec_not_exportable`."""
-    monkeypatch.setattr(promote_reread, "shape_member_facts", lambda shape, query: ({}, True))
+    """An index family reads no row when its dataset election refuses."""
+    monkeypatch.setattr(definition_reread, "shape_member_facts", lambda shape, query: ({}, True))
     _spec_id, identity = _b_identity()
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=_graph(),
         sdmx=FakeSdmxClient(),
         coverage=empty_coverage_snapshot(),

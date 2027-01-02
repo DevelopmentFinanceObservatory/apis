@@ -1,12 +1,4 @@
-"""Adapters between Search clients and the shared ``dfo_data_tools.materialise`` core.
-
-Search's ``LiveGraphClient`` also implements ``dfo_data_tools.materialise.reads.graph.GraphReader`` and
-serves both paths. Materialise uses a separate SDMX client, which caches its
-observation reads, and both SDMX clients share one GET semaphore.
-
-``observation_facets_via_materialise`` reads facet metadata in bounded,
-concurrent graph batches for option coverage.
-"""
+"""Adapters between Search clients and the shared `dfo_data_tools.materialise` core."""
 
 from __future__ import annotations
 
@@ -45,13 +37,7 @@ def build_materialise_sdmx_client(
     transport: httpx.BaseTransport | None = None,
     generation: GenerationProvider = UNKNOWN_GENERATION,
 ) -> CachingMaterialiseSdmxClient:
-    """Build a ``CachingMaterialiseSdmxClient`` pointed at ``{base}/core/api``.
-
-    It caches observation reads under ``generation``, storing at most
-    ``SEARCH_MATERIALISE_SDMX_CACHE_MAX_BYTES`` in total and
-    ``SEARCH_MATERIALISE_SDMX_CACHE_MAX_ENTRY_BYTES`` per read. It shares ``SDMX_TOTAL_SEMAPHORE`` with ``LiveSdmxClient``. The
-    ``transport`` argument is for tests.
-    """
+    """Both SDMX clients share `SDMX_TOTAL_SEMAPHORE`."""
     _base = (base or config.settings().graph_base).rstrip("/")
     _timeout = timeout if timeout is not None else config.settings().graph_timeout_s
     return CachingMaterialiseSdmxClient(
@@ -67,36 +53,13 @@ def build_materialise_sdmx_client(
     )
 
 
-# Maximum (`StatVar`, entity) pairs per facet probe. Live dev measurements gave
-# 362,310 bytes for 25,200 pairs and 633,643 bytes for 50,400 pairs. The
-# The marginal payload rate is 147.6 bytes per non-empty pair. Roughly 90% empty cells
-# dilute all-pair rates. An 8-`StatVar` by 15-entity control
-# returned real facets, with 14.2% of pairs non-empty. Responses were uncompressed, so
-# measured bytes match the downloaded payload.
-#
-# At 50,000 pairs, the 32 MiB response cap permits 671.1 bytes per pair, while
-# a quarter-cap target permits 167.8 bytes, only 1.1 times the measured rate.
-# At 25,000 pairs, breaching 32 MiB requires 1,342.2 bytes per pair, 9.1
-# times the measured rate. Dense indicators with four or five provenances
-# could reach 500-1,000 bytes per pair, so this lower bound leaves headroom.
-# The reachable maximum is 700 statistical variables by SEARCH_MAX_OPTIONS (500) entities,
-# or 350,000 pairs. That takes 14 POSTs in two waves at concurrency 8.
-#
-# options/surface.py probes subject-only populations. CRS variables use provider/recipient
-# roles, so observationAbout probes return empty results. standard_option_coverage uses
-# at most 40 statistical variables on recall and 200 on resubmit.
-# The latter fits 200 statistical variables by 200-250 places in one request.
-# Measurements cover dev only.
+# Maximum (`StatVar`, entity) pairs per facet probe. A non-empty pair costs about 150 bytes and
+# dense indicators might reach 1,000, so this keeps a POST under the 32 MiB response cap.
 FACET_PROBE_MAX_PAIRS_PER_POST = 25_000
 
 FACET_PROBE_SEMAPHORE = threading.BoundedSemaphore(config.settings().facet_probe_total_concurrency)
-"""Process-wide limit for concurrent ``/v2/observation`` facet probes.
-
-Each chunk holds a permit only during its POST. Acquisition waits up to
-``graph_timeout_s`` or, with a deadline (the caller's narrowed by the bound request
-deadline, ``bounded_deadline``), the smaller of that timeout and the remaining budget.
-Deadline expiry raises ``GraphDeadlineExceededError``. Other wait timeouts raise ``GraphReadError``. Tests can replace this
-attribute because ``BoundedSemaphore`` has no resize method.
+"""Process-wide limit on concurrent facet probes, each holding a permit only during its POST.
+Deadline expiry raises `GraphDeadlineExceededError`, other wait timeouts `GraphReadError`.
 """
 
 
@@ -108,21 +71,11 @@ def observation_facets_via_materialise(
     needs_dates: bool = False,
     deadline: float | None = None,
 ) -> dict[str, dict[str, list[Facet]]]:
-    """Read facet summaries as ``{stat_var: {entity: [Facet]}}``, with each facet's dates
-    and values under ``needs_dates``.
+    """Facet summaries as `{stat_var: {entity: [Facet]}}`, with dates and values under
+    `needs_dates`.
 
-    Empty axes return ``{}``. The reader has no pair cap, so statistical variables are
-    chunked by ``max(1, FACET_PROBE_MAX_PAIRS_PER_POST // len(entities))``.
-    Chunks submit concurrently. Results are consumed in submission order, and
-    the first failure in that order wins. Each POST has the shared semaphore
-    for its duration.
-    The absolute monotonic ``deadline``, narrowed by the bound request deadline
-    (``bounded_deadline``), reaches every read and permit wait.
-
-    A ``GraphDeadlineExceededError`` becomes ``GraphDeadlineFailure``, and any other
-    ``GraphReadError`` becomes ``GraphInfraError`` with its upstream status.
-    Results return only after all chunks succeed. Failure cancels queued chunks
-    and waits for running ones. Empty pairs map to ``[]``.
+    The reader has no pair cap, so variables are chunked by `FACET_PROBE_MAX_PAIRS_PER_POST`. The
+    first failure in submission order wins. Raises `GraphDeadlineFailure` or `GraphInfraError`.
     """
     stat_vars_list = list(stat_vars)
     entities_list = list(entities)
@@ -170,21 +123,18 @@ def observation_facets_via_materialise(
             pool = ThreadPoolExecutor(max_workers=max_workers)
             try:
                 futures = [submit_with_context(pool, _fetch_chunk, chunk) for chunk in chunks]
-                # No local names a future whose result is read: its error holds this frame through
-                # its traceback, so a reference back would keep the facets read so far in memory
-                # until a garbage collection.
+                # No local may name a future whose result was read: its error references this frame
+                # through its traceback, which would keep the facets in memory until a garbage
+                # collection.
                 while futures:
                     by_stat_var.update(futures.pop(0).result())
             finally:
-                # Cancel queued POSTs after failure. Wait for running POSTs to finish.
                 pool.shutdown(wait=True, cancel_futures=True)
     except GraphReadError as exc:
         if isinstance(exc, GraphDeadlineExceededError):
-            # Keep the deadline, and whether a shorter read budget cut the read, beside the
-            # Search infrastructure type.
             if isinstance(exc, GraphDeadlineFailure):
                 raise
-            raise GraphDeadlineFailure.from_cut(exc) from exc
+            raise GraphDeadlineFailure(str(exc), upstream_status=exc.upstream_status) from exc
         raise GraphInfraError(str(exc), upstream_status=exc.upstream_status) from exc
 
     return by_stat_var

@@ -1,11 +1,7 @@
-"""The one name of each place that the graph and resolvekit name differently, or by a name its
-country has given up.
+"""The one name of each place that the graph and resolvekit name differently or by a former name.
 
-Each is the United Nations' English short name (UNTERM and M49), without its bracketed form of
-government, and with the full name where the short one is two places' ("Congo") or a region's
-("Micronesia"). The graph's labels (`datacommons.graph.wire.arcs.display_name`) and the resolver's
-both read it, so a file and a sentence name a place alike. A place left out has one name in both.
-Every former name still finds its place, since resolvekit matches it.
+Each is the UN English short name without its bracketed form of government, or the full name where
+the short one is ambiguous. Graph labels and the resolver both read it. Former names still resolve.
 """
 
 from __future__ import annotations
@@ -45,9 +41,7 @@ PLACE_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "undata-geo/G00406000": "Organisation for Economic Co-operation and Development",
     }
 )
-"""The name of each such place, by dcid."""
 
 
 def place_name[Name: str | None](dcid: str, other: Name) -> str | Name:
-    """The reviewed name of `dcid`, or `other` where it needs none."""
     return PLACE_NAMES.get(dcid, other)

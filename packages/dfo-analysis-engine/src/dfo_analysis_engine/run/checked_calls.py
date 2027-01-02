@@ -171,31 +171,19 @@ def call_verb(
     covers: Covers | None = None,
     replayed: bool = False,
 ) -> VerbCall:
-    """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
-    `policy` has the limits of the call and what the caller knows of its frames (`Policy`). `trees`
-    are the nodes that computed `inputs`, by slot, which a policy with `rules` needs. `zeros` are
-    the years without a row in the first input that count as zero (`missing_years.reading`).
-    `total_members` gives each party total's members, which a rank's step counts where it
-    leaves totals out of a role it ranks (`call_steps.call_step`), as `policy.total_members` does
-    by root.
-    `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
-    facts no caller reads.
-    `covers` states which cells may hold each member an `aggregate` leaves out, or that the sums
-    behind an input left out of a column the result drops
-    (`dfo_analysis_engine.verbs.leave_out`); None refuses both. `replayed` says the call is a
-    stored one over the versions it was stored for, which is checked for neither
-    (`leave_out.NO_HOLDERS`). The move facts are of a next call, so they are checked by `covers`
-    all the same.
+    """Run `op_spec` over `inputs`, keyed by frame slot.
 
-    Raises:
-        AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
-            fills other slots than `frame_ref` and those the op-spec sets.
+    `trees` are the nodes that computed the inputs, needed by a policy with `rules`. `covers` says
+    which cells may hold a left-out member; None refuses that. A `replayed` call is not checked for
+    it, but its move facts, being of a next call, are.
+
+    Raises AnalysisRefused, `op_spec_invalid` also when `inputs` fill other slots than those set.
     """
     check_slots(op_spec, inputs)
     first = inputs["frame_ref"]
     rules, overlapping = policy.rules, policy.overlapping_reporters
     checking = policy.memberships
-    # Without rules a frame's own columns tell its totals from their members.
+    # Without rules a frame's columns tell its totals from members.
     memberships = None if rules is None else checking
     if memberships is not None and (
         isinstance(op_spec, SumOfOpSpec)
@@ -224,7 +212,7 @@ def call_verb(
         lacking=lacking,
         covers=NO_HOLDERS if replayed else covers,
     )
-    # The first slot before the second, whatever order the tree lists them in.
+    # The first slot comes before the second, whatever order the tree lists them.
     ordered = [first, *(frame for slot, frame in inputs.items() if slot != "frame_ref")]
     call = _finished(
         op_spec,
@@ -247,8 +235,7 @@ def call_verb(
 def _side_units(
     op_spec: OpSpecVariant, inputs: Mapping[str, Input], *, read: ReadsUnit | None
 ) -> SideUnits:
-    """How the call `op_spec` compares the units of its two sides, by `read`."""
-    # A step that names no second slot reads both sides from the first.
+    # A step naming no second slot reads both sides from the first.
     second = next((slot for slot in inputs if slot != "frame_ref"), "frame_ref")
     first = inputs["frame_ref"]
     return SideUnits(
@@ -273,12 +260,7 @@ def _outcome(
     lacking: Callable[[], dict[str, list[int]]] | None = None,
     covers: Checked | None,
 ) -> tuple[Outcome, tuple[SideRead, ...], tuple[tuple[str, LeavingOut], ...]]:
-    """What the engine of `op_spec` gave over `inputs`, and what it read of each, checked for the
-    members left out before it (`_judge_dropped`) and then for its coverage.
-
-    Raises:
-        AnalysisRefused: The call is refused.
-    """
+    """Checks members left out before the call, then coverage. Raises AnalysisRefused."""
     first = inputs["frame_ref"]
     outcome: Outcome
     match op_spec:
@@ -354,11 +336,10 @@ def _reads_unit(rules: Rules[Any], inputs: Mapping[str, Input]) -> ReadsUnit:
 
 
 def _in_one_currency(op_spec: AggregateOpSpec | RankOpSpec, frame: Input, read: ReadsUnit) -> Input:
-    """`frame` for a step that puts the rows of several places into one figure, or ranks them
-    against each other (`places_together`). Where each is in the currency of its own place, and all
-    of those are one (`ComparedUnit.currencies`), its rows state that currency as their unit, so that
-    the figure does. Refused where they are not one, or one is not known, and where a row is of a
-    year before its place had it."""
+    """Where places are each in their currency and all share one, state it as the rows' unit.
+
+    Refused where they are not one or one is unknown, and for years before a place had it.
+    """
     table = frame.frame.table
     if not {PLACE_ROLE, UNIT_COLUMN} <= {*table.column_names}:
         return frame
@@ -398,12 +379,10 @@ def _judge_dropped(
     covers: Checked | None,
     memberships: Memberships | None = None,
 ) -> tuple[tuple[str, LeavingOut], ...]:
-    """`VerbCall.left_out_before`: each side of `reads` whose input lists a column without a member
-    and whose result drops it (`SideRead.dropped`), judged as the sum that left the member out
-    would be.
+    """Judges each side that drops a column an earlier sum left a member out of, as that sum would
+    be.
 
-    Raises:
-        AnalysisRefused: One of the refusals `aggregate` gives a `leave_out`.
+    Raises AnalysisRefused as `aggregate`'s `leave_out` does.
     """
     judged = [
         (
@@ -443,9 +422,6 @@ def _finished(
     with_amounts: bool = False,
     most_amounts: int | None = None,
 ) -> VerbCall:
-    """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
-    floor `facts_floor`, or left out when it is None, and the members of `overlapping` its
-    rows set side by side (`framed_reporters`)."""
     op_spec_hash, execution_identity, content_version = mint_identity(
         op_spec, input_content_versions=outcome.input_content_versions
     )
@@ -501,7 +477,6 @@ def _finished(
         shape=shape,
         sides=outcome.sides,
         result=outcome.result,
-        partition_by=tuple(op_spec.partition_by) if isinstance(op_spec, RankOpSpec) else (),
         dropped=_dropped(outcome.result.exclusions),
         reporters_summed=outcome.reporters_summed,
         summed_reporters=outcome.summed_reporters,
@@ -529,9 +504,9 @@ def _finished(
 
 
 def _amounts(outcome: Outcome, inputs: Sequence[Input], *, most: int | None) -> Amounts | None:
-    """What each row of the call's result adds up, `None` where the row still names it, and not
-    known where it would take more than `most` rows, or, logged, where it cannot be read: it warns
-    of a result and never refuses one, so no error of it leaves here."""
+    """Amounts only warn about a result and never refuse one, so a read error is logged and gives
+    unknown.
+    """
     try:
         frame = with_reporter_cells(outcome.result.frame, outcome.result.reporter_cells)
         if outcome.names_rows and names_its_amounts(
@@ -547,12 +522,11 @@ def _amounts(outcome: Outcome, inputs: Sequence[Input], *, most: int | None) -> 
 def _left_out_names(
     frame: Frame, reads: Sequence[SideRead], inputs: Mapping[str, Input]
 ) -> LeftOutNames:
-    """The members the sums behind each variable of the result `frame` left out: those the call
-    left out and those of each input it read (`reads`), each at the result's column for its own
-    (`LeftOutMember.at`). A variable the result keeps has the records of that variable, and one
-    the verb writes, computed from every side, has those of every variable the sides read. A
-    record whose column the result has not stays, at no column: the figures still lack the member,
-    which a join of two of them reads, and no later pool of a like-named column is judged by it."""
+    """The members left out behind each variable of the result.
+
+    A record whose column the result lacks stays at no column: the figures still lack the member,
+    which a join reads, and no later pool of a like-named column is judged by it.
+    """
     taken: dict[str, set[LeftOutMember]] = {}
     for read in reads:
         before = inputs[read.slot].left_out
@@ -583,14 +557,11 @@ def result_facts(
     content_version: str,
     inputs: Sequence[Input],
 ) -> MoveFacts | None:
-    """The move facts over a call's result `frame`, read as the next call reads it
-    (`VerbCall.as_input`), or None, logged, when they cannot be read. A result of more than
-    `RESULT_FACTS_MAX_CELLS` rows, or whose checks cannot end within `RESULT_FACTS_BUDGET_S`,
-    states the facts its columns give, unchecked (`MoveFacts.checked`). The facts describe a
-    result and refuse nothing. Its periods after `carried.complete_through` are partial, and
-    every one is when no root states that bound. A root's bound is the last period before its
-    first partial one, so a partial run in the middle of its observations marks every later period
-    partial (C190)."""
+    """Move facts over a result, read as the next call reads it, or None, logged.
+
+    Facts refuse nothing. Periods after `complete_through` are partial, so a partial run mid-way
+    marks all later ones.
+    """
     try:
         partial = partial_periods(
             distinct(frame.table, TIME_PERIOD_COLUMN), carried.complete_through
@@ -661,26 +632,13 @@ def move_facts(
     deadline: float | None = None,
     clock: Callable[[], float] = monotonic,
 ) -> MoveFacts:
-    """The facts over `frame` that guard the calls a caller offers on it
-    (`engine.move_facts.MoveFacts`), read as a call's input reads it: admitted with `time`,
-    `marker` and `components` (`admit`), each sum's code the refusal `checked_call` gives it
-    under `coverage_floor`, so a code is one `call_verb` gives before it computes a value,
-    and each stated rank's and the growth's the refusal its run gives (`_stated_calls`),
-    a rank summing an entity's rows only when `additive_across_entities` is true. An input `admit` refuses states that refusal
-    for every shape. With `checked` False none of these checks runs, and the facts are those
-    `frame`'s columns give (`unchecked_move_facts`).
+    """The facts over `frame` that guard the calls a caller offers on it.
 
-    `rows` is the row count the facts state, the count from `frame` when None. A caller that hands
-    the distinct cells of a frame, each once, with their values, states the frame's.
-    `partial_periods` are the periods served partly reported or projected
-    (`PeriodFacts.complete_through`), None when nothing states them. `ordinal` is `marker`'s,
-    and `dimensionless`, `additive_across_entities` and `summed_read` are stated as given.
-    `left_out` are the members the sums behind `frame` left out (`Input.left_out`), and `covers`
-    what may include them. Without it no sum across a column that lists the others is known to
-    leave them out, so it has the code `call_verb` gives it there (`op_spec_invalid`).
+    Each code is the refusal the matching call would give before computing a value. With `checked`
+    False, only what the columns give. `rows` overrides the row count for a caller passing distinct
+    cells. Without `covers`, a sum across a column listing left-out members is `op_spec_invalid`.
 
-    Raises:
-        TimeoutError: `deadline`, a reading of `clock`, passed before one of the checks.
+    Raises TimeoutError when `deadline` has passed before a check.
     """
 
     def in_time() -> None:
@@ -754,13 +712,9 @@ def _stated_calls(
     covers: Covers | None,
     in_time: Callable[[], None],
 ) -> tuple[StatedCall, ...]:
-    """The windowed calls `MoveFacts.calls` states over `frame`, each ending at
-    `periods.complete_through`, with the code `call_verb` gives each. `in_time` runs before
-    each check. The growth runs last, as the longest check.
-
-    Each rank sums an entity's rows only when `additive_across_entities` is true. Otherwise
-    it reduces nothing, so an entity of more than one row in the period refuses
-    (`role_ambiguous`) where a sum would add values that do not add, as two rates."""
+    """The growth runs last, as the longest check. A rank sums only when `additive_across_entities`
+    is true, since adding rates would be wrong.
+    """
     through = periods.complete_through
     if through is None or CALENDAR_YEAR.fullmatch(through) is None:
         return ()
@@ -814,9 +768,6 @@ def _shape_code(
     coverage_floor: float,
     covers: Covers | None,
 ) -> RefusalCode | None:
-    """The code of the refusal `call_verb` gives the `aggregate` call `arguments` over `frame`
-    before it computes a value, the facts from `frame` when it is a refusal, None when it
-    passes."""
     if isinstance(frame, AnalysisRefused):
         return frame.code
     op_spec = build_op_spec({**arguments, "frame_ref": SHAPE_FRAME_REF})
@@ -837,8 +788,7 @@ def _run_code(
     coverage_floor: float,
     covers: Covers | None,
 ) -> RefusalCode | None:
-    """The code of the refusal the call `arguments` over `frame` gives when it runs, its
-    reduction's included, the facts from `frame` when it is a refusal, None when it computes."""
+    """Includes the reduction's refusals."""
     if isinstance(frame, AnalysisRefused):
         return frame.code
     op_spec = build_op_spec({**arguments, "frame_ref": SHAPE_FRAME_REF})
@@ -865,8 +815,7 @@ def _step(
     inputs: Sequence[Input],
     total_members: TotalMembers | None,
 ) -> Step | None:
-    """The call's step record, or `None`, logged, when none can be built: a step
-    describes a result and never refuses one."""
+    """A step describes a result and never refuses one."""
     try:
         return call_step(
             op_spec,
@@ -911,9 +860,6 @@ def _exclusions(exclusions: Exclusions) -> tuple[Exclusion, ...]:
 
 @dataclass(frozen=True, kw_only=True)
 class _CoverageCheck:
-    """The coverage floor a checked call refuses below (`check_coverage`): the grid's
-    `floor` read over `floor_columns` against `coverage_floor`."""
-
     floor: FloorGrid
     floor_columns: tuple[str, ...]
     coverage_floor: float
@@ -921,17 +867,12 @@ class _CoverageCheck:
 
     @property
     def cells_short(self) -> FloorGrid | None:
-        """The call's grid where it is below the floor."""
         return self.floor if self.floor.fraction < self.coverage_floor else None
 
     def check_coverage(self) -> None:
-        """Refuse `coverage_insufficient` when the call's grid is below the floor.
-        `call_verb` runs it after the reduction, so a refusal that names the fault in the
-        rows (a non-finite total, a `rank` entity of several rows with no `aggregation`)
-        comes first.
+        """Runs after the reduction, so a refusal naming the fault in the rows comes first.
 
-        Raises:
-            AnalysisRefused: `coverage_insufficient`.
+        Raises AnalysisRefused `coverage_insufficient`.
         """
         check_coverage(
             self.floor.fraction,
@@ -944,19 +885,13 @@ class _CoverageCheck:
 
 @dataclass(frozen=True, kw_only=True)
 class CheckedAggregateCall(_CoverageCheck):
-    """An `aggregate` call `checked_call` passed: its canonical `group_by`, the rows the
-    engine reduces (`engine.aggregate.checked_aggregate_input`) and their groups and
-    coverage grid (`engine.aggregate.aggregate_grid`)."""
-
     group_by: tuple[str, ...]
     checked: CheckedAggregateInput
     grid: AggregateGrid
 
     @property
     def adds_nothing(self) -> bool:
-        """Whether the input has one member of each role the call pools, and one period where it
-        pools periods, so that no group can have more rows than one of its members has. What the
-        rows happen to fill is no sign: two members that never meet in a group could."""
+        """Judged by member counts, not by what rows fill: two members that never meet could."""
         pooled = [*self.checked.pooled]
         if TIME_PERIOD_COLUMN not in self.group_by:
             pooled.append(TIME_PERIOD_COLUMN)
@@ -966,10 +901,6 @@ class CheckedAggregateCall(_CoverageCheck):
 
 @dataclass(frozen=True, kw_only=True)
 class CheckedRankCall(_CoverageCheck):
-    """A `rank` call `checked_call` passed: the rows the engine ranks
-    (`engine.rank.checked_rank_input`) and the window it reads of them, with its coverage
-    grid (`engine.rank.rank_window`)."""
-
     checked: CheckedRankInput
     window: RankWindow
 
@@ -1017,29 +948,12 @@ def checked_call(
     states_coverage: bool = False,
     covers: Checked | None = None,
 ) -> CheckedAggregateCall | CheckedRankCall:
-    """Every refusal `call_verb` gives an `aggregate` or `rank` call of `op_spec` over
-    `frame` before it reduces, in the order it gives them, and what the call then reduces,
-    with the coverage floor `coverage_floor` it checks once the reduction passes
-    (`CheckedAggregateCall.check_coverage`). `call_verb` runs this, the reduction, the check
-    for a member an earlier sum left out (`_judge_dropped`), then the floor. With `states_coverage` the grid has no `stat_var_<axis>` column (`call_verb`).
-    `move_facts` runs all but the reduction to state whether an `aggregate` would refuse.
+    """Every refusal an `aggregate` or `rank` call gives before it reduces, and what it reduces.
 
-    For `aggregate`: a duplicate `group_by` entry (`op_spec_invalid`) and the engine's
-    checks (`engine.aggregate.checked_aggregate_input`: aggregation, columns, `StatVar`,
-    place level, party kind, unit, facet, composed unit and `leave_out`, whose names
-    `covers` explains). For `rank`: a duplicate `rank_by` or `partition_by` entry, an input of rank positions (`derived_input_ordinal`),
-    the engine's checks (`engine.rank.checked_rank_input`) and a window with no row
-    (`rank_no_rows_in_window`). An engine refusal over an input with composite components
-    is rewritten for them (`refusal.composite_refusal`). The reduction refuses a non-finite
-    total, and for a `rank` with no `aggregation` an entity of more than one row
-    (`role_ambiguous`), each ahead of the floor (`coverage_insufficient`), since each names
-    the fault in the rows.
-
-    Raises:
-        AnalysisRefused: The call is refused.
+    The order of refusals is that of `call_verb`, which then reduces, judges left-out members and
+    checks the floor, and `move_facts` relies on it. Raises AnalysisRefused.
     """
-    # A breakdown a member has nothing in is no gap, and a caller that states coverage says so for
-    # every call.
+    # A breakdown with nothing in it is no gap.
     no_breakdowns = states_coverage or op_spec.allow_sparse_breakdowns
     match op_spec:
         case AggregateOpSpec():
@@ -1184,8 +1098,7 @@ def _aggregate(
     )
 
 
-# The aggregations that count an amount once for each row that has it. A largest or smallest value
-# counts one row.
+# A largest or smallest value counts one row.
 ADDING = frozenset({"sum", "mean"})
 
 
@@ -1198,8 +1111,6 @@ def _feed(
     taken: bool = False,
     totals_beside: bool = False,
 ) -> Feed:
-    """The `rows` of `frame` a call reads, by the columns its result has of them, and how its
-    values count them (`Feed`)."""
     return Feed(
         frame=frame.frame,
         amounts=frame.amounts,
@@ -1214,8 +1125,6 @@ def _feed(
 def _reduced(
     frame: Input, rows: pa.Table, *, on: Collection[str], by: str | None, totals_beside: bool
 ) -> tuple[Feed, ...]:
-    """The `rows` of `frame` that the values of an aggregation `by` count, a largest or smallest
-    value the row it is taken from (`picked`)."""
     feed = replace(
         _feed(frame, rows, on=on, in_part=by == "mean", totals_beside=totals_beside),
         averages=by == "mean"
@@ -1337,17 +1246,14 @@ def _rank(
         ranked_before_limit=len(result.entity_ranks) if result.limit is not None else None,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
-        # What one value of several periods lacks is in `RankResult.years_held`.
+        # What a value over several periods lacks is in `RankResult.years_held`.
         cells_short=call.cells_short if states_coverage and not collapses else None,
         check_coverage=None if states_coverage else call.check_coverage,
     )
 
 
 def _reduced_additive(aggregation: str | None, carried: CarriedFacts) -> bool | None:
-    """Whether a rank's values, its input's rows reduced by `aggregation`, add across
-    entities: when the input's measure does (`carried.additive_across_entities`) and the
-    reduction keeps additivity (`ADDITIVE_AGGREGATIONS`). False under `mean`, `max` or
-    `min`, and None when no root states the measure's additivity."""
+    """False under `mean`, `max` or `min`; None when no root states additivity."""
     if aggregation not in ADDITIVE_AGGREGATIONS:
         return False
     return carried.additive_across_entities
@@ -1385,8 +1291,7 @@ def _slice_pair(
     overlapping: frozenset[str],
     units: SideUnits,
 ) -> Outcome:
-    """`compare` or `sum_of`, one observation group a side or, with `on`, paired member by
-    member (`engine.paired`). `data` is compare's right side and sum_of's left."""
+    """`data` is compare's right side and sum_of's left."""
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     compare = isinstance(op_spec, CompareOpSpec)
     data = DATA_SIDE[op_spec.verb]
@@ -1416,7 +1321,6 @@ def _slice_pair(
         )
         dropped = (0, 0)
     on = binding(op_spec.on)
-    # A `compare` gives its right side less its left.
     left_rows, right_rows = read
     left_feed = _feed(
         left,
@@ -1450,12 +1354,11 @@ def _refuse_ratio_sides(
     *,
     units: tuple[UnitCell | None, UnitCell | None] | None = None,
 ) -> None:
-    """Refuse `quotient_of_side_unit_unsupported` for the first side whose values are a ratio
-    already, no amount to divide: one marked `dimensionless` (a share or a relative growth, or a
-    result derived from one), or, given `units`, the units the step's operands resolved to
-    after their entity and unit selection, one in `RelativeChange`, as a stored growth read
-    back as a root states. A row the selection leaves out does not take any part. A share of growth
-    rates would otherwise read as a share in `Percent`."""
+    """Refuse `quotient_of_side_unit_unsupported` for a side that is a ratio already.
+
+    A share of growth rates would otherwise read as `Percent`. Rows the selection leaves out do not
+    count.
+    """
     for index, (side, frame) in enumerate((("numerator", numerator), ("denominator", denominator))):
         relative = units is not None and is_relative_change(units[index])
         if relative or (frame.marker is not None and frame.marker.dimensionless):
@@ -1466,9 +1369,9 @@ def _refuse_ratio_sides(
 
 @dataclass(kw_only=True)
 class _SummedSides:
-    """The rows the two sides of a share or a quotient sum, as `run_share_of` or `run_quotient_of`
-    reads them (`two_sided.SummedRows`): `feeds` has the numerator's, whose amounts the result's
-    values count, and `divisor` the denominator's, the `whole` of a share."""
+    """`feeds` are the numerator's rows, whose amounts the values count; `divisor` the
+    denominator's.
+    """
 
     numerator: Input
     denominator: Input
@@ -1491,7 +1394,6 @@ class _SummedSides:
             )
             self.feeds = (feed,)
             return
-        # The denominator's keys pair with the numerator's in order, and a pooled one has none.
         paired = (
             dict(zip((*self.by, TIME_PERIOD_COLUMN), keys, strict=True))
             if len(keys) > 1
@@ -1637,14 +1539,9 @@ def _quotient_of(
 
 
 def _refuse_two_omissions(left: Input, right: Input) -> None:
-    """Refuse a join of two frames of one variable whose sums took out different bodies
-    (`LeftOutMember.bodies`). A joined
-    row names its variable alone, so nothing would tell a reader which members it leaves out,
-    or that one name covered other bodies on each side. The refusal names the cells each side
-    alone took out, or every one of a side where the other took out more.
+    """Refuse a join of one variable whose sides' sums left out different bodies.
 
-    Raises:
-        AnalysisRefused: `join_output_collision`.
+    A joined row names its variable alone. Raises AnalysisRefused `join_output_collision`.
     """
     if not left.left_out and not right.left_out:
         return

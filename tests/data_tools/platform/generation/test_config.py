@@ -1,7 +1,3 @@
-"""`_GraphGenerationSettings` rejects invalid values and inconsistent lifetimes.
-Import-time environment error translation is covered by the API config tests.
-"""
-
 from __future__ import annotations
 
 import os
@@ -42,8 +38,7 @@ def test_rejects_a_lifetime_past_one_day(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_startup_refuses_a_lifetime_past_one_day() -> None:
-    """A UN answer must not outlive its UTC day, so the module refuses to load, naming the
-    variable."""
+    """A UN answer must not outlive its UTC day."""
     result = subprocess.run(
         [sys.executable, "-c", "import dfo_data_tools.platform.generation.config"],
         capture_output=True,
@@ -77,8 +72,6 @@ def test_bare_unprefixed_variable_has_no_effect(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_module_constants_satisfy_the_cross_check() -> None:
-    # The process-level constants derived at import from whatever env was
-    # present when this module first loaded (before any test ran, and so
-    # unaffected by any test's own monkeypatched environment).
+    # Derived at first import, before any test's environment patches.
     assert config_module.GRAPH_CACHE_MAX_AGE_SECONDS == 86_400
     assert config_module.GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS == 3_600

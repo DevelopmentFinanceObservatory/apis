@@ -1,8 +1,3 @@
-"""PLATFORM_CAPABILITY_VERSION: the token's exact value, determinism, its
-distinctness from a mounted surface's own token, and sensitivity to every
-input compute_platform_capability_version actually reads.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -23,27 +18,25 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.platform.telemetry.trace import current as _trace_current
-from dfo_data_tools.platform.web import refusal, version
+from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.web.version import (
     PLATFORM_CAPABILITY_VERSION,
     compute_platform_capability_version,
 )
-from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE
 from dfo_data_tools.platform.wire.problem import ProblemDetails, ProblemSpec
 from dfo_data_tools.platform.wire.validation import validation_problem
 
 
 def test_platform_capability_version_is_pinned():
-    """Pins the token so changes to the platform wire contract require an explicit version update."""
-    # The digest includes the `cause` extension and registry mappings rendered by `registry_entry_body`.
-    assert PLATFORM_CAPABILITY_VERSION == "plat_ec1002b2314d292a"
+    """A change to the platform wire contract requires updating the pinned token."""
+    # The digest includes the `cause` extension.
+    assert PLATFORM_CAPABILITY_VERSION == "plat_7d57e3a5f71e2943"
     assert PLATFORM_CAPABILITY_VERSION.startswith("plat_")
     assert settings().capability_version != PLATFORM_CAPABILITY_VERSION
 
 
 def test_platform_capability_version_is_stable_across_processes():
-    """A fresh process with a different `PYTHONHASHSEED` checks digest determinism."""
     result = subprocess.run(
         [
             sys.executable,
@@ -60,7 +53,6 @@ def test_platform_capability_version_is_stable_across_processes():
 
 
 def test_importing_version_leaves_no_trace_id_bound():
-    """Import-time exemplar rendering must leave the trace context unbound."""
     result = subprocess.run(
         [
             sys.executable,
@@ -77,7 +69,6 @@ def test_importing_version_leaves_no_trace_id_bound():
 
 
 def test_no_trace_id_bound_after_calling_compute_directly():
-    """Direct token computation must leave the caller's trace context unbound."""
     token = _trace_current.set(None)
     try:
         compute_platform_capability_version()
@@ -88,7 +79,6 @@ def test_no_trace_id_bound_after_calling_compute_directly():
 
 
 def test_digest_moves_when_a_status_code_entry_changes():
-    """A change to the status-to-code policy changes the digest."""
     baseline = compute_platform_capability_version()
     perturbed_policy = copy.deepcopy(refusal.as_canonical_data())
     status_code_map = cast(dict[str, str], perturbed_policy["status_code_map"])
@@ -116,7 +106,7 @@ def test_digest_moves_when_a_catalogue_entry_title_changes():
 
 
 def test_digest_is_unaffected_by_a_reworded_field_description():
-    """Field descriptions appear in JSON Schema, so rewording one leaves the wire digest unchanged."""
+    """Rewording a description must not move the wire digest."""
     baseline = compute_platform_capability_version()
     reworded_schema = copy.deepcopy(ProblemDetails.model_json_schema())
     reworded_schema["properties"]["detail"]["description"] = "a totally different description"
@@ -125,8 +115,7 @@ def test_digest_is_unaffected_by_a_reworded_field_description():
 
 
 def test_digest_moves_when_the_title_field_is_retyped():
-    """`title` is a `ProblemDetails` field as well as an annotation keyword; retyping the field
-    must move the digest."""
+    """`title` is also an annotation keyword; retyping the field must still move the digest."""
     baseline = compute_platform_capability_version()
     retyped_schema = copy.deepcopy(ProblemDetails.model_json_schema())
     retyped_schema["properties"]["title"] = {"type": "integer"}
@@ -135,7 +124,6 @@ def test_digest_moves_when_the_title_field_is_retyped():
 
 
 def test_digest_moves_when_the_code_not_found_refusal_status_changes():
-    """The `/codes/{code}` miss response contributes its status to the platform digest."""
     baseline = compute_platform_capability_version()
     perturbed_policy = copy.deepcopy(refusal.as_canonical_data())
     code_not_found_default = cast(dict[str, object], perturbed_policy["code_not_found_default"])
@@ -145,7 +133,6 @@ def test_digest_moves_when_the_code_not_found_refusal_status_changes():
 
 
 def test_digest_moves_when_code_for_status_logic_changes(monkeypatch):
-    """Changing `code_for_status` alone must change the digest, alongside its policy data."""
     baseline = compute_platform_capability_version()
     monkeypatch.setattr(refusal, "code_for_status", lambda status: "internal_error")
     perturbed = compute_platform_capability_version()
@@ -153,7 +140,6 @@ def test_digest_moves_when_code_for_status_logic_changes(monkeypatch):
 
 
 def test_digest_moves_when_render_timeout_refusal_logic_changes(monkeypatch):
-    """Changing timeout rendering logic alone must change the digest."""
     baseline = compute_platform_capability_version()
 
     def _different_timeout_refusal():
@@ -165,7 +151,6 @@ def test_digest_moves_when_render_timeout_refusal_logic_changes(monkeypatch):
 
 
 def test_digest_moves_when_render_http_exception_refusal_detail_handling_changes(monkeypatch):
-    """Changing HTTP-exception detail handling alone must change the digest."""
     baseline = compute_platform_capability_version()
 
     def _always_none_detail(*, status, detail, headers):
@@ -183,7 +168,6 @@ def test_digest_moves_when_render_http_exception_refusal_detail_handling_changes
 
 
 def test_digest_moves_when_a_default_exemplar_is_added(monkeypatch):
-    """Adding a default refusal exemplar must change the digest."""
     baseline = compute_platform_capability_version()
     monkeypatch.setattr(
         refusal,
@@ -198,14 +182,12 @@ def test_digest_moves_when_a_default_exemplar_is_added(monkeypatch):
 
 
 def test_computing_the_token_emits_no_refusal_logger_records(caplog):
-    """A recompute suppresses refusal logger records even when the logger is set to DEBUG."""
     caplog.set_level(logging.DEBUG, logger=refusal.__name__)
     compute_platform_capability_version()
     assert [r for r in caplog.records if r.name == refusal.__name__] == []
 
 
 def test_refusal_logger_level_restored_after_a_normal_recompute():
-    """A normal recompute restores the refusal logger's prior level."""
     refusal_logger = logging.getLogger(refusal.__name__)
     prior_level = refusal_logger.level
     compute_platform_capability_version()
@@ -213,7 +195,6 @@ def test_refusal_logger_level_restored_after_a_normal_recompute():
 
 
 def test_refusal_logger_level_restored_to_notset_after_a_normal_recompute():
-    """A recompute preserves the refusal logger's `NOTSET` level."""
     refusal_logger = logging.getLogger(refusal.__name__)
     refusal_logger.setLevel(logging.NOTSET)
     compute_platform_capability_version()
@@ -221,7 +202,6 @@ def test_refusal_logger_level_restored_to_notset_after_a_normal_recompute():
 
 
 def test_refusal_logger_level_restored_after_an_exemplar_render_raises(monkeypatch):
-    """A rendering error propagates and the logger level is restored."""
     refusal_logger = logging.getLogger(refusal.__name__)
     prior_level = refusal_logger.level
 
@@ -235,7 +215,6 @@ def test_refusal_logger_level_restored_after_an_exemplar_render_raises(monkeypat
 
 
 def test_every_default_exception_type_has_a_matching_default_exemplar():
-    """Each declared default exception type has a matching exemplar."""
     for exception_type in refusal.DEFAULT_EXCEPTION_TYPES:
         assert any(isinstance(exemplar, exception_type) for exemplar in refusal.DEFAULT_EXEMPLARS)
 
@@ -244,12 +223,11 @@ def test_every_default_exemplar_matches_a_declared_default_exception_type():
     for exemplar in refusal.DEFAULT_EXEMPLARS:
         if isinstance(exemplar, refusal.DEFAULT_EXCEPTION_TYPES):
             continue
-        # `RuntimeError` represents the catch-all branch.
+        # `RuntimeError` stands for the catch-all branch.
         assert type(exemplar) is RuntimeError
 
 
 def _isinstance_checked_types(func) -> set[type]:
-    """Returns exception types checked by `isinstance` in `func`."""
     tree = ast.parse(inspect.getsource(func))
     checked: set[type] = set()
     for node in ast.walk(tree):
@@ -265,15 +243,12 @@ def _isinstance_checked_types(func) -> set[type]:
 
 
 def test_default_exception_types_matches_default_problems_real_source():
-    """The exception types in `default_problem` must match `DEFAULT_EXCEPTION_TYPES`."""
     assert _isinstance_checked_types(refusal.default_problem) == set(
         refusal.DEFAULT_EXCEPTION_TYPES
     )
 
 
 def test_digest_moves_when_classify_default_branch_order_changes(monkeypatch):
-    """The digest changes when refusal dispatch order changes and stays fixed for the same order."""
-
     def _same_order(exc: BaseException) -> ProblemSpec:
         if isinstance(exc, RequestValidationError):
             return validation_problem(exc)
@@ -303,50 +278,7 @@ def test_digest_moves_when_classify_default_branch_order_changes(monkeypatch):
     assert compute_platform_capability_version() != baseline
 
 
-def test_digest_moves_when_the_codes_success_body_shape_changes(monkeypatch):
-    """The successful `/codes/{code}` body contributes to the platform digest."""
-    baseline = compute_platform_capability_version()
-
-    class _PerturbedEntry:
-        def __init__(self, *, code, registry_entry, catalogue_entry):
-            self._code = code
-
-        def model_dump(self):
-            return {"code": self._code, "extra": "field"}
-
-    monkeypatch.setattr(
-        codes,
-        "registry_entry_body",
-        lambda **kwargs: _PerturbedEntry(**kwargs),
-    )
-    perturbed = compute_platform_capability_version()
-    assert perturbed != baseline
-
-
-@pytest.mark.parametrize(
-    "branch_function_name",
-    [
-        "_render_registered_code_exemplar",
-        "_render_warning_code_exemplar",
-        "_render_no_data_reason_refusal_code_exemplar",
-        "_render_multi_channel_code_exemplar",
-        "_render_unregistered_code_exemplar",
-    ],
-)
-def test_digest_moves_when_one_codes_success_body_branch_changes(monkeypatch, branch_function_name):
-    """Each successful-code response branch contributes to the platform digest."""
-    baseline = compute_platform_capability_version()
-    monkeypatch.setattr(
-        version,
-        branch_function_name,
-        lambda catalogue: {"perturbed_branch": branch_function_name},
-    )
-    perturbed = compute_platform_capability_version()
-    assert perturbed != baseline
-
-
 def _leaf_values(value: object) -> set[object]:
-    """Returns all non-container values in dataclasses and nested containers."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         leaves: set[object] = set()
         for f in dataclasses.fields(value):
@@ -367,7 +299,6 @@ def _leaf_values(value: object) -> set[object]:
 
 
 def _is_represented(leaf: object, canonical_leaves: set[object]) -> bool:
-    """Matches a leaf directly, or matches an integer by its string form."""
     if leaf in canonical_leaves:
         return True
     if isinstance(leaf, int) and not isinstance(leaf, bool):
@@ -376,9 +307,8 @@ def _is_represented(leaf: object, canonical_leaves: set[object]) -> bool:
 
 
 def test_every_public_refusal_constant_is_represented_in_canonical_data():
-    """Every public refusal constant's values must appear in `as_canonical_data()`.
-
-    Add missing constants to the canonical projection; skipping them weakens the digest contract.
+    """A constant missing from `as_canonical_data()` weakens the digest, so add it there rather than
+    skip it.
     """
     canonical_leaves = _leaf_values(refusal.as_canonical_data())
     for name, value in vars(refusal).items():
@@ -387,11 +317,10 @@ def test_every_public_refusal_constant_is_represented_in_canonical_data():
         if inspect.ismodule(value) or inspect.isclass(value) or callable(value):
             continue
         if type(value).__module__ == "__future__":
-            # The `annotations` feature is interpreter metadata.
             continue
         if name in {"DEFAULT_EXCEPTION_TYPES", "DEFAULT_EXEMPLARS"}:
-            # Exception types and instances: version.py digests the bodies the exemplars render,
-            # and the default-exemplar tests tie each type to an exemplar.
+            # version.py digests the exemplars' bodies, and other tests tie each exception type to
+            # an exemplar.
             continue
         missing = {
             leaf for leaf in _leaf_values(value) if not _is_represented(leaf, canonical_leaves)

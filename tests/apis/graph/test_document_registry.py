@@ -1,5 +1,3 @@
-"""One catalogue can span images with different packaged source registries."""
-
 import gzip
 import json
 from types import SimpleNamespace

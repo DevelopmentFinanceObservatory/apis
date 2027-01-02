@@ -1,5 +1,3 @@
-"""Checks that `Shape.member_count` describes the resolved population size."""
-
 from __future__ import annotations
 
 from dfo_apis.search.models.terms.grammar import Shape

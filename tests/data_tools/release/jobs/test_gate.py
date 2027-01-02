@@ -1,11 +1,5 @@
-"""Pins the release gate on releases built from recorded dev data.
-
-The invariant, SDMX and coverage checks run on the platform parts of `raw_inputs.json` (see
-`test_platform.py`). The mixer differential runs on
-`dc_graph/visible_arcs/ids_variables.json`: five IDS variables' Spanner `Edge` rows and the dev
-mixer's `->*` answer for them, whose `constraintProperties` carry the import-added
-`sourceIndicatorCode`. Each check first passes on an unbroken release, then fails on one built
-to break it.
+"""The release gate on releases built from recorded dev data. Each check passes on an unbroken
+release, then fails on one built to break it.
 """
 
 from __future__ import annotations
@@ -85,7 +79,6 @@ def parts() -> PlatformParts:
 
 
 def _replace(parts: PlatformParts, **tables: pa.Table) -> PlatformParts:
-    """`parts` with each table in `tables` conformed to its part."""
     return dataclasses.replace(
         parts, **{name: conform_part(table, name=name) for name, table in tables.items()}
     )
@@ -96,11 +89,7 @@ def _codes(result: GateResult | Sequence) -> list[str]:
     return [str(finding.code) for finding in findings]
 
 
-# ---------------------------------------------------------------- invariants
-
-
 def _first_variable(parts: PlatformParts, *, roles: int) -> str:
-    """A live variable declaring `roles` roles."""
     declared = role_map(parts.edges, ROLE_AXES)
     for variable, names in declared.items():
         if sum(name is not None for name in (names.donor, names.recipient)) == roles:
@@ -109,8 +98,6 @@ def _first_variable(parts: PlatformParts, *, roles: int) -> str:
 
 
 def _plus_one_observation(parts: PlatformParts) -> PlatformParts:
-    """Every series with one more observation than its mask has years, as a second date in one
-    year or a year outside the mask gives it."""
     series = parts.series
     counts = pc.add(series["observation_count"], pa.scalar(1, pa.uint32()))
     index = series.schema.get_field_index("observation_count")
@@ -118,7 +105,7 @@ def _plus_one_observation(parts: PlatformParts) -> PlatformParts:
 
 
 def _one_more_mask_year(parts: PlatformParts) -> PlatformParts:
-    """Every series with a mask bit for 2086, a year none of the recorded series holds."""
+    """2086 is a year no recorded series has."""
     series = parts.series
     words = pc.bit_wise_or(series["period_mask_1"], pa.scalar(1 << 62, pa.int64()))
     index = series.schema.get_field_index("period_mask_1")
@@ -130,8 +117,6 @@ def _without_first_facet(parts: PlatformParts) -> PlatformParts:
 
 
 def _untyped(parts: PlatformParts) -> PlatformParts:
-    """A coverage variable whose node is no longer a `StatisticalVariable`, so it has no arcs
-    of a variable."""
     variable = _first_variable(parts, roles=2)
     rows = parts.nodes.to_pylist()
     for row in rows:
@@ -158,7 +143,6 @@ def _dangling(parts: PlatformParts) -> PlatformParts:
 
 
 def _undeclared_role(parts: PlatformParts) -> PlatformParts:
-    """A variable declaring a second role, a property `ROLE_AXES` has no axis for."""
     properties = [
         row["subject_id"]
         for row in parts.nodes.to_pylist()
@@ -229,17 +213,12 @@ def test_merge_keeps_every_finding_and_refuses_a_report_twice() -> None:
         merge(second, second)
 
 
-# ---------------------------------------------------------------- mixer
-
-
 @pytest.fixture(scope="module")
 def ids() -> dict:
     return json.loads(_IDS_FIXTURE.read_text())
 
 
 def _ids_parts(ids: dict) -> PlatformParts:
-    """Platform parts holding the five IDS variables' recorded edges, a `Node` row for each
-    variable and each described target, and one series row per variable."""
     rows = ids["spanner_rows"]
     nodes: dict[str, dict] = {
         variable: {
@@ -297,8 +276,6 @@ def _ids_parts(ids: dict) -> PlatformParts:
 
 
 def _recorded_mixer(ids: dict, monkeypatch: pytest.MonkeyPatch) -> GraphClient:
-    """A `GraphClient` whose every `/v2/node` POST answers with the recorded response."""
-
     def post(self, path, payload, *, deadline=None):
         return ids["mixer_response"]
 
@@ -307,8 +284,6 @@ def _recorded_mixer(ids: dict, monkeypatch: pytest.MonkeyPatch) -> GraphClient:
 
 
 class _Recording:
-    """An `ArcReader` that records the dcids it is asked for and holds each with no arcs."""
-
     def __init__(self) -> None:
         self.asked: list[str] = []
 
@@ -392,8 +367,6 @@ def test_a_variable_the_mixer_omits_is_a_mismatch_and_a_read_error_is_unavailabl
 
 
 def test_a_property_only_the_mixer_holds_is_reported_and_decides_nothing(ids, monkeypatch):
-    """The release here holds no `constraintProperties`, so the report sees the mixer's; an
-    import-added target is hidden, as every reader hides it."""
     graph = _recorded_mixer(ids, monkeypatch)
     parts = _ids_parts(ids)
     parts = dataclasses.replace(
@@ -473,12 +446,7 @@ def test_the_mixer_sample_takes_changed_variables_first_then_seeded_others(ids, 
     assert first.asked == second.asked
 
 
-# ---------------------------------------------------------------- SDMX
-
-
 class _Sdmx:
-    """A `SeriesReader` answering each request with `count(variable, entities, facet)` rows."""
-
     def __init__(self, count: Callable[[str, Mapping[str, Sequence[str]], str], int]) -> None:
         self.count = count
         self.requests: list[tuple[str, dict, str]] = []
@@ -503,7 +471,6 @@ class _Sdmx:
 
 
 def _series_counts(parts: PlatformParts) -> Callable[..., int]:
-    """What `/data` returns for each series of `parts`, keyed on the entity cells in order."""
     counts = {}
     for row in parts.series.to_pylist():
         entities = tuple(e for e in (row["entity1"], row["entity2"], row.get("entity3")) if e)
@@ -570,11 +537,7 @@ def test_a_refused_sdmx_query_is_a_finding_and_a_transport_error_unavailable(par
     assert [u.dependency for u in unavailable.unavailable] == [Dependency.SDMX]
 
 
-# ---------------------------------------------------------------- DFO rebuild and run_gate
-
-
 def _staged_release(tmp_path: Path) -> tuple[PlatformParts, list[StagedPart]]:
-    """The recorded slice's platform and DFO parts, staged as the builder stages them."""
     parts = slice_platform_parts()
     staged = [
         *stage_platform_parts(parts, staging_dir=tmp_path, execution_id="exec-1"),
@@ -588,9 +551,9 @@ def _staged_release(tmp_path: Path) -> tuple[PlatformParts, list[StagedPart]]:
 
 
 def _drop_crs_variable(staged: list[StagedPart]) -> str:
-    """Rewrites one CRS `series` file in place without one variable's rows, keeping its name.
-    Returns the variable. The file is read into memory: a mapped read leaves the filtered
-    table's dictionaries in the mapping, which truncating the file zeroes on Linux."""
+    """The file is read into memory: truncating a mapped file zeroes the mapped dictionaries on
+    Linux.
+    """
     part = next(
         part
         for part in staged
@@ -693,24 +656,17 @@ def test_run_gate_reads_the_staged_files_and_never_passes_an_unavailable_depende
     assert "dfo_rebuild_mismatch" in _codes(broken)
 
 
-# ---------------------------------------------------------------- serving views
-
-
 def _rewrite_index(staged: list[StagedPart], change: Callable[[dict], dict]) -> None:
-    """Rewrites the staged `code_index_blocks` file in place with `change` applied to its
-    document, keeping its name."""
     part = next(part for part in staged if part.ref.name == "code_index_blocks")
     document = change(json.loads(gzip.decompress(part.path.read_bytes())))
     part.path.write_bytes(gzip.compress(json.dumps(document).encode(), mtime=0))
 
 
 def _unstamped(document: dict) -> dict:
-    """The document without its stamp, as the builder wrote the part before it stamped it."""
     return {block: rows for block, rows in document.items() if block != "stamp"}
 
 
 def _undeclared_dataset(document: dict) -> dict:
-    """The document with a dataset declared that no StatVar row belongs to."""
     extra = {**document["datasets"][0], "id": "provenance/NoSuchDataset", "rank": 99}
     return {**document, "datasets": [*document["datasets"], extra]}
 
@@ -791,8 +747,6 @@ def test_a_source_revisions_part_the_service_cannot_read_fails_the_gate(tmp_path
 def test_entity_records_whose_resolver_pack_does_not_build_fail_the_gate(
     tmp_path, monkeypatch, target, name
 ):
-    """Records that parse but whose pack or resolver does not build would stop every serving
-    instance from opening the release, so the gate refuses them."""
     parts, staged = _staged_release(tmp_path)
 
     def fail(*_args, **_kwargs):
@@ -839,8 +793,6 @@ def _origin(parts: PlatformParts) -> ReleaseOrigin:
 
 
 def _malformed_target(parts: PlatformParts) -> PlatformParts:
-    """A DFO variable's target whose `Node` row is neither an entity nor a literal: typed, with
-    a value other than its id."""
     variable = min(_origin(parts).arcs)
     targets = {row["object_id"] for row in parts.edges.to_pylist() if row["subject_id"] == variable}
     rows = parts.nodes.to_pylist()
@@ -857,14 +809,7 @@ def test_an_origin_view_the_service_cannot_build_fails_the_gate(tmp_path):
     assert _codes(check_views(_malformed_target(parts), staged=staged)) == ["origin_view_refused"]
 
 
-# ---------------------------------------------------------------- blind spots
-
-
 class _ReverseReads:
-    """A `FamilyReader` over `edges`' visible arcs and the arcs of the `extra` variables. Its
-    reverse reads stop at the ceiling when `family_size` is past it, and every read raises
-    `error`."""
-
     def __init__(
         self,
         edges: pa.Table,
@@ -909,7 +854,6 @@ class _ReverseReads:
 
 
 def _copy_of(parts: PlatformParts, variable: str, *, as_variable: str) -> PlatformParts:
-    """`parts` with every edge of `variable` copied to `as_variable`, which has no series."""
     edges = parts.edges.cast(pa.schema([(name, pa.string()) for name in parts.edges.column_names]))
     rows = edges.filter(pc.equal(edges["subject_id"], variable)).to_pylist()
     added = pa.Table.from_pylist(
@@ -987,9 +931,6 @@ def test_a_blind_spot_read_error_is_unavailable(parts):
 
     assert result.findings == ()
     assert [u.dependency for u in result.unavailable] == [Dependency.MIXER]
-
-
-# ---------------------------------------------------------------- size
 
 
 def test_a_release_past_the_size_ceiling_fails_the_gate(tmp_path):

@@ -1,9 +1,5 @@
-"""Pins `role_map` and `coverage_rows` against the published coverage build.
-
-`coverage_rows/published.json` holds the published dev build's rows and role names for the
-variables of the recorded `RawInputs`; its `source` field names the build. Seventeen of the
-twenty variables bear roles: two-role ones, lone destination-axis ones and lone origin-axis ones
-(DAC1).
+"""`role_map` and `coverage_rows` against the published dev build recorded in
+`coverage_rows/published.json`.
 """
 
 from __future__ import annotations
@@ -78,9 +74,9 @@ def test_coverage_rows_read_series_split_into_files_with_their_own_dictionaries(
 def test_coverage_rows_come_sorted_by_key_whatever_order_the_series_has(
     monkeypatch: pytest.MonkeyPatch, packed: bool
 ) -> None:
-    """Shuffled rows in three files, each dictionary with an entry no row has, sort by the key
-    as strings do, and rows with one key keep the order the files have them in, whether or not the key's codes
-    fit one integer."""
+    """Rows sort by key as strings, stably in file order, whether or not the key's codes fit one
+    integer.
+    """
     if not packed:
         for module in (coverage, key_codes):
             monkeypatch.setattr(module, "fits", lambda widths: False)
@@ -116,15 +112,13 @@ def test_coverage_rows_come_sorted_by_key_whatever_order_the_series_has(
             count,
         )
 
-    # Rows are numbered in file order, so the count breaks a tie as a stable sort does.
+    # Rows are numbered in file order, so the count breaks ties as a stable sort does.
     assert list(
         zip(*(table[name].to_pylist() for name in HORIZON.schema.names[:5]), strict=True)
     ) == (sorted(expected(row) for row in rows))
 
 
 def _series(rows: list[tuple]) -> pa.Table:
-    """`rows` of (variable, facet, entity1, entity2, count) as one `series` file whose
-    dictionaries each hold an entry no row has."""
     columns = list(zip(*rows, strict=True))
 
     def key(values: tuple) -> pa.DictionaryArray:
@@ -179,14 +173,9 @@ def test_coverage_rows_refuse_series_whose_entities_disagree_with_the_roles() ->
 
 
 _EXCLUDED = "DACMultilaterals"
-"""A donor the recorded rows hold on `_TWO_ROLES` and on another variable."""
 
 
 def test_withheld_rows_leave_out_a_donor_only_on_the_variable_and_provenance_excluding_it() -> None:
-    """The rows of a donor that `(variable, provenance)` excludes go, and are reported; the
-    donor's rows of another variable, and the rows of a provenance excluding nothing, stay.
-    Each key column keeps a sorted dictionary of the values its rows hold. The coverage view
-    built over the same parts records the donors it left out (`CoverageIndex.withheld_donors`)."""
     parts = platform_parts()
     rows = coverage_rows(parts.series, role_map(parts.edges, ROLE_AXES))
     provenances = {
@@ -211,8 +200,8 @@ def test_withheld_rows_leave_out_a_donor_only_on_the_variable_and_provenance_exc
     assert withheld == exclusions
     assert (untouched, none) == (rows, {})
     for name in ("variable", "facet_id", "donor", "recipient"):
-        # Each key column's dictionary stays sorted and names only the values its rows hold,
-        # as `coverage_rows` builds them.
+        # Each key column's dictionary stays sorted and names only values its rows have, as
+        # `coverage_rows` builds it.
         column = cast("pa.DictionaryArray", kept[name].combine_chunks())
         held = cast("list[str]", kept[name].to_pylist())
         assert column.dictionary.to_pylist() == sorted(set(held)), name

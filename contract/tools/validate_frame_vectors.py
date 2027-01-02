@@ -7,41 +7,13 @@
 # [tool.uv]
 # exclude-newer = "7 days"
 # ///
-"""Validate every file under
-`packages/frame-grammar/src/dfo_frame_grammar/vectors/frame/` against
-`frame-vector.schema.json`, beside it.
+"""Check the packaged frame vectors: schema, names, coverage, tokens per digest and that each
+positive vector's bytes, digest and `content_version` follow from its committed fields.
 
-Usage:
-    uv run contract/tools/validate_frame_vectors.py
+It must not import `dfo_frame_grammar`, or it would stop being independent of the implementation. It
+does not rebuild documents from `role_keys` and `rows`, which the package's tests do.
 
-Beyond schema conformance (field shapes, the "frame"/"content_version"
-kind split, the positive/negative structural split, and the closed
-failure_category vocabulary), this checks what a JSON
-Schema cannot express on its own: filename-vs-name consistency, name
-uniqueness, a minimum vector-count floor, that both classifications are
-non-empty, that positive vectors over one frame digest share one token and
-vectors over different digests mint different tokens, and -- for every
-positive vector -- that its stored bytes and tokens are genuinely
-self-consistent:
-
-- kind "frame": canonical_bytes is genuinely JCS(expected_document), the
-  expected_document's own columns match expected_columns, expected_frame_sha256
-  is genuinely SHA-256(canonical_bytes), expected_preimage's own frame_sha256
-  matches expected_frame_sha256, and expected_content_version is genuinely
-  "cv_" plus the first 32 lowercase hex characters of
-  SHA-256(JCS(expected_preimage)).
-- kind "content_version": expected_preimage's own frame_sha256 matches the
-  vector's frame_sha256, and expected_content_version is genuinely derived
-  from expected_preimage the same way.
-
-This script deliberately does NOT import dfo_frame_grammar, directly or
-transitively -- see _assert_never_imported_dfo_frame_grammar below. It does not
-re-implement Frame.build's row construction or content_version's preimage
-assembly, so it never checks expected_document/expected_preimage against
-role_keys/rows through those rules. That is
-packages/frame-grammar/tests/test_vectors.py's job, run against the real
-implementation; this script only checks that a vector's own committed
-fields hang together internally, independent of any implementation.
+Usage: `uv run contract/tools/validate_frame_vectors.py`
 """
 
 from __future__ import annotations
@@ -72,7 +44,7 @@ _MIN_VECTOR_FLOOR = 20
 
 
 class ValidationError(Exception):
-    """Raised to collect a validation error for reporting; not a control-flow signal."""
+    """A validation error to report."""
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -91,9 +63,7 @@ def _reject_non_finite_constant(constant: str) -> Any:
 
 
 def _check_finite(value: Any, where: str = "<root>") -> None:
-    # A number literal like 1e400 parses without ever hitting parse_constant --
-    # Python's float() silently overflows it to inf -- so finiteness needs a
-    # second, structural pass after parsing.
+    # A literal like 1e400 overflows to inf without reaching `parse_constant`.
     if isinstance(value, float):
         if not math.isfinite(value):
             raise ValueError(f"non-finite float at {where}: {value}")
@@ -138,10 +108,7 @@ def check_filename(path: Path, record: dict[str, Any]) -> list[str]:
 
 
 def check_negative_shape(record: dict[str, Any]) -> list[str]:
-    """Redundant with the schema's own if/then, kept explicit here so a
-    negative vector's shape violation is reported by name rather than only
-    by a generic schema error: a negative vector carries `failure_category`
-    and nothing a positive vector would carry."""
+    """Repeats the schema's if/then so that a violation is reported by name."""
     if record.get("classification") != "negative":
         return []
     problems: list[str] = []
@@ -170,10 +137,9 @@ def _preimage_content_version(preimage: dict[str, Any]) -> str:
 
 
 def check_consistency(record: dict[str, Any]) -> list[str]:
-    """Recompute every byte/token relationship a positive vector claims,
-    straight from that vector's own committed fields -- never from
-    role_keys/rows, which would mean re-implementing Frame.build rather than
-    validating the fixture format."""
+    """Uses committed fields only, since `role_keys` and `rows` would mean re-implementing
+    `Frame.build`.
+    """
     if record.get("classification") != "positive":
         return []
 
@@ -252,9 +218,6 @@ def _check_token(record: dict[str, Any], preimage: dict[str, Any]) -> list[str]:
 
 
 def check_token_per_digest(records: list[dict[str, Any]]) -> list[str]:
-    """A content_version is the hash of the frame alone: positive vectors
-    over one frame digest share one token, and two different digests never
-    share a token."""
     token_by_digest: dict[str, str] = {}
     digest_by_token: dict[str, str] = {}
     problems: list[str] = []
@@ -277,13 +240,7 @@ def check_token_per_digest(records: list[dict[str, Any]]) -> list[str]:
 
 
 def _assert_never_imported_dfo_frame_grammar() -> None:
-    """This validator's entire point is independence from the implementation
-    it validates fixtures for -- see this module's own docstring. A future
-    edit that adds `import dfo_frame_grammar` (directly, or transitively through
-    some new dependency) would silently turn this script into a circular
-    check indistinguishable from the pytest harness it is supposed to be
-    independent of. Asserted at both ends of main() so it catches an import
-    added anywhere in this run, not just at module load time."""
+    """Called at both ends of `main()` so that an import added anywhere in the run is caught."""
     assert "dfo_frame_grammar" not in sys.modules, (
         "tools/validate_frame_vectors.py must never import dfo_frame_grammar, "
         "directly or transitively -- found it in sys.modules"
@@ -329,7 +286,6 @@ def main() -> int:
 
         problems += check_schema(record, validator)
         if problems:
-            # Structural failures make every further check unreliable; report and move on.
             all_problems[path.name] = problems
             continue
 

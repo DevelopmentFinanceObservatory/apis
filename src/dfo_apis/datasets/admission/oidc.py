@@ -18,8 +18,8 @@ _VERIFIED_MAX = 1_024
 _VERIFIED_SECONDS = 300
 _MAX_TOKEN_LENGTH = 16_384
 _CERT_TIMEOUT_SECONDS = 2.0
-# A failed Cloud Tasks delivery waits 28 minutes for another attempt. Give the
-# worker more time to fetch certificates without delaying interactive callers.
+# A failed Cloud Tasks delivery waits minutes to retry, so the worker waits longer for certificates
+# than interactive callers do.
 _WORKER_CERT_TIMEOUT_SECONDS = 10.0
 _CERT_RESPONSE_LIMIT = 128 * 1024
 _CERT_DEFAULT_TTL = 60
@@ -31,7 +31,7 @@ _GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 
 
 class OidcRejected(Exception):
-    """The bearer token failed verification. The worker route returns `reason` in its 401 body."""
+    """The bearer token failed verification. `reason` goes into the worker's 401 body."""
 
     def __init__(self, *, reason: str) -> None:
         self.reason = reason
@@ -46,17 +46,10 @@ class OidcUnavailable(Exception):
 
 
 class OidcVerifier(Protocol):
-    def verify(self, token: str, *, audience: str, expected_email: str) -> None:
-        """Check the token and invoker. Raises `OidcRejected` or `OidcUnavailable`."""
-        ...
+    def verify(self, token: str, *, audience: str, expected_email: str) -> None: ...
 
 
 class FakeOidcVerifier:
-    """Accepts listed tokens, or all tokens when `valid_tokens` is unset.
-
-    Use `rejecting()` to reject every token.
-    """
-
     def __init__(self, *, valid_tokens: frozenset[str] | None = None) -> None:
         self._valid_tokens = valid_tokens
 
@@ -80,8 +73,6 @@ class _VerifiedEmail:
 
 @dataclass(frozen=True, slots=True)
 class _Certificates:
-    """The bounded Google transport response and key IDs from its body."""
-
     status: int
     data: bytes
     headers: Mapping[str, str]
@@ -212,8 +203,6 @@ def _plausible_key(token: str, *, audience: str, now: float) -> str:
 
 
 class LiveOidcVerifier:
-    """Verify claims with Google and cache only validated email results."""
-
     def __init__(
         self,
         *,
@@ -230,11 +219,9 @@ class LiveOidcVerifier:
         )
 
     def verified_email(self, token: str, *, audience: str) -> str:
-        """Return the verified email of a Google ID token for `audience`.
-
-        Raises:
-            OidcRejected: The token, audience, issuer, expiry or verified email is invalid.
-            OidcUnavailable: Google's certificates could not be fetched in time.
+        """Raises:
+        OidcRejected: The token, audience, issuer, expiry or verified email is invalid.
+        OidcUnavailable: Google's certificates could not be fetched in time.
         """
         return self._verified_email(token, audience=audience, cert_timeout=_CERT_TIMEOUT_SECONDS)
 
@@ -280,7 +267,6 @@ class LiveOidcVerifier:
         return email
 
     def verify(self, token: str, *, audience: str, expected_email: str) -> None:
-        """Verify the claim and require the account configured for the worker route."""
         email = self._verified_email(
             token, audience=audience, cert_timeout=_WORKER_CERT_TIMEOUT_SECONDS
         )

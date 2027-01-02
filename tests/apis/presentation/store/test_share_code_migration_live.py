@@ -1,5 +1,3 @@
-"""`1010_v2_share_code.sql` over a Presentation database that has pages."""
-
 from __future__ import annotations
 
 import shutil

@@ -1,5 +1,3 @@
-"""Contract checks for the pure identity-v2 definition."""
-
 import json
 import os
 from pathlib import Path
@@ -164,7 +162,6 @@ def test_imports_build_the_rules_once_for_one_taxonomy_and_alias_table(monkeypat
         refs.append(Reference(key=kind, definition=legacy, spec_id=spec_id))
     taxonomy = TAXONOMY.model_copy()
 
-    # Each import takes its own copy of the alias table, as the callers pass one.
     for ref in refs:
         import_base(ref, taxonomy, taxonomy, {"later": "first"})
     assert len(built) == 1
@@ -200,10 +197,9 @@ def test_member_additions_cannot_retarget_members_or_dataset_names(members):
 
 
 def test_a_base_provenance_joining_an_invariant_free_family_keeps_its_ids():
-    """A later release whose base provenance `later` joins an invariant-free family, as the
-    family of undeclared rows grows (`scripts/identity_taxonomy.py`): the working taxonomy
-    extends the frozen one, keeps every stored id's bytes and places a definition pinning
-    `later` in the family."""
+    """A later release adds `later` to an invariant-free family, as the family of undeclared rows
+    grows (`scripts/identity_taxonomy.py`), and every stored id keeps its bytes.
+    """
     family = TAXONOMY.families[0].model_copy(update={"id": "@flow", "invariants": {}})
     frozen = Taxonomy(families=(family,))
     grown = family.model_copy(update={"datasets": family.datasets | {"later"}})
@@ -391,8 +387,6 @@ def test_null_provenance_is_a_binding():
     ],
 )
 def test_fresh_composite_uses_its_anchor_without_rewriting_provenance(recipe, table):
-    """A fresh definition naming a composite, and its version 1 original as the cutover
-    import reads it, place in the family of the composite's anchor table."""
     import gzip
 
     from dfo_apis.datasets.identities.import_v1 import import_v1
@@ -603,7 +597,6 @@ def test_partial_index_does_not_infer_invariants_for_undeclared_provenance(monke
     monkeypatch.setattr(identity_taxonomy, "parse_index", lambda payload: index)
     result = identity_taxonomy.export_taxonomy({"stamp": {"content_hash": "fixture"}}, "fixture")
     taxonomy = Taxonomy.model_validate(result)
-    # An undeclared provenance forms its own family, which proves no fixed value.
     known, undeclared = sorted(
         taxonomy.families, key=lambda family: not family.id.startswith("known")
     )
@@ -780,9 +773,9 @@ def test_open_property_conflict_precedes_invariant_elision():
 
 
 def _flow_families(*, crs_flows=("Disbursement",), ids_properties=()) -> Taxonomy:
-    """Two families on one five-tuple: CRS variables carry a purpose code beneath
-    `CRSPurposeCode110`, IDS variables carry only a flow type, and the IDS schema holds
-    `ids_properties` besides."""
+    """CRS variables have a purpose code beneath `CRSPurposeCode110`; IDS variables have only a flow
+    type.
+    """
     five_tuple = "FinancialFlow|amount|measuredValue||"
     return Taxonomy(
         families=(
@@ -827,13 +820,12 @@ _OPEN_PURPOSE = ("crsPurpose", {"state": "unbound"})
 @pytest.mark.parametrize(
     ("legacy", "family"),
     [
-        # A broader purpose code reads the CRS variables beneath it; the IDS variables
-        # carry no purpose, so the bound purpose excludes them.
+        # A broader purpose code reads the CRS variables beneath it; the IDS variables have no
+        # purpose.
         (_legacy(_PURPOSE, ("flowType", {"state": "value", "ref": "Disbursement"})), "crs"),
-        # An open purpose admits both kinds of variable, but no CRS variable is a commitment.
         (_legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Commitment"})), "ids"),
-        # Both families admit a disbursement, and the open purpose slot names the CRS, the
-        # one whose schema holds it.
+        # Both families admit a disbursement, and the open purpose slot names the CRS, whose schema
+        # has it.
         (_legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Disbursement"})), "crs"),
     ],
 )
@@ -848,17 +840,15 @@ def test_import_elects_the_family_of_the_variables_a_definition_admits(legacy, f
 @pytest.mark.parametrize(
     "legacy",
     [
-        # The admitted variables fall in both families, and the open purpose and creditor
-        # slots name one each.
+        # The admitted variables fall in both families, and the open purpose and creditor slots name
+        # one each.
         _legacy(
             _OPEN_PURPOSE,
             ("idsCreditorType", {"state": "unbound"}),
             ("flowType", {"state": "value", "ref": "Disbursement"}),
         ),
-        # No variable carries a refugee flow.
         _legacy(_OPEN_PURPOSE, ("flowType", {"state": "value", "ref": "Refugee"})),
-        # A provenance no family publishes, such as an unverified composite, places nothing
-        # even where the admitted variables would.
+        # A provenance no family publishes, such as an unverified composite, places nothing.
         _legacy(_PURPOSE, ("flowType", {"state": "unbound"}), provenance="provenance/Composite"),
     ],
 )
@@ -872,8 +862,6 @@ def test_import_holds_a_definition_whose_variables_span_families_or_none(legacy)
 
 
 def _opt_in_families() -> Taxonomy:
-    """CRS and opt-in IATI families on one five-tuple: both publish commitments, and only
-    IATI variables carry a transaction type."""
     five_tuple = "FinancialFlow|amount|measuredValue||"
     commitment = {"flowType": "Commitment"}
     return Taxonomy(
@@ -905,18 +893,16 @@ _COMMITMENT = ("flowType", {"state": "value", "ref": "Commitment"})
 @pytest.mark.parametrize(
     ("legacy", "family"),
     [
-        # Both families hold the variable, and no slot names one; a query naming no dataset
-        # reads the CRS.
+        # Both families have the variable and no slot names one; a query naming no dataset reads the
+        # CRS.
         (_legacy(_COMMITMENT), "crs"),
-        # An open transaction type names IATI, the one family whose schema holds it, as a
-        # version 1 IATI source row states it.
+        # An open transaction type names IATI, the one family whose schema has it, as a version 1
+        # IATI source row states it.
         (_legacy(_COMMITMENT, ("iatiTransactionType", {"state": "unbound"})), "iati"),
-        # Only IATI carries a transaction type, so no other family serves the query.
         (
             _legacy(_COMMITMENT, ("iatiTransactionType", {"state": "value", "ref": "Outgoing"})),
             "iati",
         ),
-        # A definition naming the opt-in dataset reads it.
         (_legacy(_COMMITMENT, provenance="dataset/IATI"), "iati"),
     ],
 )
@@ -937,7 +923,6 @@ def test_sources_an_engine_read_elect_among_admitted_families():
     families = taxonomy.families_for(doc["shape"])
     assert select_family(doc, families, sources=frozenset({"provenance/IDS"})).id == "ids"
     assert select_family(doc, families, sources=frozenset({"provenance/CRS"})).id == "crs"
-    # With no sources, the open purpose slot names the CRS.
     assert select_family(doc, families).id == "crs"
 
 

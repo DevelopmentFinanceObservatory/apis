@@ -1,13 +1,8 @@
 #!/usr/bin/env bash
-# For each file moved from dfo-ai into packages/dfo-analysis-engine, diff the file against
-# its source at the dfo-ai commit it was copied from, and print only the changed lines
-# that are not part of an import statement and are not blank. A pure move prints only the
-# summary.
+# For each file moved from dfo-ai into packages/dfo-analysis-engine, print the changed lines that
+# are neither blank nor part of an import. A pure move prints only the summary.
 #
 # Usage: DFO_AI_REPO=/path/to/dfo-ai scripts/diff-moved-engine.sh
-#
-# DFO_AI_REPO is a dfo-ai checkout that holds the commit below. A table row with a line
-# range compares that range of the source: the file was split and only that part moved.
 set -euo pipefail
 
 SOURCE_REV=eefa15be
@@ -51,8 +46,8 @@ for line in changed:
     print(f"    {line}")
 PY
 
-# Columns: source path, destination under the package, source line range ("-" is the
-# whole file).
+# Columns: source path, destination under the package, and the source line range for a file that
+# was split ("-" is the whole file).
 while read -r src dest range; do
   git -C "$DFO_AI_REPO" show "$SOURCE_REV:$src" > "$scratch/source"
   if [ "$range" != "-" ]; then

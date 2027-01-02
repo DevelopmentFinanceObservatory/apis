@@ -1,24 +1,7 @@
-"""How each Provenance uses the model, from the code index, the coverage index and the
-Provenance's graph node.
+"""How each Provenance uses the model, from the code index, the coverage index and the graph.
 
-`build_usage` makes one `ProvenanceUsage` per key of
-`CodeIndex.variables_by_provenance`, so a Provenance appears when at least one `StatVar` row of
-the index names it. The index keys datasets (a plain table's provenance or a declared
-dataset's id), so a dataset of several member provenances appears once, under its id. Its
-`label` and `description` come from the Provenance's graph node, read for
-`PROVENANCE_NODE_PROPERTIES`: the label is the node's display name
-(`dfo_data_tools.datacommons.graph.wire.arcs.display_name`) and the description the least of its `description` values, as the
-schema document labels its nodes. A Provenance the graph does not have, or whose node includes no
-name or no description, gets null for that field.
-
-A pattern is a distinct combination, over the Provenance's `StatVar` rows, of the five shape
-fields, the sorted names of the constraint properties and the sorted observation properties.
-A `StatVar` that two Provenances publish counts under both.
-
-`facets` reads the coverage index's `facet_metadata` entries whose `provenance_id` is the
-Provenance, and `currencies` reads `provenance_currencies`, each provenance read as the
-dataset it is a member of (`CodeIndex.dataset_of`), so a declared dataset's facts are the
-union of its members'. A Provenance with no coverage entry gets empty lists.
+The code index keys datasets, so a declared dataset of several Provenances is one entry whose facets
+are the union of its members'.
 """
 
 from __future__ import annotations
@@ -46,20 +29,14 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 
 EXAMPLES_PER_PATTERN = 3
-"""How many StatVar dcids a pattern lists as examples."""
 
 PROVENANCE_NODE_PROPERTIES: tuple[str, ...] = ("name", "description")
-"""The arcs of each Provenance node `build_usage` reads its label and description from."""
 
 type ProvenanceNodes = Mapping[str, Mapping[str, tuple[str, ...]] | None]
-"""Each Provenance's `PROVENANCE_NODE_PROPERTIES` values, `None` for a node the graph does not
-hold, as `GraphNodeReader.node_arcs_many` answers them."""
+"""Each Provenance's `PROVENANCE_NODE_PROPERTIES` values, `None` for a node the graph lacks."""
 
 
 class ProvenanceCoverage(Protocol):
-    """The two coverage-index reads the build uses, as `dfo_data_tools.indexes.series_coverage.index.CoverageIndex` serves
-    them."""
-
     @property
     def facet_metadata(self) -> Mapping[str, FacetMetadata]: ...
 
@@ -74,8 +51,7 @@ SHAPE_FIELDS: tuple[ShapeField, ...] = (
     "measurement_qualifier",
     "measurement_denominator",
 )
-"""The StatVar shape fields in `FiveTuple`'s order, each a `FiveTuple` field, a `StatVarRow`
-field of the same name and a field of `SchemaPattern`."""
+"""In `FiveTuple`'s order. Each names a field of `FiveTuple`, `StatVarRow` and `SchemaPattern`."""
 
 
 class _PatternKey(NamedTuple):
@@ -85,8 +61,7 @@ class _PatternKey(NamedTuple):
 
 
 def _pattern_order(entry: tuple[_PatternKey, list[str]]) -> tuple[object, ...]:
-    """Count descending, then the fields, with a missing field before any value and a resolved
-    denominator before an unresolved one."""
+    """Count descending, then the fields, a missing one before any value."""
     key, dcids = entry
     return (
         -len(dcids),
@@ -100,12 +75,12 @@ def _pattern_order(entry: tuple[_PatternKey, list[str]]) -> tuple[object, ...]:
 def group_patterns(
     rows: Iterable[StatVarRow], *, unresolved_denominators: AbstractSet[str] | None = None
 ) -> list[SchemaPattern]:
-    """The patterns of `rows`, which arrive sorted by dcid, so each pattern's dcids are too.
+    """Group `rows`, sorted by dcid, by shape, constraint names and observation properties.
 
-    `unresolved_denominators` has the dcids of the rows whose `measurementDenominator` arc
-    is unresolved, which keys their patterns apart from those of the rows it leaves out. When
-    it is `None`, as for code-index rows, which include only resolved denominators, each pattern's
-    `measurement_denominator_unresolved` is `None` and the body leaves it out."""
+    `unresolved_denominators` names the rows whose denominator the graph cannot resolve. Those
+    rows get separate patterns. `None` means every denominator is resolved, as in the code index,
+    and leaves the field out of the body.
+    """
     members: dict[_PatternKey, list[str]] = defaultdict(list)
     for row in rows:
         shape = row_five_tuple(row)
@@ -133,7 +108,6 @@ def group_patterns(
 
 
 def count_constraint_values(rows: Iterable[StatVarRow]) -> list[SchemaConstraintValues]:
-    """Each constraint property `rows` set, with how many rows take each of its values."""
     counts: dict[str, Counter[str]] = defaultdict(Counter)
     for row in rows:
         for prop, value in row.constraint_properties.items():
@@ -153,7 +127,6 @@ def count_constraint_values(rows: Iterable[StatVarRow]) -> list[SchemaConstraint
 def _facets_by_dataset(
     coverage: ProvenanceCoverage, *, dataset_of: Callable[[str], str]
 ) -> dict[str, SchemaFacets]:
-    """Each dataset's facet facts, from the coverage entries of its member provenances."""
     units: dict[str, set[str]] = defaultdict(set)
     scaling: dict[str, set[str]] = defaultdict(set)
     methods: dict[str, set[str]] = defaultdict(set)
@@ -188,7 +161,6 @@ def _facets_by_dataset(
 
 
 def empty_facets() -> SchemaFacets:
-    """Facets with every list empty, for a Provenance coverage has nothing for."""
     return SchemaFacets(
         units=[], scaling_factors=[], measurement_methods=[], observation_periods=[], currencies=[]
     )
@@ -197,8 +169,6 @@ def empty_facets() -> SchemaFacets:
 def build_usage(
     *, code_index: CodeIndex, coverage: ProvenanceCoverage, nodes: ProvenanceNodes
 ) -> DatasetUsage:
-    """How each Provenance of `dfo_data_tools.indexes.code_index` uses the model, with facet facts from `coverage` and
-    the label and description of its node in `nodes`."""
     facets = _facets_by_dataset(coverage, dataset_of=code_index.dataset_of)
     provenances: list[ProvenanceUsage] = []
     for provenance, dcids in sorted(code_index.variables_by_provenance.items()):

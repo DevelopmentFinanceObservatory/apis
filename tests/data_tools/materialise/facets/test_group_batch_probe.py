@@ -1,11 +1,5 @@
-"""`generation._generate_group`'s probe phase: with no `precomputed_probe`,
-one `facets.probe_collection_candidates` call covers the whole group (one
-batched request per entity-scope group) and its `members[i]` pairs with
-`requests[i]`. Members that bind no entity share the default place scope,
-the fetch names the places that probe returned, and each member's admission
-holds its own facets at those places. Also pins
-`probe_collection_candidates` itself against `probe_collection_facets`:
-same member probes, no provenance refresh call.
+"""The group probe phase: one `probe_collection_candidates` call covers the group, and `members[i]`
+pairs with `requests[i]`.
 """
 
 from __future__ import annotations
@@ -21,7 +15,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.facets import facets as facets_facets
 from dfo_data_tools.materialise.facets.candidates import (
-    CollectionFacetProbe,
     CoverageAdmission,
     MemberProbe,
     PlaceAdmission,
@@ -66,10 +59,7 @@ _ABOUT_HEADER = (
 
 
 def _facet(facet_id: str) -> Facet:
-    """Every facet here carries the same provenance/method/unit triple, so
-    any of them serves a group whose members share `f-shared`; only the
-    `facet_id` tells a member's own candidates apart.
-    """
+    """Every facet shares provenance, method and unit; only `facet_id` tells candidates apart."""
     return Facet(
         facet_id=facet_id,
         provenance_id="PROV1",
@@ -82,7 +72,6 @@ def _facet(facet_id: str) -> Facet:
 
 
 def _admitted_at(entity: str, *facets: Facet) -> MemberProbe:
-    """A subject-only member probe whose every candidate was admitted at `entity`."""
     return MemberProbe(
         candidates=facets,
         admission=PlaceAdmission(
@@ -94,9 +83,7 @@ def _admitted_at(entity: str, *facets: Facet) -> MemberProbe:
 
 
 def _about_request(bare_stat_var: str, entity: str) -> MaterialisationRequest:
-    """A subject-only member: its probe rides the graph's batched
-    `/v2/observation` path, not SDMX.
-    """
+    """A subject-only member's probe uses the graph's batched `/v2/observation` path, not SDMX."""
     return MaterialisationRequest(
         stat_var=f"dcid:{bare_stat_var}",
         role_bindings={_ABOUT: [entity]},
@@ -107,10 +94,6 @@ def _about_request(bare_stat_var: str, entity: str) -> MaterialisationRequest:
 
 
 class _RecordingGraph(FakeGraphReader):
-    """`FakeGraphReader` recording each batched probe's own arguments, so a
-    test can name which stat_vars and entities one call carried.
-    """
-
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.batch_many_args: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
@@ -129,11 +112,6 @@ class _ProbeTransportError(RuntimeError):
 
 
 class _FailingGraph(_RecordingGraph):
-    """Raises `_ProbeTransportError` from every batched probe whose
-    entities include one of `failing_entities`, naming the first such
-    entity in the message.
-    """
-
     def __init__(self, *, failing_entities: Sequence[str], **kwargs) -> None:
         super().__init__(**kwargs)
         self._failing_entities = tuple(failing_entities)
@@ -155,12 +133,7 @@ def _about_sdmx(
     *,
     availability: ScopeAvailability | None = None,
 ) -> tuple[SdmxClient, list[httpx.Request]]:
-    """Answers each data fetch with one `f-shared` row per named stat_var
-    in `entity_by_bare_stat_var`, and the default place scope's
-    availability reads from `availability`. Records every data request. A
-    subject-only group makes no SDMX facet probe, so every recorded request
-    is a fetch.
-    """
+    """A subject-only group makes no SDMX facet probe, so every recorded request is a fetch."""
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -198,9 +171,6 @@ def _group(requests, *, sdmx, graph, **kwargs):
 
 
 def _fetch_wire(requests: list[httpx.Request]) -> dict[frozenset[str], tuple[str, ...]]:
-    """`c[variableMeasured]` set to `c[facetId]` tuple, for every fetch
-    request (the ones carrying a facet filter).
-    """
     return {
         frozenset(str(r.url.params["c[variableMeasured]"]).split(",")): tuple(
             str(r.url.params["c[facetId]"]).split(",")
@@ -208,11 +178,6 @@ def _fetch_wire(requests: list[httpx.Request]) -> dict[frozenset[str], tuple[str
         for r in requests
         if "c[facetId]" in r.url.params
     }
-
-
-# ---------------------------------------------------------------------------
-# (a) One batched probe for the whole group
-# ---------------------------------------------------------------------------
 
 
 def test_subject_only_group_issues_one_batched_graph_probe_and_no_per_member_probe():
@@ -263,35 +228,20 @@ def test_role_bearing_group_reads_facets_from_coverage_and_issues_no_probe_reque
         sdmx=sdmx,
         graph=graph,
         coverage=coverage,
-        # `_plan_collection_chunks`'s own lane target is `ceil(3 / lanes)`;
-        # `member_concurrency=1` (`ceil(3 / 1) == 3`) keeps all three
-        # same-scope members in the one shared chunk this test means to
-        # exercise, instead of the default `4`'s own split.
+        # `member_concurrency=1` keeps all three members in one chunk; the default `4` would split
+        # them.
         member_concurrency=1,
     )
 
-    # No LATEST-scoped facet probe: the facet candidates come from
-    # `coverage`, an in-memory read. Only the one shared chunk fetch
-    # reaches the transport.
     probes = [r for r in requests if r.url.params.get("c[TIME_PERIOD]") == "LATEST"]
     assert probes == []
     assert len(requests) == 1
     assert result.coverage.rows == 3
 
 
-# ---------------------------------------------------------------------------
-# (b) candidates[i] pairs with requests[i]
-# ---------------------------------------------------------------------------
-
-
 def test_each_members_own_candidates_reach_its_own_fetch_wire_across_interleaved_scopes():
-    """A and C share entity scope X, B binds Y, so the batched probe splits
-    into two groups (`[A, C]`, `[B]`) and stitches candidates back into
-    request order. Each member carries `f-shared` plus one facet only it
-    has. C's `latest` window keeps it out of A's fetch chunk, so every
-    member is fetched alone and its `c[facetId]` is exactly its own
-    dispatch ids: a member handed another member's candidates puts that
-    member's facet on the wire instead of its own.
+    """C's `latest` window keeps it out of A's fetch chunk, so each member is fetched alone and a
+    member handed another's candidates would show that facet on the wire.
     """
     graph = _RecordingGraph(
         facets={
@@ -326,10 +276,6 @@ def test_each_members_own_candidates_reach_its_own_fetch_wire_across_interleaved
     assert result.coverage.rows == 3
 
 
-# ---------------------------------------------------------------------------
-# (c) Members that bind no entity, and hard-failure precedence
-# ---------------------------------------------------------------------------
-
 _COUNTRY_Z = "country/ZZZ"
 _EARTH_COUNTRIES = {("Earth", "Country"): [_COUNTRY_X, _COUNTRY_Y, _COUNTRY_Z]}
 
@@ -339,7 +285,6 @@ def _unbound(request: MaterialisationRequest) -> MaterialisationRequest:
 
 
 def _fetched_places(requests: list[httpx.Request]) -> dict[frozenset[str], tuple[str, ...]]:
-    """`c[variableMeasured]` set to the `c[observationAbout]` tuple of every fetch."""
     return {
         frozenset(str(r.url.params["c[variableMeasured]"]).split(",")): tuple(
             str(r.url.params["c[observationAbout]"]).split(",")
@@ -349,7 +294,7 @@ def _fetched_places(requests: list[httpx.Request]) -> dict[frozenset[str], tuple
 
 
 def test_unbound_members_are_each_probed_and_fetched_at_their_own_countries_with_data():
-    # A holds data at X, C at Y, and neither at Z. B binds X itself.
+    # A has data at X, C at Y, and neither at Z. B binds X itself.
     graph = _RecordingGraph(
         facets={
             (BARE_A, _COUNTRY_X): [_facet("f-shared")],
@@ -375,15 +320,13 @@ def test_unbound_members_are_each_probed_and_fetched_at_their_own_countries_with
         member_concurrency=1,
     )
 
-    # Availability names the places with data, so the graph reads no containment: one batch for
-    # each unbound member at its own places, and one for the bound member.
+    # Availability names the places, so the graph reads no containment.
     assert graph.calls["child_places_batch"] == 0
     assert graph.batch_many_args == [
         ((BARE_A,), (_COUNTRY_X,)),
         ((BARE_C,), (_COUNTRY_Y,)),
         ((BARE_B,), (_COUNTRY_X,)),
     ]
-    # The fetch names the countries the probe found data at, each member's own.
     assert _fetched_places(sdmx_requests) == {
         frozenset({BARE_A}): (_COUNTRY_X,),
         frozenset({BARE_B}): (_COUNTRY_X,),
@@ -417,7 +360,6 @@ def test_unbound_members_with_data_only_at_earth_fetch_earth():
 
 @pytest.mark.parametrize("bound", [False, True], ids=["default_scope", "bound_place"])
 def test_a_group_whose_every_probe_returns_no_candidate_is_the_empty_result(bound: bool):
-    # No default place and no bound place holds data for either member.
     graph = _RecordingGraph(child_places=_EARTH_COUNTRIES)
     sdmx, sdmx_requests = _about_sdmx({}, availability=graph.scope_availability())
     members = [_about_request(BARE_A, _COUNTRY_X), _about_request(BARE_B, _COUNTRY_X)]
@@ -435,8 +377,7 @@ def test_a_group_whose_every_probe_returns_no_candidate_is_the_empty_result(boun
 
 
 def test_a_member_with_a_worldwide_total_alone_adds_its_earth_row_beside_country_data():
-    # Each member is fetched at its own places, so B's worldwide total sits in the same table
-    # as A's country row.
+    # Each member is fetched at its places, so B's worldwide total sits in A's table.
     graph = _RecordingGraph(
         facets={
             (BARE_A, _COUNTRY_X): [_facet("f-shared")],
@@ -461,33 +402,6 @@ def test_a_member_with_a_worldwide_total_alone_adds_its_earth_row_beside_country
     assert result.coverage.rows == 2
 
 
-def test_a_supplied_probe_carries_its_default_places_to_the_fetch():
-    graph = _RecordingGraph()
-    sdmx, sdmx_requests = _about_sdmx({BARE_A: _COUNTRY_Y, BARE_B: _COUNTRY_Y})
-    supplied = CollectionFacetProbe(
-        members=(
-            dataclasses.replace(_admitted_at(_COUNTRY_Y, _facet("f-shared")), places=(_COUNTRY_Y,)),
-        )
-        * 2,
-    )
-
-    result = _group(
-        [
-            _unbound(_about_request(BARE_A, _COUNTRY_X)),
-            _unbound(_about_request(BARE_B, _COUNTRY_X)),
-        ],
-        sdmx=sdmx,
-        graph=graph,
-        precomputed_probe=supplied,
-        member_concurrency=1,
-    )
-
-    assert graph.calls["child_places_batch"] == 0
-    assert graph.batch_many_args == []
-    assert _fetched_places(sdmx_requests) == {frozenset({BARE_A, BARE_B}): (_COUNTRY_Y,)}
-    assert result.coverage.rows == 2
-
-
 def test_a_batched_probe_failure_surfaces_from_the_bound_member_beside_an_unbound_one():
     graph = _FailingGraph(
         failing_entities=[_COUNTRY_X],
@@ -509,8 +423,7 @@ def test_a_batched_probe_failure_surfaces_from_the_bound_member_beside_an_unboun
         )
 
     assert str(excinfo.value) == _COUNTRY_X
-    # The unbound member's probe at the country availability named ran first, then the bound
-    # member's failed.
+    # The unbound member's probe ran first, then the bound member's failed.
     assert graph.batch_many_args == [
         ((BARE_A,), (_COUNTRY_Y,)),
         ((BARE_B,), (_COUNTRY_X,)),
@@ -537,43 +450,6 @@ def test_the_earliest_failing_scope_group_in_request_order_surfaces_first(
 
     assert str(excinfo.value) == first_entity
     assert graph.batch_many_args == [((BARE_A,), (first_entity,))]
-
-
-# ---------------------------------------------------------------------------
-# (d) A supplied probe is used unchanged
-# ---------------------------------------------------------------------------
-
-
-def test_supplied_probe_reaches_the_fetch_wire_and_issues_no_probe_call():
-    graph = _RecordingGraph()
-    sdmx, sdmx_requests = _about_sdmx({BARE_A: _COUNTRY_X, BARE_B: _COUNTRY_X})
-    supplied = CollectionFacetProbe(
-        members=(
-            _admitted_at(_COUNTRY_X, _facet("f-shared"), _facet("f-a")),
-            _admitted_at(_COUNTRY_X, _facet("f-shared"), _facet("f-b")),
-        ),
-    )
-
-    result = _group(
-        [_about_request(BARE_A, _COUNTRY_X), _about_request(BARE_B, _COUNTRY_X)],
-        sdmx=sdmx,
-        graph=graph,
-        precomputed_probe=supplied,
-        # `_plan_collection_chunks`' lane target is `ceil(2 / lanes)`, so one lane keeps both
-        # same-scope members in one shared chunk.
-        member_concurrency=1,
-    )
-
-    assert graph.batch_many_args == []
-    assert graph.calls["observation_facets_batch_many"] == 0
-    assert graph.calls["variable_facets_batch"] == 0
-    assert _fetch_wire(sdmx_requests) == {frozenset({BARE_A, BARE_B}): ("f-a", "f-b", "f-shared")}
-    assert result.coverage.rows == 2
-
-
-# ---------------------------------------------------------------------------
-# (f) probe_collection_candidates against probe_collection_facets
-# ---------------------------------------------------------------------------
 
 
 def _refresh_graph(facets) -> FakeGraphReader:
@@ -641,11 +517,6 @@ def test_candidates_of_no_requests_are_empty_and_make_no_call():
     assert sum(graph.calls.values()) == 0
 
 
-# ---------------------------------------------------------------------------
-# Members that bind no entity, at the probe itself
-# ---------------------------------------------------------------------------
-
-
 def test_candidates_give_an_unbound_member_the_default_places_and_its_facets_there():
     graph = _RecordingGraph(
         facets={
@@ -664,8 +535,6 @@ def test_candidates_give_an_unbound_member_the_default_places_and_its_facets_the
         requests, settle=True, graph=graph, availability=graph.scope_availability()
     )
 
-    # The unbound member is probed at every place it holds data at, Earth's total among them,
-    # and admitted at each place where its facet was read.
     assert probed == (
         MemberProbe(
             candidates=(_facet("f-a"), _facet("f-world")),
@@ -683,7 +552,7 @@ def test_candidates_give_an_unbound_member_the_default_places_and_its_facets_the
 
 
 def test_candidates_of_an_unbound_role_bearing_group_cover_every_coverage_row():
-    # Each member's coverage sits at a recipient the request never names, under its own facet.
+    # Each member's coverage sits at a recipient the request never names.
     coverage = coverage_for([(BARE_A, "facet1"), (BARE_B, "facet2")], entity="country/ANY")
     requests = [
         dataclasses.replace(
@@ -702,15 +571,13 @@ def test_candidates_of_an_unbound_role_bearing_group_cover_every_coverage_row():
         ["facet1"],
         ["facet2"],
     ]
-    # Coverage answers a role-bearing group, so no place scope is read and its rows serve unmasked.
     assert [member.admission for member in probed] == [CoverageAdmission()] * 2
     assert [member.places for member in probed] == [(), ()]
     assert sum(graph.calls.values()) == 0
 
 
 def test_candidates_of_a_role_bearing_group_bound_to_an_empty_entity_list_match_no_coverage_row():
-    # A role bound to an empty entity list binds no entity, so the coverage lookup matches none
-    # of the members' rows and each member has no candidates.
+    # A role bound to an empty list matches no coverage row.
     coverage = coverage_for([(BARE_A, "facet1"), (BARE_B, "facet1")])
     requests = [
         dataclasses.replace(
@@ -729,11 +596,6 @@ def test_candidates_of_a_role_bearing_group_bound_to_an_empty_entity_list_match_
     )
 
     assert probed == (MemberProbe(candidates=(), admission=CoverageAdmission()),) * 2
-
-
-# ---------------------------------------------------------------------------
-# (g) Refusals that fire before the probe reaches any transport
-# ---------------------------------------------------------------------------
 
 
 def test_group_over_the_probe_pair_cap_is_refused_before_any_request_when_no_probe_is_supplied(
@@ -755,8 +617,7 @@ def test_group_over_the_probe_pair_cap_is_refused_before_any_request_when_no_pro
 
 
 def test_expired_deadline_refuses_before_the_fetch_reaches_the_transport():
-    # Coverage supplies facet candidates in memory, so the expired deadline
-    # applies to the fetch, not a probe call.
+    # The facet candidates come from coverage, so the expired deadline applies to the fetch.
     bodies = {
         bare: CSV_HEADER
         + csv_row(

@@ -1,8 +1,5 @@
-"""Tests `groupby.levels`: a kept CRS purpose axis rolled up to one depth before the sum.
-
-The fixture mirrors CRS: `crsPurpose` is ragged and disjoint from its children, so the
-parent-coded StatVar `SV_SOCIAL` holds records none of its child-coded StatVars hold. At depth 0
-social infrastructure is 4 + 10 + 5 = 19, economic infrastructure 7, and unallocated 2.
+"""`groupby.levels`: a kept CRS purpose axis rolled up to one depth before the sum. `crsPurpose` is
+ragged, so the parent-coded `SV_SOCIAL` has records none of its children have.
 """
 
 from __future__ import annotations
@@ -160,8 +157,6 @@ def _options(
 def _reshape_with(
     options: MintOptions, *, chunked: bool = False, table: Table = _TABLE
 ) -> ReshapeResult:
-    """`table` reshaped whole, or `chunked` as the one frame slice a streamed render cuts from
-    its frame."""
     if chunked:
         (table,) = reslice_chunks([frame_of_rows(table.columns, table.rows)])
     return reshape_frame(
@@ -211,15 +206,13 @@ def test_a_code_selection_matches_the_rolled_code_and_keeps_the_rest_of_the_sum(
 
     assert _by_sector(result) == {"CRSPurposeCode100": 19.0}
     assert result.collapse is not None
-    # The three StatVars coded under 100, not the five with rows.
+    # The three `StatVars` coded under 100, not the five with rows.
     assert result.collapse.contributing_member_count == 3
     assert result.collapse.adds
 
 
 @pytest.mark.parametrize("chunked", [False, True], ids=["whole-table", "streamed"])
 def test_a_selection_keeping_one_stat_var_per_kept_code_adds_none(chunked: bool):
-    """Transport alone is selected, so the collapse re-keys one StatVar and adds nothing,
-    though the frame's other StatVars hold codes that would add."""
     result = _reshape_with(
         _options(None, codes={"crsPurpose": ["CRSPurposeCode210"]}), chunked=chunked
     )
@@ -253,7 +246,6 @@ def test_a_listed_code_no_row_can_hold_refuses_before_any_read(
         check_options_supported(_options(levels, codes={"crsPurpose": listed}), code_index=_INDEX)
 
     assert raised.value.pointer == "/options/groupby/codes/crsPurpose"
-    # The refusal names exactly the codes no row can hold, in the order the options hold them.
     assert f" {named_capped(refused)} " in str(raised.value)
 
 
@@ -267,14 +259,14 @@ def test_a_listed_code_no_row_can_hold_refuses_before_any_read(
 def test_a_code_at_or_above_the_depth_is_selectable(
     levels: dict[str, int] | None, listed: list[str]
 ):
-    """998 is a root, shallower than depth 1, so the roll-up keeps its own code."""
+    """998 is a root, shallower than depth 1, so the roll-up keeps its code."""
     check_options_supported(_options(levels, codes={"crsPurpose": listed}), code_index=_INDEX)
 
 
 def test_a_code_shallower_than_the_level_stays_as_itself_under_its_own_code():
     result = _reshape_with(_options({"crsPurpose": 1}))
 
-    # 100 and 998 are root codes, so at depth 1 each keeps its own records and code.
+    # 100 and 998 are root codes, so at depth 1 each keeps its records and code.
     assert _by_sector(result) == {
         "CRSPurposeCode100": 4.0,
         "CRSPurposeCode120": 15.0,
@@ -312,8 +304,8 @@ def test_a_level_roll_up_is_a_grammar_frame_with_the_family_ref_and_a_sector_rol
 def test_a_sole_contributor_frame_that_keeps_a_code_axis_names_the_family(
     levels: dict[str, int] | None,
 ):
-    # Only SV_MALARIA has rows. The frame keeps a sector column, so it is a new frame and
-    # names the family.
+    # Only `SV_MALARIA` has rows. The frame keeps a sector column, so it is a new frame and names
+    # the family.
     sole = Table(columns=_TABLE.columns, rows=(_TABLE.rows[1],))
     result = _reshape_with(_options(levels), table=sole)
 

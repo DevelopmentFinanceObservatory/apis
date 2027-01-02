@@ -1,14 +1,9 @@
-"""`dfo_apis.v2.builds`: the refusals of a build before it runs (`admit`), the `build` limits a
-request's job takes (`_job_for`), and where the build of a request with no free slot runs
-(`request_version`)."""
-
 from __future__ import annotations
 
 import asyncio
 import re
 import threading
 import time
-from contextlib import nullcontext
 from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
@@ -18,7 +13,6 @@ import pytest
 from dfo_apis.contract import document, largest_build, minute_rates
 from dfo_apis.datasets.admission import classes
 from dfo_apis.datasets.admission.classes import (
-    AdmissionSettings,
     ClassAdmission,
     WorkClass,
     build_class_executors,
@@ -44,7 +38,7 @@ from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import BUILD_CLASS, CountExhausted, Window
 from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited
 from dfo_apis.v2.problems import ProblemError
-from dfo_apis.v2.runtime import InlineSlots, OpenWaits
+from dfo_apis.v2.runtime import OpenWaits
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 
@@ -118,8 +112,6 @@ _ACCOUNT = V2Caller(Tier.SIGNED_IN, "user:" + "c" * 32)
 
 
 class _DailyBuilds:
-    """A ledger holding one caller's daily count of builds."""
-
     def __init__(self, *, full: bool = False) -> None:
         self.count = 0
         self.full = full
@@ -207,7 +199,6 @@ def test_only_a_request_that_inserts_a_job_uses_the_build_limits(
         buckets.check(_ACCOUNT, BUILD_CLASS)
 
 
-@pytest.mark.parametrize("mode", ["classes", "modules"])
 @pytest.mark.parametrize(
     ("caller", "case", "made"),
     [
@@ -223,8 +214,7 @@ def test_only_a_request_that_inserts_a_job_uses_the_build_limits(
         pytest.param(_GUEST, "reader_gone", "capacity_exhausted", id="guest-reader-gone"),
     ],
 )
-def test_a_build_that_finds_no_slot_makes_one_job(monkeypatch, mode, caller, case, made):
-    """`made` is whether each job made runs inline and its priority, or the refusal of none."""
+def test_a_build_that_finds_no_slot_makes_one_job(monkeypatch, caller, case, made):
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 1)
     monkeypatch.setattr(builds, "SEAT_WAIT_SECONDS", 30.0 if case == "slot_frees" else 0.1)
     monkeypatch.setattr(builds, "_stored_state", lambda *_, **__: None)
@@ -251,28 +241,18 @@ def test_a_build_that_finds_no_slot_makes_one_job(monkeypatch, mode, caller, cas
         job_store=SimpleNamespace(join_live=lambda **_: None, create_or_join=create_or_join),
         build_rule="r",
         admission=SimpleNamespace(take_build=lambda _: None, give_back_build=lambda *_: None),
-        slots=InlineSlots(1),
         seat_waits=OpenWaits(instance_limit=0 if case == "seat_waits_full" else 4),
     )
-    admission = (
-        ClassAdmission(build_class_executors(AdmissionSettings(admission="classes")))
-        if mode == "classes"
-        else None
-    )
+    admission = ClassAdmission(build_class_executors())
 
     async def ask():
         async def disconnected() -> bool:
             return case == "reader_gone"
 
-        if admission is None:
-            assert runtime.slots.try_acquire(Tier.SIGNED_IN)
-            free = runtime.slots.release
-        else:
-            seat = admission.take(WorkClass.build, Tier.SIGNED_IN)
-            assert seat is not None
-            free = seat.release
+        seat = admission.take(WorkClass.build, Tier.SIGNED_IN)
+        assert seat is not None
         if case == "slot_frees":
-            asyncio.get_running_loop().call_later(0.1, free)
+            asyncio.get_running_loop().call_later(0.1, seat.release)
         waits = case not in ("no_open_wait", "wait_declined")
         try:
             return await builds.request_version(
@@ -287,11 +267,10 @@ def test_a_build_that_finds_no_slot_makes_one_job(monkeypatch, mode, caller, cas
             )
         finally:
             if case != "slot_frees":
-                free()
-            if admission is not None:
-                await admission.close()
+                seat.release()
+            await admission.close()
 
-    with nullcontext() if admission is None else using_classes(admission):
+    with using_classes(admission):
         if isinstance(made, str):
             with pytest.raises(ProblemError) as refused:
                 asyncio.run(ask())
@@ -301,11 +280,9 @@ def test_a_build_that_finds_no_slot_makes_one_job(monkeypatch, mode, caller, cas
             assert (building.inline is not None, jobs) == (made[0][0], made)
 
 
-@pytest.mark.parametrize("mode", ["classes", "modules"])
 @pytest.mark.parametrize("ends", ["before_the_wait", "during_the_wait"])
-def test_the_end_of_an_inline_build_wakes_the_request_that_waits_for_it(monkeypatch, mode, ends):
-    """The next poll is a minute away, so only the build's end can answer in time. The finished
-    job is not read again as the run ends."""
+def test_the_end_of_an_inline_build_wakes_the_request_that_waits_for_it(monkeypatch, ends):
+    """The next poll is a minute away, so only the build's end can answer in time."""
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 1)
     monkeypatch.setattr(jobs, "POLL_SECONDS", 60.0)
     release, built = threading.Event(), threading.Event()
@@ -338,14 +315,9 @@ def test_the_end_of_an_inline_build_wakes_the_request_that_waits_for_it(monkeypa
             ),
             build_rule="r",
             admission=SimpleNamespace(take_build=lambda _: None),
-            slots=InlineSlots(1),
         ),
     )
-    admission = (
-        ClassAdmission(build_class_executors(AdmissionSettings(admission="classes")))
-        if mode == "classes"
-        else None
-    )
+    admission = ClassAdmission(build_class_executors())
 
     async def ask():
         deadline = time.monotonic() + 8
@@ -371,17 +343,14 @@ def test_the_end_of_an_inline_build_wakes_the_request_that_waits_for_it(monkeypa
             return builds.end_inline(runtime, run, job)
         finally:
             release.set()
-            if admission is not None:
-                await admission.close()
+            await admission.close()
 
-    with nullcontext() if admission is None else using_classes(admission):
+    with using_classes(admission):
         assert asyncio.run(ask()).status == "succeeded"
     assert reads == [True]
 
 
 def test_the_jobs_a_publication_left_are_dispatched_three_at_a_time_before_the_build_ends():
-    """Three creates wait for each other to start, the fourth starts once one of them ends, and
-    one that fails stops none of them."""
     started = threading.Barrier(3, timeout=5)
     fourth = threading.Event()
     beside_the_fourth: list[bool] = []

@@ -1,5 +1,3 @@
-"""A recovered alternate or late response must not make a recording usable."""
-
 from concurrent.futures import Future
 from time import monotonic
 from unittest.mock import patch

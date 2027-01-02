@@ -66,26 +66,16 @@ from dfo_data_tools.materialise.run.composite import spans
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 BILATERAL = provider_option_id("bilateral")
-"""The bilateral provider option."""
-
 
 INCLUSIVE = provider_option_id("inclusive")
-"""The inclusive provider option."""
-
 
 CONTRIBUTIONS = provider_option_id("contributions")
-"""The contributions provider option: bilateral flows plus core contributions to
-multilaterals, DAC1's total ODA."""
-
 
 MULTILATERAL = provider_option_id("multilateral")
-"""The multilateral provider option: core contributions to multilaterals alone, DAC1's
-multilateral ODA."""
+"""Core contributions to multilaterals alone."""
 
 
 def provider_scope_label(option_id: str) -> str | None:
-    """The label of the provider option `option_id` names (`OPTION_LABELS`), None for an id
-    that names no provider scope."""
     return next(
         (
             label
@@ -97,8 +87,6 @@ def provider_scope_label(option_id: str) -> str | None:
 
 
 SOURCES: Mapping[str, InclusiveSource] = {row.dataset: row for row in INCLUSIVE_SOURCES}
-"""The inclusive source of each table that declares one, by the table's provenance."""
-
 
 SOURCE_COMPOSITES = frozenset(row.composite for row in INCLUSIVE_SOURCES)
 
@@ -106,29 +94,18 @@ SOURCE_COMPOSITES = frozenset(row.composite for row in INCLUSIVE_SOURCES)
 BILATERAL_SOURCES_BY_CODE: Mapping[tuple[str, str, str], BilateralSource] = {
     (row.dataset, row.code_system, row.code): row for row in BILATERAL_SOURCES
 }
-"""The bilateral source of each published total that declares one, by the total's dataset,
-code system and code."""
-
 
 PROVIDER_COMPOSITES = SOURCE_COMPOSITES | frozenset(row.composite for row in BILATERAL_SOURCES)
-"""Every composite a provider option binds as the identity's source."""
-
 
 COMPOSITE_SCOPES: Mapping[str, str] = {
     **{row.composite: INCLUSIVE for row in INCLUSIVE_SOURCES},
     **{row.composite: BILATERAL for row in BILATERAL_SOURCES},
 }
-"""The provider option each composite a provider option binds holds
-(`_held_provider_options`)."""
-
 
 PUBLISHED_DATASETS = frozenset(row.dataset for row in PUBLISHED_PROVIDER_SCOPES)
-"""The tables whose provider axis their published rows declare, on those totals alone."""
-
 
 _COUNTS_CONTRIBUTIONS: frozenset[ProviderScope] = frozenset({"contributions", "multilateral"})
-"""The scopes that count a donor's core contributions to multilaterals as it pays them, which
-an imputed share of the multilaterals' spending would count a second time."""
+"""An imputed share would count these scopes' core contributions a second time."""
 
 
 _INCLUSIVE_BASIS_CAUSE = "imputed_gross_disbursements_only"
@@ -138,8 +115,6 @@ _REDISTRIBUTED = frozenset(row.provider for row in REDISTRIBUTED_PROVIDERS)
 
 
 SCOPE_RULES: Mapping[ProviderScope, str] = {row.scope: row.rule for row in PROVIDER_SCOPE_RULES}
-"""The rule each provider scope names where no convention or published row settles it."""
-
 
 DONOR_ORGANISATION_SET = frozenset(DONOR_ORGANISATIONS)
 
@@ -147,13 +122,8 @@ DONOR_ORGANISATION_SET = frozenset(DONOR_ORGANISATIONS)
 PROVIDER_DATASETS = (
     frozenset(SOURCES) | PUBLISHED_DATASETS | frozenset(row.dataset for row in PROVIDER_CONVENTIONS)
 )
-"""The tables whose rows the provider axis declares a scope for (`counts_providers`)."""
-
 
 MULTILATERAL_WORD = "multilateral"
-"""The word a dataset declares to name the multilaterals as a party
-(`DatasetDeclaration.party_words`), which `without_unoffered_multilateral` reads."""
-
 
 _NET = "net"
 
@@ -177,20 +147,12 @@ type NotOfferedWhy = Literal[
     "provider",
     "slot_not_served",
 ]
-"""Why a provider option is not offered (`provider_not_offered`): the keys of
-`scope_decision._NOT_OFFERED_WHYS`, which words each."""
+"""The keys of `scope_decision._NOT_OFFERED_WHYS`."""
 
 
 _SLOT_NOT_SERVED: NotOfferedWhy = "slot_not_served"
-"""The `why` of `provider_not_offered` where a provider composite cannot serve a slot the part
-binds, whose property the detail's `slot` names (`_composite_fault`)."""
-
 
 _COMPOSITE_NOT_SERVED: NotOfferedWhy = "composite_not_servable"
-"""The `why` of `provider_not_offered` where a provider composite refuses what the part binds
-at a member that names no slot (`/entities/<key>`, `/facets/provenance`, `/shape`), the
-member in the detail's `pointer` (`_composite_fault`)."""
-
 
 WithheldWhy = Literal[
     "destination_unclassified",
@@ -199,9 +161,9 @@ WithheldWhy = Literal[
     "scope_undecided",
     "slot_not_served",
 ]
-"""Why a fresh reading the bilateral default reaches on a part with no provider axis reads total
-ODA: the reasons dfo-spec-kit's `registries/warning-reasons.json` lists for
-`bilateral_reading_unavailable`, and no others."""
+"""Must match the reasons dfo-spec-kit's `warning-reasons.json` lists for
+`bilateral_reading_unavailable`.
+"""
 
 
 WITHHELD_WHYS: frozenset[str] = frozenset(get_args(WithheldWhy))
@@ -209,28 +171,19 @@ WITHHELD_WHYS: frozenset[str] = frozenset(get_args(WithheldWhy))
 
 @dataclass(frozen=True, slots=True)
 class Withheld:
-    """Why the bilateral default reaches a reading and cannot apply (`WithheldWhy`), and for
-    `slot_not_served` the property of the slot the bilateral composite cannot serve."""
-
     why: WithheldWhy
     slot: str | None = None
 
     @property
     def params(self) -> dict[str, str]:
-        """The `bilateral_reading_unavailable` warning's `params`: `why`, and `slot` where the
-        reason names one."""
         return {"why": self.why} if self.slot is None else {"why": self.why, "slot": self.slot}
 
 
 @dataclass(frozen=True, slots=True)
 class InclusiveReach:
-    """What the inclusive scope serves of a part: `asked`, the years with bilateral data
-    in the requested window, read under the caller's source scope as the part's
-    answer reads it, and `covered`, those of them the composite serves, in
-    the years both tables cover (`composite.served_components`). For a part asking for the
-    latest year, `latest` is the year a `latest` read elects
-    (`dfo_data_tools.indexes.series_coverage.reads.latest.elected_year`) over `covered`, counting both tables' observation
-    groups each year. It is None for other windows or when `covered` is empty."""
+    """The years the inclusive scope serves: `asked` bilateral years and those the composite
+    `covered`. `latest` is None for other windows.
+    """
 
     asked: frozenset[int]
     covered: frozenset[int]
@@ -238,12 +191,9 @@ class InclusiveReach:
 
 
 def inclusive_reach(identity: BaseIdentity, facts: ScopeFacts, *, composite: str) -> InclusiveReach:
-    """The years the inclusive scope binding `composite` serves of a part whose bilateral
-    identity is `identity` (`InclusiveReach`), read from the coverage snapshot in memory: the
-    years every component serves (`composite.served_components`), so a line that reads a
-    missing row as unknown leaves out the years it contains none in. Raises
-    `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` where the imputed line cannot serve what
-    `identity` binds."""
+    """Raises:
+    CompositeNotServable: the imputed line cannot serve what `identity` binds.
+    """
     document = identity.model_dump(mode="json", exclude_none=True)
     served = served_components(_with_composite(document, composite), facts=facts)
     bilateral = next(c for c in served if c.component.role == "bilateral")
@@ -257,9 +207,6 @@ def inclusive_reach(identity: BaseIdentity, facts: ScopeFacts, *, composite: str
 
 
 def _served_counts(served: Sequence[ServedComponent]) -> dict[int, int]:
-    """Observation-group counts per year, summed over `served` components
-    (`composite.served_components`) for years they all serve, so a `latest` read
-    of the composite and an option electing its year count alike."""
     if not served:
         return {}
     covered = frozenset[int].intersection(*(c.served for c in served))
@@ -267,7 +214,6 @@ def _served_counts(served: Sequence[ServedComponent]) -> dict[int, int]:
 
 
 def _with_composite(document: Mapping[str, object], composite: str) -> dict[str, object]:
-    """`document` binding `composite` as its source."""
     facets = cast("Mapping[str, object]", document.get("facets") or {})
     return {**document, "facets": {**facets, "provenance": {"state": "value", "ref": composite}}}
 
@@ -276,12 +222,7 @@ _WHOLES = {row.dataset: row for row in PROVIDER_WHOLES}
 
 
 def with_whole(table: AxisTable, dataset: str | None, *, below: bool = False) -> AxisTable:
-    """`table`, a provider table on `dataset`, with the whole its dataset declares
-    (`PROVIDER_WHOLES`): `ProviderWhole.named_scope` where the part names recipients below
-    the population's total (`below`), else `ProviderWhole.scope` with its alternatives, each
-    where the table offers it and the part does not contain it, and the recipient total it reads
-    beside it (`ProviderWhole.recipient`) as `whole_rebind`. A table offering no declared
-    whole declares none (`whole_not_offered`), with the alternatives it offers."""
+    """`table` with the whole its dataset declares (`PROVIDER_WHOLES`)."""
     row = _WHOLES.get(dataset) if dataset is not None else None
     if row is None:
         return table
@@ -305,8 +246,6 @@ def with_whole(table: AxisTable, dataset: str | None, *, below: bool = False) ->
 
 
 def basis_conflicts(source: InclusiveSource) -> tuple[Conflict, ...]:
-    """The inclusive option's conflict with each measure-basis option whose basis `source`
-    does not add its imputed line on (`InclusiveSource.bases`)."""
     return tuple(
         Conflict(INCLUSIVE, measure_basis_option_id(row.basis), _INCLUSIVE_BASIS_CAUSE)
         for row in BASIS_MEASURES
@@ -315,9 +254,6 @@ def basis_conflicts(source: InclusiveSource) -> tuple[Conflict, ...]:
 
 
 def without_provider_composite(identity: BaseIdentity, ref: str | None) -> BaseIdentity:
-    """`identity`, whose composite is `ref`, without a composite a provider option binds (an
-    inclusive source's, or a bilateral source's on a published total): the identity of the
-    table it reads. `identity` itself when `ref` is another one."""
     if ref not in PROVIDER_COMPOSITES:
         return identity
     return BaseIdentity.model_validate(
@@ -326,7 +262,6 @@ def without_provider_composite(identity: BaseIdentity, ref: str | None) -> BaseI
 
 
 def destinations(identity: BaseIdentity) -> list[str]:
-    """The dcids `identity` names on the destination side."""
     return [
         dcid
         for key, dcids in identity.entities.items()
@@ -337,22 +272,9 @@ def destinations(identity: BaseIdentity) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class DestinationRule:
-    """How the composite of `source` (`BilateralSource`), which reads the bilateral
-    destinations of `source`'s total alone, reads the destinations a part names, each placed
-    by `dfo_data_tools.indexes.code_index.model.scope_conventions.destination_side` in `source`'s dataset: `multilateral`,
-    the first one on the multilateral side, None when none is, where the composite has no
-    row and the part reads the total itself; `spanning`, `source`'s total
-    of both sides, None when the part does not name it, which the composite reads at the
-    total of the bilateral side in its place (`read`); `bilateral`, whether
-    the part names no destination or only ones on the bilateral side; and `named`, whether it
-    names any. A destination the index has no row for, or that it cannot place, is on
-    neither side.
-
-    One rule for a fresh part's provider options and its default (`_published_table`,
-    `with_bilateral_default`), read once per scope build (`destination_rule`). A posted
-    identity that binds the composite to a destination off its side is refused at every
-    Search door that reads a posted identity's table, the resubmit, candidate and options
-    doors (`identity_edit.composite_table_identity`)."""
+    """How a bilateral source's composite reads the destinations a part names: the first
+    multilateral one, the total of both sides (`spanning`), and whether all are bilateral.
+    """
 
     source: BilateralSource
     multilateral: str | None
@@ -361,9 +283,6 @@ class DestinationRule:
     named: bool
 
     def read(self, identity: BaseIdentity) -> BaseIdentity:
-        """`identity` naming the total of the bilateral side in place of the total of both
-        sides where the part names it (`edits.rebound_destinations`), `identity` itself
-        otherwise."""
         if self.spanning is None:
             return identity
         return rebound_destinations(identity, self.source.composite)
@@ -372,8 +291,6 @@ class DestinationRule:
 def destination_rule(
     identity: BaseIdentity, source: BilateralSource, facts: ScopeFacts
 ) -> DestinationRule:
-    """The `DestinationRule` of the destinations `identity` names against `source`, read in
-    `facts`' code index once per scope build for `identity` and `source`."""
     key = f"destination_rule:{source.composite}:" + identity.model_dump_json(exclude_none=True)
     return facts.remembered(key, lambda: read_destination_rule(identity, source, facts.index))
 
@@ -403,33 +320,16 @@ def read_destination_rule(
 
 
 def _population_unavailable(composite: str, facts: ScopeFacts) -> bool:
-    """Whether a component of `composite` reads a population of destinations that is
-    unavailable in `facts`' indexes (`dfo_data_tools.indexes.code_index.model.composites.population_check`): a destination
-    the code index or the coverage snapshot has that
-    `dfo_data_tools.indexes.code_index.model.scope_conventions.destination_side` cannot place, which the mint refuses to
-    read."""
+    """A destination the index cannot place on a side makes the population unavailable, which the
+    mint refuses to read.
+    """
     return population_check(facts.index, facts.coverage.index).refusal(composite) is not None
 
 
 def bilateral_option(identity: BaseIdentity, rule: DestinationRule, facts: ScopeFacts) -> Option:
-    """The bilateral option binding the composite of `rule`'s source on a part whose identity
-    without a provider composite is `identity`, labelled by `BilateralSource.label`, read
-    once per scope build for `identity` and the source. It is unavailable
-    (`multilateral_destination`, naming the destination) where the part names a multilateral
-    destination, whose flows are core contributions the composite leaves out, and not
-    offered (`provider_not_offered`) where the composite's population is unavailable (why
-    `destination_unclassified`, `_population_unavailable`) or the composite refuses what
-    `identity` binds (`dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable`, `_composite_fault`: why
-    `slot_not_served` naming the slot at fault, or `option_not_covered` where the window reaches
-    none of the composite's years). Otherwise it serves the years its one component serves
-    (`_composite_years`), judged as a sibling total is (`sibling_option`,
-    `latest_sibling_option`, each `option_not_covered`): available when they cover every
-    year in the part's answer, partial over their latest run when they cover fewer, and
-    unavailable when they cover none, as for a provider whose total ODA has no breakdown by
-    recipient. It is unavailable before any of these where the part's source mentions exclude
-    the composite's table (`composite.excluded_availability`). Where the part names the total
-    of both sides, the composite reads the total
-    of the bilateral side in its place, and its label says so (`_rebound`)."""
+    """The bilateral option: unavailable on a multilateral destination, not offered where the
+    composite cannot read the part, else judged by the years it covers.
+    """
     key = f"bilateral_option:{rule.source.composite}:" + identity.model_dump_json(exclude_none=True)
     return facts.remembered(key, lambda: read_bilateral_option(identity, rule, facts))
 
@@ -478,11 +378,7 @@ def read_bilateral_option(
 
 @dataclass(frozen=True, slots=True)
 class _CompositeYears:
-    """What the bilateral option of a part reads (`_composite_years`), for each provider the
-    part names, in order, or for every provider together where it names none: `own`, the years
-    it has data for the total the part counts, and `held`, the years the composite
-    serves it (`composite.served_components`). `counts` gives the composite's observation-group
-    counts by year (`_served_counts`), also used by `elect_latest_window`."""
+    """Per provider: `own` years of the counted total, `held` years the composite serves."""
 
     own: list[frozenset[int]]
     held: list[frozenset[int]]
@@ -492,10 +388,9 @@ class _CompositeYears:
 def _composite_years(
     identity: BaseIdentity, read: BaseIdentity, composite: str, facts: ScopeFacts
 ) -> _CompositeYears:
-    """Years with data for the total in `identity` and those served by `composite` over `read`, from the components it binds
-    (`composite.served_components`): a population's members on an open destination, so a
-    provider whose rows sit at the DAC's totals alone contains none. Raises
-    `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` as `composite.served_components` does."""
+    """Raises:
+    CompositeNotServable: as `composite.served_components` does.
+    """
     document = _with_composite(read.model_dump(mode="json", exclude_none=True), composite)
     served = served_components(document, facts=facts)
     covered = frozenset[int].intersection(*(c.served for c in served)) if served else frozenset()
@@ -504,7 +399,7 @@ def _composite_years(
     if not donors:
         own = frozenset(y for y, n in year_counts(identity, facts).items() if n > 0)
         return _CompositeYears(own=[own], held=[covered], counts=counts)
-    # Each component reads as `served_components` reads it, with no source scope but its pin.
+    # Each component reads with no source scope but its pin.
     with pinned_reads(None):
         by_component = [donor_years(c.component.identity, facts=facts) for c in served]
     held = [
@@ -515,9 +410,6 @@ def _composite_years(
 
 
 def _rebound(option: Option, source: BilateralSource) -> Option:
-    """`option` whose label says it reads `source`'s total of the bilateral side in place of its
-    total of both sides (`OPTION_LABELS.provider_rebound`)."""
-
     def label(text: str) -> str:
         return OPTION_LABELS.provider_rebound.format(
             label=text, rebound=source.rebound_words, spanning=source.spanning_words
@@ -536,15 +428,9 @@ def published_inclusive(
     held: bool,
     rule: DestinationRule | None,
 ) -> Option:
-    """The inclusive option of the published total `row` whose identity without a provider
-    composite is `bilateral` (`_published_table`), whose destinations read by `rule` against
-    the bilateral source of `row`'s total, None where it declares none. The inclusive
-    composite's bilateral line reads the bilateral destinations alone, so the option is
-    unavailable (`multilateral_destination`) on a part naming a multilateral destination, not
-    offered (`provider_not_offered`, why `destination_unclassified`) where its population is
-    unavailable, as the bilateral option is, and on a part naming the total of both sides it
-    reads the total of the bilateral side in its place, as its label says
-    (`_rebound`)."""
+    """The inclusive option of a published total, whose bilateral line reads bilateral destinations
+    only.
+    """
     if source is None:
         if row.scope in _COUNTS_CONTRIBUTIONS:
             return scope_option(
@@ -579,16 +465,11 @@ def sibling_option(
     *,
     label: str | None = None,
 ) -> Option:
-    """The option of `scope` binding the sibling total `binding` names, labelled `label` or
-    else its scope's label, on a part asking for a range or every year. `own` and `held` name, for each provider of the part in order,
-    the years it has the part's total and the sibling in (`provider_donor_years`). The answer
-    has the years any provider has its total in. One of them is covered when every
-    provider with a value for the current total that year also has a value for the sibling.
-    The option is available with full coverage, partial over the latest run of covered
-    years shown in the label and supplied in `SlotBinding.window`, and unavailable with
-    no coverage. If no provider has data for the current total, the option is available
-    only if every provider has data for the sibling in the window. Each reason is
-    `option_not_covered`."""
+    """The option binding a sibling total, over the years every provider with the current total also
+    has the sibling.
+
+    Partial over the latest covered run.
+    """
     asked = frozenset[int]().union(*own)
     if not asked:
         return (
@@ -627,17 +508,9 @@ def latest_sibling_option(
     *,
     label: str | None = None,
 ) -> Option:
-    """The option of `scope` binding the sibling total `binding` names, labelled `label` or
-    else its scope's label, on a part asking for the latest year, whose read elects `own_year` for the pool. `own` and `held` are as
-    `sibling_option` takes them, and `counts` gives the sibling's observation groups by year
-    (`year_counts`). A `latest` read elects one year for the whole pool, so the option
-    elects the sibling's year as `elected_year` does among the years every provider contains it
-    in, the providers with data for the current total in `own_year` (every provider when it is None),
-    and a switch reads that one year (`SlotBinding.window`). The option is available when
-    that year is `own_year`, partial over it, stated in its label, when it is another, and
-    unavailable when the providers do not share any year, or when no provider has its total in
-    `own_year`, which the observation-group count and the provider scan can disagree on. Each reason is
-    `option_not_covered`."""
+    """The sibling option for a `latest` part. A `latest` read elects one year for the whole pool,
+    so the sibling's year may differ, which makes it partial.
+    """
     demanded = [
         theirs
         for ours, theirs in zip(own, held, strict=True)
@@ -663,11 +536,7 @@ def latest_sibling_option(
 def _tables(
     identity: BaseIdentity, facts: ScopeFacts
 ) -> tuple[list[Mapping[str, object]], AbstractContextManager[object]]:
-    """The identity of each table `identity` reads, its components on the OECD headline
-    (`component_identities`), itself otherwise, and the scope they read under: no source
-    scope but each component's pin for a composite's components
-    (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`), as a mint of it reads them, and the caller's
-    otherwise."""
+    """The identities each table reads, with the scope a mint reads them under."""
     document = member_query(identity.model_dump(mode="json", exclude_none=True)).document
     components = component_identities(facts.index, document)
     if components is None:
@@ -676,8 +545,6 @@ def _tables(
 
 
 def year_counts(identity: BaseIdentity, facts: ScopeFacts) -> dict[int, int]:
-    """Count observation groups by year in `identity`'s window across its tables
-    (`component_years`)."""
     counts: dict[int, int] = {}
     tables, reading = _tables(identity, facts)
     with reading:
@@ -688,11 +555,9 @@ def year_counts(identity: BaseIdentity, facts: ScopeFacts) -> dict[int, int]:
 
 
 def provider_donor_years(identity: BaseIdentity, facts: ScopeFacts) -> list[frozenset[int]]:
-    """For each provider in `identity`, return the years with data for the total on the
-    requested basis, in provider order, from one coverage scan per
-    table it reads (`composite.donor_years`). On the OECD headline, a year counts on the
-    basis the headline reads it on: net flows before 2018, grant equivalents from 2018
-    (`component_identities`)."""
+    """Per provider, the years with data. On the OECD headline a year counts on the basis the
+    headline reads it on.
+    """
     tables, reading = _tables(identity, facts)
     with reading:
         held = [donor_years(table, facts=facts) for table in tables]
@@ -711,11 +576,6 @@ def scope_option(
     source: str | None = None,
     label: str | None = None,
 ) -> Option:
-    """The option of `scope`, with `availability`, available when None, binding `binding` or
-    else the scope itself over `window` with the composite `source`, labelled `label` or else
-    its scope's label. A `window` also states its years in the label
-    (`OPTION_LABELS.provider_years`): the years both lines of the inclusive scope cover, or
-    the run a partial sibling total serves."""
     named = label or PROVIDER_SCOPE_LABELS[scope]
     return Option(
         option_id=provider_option_id(scope),
@@ -735,41 +595,26 @@ def scope_option(
 
 
 def not_offered_availability(why: NotOfferedWhy, **detail: str) -> OptionAvailability:
-    """An option's `provider_not_offered` availability for `why`, with `detail` beside it
-    (`slot`, `pointer`)."""
     return unavailable("provider_not_offered", {"why": why, **detail})
 
 
 def unavailable(
     code: ScopeReasonCode, detail: Mapping[str, str] | None = None
 ) -> OptionAvailability:
-    """An unavailable option's availability, for `code` with `detail`."""
     return OptionAvailability(status="unavailable", code=code, detail=dict(detail or {}))
 
 
 def _pools_redistributed(providers: Collection[str]) -> bool:
-    """Whether `providers` pool two or more providers, one of them a multilateral whose
-    outflows a scope counting multilateral aid also counts inside its funders' shares
-    (`REDISTRIBUTED_PROVIDERS`)."""
     return len(providers) > 1 and not _REDISTRIBUTED.isdisjoint(providers)
 
 
 def inclusive_option(
     bilateral: BaseIdentity, source: InclusiveSource, facts: ScopeFacts, *, held: bool
 ) -> Option:
-    """The inclusive option binding `source`'s composite over `bilateral`, the part's
-    identity without it. It is not offered for what `not_offered` and
-    `_providers_not_offered` refuse, or where the imputed line cannot serve a slot
-    `bilateral` binds (why `slot_not_served`, `_composite_fault`), even if it is the part's current option. Otherwise it is unavailable with no window where the part's source mentions exclude
-    one of the composite's tables (`composite.excluded_availability`), including for the current option. For a
-    part asking for the latest year it
-    is available over the year `inclusive_reach` elects, which its window states
-    (`elect_latest_window`). Otherwise it is available when both lines cover every year the
-    bilateral answer includes, partial over the latest run when they cover fewer, and
-    unavailable when they cover none. The part's current option over a range or every year
-    is available over that window. On a part counted on
-    net flows its label says the imputed line is added as published
-    (`OPTION_LABELS.provider_inclusive_net`)."""
+    """The inclusive option over the part's identity without it. The part's current option over a
+    range or every year is available whatever years the lines cover, unless it is refused or a
+    component table is excluded.
+    """
     try:
         why = not_offered(bilateral, source) or _providers_not_offered(bilateral, source, facts)
     except CompositeNotServable as exc:
@@ -818,14 +663,9 @@ def _years_label(window: YearSpan) -> str:
 
 
 def not_offered(identity: BaseIdentity, source: InclusiveSource) -> NotOfferedWhy | None:
-    """Why the inclusive scope binding `source`'s composite cannot serve `identity`, None
-    when it can: the identity pins a provenance that admits a table other than the one the
-    bilateral answer reads (`provenance_pinned`. A pin to `InclusiveSource.dataset` alone
-    passes, since the composite reads that table), is counted on a basis the source does not
-    add its imputed line on (`basis`, `InclusiveSource.bases`), or reads a series published at
-    constant prices, which the composite's components are not (`constant_prices`). A unit
-    request at constant prices is served: the conversion deflates the rows of every component
-    alike, by their provider."""
+    """Why the inclusive composite cannot serve `identity`. A constant-price unit request is served,
+    since conversion deflates every component alike.
+    """
     pin = (identity.facets or {}).get("provenance")
     if pin is not None and _pinned_tables(pin) != {source.dataset}:
         return "provenance_pinned"
@@ -839,8 +679,6 @@ def not_offered(identity: BaseIdentity, source: InclusiveSource) -> NotOfferedWh
 
 
 def _pinned_tables(pin: object) -> set[str]:
-    """The tables a provenance binding admits: its value, or the members of its set. Empty
-    for any other binding, which admits every table."""
     if isinstance(pin, IdentityBindingValue):
         return {pin.ref}
     if isinstance(pin, IdentityBindingSet):
@@ -851,18 +689,14 @@ def _pinned_tables(pin: object) -> set[str]:
 def _providers_not_offered(
     identity: BaseIdentity, source: InclusiveSource, facts: ScopeFacts
 ) -> NotOfferedWhy | None:
-    """Why the inclusive scope binding `source`'s composite cannot count the providers
-    `identity` names, None when it can.
+    """Why the inclusive scope cannot count the providers named.
 
-    The imputed line attributes each multilateral's spending to the providers that fund it,
-    each by its share of the multilateral's core resources, so the imputed shares of two
-    providers are disjoint and add. The scope serves a part when the table includes rows for
-    every provider it names, in the family the scope reads, in any year and to any recipient,
-    and, for two or more providers, none is a multilateral whose outflows the table attributes to others (`REDISTRIBUTED_PROVIDERS`). A pool that includes a multilateral absent from the table, IDA beside the US, would add IDA's outflows to the US share of them.
-    Otherwise the why is `all_providers` for a part naming no provider, whose total never adds
-    imputed numbers, `provider` for one provider the table does not include, and
-    `pooled_providers` for several. Raises `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` where
-    the imputed table cannot serve what `identity` binds."""
+    Imputed shares of distinct providers add, but not beside a multilateral whose outflows the table
+    attributes to others.
+
+    Raises:
+        CompositeNotServable: the imputed table cannot serve what `identity` binds.
+    """
     providers = identity.entities.get("origin") or []
     if not providers:
         return "all_providers"
@@ -892,15 +726,9 @@ def _providers_not_offered(
 def _composite_fault(
     identity: BaseIdentity, exc: CompositeNotServable, *, uncovered: ScopeReasonCode
 ) -> OptionAvailability:
-    """The availability of a provider option whose composite refuses what `identity` binds
-    (`exc`): not offered (`provider_not_offered`) with why `destination_unclassified` for an
-    unavailable population (`PopulationUnavailable`) and why `slot_not_served`, its `slot`
-    the property at fault, for a slot the composite's components do not declare; unavailable
-    with `uncovered`, the option's code for a composite serving no year, where the window
-    reaches none of the composite's component periods. At any other member (`/shape`,
-    `/entities/<key>`, a provenance set or a composite the index does not serve) it is not
-    offered with why `composite_not_servable` and the `pointer` at fault, so one option's
-    refusal never aborts the scope build."""
+    """The availability for a refused composite, so one option's refusal never aborts the scope
+    build.
+    """
     if isinstance(exc, PopulationUnavailable):
         return not_offered_availability("destination_unclassified")
     if exc.pointer == "/requested_window":
@@ -912,8 +740,6 @@ def _composite_fault(
 
 
 def _slot_at(identity: BaseIdentity, pointer: str) -> str | None:
-    """The slot property at `pointer` (`/slots/<n>`) of `identity`, None at any other
-    member."""
     head, _, position = pointer.rpartition("/")
     if head == "/slots" and position.isdigit() and int(position) < len(identity.slots):
         return identity.slots[int(position)].property

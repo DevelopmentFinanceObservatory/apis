@@ -1,24 +1,12 @@
-"""Checks every response a test under `tests/apis` receives from a `/v2` contract route against
-the strict contract (`tests/apis/v2/conformance.py`). A path outside the document's first
-segments returns from the hook at once.
+"""Checks every `/v2` response a test under `tests/apis` receives against the strict contract, by
+wrapping the `TestClient` and `httpx.ASGITransport` transports. A streamed body is checked once
+the test has read it all.
 
-The hook wraps the two transports that carry every in-process request: Starlette's
-`TestClient` transport, under every `TestClient` and subclass, and `httpx.ASGITransport`, under
-`httpx.AsyncClient`. Status, content type and headers are checked when the response arrives;
-the body when the test has read the whole of it, so streamed responses keep streaming. A
-response from an app that `create_app` composed (`conformance.is_composed`) must also carry the
-`x-dfo-` headers its response declares.
+`DFO_V2_CONFORMANCE` is `off`, `report` or `enforce` (the default). `report` appends violations to
+`DFO_V2_CONFORMANCE_REPORT` and fails nothing; `enforce` also fails the test at teardown.
 
-`DFO_V2_CONFORMANCE` selects the mode: `off`; `report`, which appends each violation as a JSON
-line to the file `DFO_V2_CONFORMANCE_REPORT` names (one file per xdist worker, merged into it
-when the session ends) and fails nothing; `enforce`, which also fails each test with
-violations at teardown, and also writes the report when `DFO_V2_CONFORMANCE_REPORT` is set.
-Unset, the mode is `enforce`.
-
-A test whose app is not the service (a test-built route, a stand-in router) carries
-`@pytest.mark.conformance_exempt("<reason>")`, at test or module level. Every response it
-receives then goes unchecked, or with `paths=(...)` only the responses to those exact request
-paths. Each report line counts the exempted responses beside the checked ones.
+A test whose app is not the service carries `@pytest.mark.conformance_exempt("<reason>")`,
+optionally with `paths=(...)` to exempt those request paths alone.
 """
 
 from __future__ import annotations
@@ -36,8 +24,10 @@ import pytest
 from starlette import testclient
 from starlette.testclient import _TestClientTransport
 
+from dfo_apis.datasets.admission.classes import ClassAdmission
 from tests.apis._inline_reads import InlineReads
 from tests.apis.v2 import conformance
+from tests.class_admission import class_admission
 
 _REPORT = os.environ.get("DFO_V2_CONFORMANCE_REPORT", "")
 try:
@@ -47,8 +37,6 @@ except ValueError as error:
 
 MARKER = "conformance_exempt"
 
-# The running test's violations, its checked and exempted response counts, and the request
-# paths its marker exempts (`ALL` for every path, empty for none).
 _collected: list[conformance.Violation] = []
 _counts = {"checked": 0, "exempted": 0}
 ALL = "*"
@@ -69,7 +57,6 @@ def _worker_report() -> Path:
 
 
 def _decoded(response: httpx.Response, body: bytes | None) -> bytes | None:
-    """The body as the client reads it; None for an encoding the check does not decode."""
     encoding = response.headers.get("content-encoding", "identity").strip().lower()
     if body is None or encoding == "identity":
         return body
@@ -95,8 +82,7 @@ def _record(
     )
 
 
-# `TestClient` runs on the `httpx2` fork when it is installed, so its streams subclass that
-# module's base.
+# `TestClient` runs on the `httpx2` fork when installed, so its streams subclass that module's base.
 class _CheckedStream(testclient.httpx.SyncByteStream):
     def __init__(
         self, inner: Any, request: httpx.Request, response: httpx.Response, *, composed: bool
@@ -189,7 +175,6 @@ if MODE != "off":
 
 @pytest.fixture(autouse=True)
 def _served_conformance(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Collects the test's violations; writes them in `report` mode and fails in `enforce`."""
     _collected.clear()
     _counts.update(checked=0, exempted=0)
     _exempt.clear()
@@ -219,7 +204,6 @@ def _served_conformance(request: pytest.FixtureRequest) -> Iterator[None]:
 
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
-    """Merges the per-worker report files into the named one, on the controlling process."""
     if MODE == "off" or not _REPORT or os.environ.get("PYTEST_XDIST_WORKER"):
         return
     target = Path(_REPORT)
@@ -232,13 +216,17 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
             part.unlink()
 
 
+@pytest.fixture(autouse=True)
+def bound_classes() -> Iterator[ClassAdmission]:
+    with class_admission() as admission:
+        yield admission
+
+
 @pytest.fixture
 def _related_reads_inline(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
-    """Run each related-measures read on the thread that starts it, so it has ended when the
-    answer takes it and the answer states it however long the machine stalls. On its own
-    thread a read the doubles serve in milliseconds can miss its 1 s wall-clock deadline when
-    a garbage collection pauses the worker. A test marked `related_read_threads` keeps the
-    threads, as one of the deadline or of the wait for the read does."""
+    """A related read on a separate thread can miss its 1 s deadline when garbage collection pauses
+    the worker. A test marked `related_read_threads` keeps the threads.
+    """
     if request.node.get_closest_marker("related_read_threads") is None:
         from search.engine.region import related_read
 

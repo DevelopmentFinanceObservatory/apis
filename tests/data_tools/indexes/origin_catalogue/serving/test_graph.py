@@ -1,6 +1,3 @@
-"""`OriginGraphClient`: routing by dcid, admission, the domain filter, the
-withheld read, table-backed presence, and the catalogue it reads per call."""
-
 from __future__ import annotations
 
 import contextvars
@@ -98,7 +95,7 @@ from dfo_data_tools.materialise.reads.arc_memo import MemoGraphReader
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.publication.jobs import Ingestion
-from search.engine.region.resubmit_request import identity_unit_held_reads
+from search.engine.region.definition_request import identity_unit_held_reads
 from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     restrictive_catalogue,
@@ -147,8 +144,6 @@ _UN_TABLES = un_mirror(
 )
 
 _MEMBER_PROVENANCE = "dc/base/Schema"
-"""The provenance every `<-typeOf` member the fake graph serves is declared by."""
-
 _OUR_TOPIC = "dc/topic/Economy"
 _UNLISTED = "Count_Person_Female"
 _HOUSEHOLDS = "Count_Household"
@@ -172,8 +167,7 @@ _CRS_ARCS = {
     "measurementDenominator": {"nodes": [{"dcid": _HOUSEHOLDS}]},
     "statType": {"nodes": [{"dcid": "measuredValue", "types": ["Property"]}]},
 }
-"""DFO's CRS variable: two `typeOf` arcs a redeclaring import repeats, an import-added
-constraint property and a denominator."""
+"""Two `typeOf` arcs a redeclaring import repeats, and an import-added constraint property."""
 
 _ARCS = build_arc_tables(
     dfo={_CRS_VARIABLE: _CRS_ARCS, _DROPPED: None},
@@ -195,9 +189,6 @@ _ARCS = build_arc_tables(
         "Place": {},
     },
 )
-"""DFO's CRS variable (`_CRS_ARCS`); GDP's names; the population variable held empty; and the
-schema the CRS variable's role and denominator depend on."""
-
 _URLS = {
     _CRS: "https://data-explorer.oecd.org/crs",
     _WDI: "https://datatopics.worldbank.org/wdi",
@@ -226,11 +217,7 @@ def origin_catalogue(
     overlaps: tuple[str, ...] = (),
     arcs: ArcTables = EMPTY_ARC_TABLES,
 ) -> CatalogueSnapshot:
-    """Admits CRS (DFO), WDI (base) and WHO (UN). The US Census provenance is not admitted.
-    `_GDP` holds data at KEN; KEN and USA are scan places, `geoId/06` is not. `overlaps` are
-    base variables DFO also holds. The UN tables hold `_UN_MORTALITY`, its by-sex variant
-    and a topic reaching both, and exclude `_UN_AID`. The topic table holds `_OUR_TOPIC`.
-    `arcs` are the arc tables, none by default."""
+    """The US Census provenance is not admitted. KEN and USA are scan places, `geoId/06` is not."""
     return restrictive_catalogue(
         provenances=[_row(_CRS, DFO), _row(_WDI, BASE), _row(_UN_WHO, UN_SYSTEM, segment="who")],
         dfo_variables=[_CRS_VARIABLE, *overlaps],
@@ -247,13 +234,9 @@ def origin_catalogue(
 
 @dataclass
 class Graph:
-    """Both deployments behind one mock transport, told apart by host.
-
-    `labels` answers node reads; `facets` maps `(variable, entity)` to provenance ids, one facet
-    each, whose unit `units` gives by provenance, none by default. Our mixer honours
-    `filter.domains` as the real one does, by hostname suffix. A GET naming a place in
-    `refused` gets the UN front door's 403 refusal page, as the real one does for some
-    places.
+    """Both deployments behind one mock transport, told apart by host. Our mixer honours
+    `filter.domains` by hostname suffix, as the real one does. A GET naming a place in `refused`
+    gets the UN front door's 403 page.
     """
 
     labels: dict[str, str] = field(default_factory=dict)
@@ -418,8 +401,6 @@ def graph() -> Graph:
 
 @pytest.fixture
 def released_crs() -> Iterator[None]:
-    """Binds a release holding DFO's CRS variable with `_CRS_ARCS`, the arcs the catalogue's
-    DFO table holds for it, as a release and a catalogue build of one import do."""
     with bound_release(origin_release({_CRS_VARIABLE: _CRS_ARCS})):
         yield
 
@@ -432,9 +413,6 @@ def client(graph: Graph) -> Iterator[OriginGraphClient]:
 
 def _providers(facets: dict[str, list]) -> dict[str, list[str | None]]:
     return {entity: [f.provenance_id for f in listed] for entity, listed in facets.items()}
-
-
-# -- routing --
 
 
 @pytest.mark.parametrize(
@@ -503,7 +481,6 @@ def test_arc_subject_reads_go_to_the_backend_their_names_need(
     host: str,
     name: str,
 ) -> None:
-    """The catalogue's tables hold no subject names or provenances, so each read is live."""
     bind_catalogue(origin_catalogue())
     expected = ArcSubject(dcid=f"{lead}/member", names=(name,), provenances=(_MEMBER_PROVENANCE,))
 
@@ -608,7 +585,6 @@ def test_un_disabled_answers_un_dcids_empty_and_sends_them_nowhere(
     assert client.node_subjects_many(["country/KEN"], property=_UN_AGE, max_results=5) == {
         "country/KEN": ((), "complete")
     }
-    # The subject reads with names and provenances agree: the UN origin off lists nothing.
     assert client.node_arc_subjects_many(["country/KEN"], property=_UN_AGE, max_results=5) == {
         "country/KEN": ((), "complete")
     }
@@ -628,9 +604,6 @@ def test_un_disabled_answers_un_dcids_empty_and_sends_them_nowhere(
 
     assert graph.on(UN_HOST) == []
     assert not any(is_un_dcid(dcid) for dcid in graph.dcids_sent(OURS_HOST))
-
-
-# -- UN node facts from the catalogue's UN tables --
 
 
 def test_a_un_variables_facts_come_from_the_un_tables_with_no_un_request(
@@ -698,7 +671,6 @@ def test_a_un_series_subjects_come_from_the_un_tables_with_no_request(
     max_results: int,
     expected: tuple[tuple[str, ...], bool],
 ) -> None:
-    """The series decides the read whether it is the lead or a filter value."""
     bind_catalogue(origin_catalogue())
 
     as_filter = client.node_subjects(
@@ -738,7 +710,6 @@ def test_an_excluded_un_series_has_no_subjects_and_sends_no_request(
 def test_subject_reads_naming_no_series_the_un_tables_hold_route_as_before(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """A base series goes to our mixer, and a UN name beside no held series to the UN."""
     bind_catalogue(origin_catalogue())
 
     client.node_subjects(
@@ -846,15 +817,10 @@ def test_with_the_un_off_the_un_tables_answer_nothing(
     assert graph.on(UN_HOST) == []
 
 
-# -- DFO and base node facts from the arc tables --
-
-
 @pytest.mark.usefixtures("released_crs")
 def test_our_nodes_facts_come_from_the_arc_tables_with_no_request(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """Table answers, the release's DFO arcs among them, reach neither backend nor its caches:
-    the counters do not move."""
     bind_catalogue(origin_catalogue(arcs=_ARCS))
     before = client.stats()
 
@@ -920,8 +886,6 @@ def test_our_nodes_facts_come_from_the_arc_tables_with_no_request(
 def test_a_table_answer_is_built_once_per_build_and_release_and_shared_read_only(
     client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """Every read of a dcid the tables hold serves the answer the build's first read built,
-    the release's DFO arcs among them, until a release holding other rows binds."""
     bind_catalogue(origin_catalogue(arcs=_ARCS))
     with bound_release(origin_release({_CRS_VARIABLE: _CRS_ARCS})):
         first = client.node_arcs_batch([_CRS_VARIABLE, _GDP])
@@ -941,9 +905,6 @@ def test_a_table_answer_is_built_once_per_build_and_release_and_shared_read_only
 def test_an_existence_check_builds_no_answer_and_agrees_with_the_arc_read(
     graph: Graph, client: OriginGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`exists`, `exists_batch` and `arcs_complete` read the rows the tables hold without
-    building an answer, so they keep none in the build's memo, and each says of a held node,
-    an empty one, a UN variable, an excluded one and a topic what the arc read says."""
     bind_catalogue(origin_catalogue(arcs=_ARCS))
     built: list[object] = []
     build = frozen_arcs.served_arcs
@@ -966,9 +927,6 @@ def test_an_existence_check_builds_no_answer_and_agrees_with_the_arc_read(
 def test_a_node_an_arc_names_takes_its_label_from_the_labels_and_keeps_its_arc_name(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """The graph's `->*` read names a nameless node by its dcid and a node of several names
-    by its first, and `node_label` gives the first no label and the second its `display_name`.
-    The release and the tables answer each read as the graph does, with no request."""
     age, alcohol = "Years0", "Alcohol"
     crs = {
         "typeOf": {"nodes": [_STATVAR]},
@@ -1004,10 +962,9 @@ def test_a_node_an_arc_names_takes_its_label_from_the_labels_and_keeps_its_arc_n
 def test_a_node_held_with_only_member_of_reads_as_a_whole_body_with_no_definition_arc(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """Dev's base table holds `Count_Person_15OrMoreYears_Female_Unmarried` as one `memberOf`
-    arc. The member walk reads only the arcs that define a StatVar and its slots
-    (`candidate_properties`), so its read is a held body with every requested arc empty, not
-    an absence, and the tables answer it whole (`arcs_complete`), with no request."""
+    """The member walk reads only the arcs that define a StatVar, so a node held with only
+    `memberOf` is a held body with empty arcs, not an absence.
+    """
     stub = "Count_Person_15OrMoreYears_Female_Unmarried"
     group = "dc/g/Person_Gender-Female_MaritalStatus-Unmarried"
     arcs = build_arc_tables(
@@ -1026,7 +983,6 @@ def test_a_node_held_with_only_member_of_reads_as_a_whole_body_with_no_definitio
 def test_a_node_the_arc_tables_hold_empty_reads_as_absent_with_no_request(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """An index variable with no arcs and no observations is absent, whatever the graph says."""
     graph.labels[_DROPPED] = "Dropped"
     bind_catalogue(origin_catalogue(arcs=_ARCS))
 
@@ -1062,9 +1018,9 @@ def test_a_variable_with_observations_the_arc_tables_hold_empty_reads_live(
 def test_a_dcid_outside_the_arc_tables_is_read_live_and_alone(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """An unlisted variable is out of the tables' scope, not absent, so it reads from our
-    mixer, and a batch sends only it. A node an arc names with several types reads its type
-    live, since the arc gives them in no order the graph's `typeOf` read shares."""
+    """A node an arc names with several types reads its type live, since the arc gives them in no
+    order the `typeOf` read shares.
+    """
     graph.labels[_UNLISTED] = "Female population"
     bind_catalogue(origin_catalogue(arcs=_ARCS))
 
@@ -1082,8 +1038,6 @@ def test_a_dcid_outside_the_arc_tables_is_read_live_and_alone(
 def test_our_topic_walks_to_its_table_leaves_with_no_request(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """The walk keeps every leaf the topic table holds, those the tables hold no arcs for
-    too, and its admission filter applies as on a live walk."""
     bind_catalogue(origin_catalogue(arcs=_ARCS))
 
     walked = walk_topics([_OUR_TOPIC], graph=client)
@@ -1093,8 +1047,6 @@ def test_our_topic_walks_to_its_table_leaves_with_no_request(
     assert admitted == {_OUR_TOPIC: [_GDP, _POPULATION]}
     assert graph.requests == []
 
-
-# -- the walk table --
 
 _COUNT = "count"
 _WALK_FILTERS = {"statType": "measuredValue", "populationType": "Person"}
@@ -1122,8 +1074,7 @@ _WALK_ARCS = build_arc_tables(
         _WALK_RACES: _walked("race", "AsianAlone", "WhiteAlone"),
     },
 )
-"""The population variable held empty in the base table, and two unlisted members of its
-family in the walk table, one asserting two `race` values as two provenances can."""
+"""One member asserts two `race` values, as two provenances can."""
 
 
 def _walk_catalogue(
@@ -1133,9 +1084,6 @@ def _walk_catalogue(
     build_id: str = "walk-build",
     built_at: datetime | None = None,
 ) -> CatalogueSnapshot:
-    """`origin_catalogue` with `_WALK_ARCS` and one stored page, the population family's unfiltered
-    reverse read capped at 3, whose walk pages record the bound release's ingestion, another
-    one, or none."""
     execution = (
         current_release().manifest.import_execution_id if ingestion == "bound" else ingestion
     )
@@ -1173,7 +1121,6 @@ def test_a_stored_walk_page_answers_its_exact_request_as_a_prefix_with_no_reques
     subjects: tuple[str, ...],
     page_truncated: bool,
 ) -> None:
-    """The filters match in any order, and a page shorter than the stored one is truncated."""
     bind_catalogue(_walk_catalogue(truncated=truncated))
 
     page = client.node_subjects(
@@ -1222,9 +1169,6 @@ def test_a_reverse_read_the_walk_table_does_not_store_goes_to_our_mixer(
 def test_walk_rows_answer_arc_reads_after_the_release_and_never_as_held_arcs(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """Every reader of a node's arcs serves the walk rows with no request, every value of a
-    constraint arc kept in order, and `arcs_complete` says so. `held_arcs` and the readers of
-    names, labels and types read them live. A release holding the node wins."""
     catalogue = _walk_catalogue()
     bind_catalogue(catalogue)
     properties = ["gender", "race", "measuredProperty"]
@@ -1266,8 +1210,7 @@ def test_walk_rows_answer_arc_reads_after_the_release_and_never_as_held_arcs(
 def test_walk_rows_answer_outside_the_catalogue_memo_of_answers(
     client: OriginGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A walk reads each subject once, so its rows never enter the catalogue's memo of
-    answers, where they would evict the held families' answers a bind decodes next."""
+    """A walk reads each subject once, so its rows would only evict the held families' answers."""
     catalogue = _walk_catalogue()
     bind_catalogue(catalogue)
     memoised: list[str] = []
@@ -1288,10 +1231,9 @@ def test_walk_rows_answer_outside_the_catalogue_memo_of_answers(
 def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """The walk reads its page and its members' arcs from the table, all but the member held
-    empty, and refuses the member whose `race` arc names two values, as it does over the graph's read. The page is stored
-    whole, since a truncated first page with no confirmed root leaves its conflicts to the full
-    read."""
+    """The page is stored whole, since a truncated first page with no confirmed root leaves its
+    conflicts to the full read.
+    """
     bind_catalogue(_walk_catalogue(truncated=False))
 
     with pytest.raises(MultiValuedConstraint) as refused:
@@ -1327,9 +1269,7 @@ def test_a_walk_table_of_another_ingestion_sends_every_walk_read_to_our_mixer(
     ingestion: str | None,
     stale_lines: int,
 ) -> None:
-    """A page lists the DFO variables of its build's ingestion, so under a release of another
-    one, or a build recording none, the walk table answers nothing, and says so once per build
-    and release."""
+    """A page lists the DFO variables of its build's ingestion."""
     caplog.set_level(
         logging.WARNING, logger="dfo_data_tools.indexes.origin_catalogue.serving.catalogue"
     )
@@ -1354,9 +1294,6 @@ def test_a_walk_table_older_than_the_freshness_limit_sends_walk_reads_to_our_mix
     bind_catalogue,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The ingestion matches the bound release and the catalogue pointer is unchanged, but the
-    build is past `STALE_AFTER`, so the stored page and walk rows stop answering, and one
-    WARNING line per build says so."""
     caplog.set_level(
         logging.WARNING, logger="dfo_data_tools.indexes.origin_catalogue.serving.catalogue"
     )
@@ -1375,16 +1312,12 @@ def test_a_walk_table_older_than_the_freshness_limit_sends_walk_reads_to_our_mix
 
 
 def test_an_unbound_release_raises_for_a_walk_table_past_the_freshness_limit() -> None:
-    """The release check runs before the age check, so a stale build that recorded an ingestion
-    still raises `ReleaseNotBound` with no release bound."""
+    """The release check runs before the age check."""
     old = datetime.now(UTC) - STALE_AFTER - timedelta(days=1)
     catalogue = _walk_catalogue(built_at=old, build_id="walk-build-expired-unbound")
 
     with pytest.raises(ReleaseNotBound):
         contextvars.Context().run(catalogue.walk_current)
-
-
-# -- admission and the domain filter --
 
 
 def test_facets_are_admitted_per_place_from_every_origin(
@@ -1429,8 +1362,7 @@ def test_our_facet_reads_send_the_admitted_hostnames_and_the_un_reads_none(
 def test_read_groups_start_at_each_un_request_and_keep_the_input_order(
     graph: Graph, bind_catalogue
 ) -> None:
-    """Under a URL budget that fits one UN variable to a GET, a read of two UN variables
-    among ours is two groups, each sending one UN request, and a read naming none is one."""
+    """The URL budget fits one UN variable to a GET."""
     bind_catalogue(origin_catalogue())
     stat_vars = [_POPULATION, UN_MORTALITY, _GDP, _UN_MORTALITY_FEMALE, _CRS_VARIABLE]
 
@@ -1503,8 +1435,6 @@ def test_withheld_provenances_reads_each_backend_once_for_many_variables(
 def test_withheld_at_names_only_pairs_with_no_admitted_facet(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """USA holds admitted WDI beside Census, so nothing is withheld there; `geoId/06` holds
-    only Census for population and only admitted WDI for GDP; `geoId/08` holds only Census."""
     bind_catalogue(origin_catalogue())
     places = ["country/USA", "geoId/06", "geoId/08", "country/KEN"]
 
@@ -1524,7 +1454,7 @@ def test_withheld_at_names_only_pairs_with_no_admitted_facet(
 @pytest.mark.parametrize(
     ("allowed", "withheld"),
     [
-        # Every facet at KEN and USA sits outside the scope: the request left them out.
+        # Every facet at KEN and USA sits outside the scope, so the request left them out.
         ({_UN_WHO}, {}),
         # Census is outside the scope, so `geoId/06` withholds nothing it would name.
         ({_WDI, _CRS}, {}),
@@ -1549,9 +1479,6 @@ def test_withheld_reads_carry_the_deadline_and_byte_cap(
         client.withheld_at([_POPULATION], ["country/KEN"], max_bytes=10)
     with pytest.raises(GraphDeadlineExceededError):
         client.withheld_provenances([_POPULATION], ["country/KEN"], deadline=time.monotonic() - 1.0)
-
-
-# -- presence --
 
 
 def test_base_presence_answers_scan_places_from_the_table_and_reads_the_rest(
@@ -1603,10 +1530,7 @@ def test_presence_under_a_scope_or_unit_hold_reads_scan_places_live(
     present: list[str],
     read: list[str],
 ) -> None:
-    """The table places `_GDP` at Kenya under WDI, which knows no unit. A scope holding only
-    CRS leaves that row out, as a hold of `_GDP` to US dollars does for WDI's facet in
-    shillings, so Kenya is read live, where `_GDP` holds no facet either admits. A hold of
-    another variable leaves `_GDP`'s presence to the table at Kenya."""
+    """A hold of another variable leaves `_GDP`'s presence to the table at Kenya."""
     graph.units = {_WDI: "CurrencyKES"}
     bind_catalogue(narrow(origin_catalogue()))
     places = ["country/KEN", "geoId/06"]
@@ -1621,12 +1545,9 @@ def test_presence_under_a_scope_or_unit_hold_reads_scan_places_live(
 def test_a_unit_hold_narrows_admission_and_leaves_unheld_reads_and_the_cache_whole(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """A hold to US dollars keeps CRS's dollar facet at Kenya and empties the United States,
-    whose one admitted facet is WDI's in shillings, and records that pair. `geoId/06` holds
-    only Census, which admission drops before the hold, so the hold records nothing there. A
-    read under `pinned_reads` (a composite's or provider's) or `unit_lifted_reads` (the
-    options') sees every admitted facet, and so does one after the block, all served by the
-    backend cache the held read filled."""
+    """`geoId/06` has only Census, which admission drops before the hold, so the hold records
+    nothing there.
+    """
     graph.units = {_CRS: "CurrencyUSD", _WDI: "CurrencyKES", _CENSUS: "CurrencyUSD"}
     bind_catalogue(origin_catalogue())
     places = ["country/KEN", "country/USA", "geoId/06"]
@@ -1676,9 +1597,9 @@ def test_presence_reads_nothing_when_the_table_covers_every_place(
 def test_dfo_presence_reads_admitted_facets_and_skips_places_with_only_excluded_data(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """`_POPULATION` is an overlap: USA answers from the table and KEN holds DFO's CRS facet.
-    At `geoId/06` both variables hold only the non-admitted Census facet, as a DFO variable
-    an excluded base provenance also holds does; a plain presence read would count it."""
+    """At `geoId/06` both variables hold only the non-admitted Census facet, which a plain presence
+    read would count.
+    """
     bind_catalogue(origin_catalogue(overlaps=(_POPULATION,)))
     graph.facets[(_CRS_VARIABLE, "geoId/06")] = [_CENSUS]
     places = ["geoId/06", "country/USA", "country/KEN"]
@@ -1696,9 +1617,6 @@ def test_dfo_presence_reads_admitted_facets_and_skips_places_with_only_excluded_
 def test_presence_by_variable_admits_each_variable_at_its_own_places(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    """`_GDP` answers Kenya from the table and holds admitted WDI at `geoId/06` and only Census
-    at `geoId/08`. The UN variable holds an admitted WHO facet at Kenya and only an unregistered
-    provenance at the USA."""
     bind_catalogue(origin_catalogue())
     places = ["geoId/06", "geoId/08", "country/USA", "country/KEN"]
 
@@ -1733,9 +1651,6 @@ def test_presence_by_variable_reads_carry_the_deadline(
         client.entities_with_data_by_variable(
             [variable], ["geoId/06"], deadline=time.monotonic() - 1.0
         )
-
-
-# -- a UN failure inside a read naming our variables --
 
 
 def test_a_mixed_facet_read_serves_ours_and_records_the_un_failure(
@@ -1787,9 +1702,6 @@ def test_a_un_failure_raises_without_a_record_or_when_the_read_names_only_un_var
     assert record.failures() == ()
 
 
-# -- the catalogue each call reads --
-
-
 def test_a_call_admits_with_the_catalogue_bound_at_entry(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
@@ -1826,9 +1738,6 @@ def test_a_read_from_a_pool_without_the_callers_context_refuses(
         future = pool.submit(client.node_labels_batch, ["country/KEN"])
         with pytest.raises(CatalogueNotBound):
             future.result()
-
-
-# -- caches --
 
 
 def test_un_reads_cache_for_the_rest_of_the_utc_day(graph: Graph, bind_catalogue) -> None:
@@ -1871,9 +1780,6 @@ def test_a_request_bound_to_an_older_build_seeds_nothing_into_the_newer_builds_c
     assert set(last.url.params.get_list("entity.dcids")) == {"country/KEN", "country/USA"}
 
 
-# -- the factory --
-
-
 def test_factory_sends_the_token_to_our_mixer_only_and_reads_the_un_by_get(
     graph: Graph, bind_catalogue
 ) -> None:
@@ -1909,7 +1815,6 @@ def test_the_factory_doubles_lone_reads_for_the_backends_its_settings_name(
     ours_sent: list[str],
     un_sent: list[str],
 ) -> None:
-    """Each backend names a lone dcid twice only when its own environment setting is on."""
     for name, value in (
         (DUPLICATE_LONE_NODE_READS_ENV, ours_env),
         (UN_DUPLICATE_LONE_NODE_READS_ENV, un_env),
@@ -1937,7 +1842,7 @@ def test_the_factory_doubles_lone_reads_for_the_backends_its_settings_name(
 
 
 def test_the_factory_reads_the_types_of_un_nodes_in_smaller_requests() -> None:
-    """The UN front door refuses some batches, so its client names 50 nodes a request."""
+    """The UN front door refuses some batches."""
     sent: dict[str, list[int]] = {OURS_HOST: [], UN_HOST: []}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -2012,9 +1917,6 @@ def test_places_the_catalogue_found_refused_are_never_sent_to_the_un(
     assert client.un_blocked_places() == {"country/USA"}
 
 
-# -- recall resolves and refused places --
-
-
 def test_resolve_indicators_posts_to_the_named_deployment(
     graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
@@ -2081,14 +1983,9 @@ def test_a_refused_place_the_catalogue_found_is_noted_once_a_read_names_it(
     assert record.places() == ("country/USA",)
 
 
-# -- dated facet reads through the wrappers --
-
-
 def _wrapped(
     wrapper: str, graph: Graph, client: OriginGraphClient, monkeypatch: pytest.MonkeyPatch
 ) -> GraphReader:
-    """The reader `wrapper` names over `graph`: the origin client, the memo a mint reads
-    through over it, or Search's live client, whose own transport `graph` answers."""
     if wrapper == "origin":
         return client
     if wrapper == "memo":
@@ -2130,13 +2027,9 @@ def test_a_wrapped_facet_read_selects_dates_only_when_asked(
     assert ({"date", "value"} <= select) is needs_dates
 
 
-# -- a declared default method --
-
 _CLIMATE_RECEIVED = "Amount_FinancialObligation_Commitment_ClimateChange_Nominal"
 _ONE_WEIGHTING = "ONEClimateFinanceWeighting"
-"""A ONE Data Climate Finance received StatVar and the method its pipeline declares as its
-default: the climate finance export writes `defaultMeasurementMethod:
-dcid:ONEClimateFinanceWeighting` on it, and its observations carry the same method."""
+"""The method the climate finance export declares as this StatVar's `defaultMeasurementMethod`."""
 
 
 @pytest.mark.parametrize("wrapper", ["origin", "memo", "live"])
@@ -2147,9 +2040,6 @@ def test_a_held_variables_declared_method_comes_from_its_arc_rows_with_no_reques
     monkeypatch: pytest.MonkeyPatch,
     wrapper: str,
 ) -> None:
-    """A variable the catalogue holds answers its `defaultMeasurementMethod` arc from the held
-    rows, a variable without the arc and every other axis answer no policy, and no read sends
-    either backend a request."""
     declaring = {
         "typeOf": {"nodes": [_STATVAR]},
         "defaultMeasurementMethod": {"nodes": [{"dcid": _ONE_WEIGHTING}]},
@@ -2178,9 +2068,6 @@ def test_a_held_variables_declared_method_comes_from_its_arc_rows_with_no_reques
 def test_declared_methods_read_unheld_variables_in_one_request(
     graph: Graph, client: OriginGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Search reads every admitted variable's declared method at once
-    (`facet_policy.read_declared_policies`): a variable the catalogue holds answers from its
-    arc rows, and the variables it does not hold go to the graph in one request."""
     unheld = [f"TESTFIXTURE/DeclaredMethods/Unheld{i}" for i in range(3)]
     graph.labels.update({dcid: dcid for dcid in unheld})
     declaring = {
@@ -2207,14 +2094,11 @@ def test_declared_methods_read_unheld_variables_in_one_request(
     assert [wire_nodes(json.loads(r.content)) for r in graph.on(OURS_HOST)] == [unheld]
 
 
-# -- a growth rate's stated unit --
-
 _GROWTH_TABLES = build_arc_tables(
     dfo={},
     base={_GDP: {"statType": {"nodes": [{"dcid": "growthRate", "types": ["Property"]}]}}},
     schema={},
 )
-"""`_GDP` typed a growth rate, whose WDI facet states no unit."""
 
 
 @pytest.mark.parametrize(
@@ -2229,10 +2113,6 @@ def test_a_facet_stating_no_unit_reads_in_the_unit_its_stat_type_fixes(
     tables: ArcTables,
     unit: str | None,
 ) -> None:
-    """A WDI growth rate's facet the source serves with no unit is admitted in `Percent`, as
-    the `statType` the catalogue's arc tables state fixes it, under its upstream facet id.
-    A resubmit binding the unit a preview showed (`identity_unit_held_reads`) keeps it and
-    empties no place. A variable the tables type nothing keeps the facet unitless."""
     bind_catalogue(origin_catalogue(arcs=tables))
     with unit_lifted_reads():
         (upstream,) = client.observation_facets(stat_var=_GDP, entity="geoId/06")

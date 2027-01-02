@@ -1,10 +1,6 @@
-"""A live check that some StatVar of each `IMPLIED_VALUES` measure states its value in the graph.
-
-The index holds no row of a catalogue family such as life expectancy, so neither the loader nor
-the release builder can check these declarations. Set `SEARCH_GRAPH_BASE` and, behind a WAF,
-`SEARCH_GRAPH_TOKEN` to run it; `CODE_INDEX_LIVE_REQUIRED` makes collection fail when the base
-is unset:
-    uv run --env-file .env pytest -m live tests/data_tools/indexes/code_index/model/test_implied_values_live.py
+"""The index holds no row of a catalogue family, so only this live check covers `IMPLIED_VALUES`.
+Needs `SEARCH_GRAPH_BASE` (and `SEARCH_GRAPH_TOKEN` behind a WAF); `CODE_INDEX_LIVE_REQUIRED`
+makes collection fail when the base is unset.
 """
 
 from __future__ import annotations

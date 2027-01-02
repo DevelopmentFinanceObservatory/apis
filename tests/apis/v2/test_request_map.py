@@ -1,6 +1,3 @@
-"""Route 4 bodies to the engine's `ResolveRequest` and back, over the eval corpus's
-parsed-door cases and the re-asks the contract's recorded client scenarios hold."""
-
 import json
 import random
 from collections.abc import Iterator, Mapping
@@ -24,25 +21,27 @@ from dfo_apis.search.models.request import (
 from dfo_apis.search.models.spec.scope import ChoiceOrigin
 from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.reading.words.posted_unit import unit_text
-from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_apis.search.reading.words.role_text import _preceding_contradicts, party_for_text
 from dfo_apis.v2.answer.request_map import (
+    _ROLE_TEXT,
     ENTITY_FIELDS,
     INPUT_FIELDS,
     PART_FIELDS,
     BaseRequest,
     NotAskable,
     RequestInvalid,
+    _v2_role,
     ask_body,
     query_text,
     to_resolve_request,
 )
-from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
+from dfo_data_tools.platform.vocabulary.roles import ROLE_TEXT_AXES, role_axis_for_text
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import extracted_dates, part_dates
 from search.eval.cases import load_cases
 from tests.apis.search.test_reader_closure import _misses, _read, _readings
 
-SCENARIOS = Path(__file__).resolve().parents[3] / "contract" / "client" / "scenarios"
+RECORDED = Path(__file__).resolve().parents[2] / "fixtures" / "recorded_answers"
 CORPUS_PARSED = [case for case in load_cases() if case.door == "parsed"]
 
 
@@ -62,7 +61,7 @@ def _parsed_inputs(value: object) -> Iterator[dict[str, Any]]:
 
 def _recorded_reasks() -> dict[str, ParsedInput]:
     reasks: dict[str, ParsedInput] = {}
-    for path in sorted(SCENARIOS.glob("*.json")):
+    for path in sorted(RECORDED.glob("*.json")):
         for raw in _parsed_inputs(json.loads(path.read_text())):
             parsed = ParsedInput.model_validate(raw)
             reasks.setdefault(parsed.model_dump_json(), parsed)
@@ -73,10 +72,6 @@ RECORDED_REASKS = list(_recorded_reasks().values())
 
 
 def _reading(part: ParsedPart) -> dict[str, Any]:
-    """What the parsed door reads from `part`: its dump with each entity role word as its
-    axis and debt party, the only party the engine reads (`role_text.contradicts`), and each
-    open role word as its axis (`parsed._open_axes_for_part`). `source_text` and
-    `provenance` are already folded into `sources`."""
     dump = part.model_dump(exclude={"source_text", "provenance"})
     if dump["open_roles"] is not None:
         dump["open_roles"] = [role_axis_for_text(word) for word in dump["open_roles"]]
@@ -114,11 +109,31 @@ def test_a_recorded_reask_round_trips(parsed: ParsedInput) -> None:
     assert [_reading(part) for part in back.parts] == [_reading(part) for part in parsed.parts]
 
 
-def test_the_scenarios_hold_pinned_and_unpinned_reasks() -> None:
+def test_the_recordings_hold_pinned_and_unpinned_reasks() -> None:
+    assert len(RECORDED_REASKS) == 15
     entities = [e for p in RECORDED_REASKS for part in p.parts for e in part.entities or ()]
     assert any(entity.dcid is None for entity in entities)
     assert any(entity.dcid is not None for entity in entities)
     assert any(part.time_text for p in RECORDED_REASKS for part in p.parts)
+
+
+def test_every_role_word_and_its_route_4_word_read_the_same_in_the_engine() -> None:
+    words = sorted(ROLE_TEXT_AXES)
+    assert words
+    for word in words:
+        mapped = _ROLE_TEXT[_v2_role(word)]
+        assert mapped is not None
+        axis = role_axis_for_text(word)
+        assert axis is not None and role_axis_for_text(mapped) == axis
+        parties = (party_for_text(word), party_for_text(mapped))
+        for preceding in ([], ["from"], ["to"], ["from", "to"]):
+            assert _preceding_contradicts(
+                preceding, axis=axis, party=parties[0]
+            ) == _preceding_contradicts(preceding, axis=axis, party=parties[1]), (word, preceding)
+        kenya = ParsedEntity(text="Kenya", role_text=word)
+        parsed = ParsedInput(parts=[ParsedPart(variable_text="aid", entities=[kenya])])
+        (back,) = _round_trip(parsed).parts
+        assert _reading(back) == _reading(parsed.parts[0]), word
 
 
 def test_a_congo_reask_becomes_a_one_part_ask() -> None:
@@ -293,9 +308,6 @@ _MEMBER_PARTS = [
 
 @pytest.mark.parametrize(("fields", "members"), _MEMBER_PARTS)
 def test_a_parser_member_round_trips_through_its_v2_member(fields, members) -> None:
-    """Each of the parser's members a v2 part has a member for goes out as that member and
-    comes back as the same `ParsedPart`, `variable_text` included where it writes a member
-    phrase too."""
     parsed = ParsedInput(parts=[ParsedPart.model_validate({"variable_text": "aid"} | fields)])
     assert ask_body(parsed)["parts"] == [{"text": "aid"} | members]
     assert _round_trip(parsed).parts == parsed.parts
@@ -334,8 +346,6 @@ def test_a_member_outside_its_bounds_refuses_at_that_member(member: str, value: 
 
 @pytest.mark.parametrize(("extra", "refused"), [(188, False), (189, True)])
 def test_a_parts_body_holds_at_most_2000_characters_of_query(extra: int, refused: bool) -> None:
-    """The engine's query writes each part's text and member phrases (`query_text`), and
-    holds at most 2,000 characters: 200 of text, 8 qualifiers of 200, and a breakdown."""
     qualifiers = [chr(ord("b") + i) * 200 for i in range(8)]
     part = {"text": "a" * 200, "qualifiers": qualifiers, "breakdowns": ["z" * extra]}
     assert len(query_text([part])) == 1812 + extra
@@ -379,8 +389,6 @@ def test_a_parts_body_holds_at_most_2000_characters_of_query(extra: int, refused
 def test_a_part_keeps_its_text_and_states_each_member_phrase_once_in_the_query(
     part: dict[str, Any], query: str
 ) -> None:
-    """`variable_text` is the text as sent, and the query adds each member phrase the text
-    does not write."""
     request = to_resolve_request({"parts": [part]})
     assert not isinstance(request, BaseRequest)
     assert isinstance(request.input, ParsedInput)
@@ -415,13 +423,9 @@ def test_a_qualifier_naming_a_source_adds_no_source() -> None:
 
 
 def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
-    """Each part a reader read from the corpus, asked again through its v2 body, over the
-    banks of `test_reader_closure` in about 5 seconds. The two requests differ only in where
-    the dates and the unit sit: a point's end and the unit's leniency are the structured
-    fields' own, and the measure gains the words of a unit posted in members. The phrases
-    and the form the part posts apart reach the engine as the same members. A v2 part
-    opens a side by a debt party or its flow axis, so it does not keep "donor", which asks for a
-    figure of each, or "destination", which asks for no list."""
+    """Only the dates and unit sit elsewhere. A v2 part does not keep "donor", which asks for a
+    figure of each, or "destination", which asks for no list.
+    """
     moved = {"restatement", "role_query", "bind_query", "dates", "unit_best_effort"}
     worded = 0
     for reader, query, target in _readings():
@@ -593,7 +597,6 @@ def test_a_parts_body_context_reaches_the_engine_as_v1_parsed_input_states_it() 
 
 
 def test_a_carried_entry_without_its_origin_reaches_the_engine_switched_on_its_member() -> None:
-    """Route 4's carried entry may omit its origin, which v1's scope entry states."""
     bare = {key: value for key, value in CARRIED.items() if key != "origin"}
     context = {"carried_entries": [CARRIED, bare]}
     request = to_resolve_request({"parts": [{"text": "aid"}], "context": context})
@@ -622,8 +625,6 @@ def test_an_entry_off_its_axis_refuses_at_the_context_member() -> None:
     assert raised.value.pointer == "/context/carried_entries/0"
 
 
-# ---------------------------------------------------------------- schema-valid bodies
-
 _CONTRACT = contract.document()
 _ANSWER_REQUEST = jsonschema.Draft202012Validator(
     {**_CONTRACT, "$ref": "#/components/schemas/AnswerRequest"}
@@ -637,8 +638,7 @@ _PATTERN_SAMPLES = {
         for value in ("net", "a_1+")
     ]
 }
-"""Strings for a pattern random text does not match. Text under any other pattern is
-drawn as usual, and the body's validation drops what the pattern refuses."""
+"""Strings for a pattern random text does not match."""
 
 
 def _resolve(schema: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -670,8 +670,6 @@ def _any_json(rng: random.Random) -> Any:
 
 
 def _sample(schema: Mapping[str, Any], rng: random.Random) -> Any:
-    """A value the schema likely accepts, with bounds at their edges. Keywords that relate
-    members (`not`, `anyOf` beside properties, `if`) are left to the caller's validation."""
     schema = _resolve(schema)
     if "const" in schema:
         return schema["const"]
@@ -705,10 +703,6 @@ def _sample(schema: Mapping[str, Any], rng: random.Random) -> Any:
 
 
 def _schema_valid_bodies(count: int) -> Iterator[dict[str, Any]]:
-    """`count` route 4 parts and question bodies the contract's `AnswerRequest` accepts, from a
-    fixed seed. Entity and source texts are numbered within a part, so two rows never share
-    words: one name under two texts is a rule between rows (`ParsedEntity.name`), which the
-    schema does not state."""
     rng = random.Random(856)
     branches = _resolve(_CONTRACT["components"]["schemas"]["AnswerRequest"])["oneOf"]
     made = tried = 0
@@ -721,16 +715,13 @@ def _schema_valid_bodies(count: int) -> Iterator[dict[str, Any]]:
                 row["text"] = f"{i}{row['text']}"[:128]
                 if "name" in row:
                     row["name"] = f"{i}{row['name']}"[:128]
-        # The query's 2,000-character total spans members (`query_text`), which the schema
-        # cannot bound, so the generator stays within it.
+        # The query's 2,000-character total spans members, which the schema cannot bound.
         if _ANSWER_REQUEST.is_valid(body) and len(query_text(body.get("parts", ()))) <= 2000:
             made += 1
             yield body
 
 
 def test_a_schema_valid_body_maps_without_a_refusal() -> None:
-    """Every body the advertised schema accepts reaches the engine: the mapper refuses only
-    what the schema refuses, so a client generated from the contract never meets a 400."""
     refused = []
     for body in _schema_valid_bodies(1000):
         try:

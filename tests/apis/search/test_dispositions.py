@@ -1,8 +1,5 @@
-"""Pins the raw-text door's catalogue and declined answers: once the reading returns they
-answer with no recall, bind or second cache lookup, read the graph only through the entity
-resolver's place lookup and only when the question names a place, carry the one confirmed
-country the query named as `scope.place`, stream `step(extract)`, `response` and `done`
-only, and round-trip through the layer-1 response cache.
+"""The raw-text door's catalogue and declined answers run no recall, bind or second cache lookup,
+read the graph only to look up a named place, and round-trip the layer-1 cache.
 """
 
 from __future__ import annotations
@@ -16,12 +13,10 @@ import pytest
 from pydantic import BaseModel
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
-    ResubmitParsedEntry,
 )
 from dfo_apis.search.models.response import (
     CatalogueAnswer,
@@ -45,7 +40,7 @@ from dfo_data_tools.indexes.entity_resolution.types import (
 from dfo_data_tools.indexes.entity_resolution.types import Resolution as EntityResolution
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.core import SkillsIndexSource, resolve_async, resolve_events
-from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
+from search.engine.events import DoneEvent, Event, ResponseEvent
 from tests.apis.search.support._harness import EMPTY_SDMX, make_request
 from tests.fixtures import FakeGraph
 
@@ -79,8 +74,7 @@ _RESOLUTIONS: dict[str, EntityResolution] = {
 
 
 class ReadingOnlyLLM:
-    """Answers the parser contract's prompt with one fixed reading and records every schema
-    asked for. Any other call, such as bind, fails the test."""
+    """Any call but the parser's fails the test."""
 
     def __init__(self, reading: dict[str, Any]) -> None:
         self._reading = reading
@@ -96,8 +90,6 @@ class ReadingOnlyLLM:
 
 
 class StubResolver:
-    """Resolves names from `_RESOLUTIONS` and records every call."""
-
     def __init__(self, *, error: Exception | None = None, delay_s: float = 0.0) -> None:
         self._error = error
         self._delay_s = delay_s
@@ -105,7 +97,6 @@ class StubResolver:
 
     @property
     def membership(self) -> MembershipPolicy:
-        """The shared membership policy, which says which resolved places are regions."""
         return shared_membership_policy()
 
     async def resolve(
@@ -120,12 +111,11 @@ class StubResolver:
 
 
 _RESOLVER_READS = frozenset(name for name in vars(GraphLookup) if not name.startswith("_"))
-"""The graph reads the entity resolver makes: the only ones a disposition run may make."""
+"""The only reads a disposition run may make."""
 
 
 class _CountingGraph:
-    """The offline graph, recording every attribute a run reads. A read the entity resolver
-    does not make, such as recall, shape or materialise, fails the test."""
+    """Records every attribute a run reads."""
 
     def __init__(self) -> None:
         self._graph = FakeGraph()
@@ -139,7 +129,6 @@ class _CountingGraph:
 
 
 def reading(kind: str, *, entities: Sequence[str] = (), measures: Sequence[str] = ()) -> dict:
-    """A reading of `kind` naming `entities` and, one part each, `measures`."""
     return {
         "kind": kind,
         "parts": [{"measure": measure} for measure in measures],
@@ -157,9 +146,7 @@ def raw_text_events(
     options: ResolveOptions | None = None,
     shared_skills_index: SkillsIndexSource | None = None,
 ) -> list[Event]:
-    """Run the raw-text door, with `options` as the request's response options. With no
-    `resolver`, the engine builds its own entity resolver over `graph`, as it does in
-    service."""
+    """With no `resolver` the engine builds one over `graph`, as in service."""
     request = make_request(query)
     if options is not None:
         request = request.model_copy(update={"response_options": options})
@@ -193,15 +180,10 @@ def _done(events: list[Event]) -> DoneEvent:
 
 
 def shape(events: list[Event]) -> list[str]:
-    return [f"step({ev.step})" if isinstance(ev, StepEvent) else type(ev).__name__ for ev in events]
+    return [type(ev).__name__ for ev in events]
 
 
-_SHORT_CIRCUIT_SEQUENCE = ["step(extract)", "ResponseEvent", "DoneEvent"]
-
-
-# ---------------------------------------------------------------------------
-# Each disposition kind answers with its own body and three events
-# ---------------------------------------------------------------------------
+_WHOLE_ANSWER = ["ResponseEvent", "DoneEvent"]
 
 
 @pytest.mark.parametrize("reason", ["out_of_scope", "requires_analysis"])
@@ -212,7 +194,7 @@ def test_a_declining_kind_answers_declined_with_its_reason(reason: str):
 
     events = raw_text_events(query, llm, None, graph=graph)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, DeclinedAnswer)
     assert response.reason == reason
@@ -243,7 +225,7 @@ def test_the_catalogue_kind_answers_catalogue():
 
     events = raw_text_events("What data do you have?", llm, None, graph=graph)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place is None
@@ -267,17 +249,12 @@ def test_a_question_naming_a_place_reads_the_graph_only_through_the_resolver(
 
     events = raw_text_events("What can I find there?", llm, None, graph=graph)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place == expected_place
     assert graph.reads == expected_reads
     assert llm.schemas == ["Target"]
-
-
-# ---------------------------------------------------------------------------
-# scope.place is the one country the resolver confirms
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -323,7 +300,7 @@ def test_a_resolver_failure_answers_without_a_place_and_is_not_cached():
 
     events = raw_text_events("What can I find on Kenya?", llm, resolver, response_cache=cache)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place is None
@@ -331,7 +308,7 @@ def test_a_resolver_failure_answers_without_a_place_and_is_not_cached():
     assert _done(events).degraded_leg is True
 
     repeat = raw_text_events("What can I find on Kenya?", llm, StubResolver(), response_cache=cache)
-    assert shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "a degraded answer is not stored"
+    assert llm.schemas == ["Target"] * 2, "a degraded answer is not stored"
     assert response_of(repeat).scope.place == GraphRef(ref="country/KEN", label="Kenya")
 
 
@@ -350,7 +327,8 @@ def test_a_failed_source_scan_keeps_the_answer_out_of_the_cache_without_degradin
     assert isinstance(response_of(first), CatalogueAnswer)
     assert _done(first).degraded_leg is False
     repeat = raw_text_events("What can I find on Kenya?", llm, StubResolver(), response_cache=cache)
-    assert shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "no cache entry was stored"
+    assert isinstance(response_of(repeat), CatalogueAnswer)
+    assert llm.schemas == ["Target"] * 2, "no cache entry was stored"
 
 
 @pytest.mark.parametrize(
@@ -360,9 +338,7 @@ def test_a_failed_source_scan_keeps_the_answer_out_of_the_cache_without_degradin
 def test_an_answer_asking_for_skills_from_an_index_that_may_omit_some_is_not_cached(
     may_omit: bool,
 ):
-    """A request that asks for skills while the index may omit published skills stores no
-    answer, since a skill the index left out might have matched it. The same request against
-    a complete index is stored."""
+    """A skill an incomplete index left out might have matched."""
     llm = ReadingOnlyLLM(reading("catalogue", entities=["Kenya"]))
     cache = ResponseCache()
     index = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=may_omit)
@@ -388,16 +364,11 @@ def test_a_resolver_timeout_answers_without_a_place(search_settings):
 
     events = raw_text_events("Temperature in Kenya right now", llm, resolver)
 
-    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    assert shape(events) == _WHOLE_ANSWER
     response = response_of(events)
     assert isinstance(response, DeclinedAnswer)
     assert response.scope.place is None
     assert _done(events).timed_out is True
-
-
-# ---------------------------------------------------------------------------
-# Layer 1 stores and serves a disposition answer
-# ---------------------------------------------------------------------------
 
 
 def test_a_repeated_catalogue_question_is_a_layer1_hit():
@@ -408,7 +379,7 @@ def test_a_repeated_catalogue_question_is_a_layer1_hit():
     first = raw_text_events("What can I find on Kenya?", llm, resolver, response_cache=cache)
     second = raw_text_events("What can I find  on Kenya?", llm, resolver, response_cache=cache)
 
-    assert shape(second) == ["ResponseEvent", "DoneEvent"], "a hit emits what any hit emits"
+    assert shape(second) == _WHOLE_ANSWER
     assert llm.schemas == ["Target"], "the hit ran no reading"
     assert resolver.calls == [["Kenya"]], "the hit made no resolver call"
     stored, served = response_of(first), response_of(second)
@@ -441,29 +412,16 @@ def test_a_repeated_declined_question_is_a_layer1_hit():
     assert llm.schemas == ["Target"]
 
 
-# ---------------------------------------------------------------------------
-# The parsed doors never read the query
-# ---------------------------------------------------------------------------
-
-
 _UNRECORDED_PART = ParsedPart(variable_text="zzq unrecorded measure")
 
 
-@pytest.mark.parametrize(
-    "request_input",
-    [
-        ParsedInput(parts=[_UNRECORDED_PART]),
-        DatasetResubmitInput(entries=[ResubmitParsedEntry(part=_UNRECORDED_PART)]),
-    ],
-    ids=["parsed", "dataset_resubmit"],
-)
-def test_the_parsed_and_resubmit_doors_always_resolve(request_input):
-    """Neither door reads the query, so an LLM that would decline everything is never asked."""
+def test_the_parsed_door_always_resolves():
+    """The parsed door never reads the query."""
     llm = ReadingOnlyLLM(reading("out_of_scope"))
 
     response = asyncio.run(
         resolve_async(
-            ResolveRequest(input=request_input),
+            ResolveRequest(input=ParsedInput(parts=[_UNRECORDED_PART])),
             identity_version="spec1",
             graph=FakeGraph(),
             resolver=StubResolver(),

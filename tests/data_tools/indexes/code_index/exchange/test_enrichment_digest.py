@@ -1,6 +1,4 @@
-"""`CodeIndex.enrichment_digest` moves with a party's kind, dataset kinds, class, whole markers,
-publications or parent, with the declared composites' tables and with the party reading version, and with
-nothing else, so an export that changes none of them re-renders no party-kind file."""
+"""`enrichment_digest` moves only with what re-renders a party-kind file."""
 
 from __future__ import annotations
 
@@ -21,7 +19,6 @@ _WHOLE = [{"dataset": _DAC2A, "covers": ["official"], "years": [1960, 2023]}]
 
 
 def _donor_in(*datasets: str) -> list[dict[str, str]]:
-    """A `parties` row's `published` pairs: a donor in each of `datasets`."""
     return [{"dataset": dataset, "axis": "origin"} for dataset in datasets]
 
 
@@ -128,7 +125,7 @@ def test_the_digest_moves_when_a_kind_a_class_a_marker_a_window_or_a_publication
 
 
 def test_the_digest_moves_when_the_party_reading_version_moves(monkeypatch: pytest.MonkeyPatch):
-    """A change to how a row is read re-renders every party file though no row changed."""
+    """A change to how a row is read must re-render though no row changed."""
     baseline = _index(_ROWS).enrichment_digest
     monkeypatch.setattr(five_tuples, "PARTY_READING_VERSION", five_tuples.PARTY_READING_VERSION + 1)
 
@@ -146,9 +143,7 @@ def test_the_digest_moves_when_the_party_reading_version_moves(monkeypatch: pyte
 def test_the_digest_moves_when_a_composites_reading_moves(
     monkeypatch: pytest.MonkeyPatch, changed: dict[str, Any]
 ):
-    """A composite provenance reads kinds and markers through its tables, the one table it
-    reads markers from and the total its destination binding keeps, so a party cell on its
-    rows moves with them."""
+    """A composite reads kinds and markers through its tables, so its party cells move with them."""
     baseline = _index(_ROWS).enrichment_digest
     reads = dict(five_tuples.declared_composite_reads())
     ref, read = next((ref, read) for ref, read in reads.items() if read.marker_table)

@@ -1,9 +1,5 @@
-"""Slot menus count the rows each option would serve and drop the options serving none.
-
-The resubmit cases resolve a CRS aid identity from Germany to Guatemala against the fixture
-code index, with a coverage index holding rows for a handful of its members. Each count is
-the rows a resubmit binding that option would download, one per series and year, so every
-assertion below states the fixture rows behind it.
+"""Each option count is the rows, one per series and year, that a resubmit binding that option would
+download.
 """
 
 from __future__ import annotations
@@ -20,9 +16,6 @@ from dfo_apis.search.families.values.measure_election import (
     ServedRows,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.options import (
     SlotOption,
     SlotOptions,
@@ -61,15 +54,15 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region import option_coverage
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.option_coverage import (
     _build_and_enrich_entity_options,
     _maybe_build_facet_options,
-    _stream_slot_options_events,
+    _maybe_enrich_slot_options,
     count_slot_options,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import RoleAxisFactInput
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
@@ -131,7 +124,6 @@ _SECTOR_BUDGET_SUPPORT = "CRSCooperationModalityA02"
 
 
 def _member(population: str = "FinancialFlow", **values: str) -> str:
-    """The one fixture-index row of the aid five-tuple with exactly `values`."""
     rows = [
         row
         for row in get_index().statvars
@@ -158,18 +150,14 @@ def _gross(modality: str, purpose: str, flow: str = _ODA) -> str:
     )
 
 
-# Gross ODA disbursements from Germany to Guatemala: two project-type interventions, in
-# education (11110) and basic health care (12220), and other technical assistance in
-# education. No sector budget support.
+# No sector budget support.
 _PROJECT_EDUCATION = _gross("CRSCooperationModalityC01", "CRSPurposeCode11110")
 _PROJECT_HEALTH = _gross("CRSCooperationModalityC01", "CRSPurposeCode12220")
 _TA_EDUCATION = _gross("CRSCooperationModalityD02", "CRSPurposeCode11110")
-# A non-export credit official flow in education, served only with the flow left open.
+# Served only with the flow left open.
 _OOF_EDUCATION = _gross("CRSCooperationModalityC01", "CRSPurposeCode11110", flow=_OOF)
-# Sector budget support in education from France only, so no answer from Germany serves it.
+# France only, so no answer from Germany serves it.
 _FRENCH_BUDGET_SUPPORT = _gross(_SECTOR_BUDGET_SUPPORT, "CRSPurposeCode11110")
-# The commitments sibling of the first member, the one commitment the answer's alternative
-# would serve.
 _COMMITMENT = _member(
     "FinancialObligation",
     **{
@@ -180,7 +168,6 @@ _COMMITMENT = _member(
         "financialObligationType": "Commitment",
     },
 )
-# The dataset the code index records the aid members under, every facet's provenance here.
 _CRS_PROVENANCE = index_provenance(_PROJECT_EDUCATION)
 
 _ROWS = [
@@ -193,9 +180,7 @@ _ROWS = [
 ]
 
 
-# The DAC recipe's euro rates for every year the fixtures hold, so a request in euros at
-# current prices converts every row. Germany's deflator lacks 2019, so a constant-price
-# request leaves out Germany's 2019 rows.
+# Germany's deflator lacks 2019, so a constant-price request leaves out its 2019 rows.
 _RATES = {
     "CurrencyUSD": dict.fromkeys(range(2019, 2022), 1.0),
     "CurrencyEUR": dict.fromkeys(range(2019, 2022), 0.9),
@@ -205,7 +190,6 @@ _DEFLATORS = {
     _FRA: dict.fromkeys(range(2019, 2022), 100.0),
 }
 _RATE_BODIES = recipe_table_bodies("ConversionRecipeDAC", rates=_RATES, deflators=_DEFLATORS)
-# The conversion catalogue the app loads from those tables.
 _CATALOGUE = ConversionCatalogue(
     recipes={_CRS_PROVENANCE: "ConversionRecipeDAC"},
     tables={
@@ -237,14 +221,12 @@ def _slot(prop: str, value: str | None) -> Slot:
 
 
 def _resubmit(monkeypatch: pytest.MonkeyPatch, **bound: str) -> Spec:
-    """Resubmit gross ODA disbursements from Germany to Guatemala with `bound` slots."""
     region = _crs_region(monkeypatch, bound=bound)
     assert region.status == "definite", region.no_data_reason
     return region.specs[0]
 
 
 def _collapse(regions, coverage: CoverageIndex):
-    """`collapse_same_shape` judging the merged facet options over `coverage`."""
     return collapse_same_shape(
         regions,
         identity_version="spec1",
@@ -254,7 +236,6 @@ def _collapse(regions, coverage: CoverageIndex):
     )
 
 
-# The aid identity's slots and the values it binds, None for an unbound slot.
 _CRS_SLOTS: dict[str, str | None] = {
     _MODALITY: None,
     _PURPOSE: None,
@@ -267,9 +248,9 @@ _CRS_SLOTS: dict[str, str | None] = {
 
 @functools.cache
 def _index_member_nodes() -> dict[str, dict]:
-    """A graph node for every StatVar the fixture index lists, as the live graph holds
-    them, so an answer whose index election spans the whole family re-reads every member's
-    arcs and drops none under `members_absent_from_graph`."""
+    """Every indexed `StatVar` has a node, as on the live graph, so none drops as
+    `members_absent_from_graph`.
+    """
     return {
         row.dcid: {"label": row.dcid, "type": "StatisticalVariable", "arcs": arcs_for_row(row)}
         for row in get_index().statvars
@@ -290,12 +271,9 @@ def _crs_region(
     definition: SpecDefinition | None = None,
     catalogue: ConversionCatalogue = _CATALOGUE,
 ):
-    """Resubmit gross ODA disbursements from `origins` to Guatemala with `bound` slots,
-    `window` and `facets`, against coverage `rows` and `facet_metadata`, or against
-    `coverage` when given, which a request's answers share. `definition` posts that Spec's
-    identity in place of the edit, as a client posts a measure alternative. A unit request
-    reads `catalogue`. `slots` names the identity's slots and their values, which `bound`
-    overrides."""
+    """`coverage`, when given, is shared by a request's answers. `definition` is posted in place of
+    the edit, as a client posts a measure alternative.
+    """
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
         meas_prop_dcid="amount",
@@ -316,13 +294,11 @@ def _crs_region(
 
     _edited_id, edited = identity_for(bound)
     if facets:
-        # A client posts its pins on the identity's facets, beside an unpinned base.
         edited = edited.model_copy(update={"facets": facets})
     members = list(dict.fromkeys(row[0] for row in rows))
     nodes = dict(_index_member_nodes())
     nodes |= {o: {"label": o, "type": "Country"} for o in origins}
     nodes |= {_GTM: {"label": "Guatemala", "type": "Country"}}
-    # The CRS provenance converts by the DAC recipe into US dollars or euros.
     conversion = conversion_arcs(
         recipe_id="ConversionRecipeDAC",
         provenance_id=_CRS_PROVENANCE,
@@ -352,11 +328,10 @@ def _crs_region(
             facet_metadata=facet_metadata,
         )
     converts = isinstance((facets or {}).get("unit"), IdentityFacetValueRequest)
-    # The conversion catalogue a unit request's offers and counts read.
     with bound_conversion_catalogue(catalogue if converts else None):
-        return resolve_spec_resubmit(
+        return resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(
+            inp=DefinitionPayload(
                 identity=definition.identity if definition is not None else edited
             ),
             graph=graph,
@@ -378,8 +353,6 @@ def _crs_region(
                         ),
                         graph,
                     ),
-                    # A unit request decides its unit before grounding, against the DAC recipe's
-                    # exchange rates.
                     materialise_sdmx=RateTableServer(_RATE_BODIES).client(
                         base_url=MATERIALISE_BASE_URL
                     )
@@ -407,15 +380,11 @@ def _alternatives(spec: Spec) -> dict[str, int | None]:
 
 
 def _served(**rows: int) -> dict[tuple[str, str], SeriesRows]:
-    """Series of StatVars named by `rows`, each holding that many rows, exactly."""
     return {(sv, f"{_GTM}|{_DEU}"): SeriesRows(rows=n, exact=True) for sv, n in rows.items()}
 
 
 def test_an_unbound_role_bearing_menu_lists_only_the_options_the_answer_serves(monkeypatch):
-    """Germany to Guatemala serves four rows: project-type education in 2019 and 2020,
-    project-type health care in 2020, and technical assistance in 2021. Sector budget
-    support has only a French series, so it is absent, and the root counts sum to the
-    answer's download rows."""
+    """Sector budget support has only a French series, so it is absent."""
     spec = _resubmit(monkeypatch)
 
     modality = _menu(spec, _MODALITY)
@@ -434,9 +403,9 @@ def test_an_unbound_role_bearing_menu_lists_only_the_options_the_answer_serves(m
 
 
 def test_a_latest_menu_counts_each_pick_in_the_year_its_own_members_elect(monkeypatch):
-    """Under `latest` the answer serves one year for all its members, and a pick elects
-    again over its own. Technical assistance runs to 2021 and the project-type members to
-    2020. Every count is the rows the option's own resubmit downloads."""
+    """Under `latest` each pick elects a year again over its own members: technical assistance runs
+    to 2021, project-type to 2020.
+    """
     latest = "latest"
     [spec] = _crs_region(monkeypatch, bound={}, window=latest).specs
 
@@ -455,9 +424,6 @@ def test_a_latest_menu_counts_each_pick_in_the_year_its_own_members_elect(monkey
 
 
 def test_an_unbound_hierarchical_menu_counts_each_level_through_its_descendants(monkeypatch):
-    """The two-level purpose menu lists roots and their children. Social infrastructure
-    (100) holds all four rows, education (110) the three in policy and administration
-    (11110, two levels down), health (120) the one in basic health care."""
     spec = _resubmit(monkeypatch)
 
     assert _menu(spec, _PURPOSE) == {
@@ -468,10 +434,7 @@ def test_an_unbound_hierarchical_menu_counts_each_level_through_its_descendants(
 
 
 def test_a_bound_slot_counts_its_options_with_itself_left_open(monkeypatch):
-    """The flow menu counts each flow with every other binding kept. ODA serves the four
-    rows the answer reads, the non-export credit flow the one OOF row. A bound purpose
-    counts its parent over every purpose, so with education bound, social infrastructure
-    still counts the health row."""
+    """A bound purpose counts its parent over every purpose."""
     spec = _resubmit(monkeypatch)
     assert _menu(spec, _FLOW) == {_ODA: 4, _OOF: 1}
 
@@ -480,8 +443,6 @@ def test_a_bound_slot_counts_its_options_with_itself_left_open(monkeypatch):
 
 
 def test_measure_alternatives_count_the_rows_their_resubmit_would_serve(monkeypatch):
-    """Commitments serve the one commitment row. Net disbursements serve none and are not
-    offered. Neither count builds an object per observation group."""
     family_rows = option_coverage._family_rows
     counted: list[ServedRows | None] = []
 
@@ -503,11 +464,6 @@ def test_measure_alternatives_count_the_rows_their_resubmit_would_serve(monkeypa
     assert [alt.served_rows_exact for alt in spec.resolved.alternative_measures or []] == [True]
 
 
-# ---------------------------------------------------------------------------
-# count_slot_options: one builder for every producer
-# ---------------------------------------------------------------------------
-
-
 def _options(prop: str, *dcids: str, relation=None) -> SlotOptions:
     return SlotOptions(
         key=SlotKey(axis="how", property=GraphRef(ref=prop, label=prop), label=prop),
@@ -524,8 +480,7 @@ def _options(prop: str, *dcids: str, relation=None) -> SlotOptions:
 
 
 def test_a_bound_slots_current_value_stays_when_it_counts_none():
-    """The current value is the reader's own binding, so it stays on its menu even when the
-    leave-one-out scan finds no series for it."""
+    """The current value is the reader's binding, so it stays on the menu with no series."""
     fact = OptionServedFact(property=_FLOW, served={_OOF: _served(sv1=1)})
     [menu] = count_slot_options([_options(_FLOW, _ODA, _OOF, "CRSTypeOfFlow30")], [fact], [])
     assert {o.value.ref.ref: o.served_rows for o in menu.options} == {_OOF: 1}
@@ -536,19 +491,11 @@ def test_a_bound_slots_current_value_stays_when_it_counts_none():
     assert {o.value.ref.ref: o.served_rows for o in menu.options} == {_ODA: 0, _OOF: 1}
 
 
-# ---------------------------------------------------------------------------
-# The trailing slot_options events start from the counted menus
-# ---------------------------------------------------------------------------
-
-
 def _gender_options(*genders: str) -> SlotOptions:
     return _options("gender", *genders)
 
 
-def _stream(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list]:
-    """Stream option events over `slot_options`. The probe counts every option it is asked
-    about at its `_PROBED` series and records the menus it was handed in `probed`."""
-
+def _probed_menus(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list]:
     def probe(*, slot_options, pick_members, **_kwargs):
         probed.extend(so.key.property.ref for so in slot_options)
         return [
@@ -581,8 +528,7 @@ def _stream(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list
         slot_keys=(SlotKeyDraft(axis="how", property_dcid="gender", label="gender"),),
         sv_arc_facts={f"Unemployment_{g}": _gender_arcs(g) for g in _PROBED},
     )
-    events, _warnings = _stream_slot_options_events(
-        "spec_x",
+    menus, _warning = _maybe_enrich_slot_options(
         shape,
         bindings,
         slot_options,
@@ -590,16 +536,13 @@ def _stream(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list
         entities={"observationAbout": ["country/KEN"]},
         date_request=None,
         graph=FakeGraph(),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
         materialise_graph=None,
-        coverage=empty_coverage_snapshot().index,
-        deadline=None,
+        include_option_coverage=True,
         facets_pinned=False,
-        variable_labels=NO_LABELS,
         open_axes=frozenset(),
     )
     return {
-        ev.key.property.ref: [(o.value.ref.ref, o.served_rows) for o in ev.options] for ev in events
+        ev.key.property.ref: [(o.value.ref.ref, o.served_rows) for o in ev.options] for ev in menus
     }
 
 
@@ -616,47 +559,40 @@ def _gender_arcs(gender: str) -> dict:
 _PROBED = {"Male": 2, "Female": 0, "Other": 1}
 
 
-def test_trailing_events_carry_the_counted_menus_without_reprobing_them(monkeypatch):
-    """A counted menu streams as counted. The probe is not asked about it, so an option the
-    count dropped is not restored."""
+def test_counted_menus_stay_without_reprobing_them(monkeypatch):
     counted = count_slot_options(
         [_gender_options("Male", "Female", "Other")],
         [OptionServedFact(property="gender", served={"Male": _served(sv1=1, sv2=1)})],
         [],
     )
     probed: list[str] = []
-    events = _stream(monkeypatch, counted, [], probed)
+    menus = _probed_menus(monkeypatch, counted, [], probed)
 
     assert probed == []
-    assert events == {"gender": [("Male", 2)]}
+    assert menus == {"gender": [("Male", 2)]}
 
 
-def test_trailing_events_count_an_uncounted_bound_menu_from_the_probe(monkeypatch):
-    """A subject-place family's bound menu is counted by the probe. An option it finds no
-    series for is dropped, except the current value."""
+def test_an_uncounted_bound_menu_is_counted_from_the_probe(monkeypatch):
     bindings = [
         SlotBindingDraft(axis="how", property_dcid="gender", kind="value", value_dcids=["Female"])
     ]
     probed: list[str] = []
-    events = _stream(monkeypatch, [_gender_options("Male", "Female", "Other")], bindings, probed)
+    menus = _probed_menus(
+        monkeypatch, [_gender_options("Male", "Female", "Other")], bindings, probed
+    )
 
     assert probed == ["gender"]
-    assert events == {"gender": [("Male", 2), ("Female", 0), ("Other", 1)]}
+    assert menus == {"gender": [("Male", 2), ("Female", 0), ("Other", 1)]}
 
     probed.clear()
-    events = _stream(monkeypatch, [_gender_options("Male", "Female", "Other")], [], probed)
-    assert events == {"gender": [("Male", 2), ("Other", 1)]}
-
-
-# ---------------------------------------------------------------------------
-# A same-shape merge counts its menus from the members' unioned facts
-# ---------------------------------------------------------------------------
+    menus = _probed_menus(monkeypatch, [_gender_options("Male", "Female", "Other")], [], probed)
+    assert menus == {"gender": [("Male", 2), ("Other", 1)]}
 
 
 def test_a_merged_menu_counts_a_series_two_members_serve_once():
-    """Kenya and Ethiopia both serve `sv_shared` in education, Kenya in 2019 and 2020 and
-    Ethiopia's count of it in 2020 and 2021. The merged menu ORs the series' years, three
-    rows, as the merged answer serves them once, where summing would state four."""
+    """Both serve `sv_shared` in overlapping years, so the menu ORs the years: three rows, where
+    summing states four.
+    """
 
     def years(*held: int) -> dict[tuple[str, str], SeriesRows]:
         bits = sum(1 << (year - 2000) for year in held)
@@ -688,13 +624,7 @@ def test_a_merged_menu_counts_a_series_two_members_serve_once():
     assert _menu(merged.spec, _PURPOSE) == {"CRSPurposeCode110": 3, "CRSPurposeCode120": 1}
 
 
-# ---------------------------------------------------------------------------
-# A family the code index does not decide is counted from the family the mint's walk resolves,
-# and every counted option is reachable by a resubmit of the client's member list
-# ---------------------------------------------------------------------------
-
-# Debt service, a family the fixture index carries no row of, so the mint's graph walk
-# decides it. It has a total. A pick of a creditor reads the parts under it.
+# No fixture index row, so the mint's graph walk decides this family.
 _DS_TOTAL = "Amount_FinancialFlow_ServicingPayment_Nominal"
 _DS_OFFICIAL = "Amount_FinancialFlow_ServicingPayment_IDSCreditorTypeOFFT_Nominal"
 _DS_PRIVATE = "Amount_FinancialFlow_ServicingPayment_IDSCreditorTypePRVT_Nominal"
@@ -708,8 +638,7 @@ _DS_CONSTRAINTS = {
     _DS_OFFICIAL_GG: {"idsCreditorType": "IDSCreditorTypeOFFT", "idsDebtorType": "IDSDebtorTypeGG"},
 }
 _DS_PROPS = ("financialFlowType", "idsCreditorType", "idsDebtorType")
-# Germany to Guatemala holds the total and the official series. The private series has no
-# row there.
+# The private series has no row from Germany to Guatemala.
 _DS_ROWS = [
     (_DS_TOTAL, "ids", _DEU, _GTM, [2020, 2021]),
     (_DS_OFFICIAL, "ids", _DEU, _GTM, [2020]),
@@ -736,8 +665,6 @@ def _ds_arcs(dcid: str) -> dict:
 
 
 def _debt_resubmit(monkeypatch: pytest.MonkeyPatch, *, rows: list = _DS_ROWS, **bound: str):
-    """Resubmit debt service from Germany to Guatemala with `bound` slots, against coverage
-    `rows`."""
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
         meas_prop_dcid="amount",
@@ -765,12 +692,11 @@ def _debt_resubmit(monkeypatch: pytest.MonkeyPatch, *, rows: list = _DS_ROWS, **
     coverage = patch_coverage(
         monkeypatch, rows, role_names=dict.fromkeys(_DS_CONSTRAINTS, _ROLE_NAMES)
     )
-    # The release holds the debt-service StatVars as DFO, so the member walk reads their arcs.
     release = origin_release({dcid: _ds_arcs(dcid) for dcid in _DS_CONSTRAINTS})
     with bound_release(release):
-        return resolve_spec_resubmit(
+        return resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload(
+            inp=DefinitionPayload(
                 identity=identity,
             ),
             graph=graph,
@@ -796,10 +722,9 @@ def _debt_resubmit(monkeypatch: pytest.MonkeyPatch, *, rows: list = _DS_ROWS, **
     "unlisted_index",
 )
 def test_a_walked_family_serving_its_total_counts_the_parts_a_pick_would_serve(monkeypatch):
-    """The answer serves the total alone, yet the creditor menu counts the parts. Official
-    creditors serve the official series (the general-government part is reduced under it),
-    and private creditors, with no row from Germany, are not offered. The debtor menu counts
-    the one general-government series."""
+    """The general-government part is reduced under the official series; private creditors have no
+    row from Germany.
+    """
     region = _debt_resubmit(monkeypatch)
     assert region.status == "definite", region.no_data_reason
     spec = region.specs[0]
@@ -818,8 +743,7 @@ def test_a_walked_family_serving_its_total_counts_the_parts_a_pick_would_serve(m
     "unlisted_index",
 )
 def test_a_menu_whose_picks_read_only_members_without_rows_is_dropped(monkeypatch):
-    """The family has no total, so the answer elects the general-government series beside the
-    two creditor series. Germany reports the first alone, so every creditor pick is empty."""
+    """The family has no total, so every creditor pick reads members Germany does not report."""
     government = "DebtService_GG"
     monkeypatch.delitem(_DS_CONSTRAINTS, _DS_TOTAL)
     monkeypatch.setitem(_DS_CONSTRAINTS, government, {"idsDebtorType": "IDSDebtorTypeGG"})
@@ -854,20 +778,12 @@ def test_a_menu_whose_picks_read_only_members_without_rows_is_dropped(monkeypatc
     ],
 )
 def test_a_pick_elects_the_edited_family(monkeypatch, bound, served):
-    """A pick of a counted option elects the edited identity's family, as the Datasets mint
-    does, and serves the series the option counted."""
     region = _debt_resubmit(monkeypatch, **bound)
 
     assert region.status == "definite", region.no_data_reason
     assert [sv.ref.ref for sv in region.specs[0].resolved.members] == served
 
 
-# ---------------------------------------------------------------------------
-# A count is of rows: a StatVar at each entity it is served at, in each year
-# ---------------------------------------------------------------------------
-
-# Germany and France both fund project-type education in Guatemala. Germany alone funds
-# project-type health care. France also reports a commitment.
 _TWO_DONOR_ROWS = [
     (_PROJECT_EDUCATION, "crs", _DEU, _GTM, [2019, 2020]),
     (_PROJECT_EDUCATION, "crs", _FRA, _GTM, [2020]),
@@ -878,10 +794,7 @@ _TWO_DONOR_ROWS = [
 
 
 def test_a_menu_counts_each_statvar_once_per_donor_it_is_served_from(monkeypatch):
-    """From Germany and France, the education member is served twice, once per donor, so
-    project-type interventions serve three series and four rows, as the answer's download
-    states, where counting StatVars would say two. The commitments alternative serves two
-    rows."""
+    """The education member is served once per donor, so counting `StatVar`s would undercount."""
     region = _crs_region(monkeypatch, bound={}, origins=(_DEU, _FRA), rows=_TWO_DONOR_ROWS)
     assert region.status == "definite", region.no_data_reason
     spec = region.specs[0]
@@ -896,17 +809,10 @@ def test_a_menu_counts_each_statvar_once_per_donor_it_is_served_from(monkeypatch
     assert _alternatives(spec) == {"commitments": 2}
 
 
-# ---------------------------------------------------------------------------
-# An edit elects the edited family
-# ---------------------------------------------------------------------------
-
-
 def test_an_edit_the_index_decides_elects_the_index_family():
-    """An edited identity the code index decides elects the index's family of it, as the
-    Datasets mint does. Here that is the non-export credit flow's members."""
     from types import SimpleNamespace
 
-    from search.engine.region.promote_reread import _elected_members
+    from search.engine.region.definition_reread import _elected_members
 
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
@@ -930,15 +836,10 @@ def test_an_edit_the_index_decides_elects_the_index_family():
     assert _PROJECT_EDUCATION not in elected
 
 
-# ---------------------------------------------------------------------------
-# A menu the coverage index counts at zero throughout is left to the probe
-# ---------------------------------------------------------------------------
-
-
 def test_a_menu_counted_at_zero_for_every_option_is_left_uncounted(monkeypatch, caplog):
-    """When the coverage index serves none of an answer's members, as when its facets lack
-    metadata, counting finds no series for any option. The answer still serves data, so
-    the menus with a served option stay, uncounted, under a warning."""
+    """When coverage serves no member, as when facets lack metadata, menus stay uncounted under a
+    warning.
+    """
     monkeypatch.setattr(
         "search.engine.region.option_coverage.RoleServedFilter._served_in",
         lambda self, member_facts, family_year: {},
@@ -954,10 +855,9 @@ _DAC2A_GROSS = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType{}_Nominal"
 
 
 def test_a_bound_root_whose_other_roots_serve_nothing_loses_its_menu(monkeypatch, caplog):
-    """Gross DAC2a disbursements of aid type 216 from Germany to Guatemala. The aid-type
-    menu is the other roots, and members carry 206, 207 and 213, but only France reports
-    them, so only 216 has a series from Germany. The other roots are disjoint from 216, so the zero counts are counted as they
-    stand: no warning, and each option, serving nothing, is dropped with its menu."""
+    """Only France reports the other aid types, so their zero counts are true and the menu is
+    dropped without a warning.
+    """
     rows = [
         (_DAC2A_GROSS.format("216"), "dac2a", _DEU, _GTM, [2021]),
         *(
@@ -1007,19 +907,13 @@ def test_a_bound_root_whose_other_roots_serve_nothing_loses_its_menu(monkeypatch
     ],
 )
 def test_only_a_zero_menu_with_a_served_option_stays_uncounted(picks, served_members, kept):
-    """A menu counted at zero throughout is wrong when a pick reads a variable the answer
-    serves, since that option has data. When the answer serves other variables alone, as
-    the family's total beside parts with no rows for its places, every pick has no data."""
+    """A zero menu is wrong only when a pick reads a variable the answer serves."""
     from search.engine.region.option_coverage import _contradicts_answer
 
     fact = OptionServedFact(property=_FLOW, served={value: {} for value in picks})
 
     assert _contradicts_answer(fact, picks, served_members, shape_id="aid") is kept
 
-
-# ---------------------------------------------------------------------------
-# Under an open flow axis, a pick whose members leave the axis undeclared counts nothing
-# ---------------------------------------------------------------------------
 
 _INSTRUMENT = "idsInstrument"
 
@@ -1043,9 +937,7 @@ def _instrument_pick(value: str, *roles: str):
 
 
 def _instrument_facts(monkeypatch, *, open_axes, answer_members, series):
-    """The facts of the instrument menu of an answer on Kenya's debt that serves
-    `answer_members`, where each variable has the served series `series` gives it. The bonds
-    pick elects a family of the debtor-level total, the loans pick a by-creditor twin."""
+    """The bonds pick elects a debtor-level total, the loans pick a by-creditor twin."""
     from typing import cast
 
     from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
@@ -1105,9 +997,9 @@ def _instrument_facts(monkeypatch, *, open_axes, answer_members, series):
     ],
 )
 def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, open_axes, counted):
-    """Debt owed by Kenya to every creditor, by instrument. The bonds pick's resubmit
-    refuses `open_role_unavailable`, so it counts nothing. The loans pick counts its series.
-    With no open axis both picks count."""
+    """With the creditor open, the bonds pick's resubmit refuses `open_role_unavailable`, so it
+    counts nothing.
+    """
     [fact] = _instrument_facts(
         monkeypatch,
         open_axes=open_axes,
@@ -1126,8 +1018,6 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
 def test_a_menu_without_data_has_a_zero_fact_unless_the_answer_serves_an_option(
     monkeypatch, answer_member, counted
 ):
-    """No instrument has a series for Kenya. An answer that serves the total gets a fact of
-    zeros, which drops the menu. One that serves a loans variable proves the count wrong."""
     facts = _instrument_facts(
         monkeypatch, open_axes=frozenset(), answer_members=(answer_member,), series=lambda sv: {}
     )
@@ -1135,17 +1025,9 @@ def test_a_menu_without_data_has_a_zero_fact_unless_the_answer_serves_an_option(
     assert [fact.served for fact in facts] == ([{"Bonds": {}, "Loans": {}}] if counted else [])
 
 
-# ---------------------------------------------------------------------------
-# A merged answer recounts its alternatives and offers conversions over every member
-# ---------------------------------------------------------------------------
-
-
 def test_a_merged_answer_counts_its_alternatives_and_offers_conversions_over_its_members(
     monkeypatch,
 ):
-    """Aid for education and aid for basic health care merge into one answer over both
-    purposes. Its commitments alternative counts the one commitment series, in education,
-    and its conversion offer reads the members both answers serve and both read plans."""
     members = list(dict.fromkeys(row[0] for row in _ROWS))
     coverage = patch_coverage(monkeypatch, _ROWS, role_names=dict.fromkeys(members, _ROLE_NAMES))
     education = _crs_region(monkeypatch, bound={_PURPOSE: "CRSPurposeCode11110"}, coverage=coverage)
@@ -1172,17 +1054,11 @@ def test_a_merged_answer_counts_its_alternatives_and_offers_conversions_over_its
     ]
 
 
-# ---------------------------------------------------------------------------
-# An option's rows are the rows its pick's own answer states
-# ---------------------------------------------------------------------------
-
-
 def _option(spec: Spec, prop: str, value: str) -> SlotOption:
     return next(o for o in _slot_menu(spec, prop).options if o.value.ref.ref == value)
 
 
 def _assert_option_bounds_its_pick(rows: int | None, exact: bool | None, pick: Spec) -> None:
-    """`rows` is the pick's own `download.rows` when `exact`, else at least it."""
     download = pick.resolved.download
     assert download is not None and download.rows is not None and rows is not None
     if exact:
@@ -1192,9 +1068,6 @@ def _assert_option_bounds_its_pick(rows: int | None, exact: bool | None, pick: S
 
 
 def _pick(monkeypatch, *, bound: dict[str, str], option: tuple[str, str], **read) -> tuple:
-    """The answer with `bound`, its option `option` (property, value), and the answer a
-    pick of that option posts, both under `read` (`_crs_region`'s window, facets, rows
-    and facet metadata)."""
     base = _crs_region(monkeypatch, bound=bound, **read)
     assert base.status == "definite", base.no_data_reason
     prop, value = option
@@ -1211,21 +1084,17 @@ _EUR_CONSTANT = IdentityFacetValueRequest(
     request=IdentityUnitRequest(currency="EUR", prices="constant", base_year=2021)
 )
 
-# A second CRS facet with the first one's provenance and another method, so a read elects
-# one of the two.
+# Same provenance, another method, so a read elects one of the two.
 _OTHER_METHOD = {
     "crs": FacetMetadata(provenance_id=_CRS_PROVENANCE),
     "crs_other": FacetMetadata(provenance_id=_CRS_PROVENANCE, measurement_method="Other"),
 }
-# Germany and France fund project-type education in 2019, Germany again in 2020, and
-# Germany project-type health care in 2020. Germany's deflator lacks 2019.
+# Germany's deflator lacks 2019.
 _DONORS_IN_2019 = [
     (_PROJECT_EDUCATION, "crs", _DEU, _GTM, [2019, 2020]),
     (_PROJECT_EDUCATION, "crs", _FRA, _GTM, [2019]),
     (_PROJECT_HEALTH, "crs", _DEU, _GTM, [2020]),
 ]
-# Germany funds project-type education in 2019 and 2020 and France in 2021, Germany
-# project-type health care in 2020.
 _TWO_DONORS_DIFFERENT_LAST_YEARS = [
     (_PROJECT_EDUCATION, "crs", _DEU, _GTM, [2019, 2020]),
     (_PROJECT_EDUCATION, "crs", _FRA, _GTM, [2021]),
@@ -1238,8 +1107,7 @@ _TWO_DONORS_DIFFERENT_LAST_YEARS = [
     [
         pytest.param({}, (_MODALITY, "CRSCooperationModalityC01"), {}, True, id="unbound-slot"),
         pytest.param({}, (_FLOW, _OOF), {}, True, id="bound-slot"),
-        # A `latest` read serves 2021, the year the answer's members elect together, which
-        # technical assistance alone holds of Germany's aid.
+        # `latest` serves 2021, which only technical assistance has of Germany's aid.
         pytest.param(
             {}, (_MODALITY, "CRSCooperationModalityD02"), {"window": "latest"}, True, id="latest"
         ),
@@ -1306,8 +1174,7 @@ _TWO_DONORS_DIFFERENT_LAST_YEARS = [
                     (_PROJECT_EDUCATION, "crs", _DEU, _GTM, [2019]),
                     (_PROJECT_EDUCATION, "crs_more", _DEU, _GTM, [2020]),
                 ],
-                # Two annual facets of one import (an unstated coverage facet is a cadence
-                # of its own, `dfo_data_tools.materialise.facets.facets.cadences_by_member`).
+                # An unstated coverage facet is a cadence of its own, so both state annual.
                 "facet_metadata": {
                     "crs": FacetMetadata(provenance_id=_CRS_PROVENANCE, observation_period="P1Y"),
                     "crs_more": FacetMetadata(
@@ -1332,10 +1199,9 @@ _TWO_DONORS_DIFFERENT_LAST_YEARS = [
     ],
 )
 def test_an_options_rows_are_its_picks_download_rows(monkeypatch, bound, option, read, exact):
-    """Posting a counted option gives an answer whose `download.rows` the option stated:
-    equal when exact, at least it when the answer pins a facet value. A unit request counts
-    the rows its conversion keeps, so the option and the answer's own download are exact,
-    at constant prices without Germany's 2019 rows, whose deflator the tables lack."""
+    """A count is exact unless the answer pins a facet value. At constant prices Germany's 2019 rows
+    drop.
+    """
     rows, rows_exact, pick = _pick(monkeypatch, bound=bound, option=option, **read)
 
     assert rows_exact is exact
@@ -1354,10 +1220,9 @@ def test_an_options_rows_are_its_picks_download_rows(monkeypatch, bound, option,
 def test_a_bulk_read_options_rows_are_exact_only_in_one_facet(
     monkeypatch, search_settings, option, exact
 ):
-    """Aid to Guatemala from any donor reads in bulk, one facet for every member. Education
-    sits in one facet and health care in another of the same provenance, method and unit,
-    so a pick of project-type interventions downloads one facet's rows and its count is an
-    upper bound. A pick of education reads its one facet, exactly."""
+    """A bulk read takes one facet for all members, so a pick spanning two facets counts only an
+    upper bound.
+    """
     search_settings(obs_preview_max_pairs=1)
     rows = [
         (_PROJECT_EDUCATION, "crs", _DEU, _GTM, [2019, 2020]),
@@ -1379,10 +1244,7 @@ def test_a_bulk_read_options_rows_are_exact_only_in_one_facet(
 
 @pytest.mark.parametrize("health_year", [2020, 2021], ids=["years-differ", "years-agree"])
 def test_a_merged_option_is_counted_where_its_parts_elect_one_year(monkeypatch, health_year):
-    """Aid for education and aid for basic health care from Germany and France merge into one
-    answer, read at the latest year. Education's latest year is 2021, from France alone. A
-    pick on the merged answer reads one year for both, so its count is the sum of theirs when
-    health care elects 2021 too, and is not stated when it elects 2020."""
+    """A pick reads one year for both parts, so the count is stated only when both elect 2021."""
     rows = [
         (_PROJECT_EDUCATION, "crs", _DEU, _GTM, [2020]),
         (_PROJECT_EDUCATION, "crs", _FRA, _GTM, [2021]),
@@ -1406,8 +1268,6 @@ def test_a_merged_option_is_counted_where_its_parts_elect_one_year(monkeypatch, 
 
 
 def test_a_measure_alternatives_rows_are_its_resubmits_download_rows(monkeypatch):
-    """Posting the commitments alternative's definition gives an answer whose download
-    states the one row the alternative counted."""
     spec = _resubmit(monkeypatch)
     [alternative] = spec.resolved.alternative_measures or []
 
@@ -1428,8 +1288,7 @@ _KEN = "country/KEN"
 
 
 def _life_expectancy_obs() -> dict[str, list]:
-    """Life expectancy of women and men in Kenya as recorded, men's trimmed to 40 annual
-    points from 1984, so the two options count differently."""
+    """Men's series is trimmed to 40 points so the two options count differently."""
     recorded = _load_json("graph_obs.json")
     obs = {
         f"LifeExpectancy_Person_{g}|{_KEN}": recorded[f"LifeExpectancy_Person_{g}|{_KEN}"]
@@ -1445,9 +1304,6 @@ def _life_expectancy_obs() -> dict[str, list]:
 
 
 def test_a_probed_options_rows_are_its_picks_download_rows():
-    """A subject-place family's bound gender menu is counted by the coverage probe from the
-    plan a pick of each option reads (`download.pair_extent`). With women's life expectancy
-    in Kenya bound, men's counts the 40 rows the men's answer downloads."""
     obs = _life_expectancy_obs()
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     shape = ShapeDraft(
@@ -1467,8 +1323,7 @@ def test_a_probed_options_rows_are_its_picks_download_rows():
             for g in ("Female", "Male")
         },
     )
-    events, _warnings = _stream_slot_options_events(
-        "spec_x",
+    menus, _warning = _maybe_enrich_slot_options(
         shape,
         [
             SlotBindingDraft(
@@ -1480,25 +1335,21 @@ def test_a_probed_options_rows_are_its_picks_download_rows():
         entities={"observationAbout": [_KEN]},
         date_request=None,
         graph=FakeGraph(obs=obs),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
         materialise_graph=materialise_graph,
-        coverage=empty_coverage_snapshot().index,
-        deadline=None,
+        include_option_coverage=True,
         facets_pinned=False,
-        variable_labels=NO_LABELS,
         open_axes=frozenset(),
     )
-    [male] = [o for event in events for o in event.options if o.value.ref.ref == "Male"]
+    [male] = [o for menu in menus for o in menu.options if o.value.ref.ref == "Male"]
 
-    # The men's answer a pick lands on: the resubmit elects the men's StatVar.
     identity = make_identity(
         _LIFE_EXPECTANCY_SHAPE,
         [_value_slot("how", "gender", "gender", "Male", "Male")],
         entities=[subject_entity(_KEN)],
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=identity,
         ),
         graph=FakeGraph(obs=obs),
@@ -1519,9 +1370,7 @@ def test_a_probed_options_rows_are_its_picks_download_rows():
 
 
 def test_a_series_two_facets_serve_in_different_years_counts_an_upper_bound(monkeypatch):
-    """Project-type education holds 2019 in one facet and 2021 in another, each with its
-    own method, so a pick's read elects one of them and downloads one row. The option
-    counts both years, two rows, and says so: it is an upper bound."""
+    """Each facet has its own method, so a pick downloads one year while the option counts two."""
     rows = [
         (_PROJECT_EDUCATION, "crs", _DEU, _GTM, [2019]),
         (_PROJECT_EDUCATION, "crs_other", _DEU, _GTM, [2021]),
@@ -1560,11 +1409,6 @@ def test_a_series_two_facets_serve_in_different_years_counts_an_upper_bound(monk
 def test_a_constant_price_answer_names_the_donor_years_its_deflators_leave_out(
     monkeypatch, names, named, unnamed, label
 ):
-    """Germany's deflator lacks 2019 and France's holds it, so the answer keeps 2019 for
-    France, leaves out Germany's 2019 row, and departs on the unit token naming Germany
-    with the year it loses, or counting it when the catalogue holds no name for it. The
-    warning's params carry Germany with that name and year. Its download counts the three
-    rows its conversion keeps."""
     region = _crs_region(
         monkeypatch,
         bound={},
@@ -1600,9 +1444,7 @@ def test_a_constant_price_answer_names_the_donor_years_its_deflators_leave_out(
 def test_a_constant_price_answer_the_tables_cannot_count_warns_rows_may_be_left_out(
     monkeypatch,
 ):
-    """A catalogue that names no recipe for the CRS provenance cannot say whose rows the
-    conversion leaves out, so the answer warns that some may be, departs on the unit token
-    naming no entity, and its download count is an upper bound."""
+    """With no recipe for the CRS provenance the catalogue cannot say whose rows are left out."""
     region = _crs_region(
         monkeypatch,
         bound={},
@@ -1628,10 +1470,8 @@ def test_a_constant_price_answer_the_tables_cannot_count_warns_rows_may_be_left_
 _DAC2A_MEMBER = "Amount_FinancialFlow_Disbursement_DAC2aAidType210_Nominal"
 
 
-def test_both_transports_give_a_dac2a_donor_menu_the_trust_funds_dac2a_kind():
-    """The IMF trust funds are a total in DAC2A and a party in the CRS. A DAC2A answer's open
-    donor menu reads them a total on the buffered response and on the trailing streamed event,
-    since both read the kind in the datasets that publish the Spec's members."""
+def test_a_dac2a_donor_menu_gives_the_trust_funds_dac2a_kind():
+    """The IMF trust funds are a total in DAC2A and a party in the CRS."""
     shape = ShapeDraft(
         shape_id="s",
         label="s",
@@ -1648,7 +1488,7 @@ def test_both_transports_give_a_dac2a_donor_menu_the_trust_funds_dac2a_kind():
             member_dcids=frozenset({"IMFConcessionalTrustFunds", "InternationalMonetaryFund"}),
         )
     ]
-    raw, buffered, _warn = _build_and_enrich_entity_options(
+    menus, _warn = _build_and_enrich_entity_options(
         shape,
         {},
         [],
@@ -1659,27 +1499,5 @@ def test_both_transports_give_a_dac2a_donor_menu_the_trust_funds_dac2a_kind():
         include_option_coverage=True,
         role_axis_facts=facts,
     )
-    events, _warnings = _stream_slot_options_events(
-        "spec_x",
-        shape,
-        [],
-        [],
-        identity_version="spec1",
-        entities={},
-        date_request=None,
-        graph=FakeGraph(),
-        sdmx=FakeSdmxClient(),
-        materialise_graph=None,
-        entity_options=raw,
-        coverage=empty_coverage_snapshot().index,
-        deadline=None,
-        facets_pinned=False,
-        variable_labels={_DAC2A_MEMBER: "ODA"},
-        open_axes=frozenset(),
-    )
-
-    def kinds(menus) -> dict[str, str | None]:
-        return {o.value.ref.ref: o.party_kind for menu in menus for o in menu.options}
-
-    expected = {"IMFConcessionalTrustFunds": "total", "InternationalMonetaryFund": "party"}
-    assert (kinds(buffered), kinds(events)) == (expected, expected)
+    kinds = {o.value.ref.ref: o.party_kind for menu in menus for o in menu.options}
+    assert kinds == {"IMFConcessionalTrustFunds": "total", "InternationalMonetaryFund": "party"}

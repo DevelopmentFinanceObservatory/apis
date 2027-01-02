@@ -1,9 +1,4 @@
-"""Classify constraint properties by override, observed dates, or place-value share.
-
-An exact override wins first. Otherwise, any date-shaped value selects ``when``. A place
-namespace in at least 90% of values selects ``where``. Other samples and empty samples
-select ``how``. The classifier uses only stdlib and has no side effects.
-"""
+"""Classify constraint properties as where, when or how. An exact override wins."""
 
 from __future__ import annotations
 
@@ -13,7 +8,6 @@ Axis = Literal["what", "how", "where", "when"]
 
 AXIS_OVERRIDES: dict[str, Axis] = {
     "comparisonRegion": "where",
-    # Place-named properties with categorical enum values.
     "placeOfBirth": "how",
     "placeOfResidenceClassification": "how",
     "placeOfWork": "how",
@@ -22,7 +16,6 @@ AXIS_OVERRIDES: dict[str, Axis] = {
     "jurisdiction": "how",
     "computerUsageLocation": "how",
     "internetUsageLocation": "how",
-    # Time-named properties with duration or epoch-bucket values.
     "dateBuilt": "how",
     "periodOfMilitaryService": "how",
     "instrumentTerm": "how",
@@ -44,24 +37,17 @@ _PLACE_NAMESPACES: frozenset[str] = frozenset(
     }
 )
 
-# Matches YYYY, YYYY-MM, and YYYY-MM-DD.
 import re as _re  # noqa: E402 — stdlib, after module-level constants
 
 _DATE_RE = _re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 
 
 def _dcid_namespace(dcid: str) -> str:
-    """Return the prefix before the first '/', or the whole string if no '/'."""
     slash = dcid.find("/")
     return dcid[:slash] if slash != -1 else dcid
 
 
 def classify_axis(property_dcid: str, observed_values: list[str]) -> Axis:
-    """Classify by exact override, then any ISO-date value, then place-value share.
-
-    A place namespace in at least 90% of non-empty samples selects ``where``. Other
-    samples and empty samples select ``how`` unless an override matches.
-    """
     if property_dcid in AXIS_OVERRIDES:
         return AXIS_OVERRIDES[property_dcid]
 

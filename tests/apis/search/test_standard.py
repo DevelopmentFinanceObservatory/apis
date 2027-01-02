@@ -1,8 +1,3 @@
-"""Offline tests cover standard resolution, data absence, and unresolved variables.
-
-Standard entities use the subject role and retain their resolved place.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +21,6 @@ from tests.apis.search.support._harness import make_request as _req
 from tests.apis.search.support._reading import ReadingLLM, entity, target
 from tests.fixtures import FakeGraph
 
-# The reading of each query the tests post; bind answers from the recorded bank.
 _READER = ReadingLLM(
     {
         "total population India": target(measures=["total population"], entities=["India"]),
@@ -48,12 +42,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# std-01 resolves Count_Person for India.
-
-
 class TestStd01TotalPopulationIndia:
-    """std-01 resolves total population in India with Count_Person."""
-
     def test_status_is_definite(self):
         result = offline_resolve(_req("total population India"), llm=_READER)
         assert result.status == "definite"
@@ -83,7 +72,6 @@ class TestStd01TotalPopulationIndia:
         assert "country/IND" in entity_dcids
 
     def test_entity_role_is_subject(self):
-        """Standard entities use subject role when the query names no flow direction."""
         result = offline_resolve(_req("total population India"), llm=_READER)
         inner = result.parts[0]
         assert isinstance(inner, DefinitePart)
@@ -92,12 +80,7 @@ class TestStd01TotalPopulationIndia:
                 assert resolved.role == "observationAbout"
 
 
-# nd-01 has no observations for Nauru's teacher count.
-
-
 class TestNd01TeacherCountNauru:
-    """Count_Teacher matches but has no observations for Nauru, so it appears as `flagged_match`."""
-
     def test_status_is_no_data(self):
         result = offline_resolve(_req("teacher count in Nauru"), llm=_READER)
         assert result.status == "no_data"
@@ -119,11 +102,8 @@ class TestNd01TeacherCountNauru:
         assert flagged.resolved.members, "flagged_match must carry the matched-but-unavailable SV"
 
 
-# nd-03 leaves left-handedness in France unresolved.
-
-
 class TestNd03LeftHandednessFrance:
-    """Recall scores near 0.42 fall below the 0.5 threshold; no left-handedness StatVar exists."""
+    """Recall scores near 0.42 fall below the 0.5 threshold."""
 
     def test_status_is_no_data(self):
         result = offline_resolve(_req("left-handedness rate in France"), llm=_READER)
@@ -136,12 +116,7 @@ class TestNd03LeftHandednessFrance:
         assert inner.no_data.reason == "variable_not_resolved"
 
 
-# Partial five-tuples resolve when observations confirm them.
-
-
 class _ExtractOnlyLLM:
-    """Returns a fixed extraction and elects the highest-scoring shape without bindings."""
-
     def __init__(self, variable: str, entities: list[str]):
         self._extraction = Target.model_validate(
             target(measures=[variable], entities=[entity(e) for e in entities])
@@ -155,8 +130,8 @@ class _ExtractOnlyLLM:
         raise AssertionError(f"unexpected schema {schema.__name__!r}")
 
 
-# Custom DC records can omit measuredProperty or another tuple arc.
-# Observations decide answerability.
+# Custom DC records can omit `measuredProperty` or another tuple arc, so observations decide
+# answerability.
 
 _SPARSE_SV = "Amount_HealthFinancingScheme_Test"
 _COMPLETE_SV = "Amount_Econ_Health_Test"
@@ -165,14 +140,12 @@ _OOP_VARIABLE = "out-of-pocket health spending"
 
 
 def _partial_tuple_graph(*, with_obs: bool, with_competitor: bool = False) -> FakeGraph:
-    """Build a top-scoring SV without measuredProperty and an optional complete competitor."""
     nodes: dict = {
         _SPARSE_SV: {
             "label": "Out-of-pocket health expenditure",
             "type": "StatisticalVariable",
             "arcs": {
                 "populationType": {"nodes": [{"dcid": "currentHealthExpenditure"}]},
-                # measuredProperty is absent from this partial five-tuple.
                 "statType": {"nodes": [{"dcid": "measuredValue"}]},
                 "constraintProperties": {"nodes": [{"dcid": "healthFinancingScheme"}]},
                 "healthFinancingScheme": {"nodes": [{"dcid": "HF_3"}]},
@@ -224,8 +197,6 @@ def _resolve_oop(graph: FakeGraph) -> ResolveResponse:
 
 
 class TestPartialFiveTupleResolves:
-    """An SV lacking measuredProperty resolves to definite when it has data."""
-
     def _run(self) -> ResolveResponse:
         return _resolve_oop(_partial_tuple_graph(with_obs=True))
 
@@ -247,8 +218,6 @@ class TestPartialFiveTupleResolves:
 
 
 class TestPartialFiveTupleBeatsLowerScoredComplete:
-    """The who_hf3 0.86 partial tuple beats the 0.78 complete tuple."""
-
     def _run(self) -> ResolveResponse:
         return _resolve_oop(_partial_tuple_graph(with_obs=True, with_competitor=True))
 
@@ -262,8 +231,6 @@ class TestPartialFiveTupleBeatsLowerScoredComplete:
 
 
 class TestPartialFiveTupleNoObservations:
-    """A partial tuple without observations returns no_observations."""
-
     def _run(self) -> ResolveResponse:
         return _resolve_oop(_partial_tuple_graph(with_obs=False))
 
@@ -276,23 +243,13 @@ class TestPartialFiveTupleNoObservations:
         assert inner.no_data.reason == "no_observations"
 
 
-# ---------------------------------------------------------------------------
-# arc-derived slot_values for standard specs
-# ---------------------------------------------------------------------------
-
-
 class TestStd01SlotValuesArcDerived:
-    """Count_Person has no constraints, though its shape includes observed constraint slots.
-
-    Those slots are unbound and listed in inapplicable_slots. No inapplicable property may
-    appear in a StatVar's slot_values. The assertions use real resolved Count_Person data.
-    """
+    """`Count_Person` has no constraints, though its shape has observed constraint slots."""
 
     def _result(self):
         return offline_resolve(_req("total population India"), llm=_READER)
 
     def test_count_person_slot_values_is_empty(self):
-        """Count_Person has no constraint axes, so slot_values is empty."""
         result = self._result()
         inner = result.parts[0]
         assert isinstance(inner, DefinitePart)
@@ -303,7 +260,6 @@ class TestStd01SlotValuesArcDerived:
                 )
 
     def test_inapplicable_slots_is_non_empty_for_count_person(self):
-        """Count_Person has at least one inapplicable constraint property."""
         spec = self._result().parts[0].spec
         assert isinstance(spec.resolved.inapplicable_slots, list)
         assert spec.resolved.inapplicable_slots, (
@@ -311,7 +267,6 @@ class TestStd01SlotValuesArcDerived:
         )
 
     def test_inapplicable_slots_not_in_stat_var_slot_values(self):
-        """Inapplicable properties are absent from every StatVar's slot_values."""
         result = self._result()
         inner = result.parts[0]
         assert isinstance(inner, DefinitePart)
@@ -326,14 +281,12 @@ class TestStd01SlotValuesArcDerived:
             if sv_val.key.property is not None
         }
 
-        # Inapplicable properties and realised slot values form disjoint sets.
         overlap = inapplicable_props & realised_props
         assert not overlap, (
             f"Properties listed inapplicable on spec also appear in stat_var slot_values: {overlap}"
         )
 
     def test_inapplicable_slots_still_read_unbound_in_slots(self):
-        """Inapplicable slots use the unbound wire state and appear in inapplicable_slots."""
         spec = self._result().parts[0].spec
         inapplicable_props = set(spec.resolved.inapplicable_slots)
         assert inapplicable_props, "expected at least one inapplicable property"

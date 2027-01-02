@@ -1,63 +1,26 @@
 name: Eval nightly
 
-# One sample of each corpus case in a tier against the deployed dev service
-# (python -m search.eval.sync --nightly --tier, which syncs the Langfuse
-# datasets first). On Sunday a full run takes every eligible case and never
-# skips. Monday to Saturday a core run takes the core cases, and only when the
-# graph release or origin catalogue the service serves has changed since the
-# last judged run. A dispatch runs the tier it names and never skips. The run
-# is written as a dfo-evals run record and pushed to Langfuse as one
-# experiment per case file. The run summary lists every check that
-# failed outside its case's known_failure and every check lost to
-# infrastructure, and says whether the Langfuse push completed; a push that
-# did not also raises its own warning.
+# One sample of each corpus case in a tier against the deployed dev service (python -m
+# search.eval.sync --nightly --tier). Sunday's full run and a dispatch never skip. A core run,
+# Monday to Saturday, skips when neither the graph release nor the origin catalogue the service
+# serves has changed since the last judged run. The service document omits the catalogue build,
+# and an unknown build counts as changed.
 #
-# Once the run ends, whatever its exit code, the record is copied to the
-# eval runs bucket under apis-search/<run id>/, results.jsonl first and
-# manifest.json second, since a reader treats a run with a manifest as
-# complete. The copy authenticates as the eval runs writer, which may create
-# objects only under apis-search/ and whose workload identity binding admits
-# only this workflow file on dev. Each object is created only when none of
-# its name exists (search.eval.record_upload).
+# The job fails on exit 2, a crash or setup error. An unmarked failure (1) or an infrastructure
+# loss (3) is a warning unless the repository variable EVAL_NIGHTLY_ALERT is 'true', when either
+# fails the job and an unmarked failure opens or updates one issue. A run that ends as 1 or 3
+# without a run record judged no case and always fails the job.
 #
-# The nightly and the corpus sync (eval-sync.yml) share one concurrency
-# group, since both write the Langfuse datasets and a sync during the
-# nightly would change the item inputs its push checks.
-#
-# The job fails on exit 2, a crash or setup error, whether or not alerting is on.
-# Alerting is off unless the repository variable EVAL_NIGHTLY_ALERT is 'true'.
-# With it off, an unmarked failure (1) or an infrastructure loss (3) is a
-# warning and the job passes. With it on, either fails the job, and an unmarked
-# failure opens one issue, or updates its body when it is already open. A run
-# that ends as 1 or 3 without a run record judged no case, as when the
-# service, its v2 routes, RECORDS_PRINCIPAL or DATASETS_FIRST_PARTY_PRINCIPAL is
-# missing before the first question, or when the service does not answer as to a
-# first-party caller, and it fails the job whether or not alerting is on.
-#
-# Every request to the service carries a Cloud Run ID token the eval reader
-# account mints and refreshes for the run (search.eval.apis_auth). A 401 or 403
-# from the service is a crash (2), which fails the job. An eval the service
-# refuses measures nothing.
-#
-# A scheduled v1 core run skips unless the data the service serves has changed
-# since the last judged run of either tier. The fingerprint compares the served
-# release and catalogue from /api/graph/capabilities. If it cannot pin one ID,
-# it carries forward the last judged ID or uses the pointer for the first run.
-# Code changes are judged by the weekly full run and by the eval gate.
-#
-# Native v2 samples the served release from /v2 and needs proof of the served
-# origin catalogue to skip. The service document currently omits that build.
-# Each mode restores its own fingerprint and date of its last judged full run.
-# A scheduled core day takes the full tier after 7 UTC days without a judged
-# full run. A run on dev that exits 0 or 1 saves its fingerprint.
+# The nightly's account needs the publish and records grants in the service's
+# DATASETS_PRINCIPAL_ACCOUNTS. Without publish the service counts the questions as a guest's,
+# which a daily cap on model spend stops, and the run ends with 3.
 
 on:
   schedule:
-    # GitHub cron is always UTC. The step that picks the tier reads which of
-    # these fired, so the two strings must match its own.
-    # Monday to Saturday at 04:17: the core run, when the served data changed.
+    # GitHub cron is always UTC. The step that picks the tier compares these strings, so the two
+    # must match its own. This one is the core run.
     - cron: "17 4 * * 1-6"
-    # Sunday at 04:17: the full run.
+    # The full run.
     - cron: "17 4 * * 0"
   workflow_dispatch:
     inputs:
@@ -66,10 +29,6 @@ on:
         type: choice
         options: [full, core]
         default: full
-      native_v2:
-        description: Score /v2/search/resolve instead of /api/search/resolve
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -77,14 +36,14 @@ permissions:
 concurrency:
   group: eval-langfuse
   cancel-in-progress: false
-  # Keeps every pending run in order. By default a group holds one pending run,
-  # and a newer one cancels it, so a corpus sync could drop a waiting nightly.
+  # By default a newer pending run cancels the older one, so a corpus sync could drop a waiting
+  # nightly. The two share the group because a sync during the nightly would change the inputs its
+  # push checks.
   queue: max
 
 env:
   UV_SYNC_ARGS: --frozen --extra eval --extra api --extra engine --extra datasets --extra graph
   UV_NO_SYNC: "1"
-  # The dfo-dev Cloud Run service `infra` defines.
   SEARCH_API_URL: https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app
   GRAPH_RELEASE_URI: ${{ vars.GRAPH_RELEASE_URI }}
   ORIGIN_CATALOGUE_URI: gs://dfo-dev-origin-catalogue-dev-fin-observatory/
@@ -95,10 +54,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      EVAL_API_VERSION: ${{ inputs.native_v2 && '2' || '1' }}
-      # Keep the existing v1 restore prefix, which versions the fingerprint format.
-      NIGHTLY_FINGERPRINT_PREFIX: ${{ inputs.native_v2 && 'nightly-fingerprint-native-v2-' || 'nightly-fingerprint-v2-' }}
-      NIGHTLY_TREND_FORMAT: ${{ inputs.native_v2 && 'native-v2' || 'v1' }}
+      EVAL_API_VERSION: "2"
+      NIGHTLY_FINGERPRINT_PREFIX: nightly-fingerprint-native-v2-
+      NIGHTLY_TREND_FORMAT: native-v2
     permissions:
       contents: read
       id-token: write
@@ -118,22 +76,19 @@ jobs:
       - name: Install dependencies
         run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups
 
-      # The checks read the deployed graph release and origin catalogue
-      # buckets, and the eval calls the dev service with ID tokens it mints as
-      # this account. The checks also read the graph service, which admits only
-      # callers holding roles/run.invoker. For each *.run.app host,
-      # dfo_data_tools.platform.cloud_run_auth mints an ID token from this step's workload
-      # identity credentials as the eval reader, which holds
-      # roles/iam.serviceAccountOpenIdTokenCreator on itself, and refreshes it
-      # before it expires.
-      - name: Authenticate to Google Cloud as the eval reader
+      # For the deployed buckets, the dev service and the graph service, which admits only callers
+      # with roles/run.invoker. The account mints ID tokens, for which it needs
+      # roles/iam.serviceAccountOpenIdTokenCreator on itself. Pull requests use another account,
+      # because this one can read dataset members and ask as a first-party caller, and only this
+      # workflow on `dev` can use it.
+      - name: Authenticate to Google Cloud as the nightly's account
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
-          service_account: ${{ secrets.EVAL_WIF_SA }}
+          service_account: ${{ secrets.EVAL_NIGHTLY_WIF_SA }}
 
-      # Every event restores it: a dispatch never skips, but carries the last judged
-      # ids forward where it cannot pin what the service serves.
+      # A dispatch never skips, but carries the last judged ids forward where it cannot pin what
+      # the service serves.
       - name: Restore the last judged fingerprint
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -141,11 +96,9 @@ jobs:
           key: ${{ env.NIGHTLY_FINGERPRINT_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ env.NIGHTLY_FINGERPRINT_PREFIX }}
 
-      # A schedule names its cron string and a dispatch its input; anything else
-      # fails here, before the eval spends a call. A scheduled core day runs the
-      # full tier instead when the last judged fingerprint records no full run in
-      # the last 7 UTC days, so a Sunday run that failed, timed out or never
-      # fired is made up the next day.
+      # Anything but a known cron string or input fails here, before the eval spends a call. A
+      # scheduled core day runs the full tier when no full run was judged in the last 7 UTC days,
+      # so a missed Sunday run is made up the next day.
       - name: Pick the tier
         id: tier
         env:
@@ -211,7 +164,6 @@ jobs:
           at="$(date -u +%s)"
           now="$(jq -c --arg eval "$EVAL_COMMIT" --argjson at "$at" --arg run "$RUN_URL" \
             '. + {eval: $eval, saved_at: $at, run: $run}' <<< "$readings")"
-          # When a full run last judged: this run, or the one the saved fingerprint names.
           if [ "$TIER" = full ]; then
             full_at="$at"
           else
@@ -219,13 +171,10 @@ jobs:
           fi
           now="$(jq -c --arg at "$full_at" '.full_at = (if $at == "" then null else ($at | tonumber) end)' <<< "$now")"
           field() { jq -r --arg key "$2" '.[$key] // empty | strings' <<< "$1" | tr -d '\r\n'; }
-          # Every distinct id the service answered with, one per line.
           served() { jq -r --arg key "served_$2" '.[$key] // [] | arrays | .[] | strings' <<< "$1" | tr -d '\r'; }
-          # The release and catalogue judged are the ones the service serves. A pointer
-          # the service has not swapped to yet changes nothing: the run that sees the
-          # service serve it counts the change. A served id that is not one known id
-          # (no read reports an id, or instances disagree) carries the last judged id
-          # forward, or the pointer's with none saved, the one case where a build may
+          # A pointer the service has not swapped to yet changes nothing: the run that sees the
+          # service serve it counts the change. Without one known served id, the last judged id
+          # carries forward, or the pointer's with none saved, the one case where a build may
           # count as judged before the service serves it.
           for key in release catalogue; do
             named="$(field "$now" "$key")"
@@ -250,13 +199,11 @@ jobs:
           echo "written=true" >> "$GITHUB_OUTPUT"
           echo "Fingerprint: $now"
 
-          # v2 does not report the served origin catalogue. A pointer is not proof
-          # that every instance has loaded it, so an unknown served build runs.
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            ids="$(served "$now" catalogue)"
-            if [ -z "$ids" ] || [ "$(wc -l <<< "$ids" | tr -d ' ')" -ne 1 ]; then
-              run "the served origin catalogue is unknown."
-            fi
+          # A pointer is no proof that every instance has loaded it, so an unknown served build
+          # runs.
+          ids="$(served "$now" catalogue)"
+          if [ -z "$ids" ] || [ "$(wc -l <<< "$ids" | tr -d ' ')" -ne 1 ]; then
+            run "the served origin catalogue is unknown."
           fi
           if [ "$EVENT" != schedule ]; then run "a $EVENT run never skips."; fi
           if [ "$TIER" != core ]; then run "the scheduled $TIER run never skips."; fi
@@ -277,18 +224,14 @@ jobs:
         id: eval
         if: ${{ steps.decide.outputs.skip != 'true' }}
         env:
-          # Only a v2 run reads dataset members as this principal.
-          RECORDS_PRINCIPAL: ${{ env.EVAL_API_VERSION == '2' && secrets.RECORDS_PRINCIPAL || '' }}
-          # A v2 run asks as a first-party caller, which has no cap on model spend.
-          DATASETS_FIRST_PARTY_PRINCIPAL: ${{ env.EVAL_API_VERSION == '2' && secrets.DATASETS_FIRST_PARTY_PRINCIPAL || '' }}
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
-          # The project the Langfuse keys must name; the push refuses any other.
+          # The push refuses keys of any other project.
           LANGFUSE_PROJECT_ID: ${{ vars.LANGFUSE_PROJECT_ID }}
           SEARCH_GRAPH_BASE: ${{ vars.SEARCH_GRAPH_BASE }}
-          # WAF bypass for the graph: CI runner IPs are datacenter ranges the
-          # graph's bot protection challenges, and this header exempts them.
+          # WAF bypass: the graph's bot protection challenges datacenter addresses, which CI
+          # runners have.
           SEARCH_GRAPH_TOKEN: ${{ secrets.SEARCH_GRAPH_TOKEN }}
           ALERT: ${{ vars.EVAL_NIGHTLY_ALERT }}
           GH_TOKEN: ${{ github.token }}
@@ -341,9 +284,7 @@ jobs:
           echo "::error::The nightly eval exited $rc; see the run summary."
           exit 1
 
-      # The writer may create objects only under apis-search/ in the eval runs
-      # bucket, and its workload identity binding admits only this workflow
-      # file on dev. The bucket is the private destination for raw records.
+      # The writer's workload identity binding admits only this workflow file on dev.
       - name: Skip the upload off dev
         if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.ref != 'refs/heads/dev' }}
         run: echo "::notice::Run from $GITHUB_REF. Only runs on dev persist their records."
@@ -355,11 +296,9 @@ jobs:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_RUNS_WRITER_SA }}
 
-      # results.jsonl goes first and manifest.json second: a reader treats a
-      # run with a manifest as complete. search.eval.record_upload creates each
-      # object only when none of its name exists, which needs no read: the
-      # writer may create objects and nothing else, and gcloud storage cp reads
-      # the destination first.
+      # results.jsonl goes before manifest.json, since a reader treats a run with a manifest as
+      # complete. The writer may create objects and nothing else, and `gcloud storage cp` reads
+      # the destination first, so search.eval.record_upload does the copy.
       - name: Upload the run record
         if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.ref == 'refs/heads/dev' }}
         env:
@@ -379,10 +318,9 @@ jobs:
             echo "Uploaded the run record to gs://$BUCKET/apis-search/$run_id/" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      # The eval writer cannot read the bucket. Keep only the corpus digest,
-      # tier, nightly ids and per-case outcomes between scheduled runs, one
-      # history per tier, since the two take different cases. Eviction restarts
-      # the baseline. Manual runs and retries never contribute to it.
+      # The eval writer cannot read the bucket, so the verdicts pass between scheduled runs in the
+      # cache, one history per tier. Eviction restarts the baseline. Manual runs and retries never
+      # add to it.
       - name: Restore recent nightly verdicts
         if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.event_name == 'schedule' && github.run_attempt == 1 && github.ref == 'refs/heads/dev' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -422,9 +360,7 @@ jobs:
           path: ${{ runner.temp }}/nightly-trend.json
           key: nightly-trend-${{ steps.tier.outputs.tier }}-${{ env.NIGHTLY_TREND_FORMAT }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # Only a run that judged (0 or 1, with a run record) stands for its
-      # fingerprint. Each run saves under its own key, and the restore step reads
-      # the newest.
+      # Only a run that judged (0 or 1, with a run record) stands for its fingerprint.
       - name: Save the fingerprint of a judged run
         if: ${{ !cancelled() && github.ref == 'refs/heads/dev' && steps.decide.outputs.written == 'true' && steps.eval.outputs.judged == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

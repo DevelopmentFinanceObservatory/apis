@@ -1,5 +1,3 @@
-"""Conversion-table StatVars are conversion inputs, so recall never offers them as answers."""
-
 from __future__ import annotations
 
 import pytest

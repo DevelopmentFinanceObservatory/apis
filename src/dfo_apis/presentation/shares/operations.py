@@ -1,4 +1,4 @@
-"""Shared execution, retention, and lifecycle for Presentation shares."""
+"""Shared execution, retention and lifecycle for Presentation shares."""
 
 from __future__ import annotations
 
@@ -13,15 +13,11 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
-from typing import Annotated, Protocol, cast
+from typing import Protocol, cast
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import (
-    field_validator,
-)
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import (
     AllowanceKind,
@@ -33,25 +29,21 @@ from dfo_apis.datasets.admission.allowance import (
 )
 from dfo_apis.datasets.admission.class_executor import ClassExecutor, build_class_executor
 from dfo_apis.datasets.admission.retention_admission import (
-    CopyClaimUnsettled,
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,
 )
-from dfo_apis.datasets.runtime import v2_serving
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import (
     answer_holder,
-    live_slot_pass_enabled,
     lock_slot,
     slot_holder,
     slot_pass_keeps,
 )
 from dfo_apis.datasets.serving.operations.jobs import Job
-from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
@@ -62,7 +54,6 @@ from dfo_apis.presentation.frames.frame_store import (
     frame_reads_bounded_by,
 )
 from dfo_apis.presentation.reads.live import build_live_frame_store
-from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.reads.retention import FrameStanding, frame_standing
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn, withdrawn_among
@@ -74,15 +65,11 @@ from dfo_apis.presentation.shares.access import (
 from dfo_apis.presentation.shares.models import (
     MAX_LIVE_SHARE_DATA_CARDS,
     CreateAnswerShareBody,
-    CreateShareBody,
     SearchAnswerBody,
     ShareCardBody,
-    ShareCardsBody,
-    card_count_refusal,
 )
 from dfo_apis.presentation.shares.responses import (
     SlotState,
-    locations,
     named_read,
     named_state,
     read_document,
@@ -105,11 +92,10 @@ from dfo_apis.presentation.shares.slots import (
     RetentionUnavailable,
     ShareSlotEmpty,
     ShownRevision,
-    SlotCheckMoving,
     SlotFormat,
     history_document,
     history_position,
-    kept_slot_check,
+    live_slot_check,
     named_frame,
     serve_slot,
     serve_slot_card,
@@ -130,9 +116,6 @@ from dfo_apis.presentation.store.revisions import (
     LivePresentationStore,
     SeesWithdrawn,
 )
-from dfo_apis.presentation.store.share_import import (
-    SlotDrawsNoFrame,
-)
 from dfo_apis.presentation.store.shares import (
     MINT_ATTEMPTS,
     HeldCard,
@@ -142,12 +125,10 @@ from dfo_apis.presentation.store.shares import (
     ShareIdTaken,
     ShareKind,
     ShareNotFound,
-    ShareNotReplaceable,
     ShareRecord,
     ShareStore,
     ShareWriteTokenInUse,
     SlotCards,
-    SlotCheck,
     frame_references,
     payload_refusal,
 )
@@ -162,6 +143,7 @@ from dfo_apis.presentation.wire.path_params import (
 )
 from dfo_apis.presentation.wire.refusals import (
     frame_unavailable_spec,
+    refused,
 )
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
@@ -170,6 +152,7 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (
+    TRANSIENT_FRAME_REASONS,
     EditConflict,
     FrameRef,
     FrameStore,
@@ -187,23 +170,21 @@ from dfo_data_tools.assembler.core.write_token import (
 )
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
-from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.job_output import key_digest
-from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import etag_matches
 from dfo_data_tools.platform.wire.caller import (
     Caller,
     resolve_caller,
 )
-from dfo_data_tools.platform.wire.problem import ProblemIssue, ProblemSpec, refused
+from dfo_data_tools.platform.wire.problem import ProblemIssue, ProblemSpec
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 logger = logging.getLogger(__name__)
 
 
 class SharePayloadTooLarge(Exception):
-    """A create's payload is over `MAX_SHARE_PAYLOAD_BYTES`. Maps to 413 `payload_too_large`."""
+    """Maps to 413 `payload_too_large`."""
 
 
 class ShareDataWithdrawn(FrameUnavailable):
@@ -222,8 +203,7 @@ class ShareDataWithdrawn(FrameUnavailable):
 
 
 class ShareNotConvertible(Exception):
-    """A snapshot conversion names a live share of a v2 answer. Maps to 409
-    `share_not_convertible`."""
+    """Maps to 409 `share_not_convertible`."""
 
     def __init__(self, share_id: str) -> None:
         self.share_id = share_id
@@ -233,22 +213,17 @@ class ShareNotConvertible(Exception):
         )
 
 
-# How long a request waits for a thread of the shares executor before it answers 503.
 SHARES_ADMISSION_WAIT_SECONDS = 5.0
 
 
 class SharesUnavailable(Exception):
-    """No executor thread came free within `SHARES_ADMISSION_WAIT_SECONDS`, or the lifespan has
-    not set the door's dependencies. Maps to retryable 503 `service_unavailable`."""
+    """Maps to retryable 503 `service_unavailable`."""
 
     def __init__(self) -> None:
         super().__init__("the shares door cannot take this request right now; retry")
 
 
 class SlotPins(Protocol):
-    """A frame store whose pin keeps a v2 version for a holder other than the component
-    (`dfo_apis.presentation.frames.frame_store.LiveFrameStore.pin`)."""
-
     def pin(
         self,
         *,
@@ -261,18 +236,11 @@ class SlotPins(Protocol):
 
 @dataclass
 class SharesDeps:
-    """What the share routes read, set on the app by the door's lifespan."""
-
     share_store: ShareStore
-    # Reads the cards an import names, and refuses a withdrawn card or frame.
     revision_store: RevisionStore
-    # Reads the cards a create or replace names and refuses a withdrawn card. `check_frame`
-    # answers for their frames, all at once.
+    # `check_frame` checks their frames, all at once.
     share_revisions: RevisionStore
-    # Reads the card revisions a share already shows (`SlotRevisionStore`).
     slot_revisions: RevisionStore
-    # Refuses a withdrawn frame, for every route that draws a slot's card or its data, and for
-    # the cards a share takes in.
     check_frame: FrameCheck
     frame_store: FrameStore
     release_registry: ReleaseRegistry
@@ -280,76 +248,36 @@ class SharesDeps:
     caller: CallerSettings
     site: PublicSiteSettings
     executor: ClassExecutor
-    # The frame store the share import pins through, spending no limit or budget.
-    import_frame_store: FrameStore
-    # The version records history entries take their retention from. `None` states none.
+    # `None` states no retention.
     snapshot_reader: SnapshotReader | None = None
-    # Where a live slot asks for newer data. `None` leaves every live slot stale.
-    newest: NewestFrames | None = None
-    # The words a card drawn on a newer frame is described in. `None` describes none.
+    # `None` describes none.
     vocabulary_source: VocabularySource | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
-    # What the slot pass keeps a live slot's versions through. `None` keeps none, and every
-    # live slot runs its check at read time.
+    # `None` keeps none and leaves every live slot stale.
     slot_pass: SlotDeps | None = None
-    # Dispatches the pass job a settle inserts. `None` leaves it to the `recover` task.
+    # `None` leaves pass jobs to the `recover` task.
     dispatch_pass: Callable[[Job], object] | None = None
-    # What a live slot the pass keeps is kept through for the slot's holder before the share
-    # commits, and a snapshot of a v2 answer keeps its versions through. `None` pins every card
-    # for its component, and refuses a snapshot of a v2 answer.
+    # `None` pins every card for its component, and refuses a snapshot of a v2 answer.
     slot_pins: SlotPins | None = None
-    # Where a v2 answer's share reads its datasets' definitions and versions, and a share create
-    # or read the withdrawals of the versions its payload names. `None` refuses such a create, and
-    # such a read, with retryable 503 `service_unavailable`.
+    # `None` refuses, with retryable 503, a create or read that needs withdrawals or v2 versions.
     dataset_store: DatasetStore | None = None
-    # Whether the door stores shares of a v2 answer (`answer_shares_enabled`), so a snapshot
-    # conversion of a live one refuses `share_not_convertible`.
-    answer_shares: bool = False
+    # `None` links none.
+    card_answers: Callable[[str, int], bool] | None = None
 
 
 SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
     "presentation_shares_deps", unset_exception=SharesUnavailable
 )
 
-SharesDepsDep = Annotated[SharesDeps, Depends(SHARES_DEPS_SLOT)]
-
-
-class _AnswerShareSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    v2_answer_shares: bool = False
-
-    @field_validator("v2_answer_shares", mode="before")
-    @classmethod
-    def _parse_flag(cls, value: object) -> object:
-        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
-
-
-def answer_shares_enabled() -> bool:
-    """Whether `DFO_V2_ANSWER_SHARES` is on, read on each call. Only `1` and `true` turn it on.
-    The shares door reads it once, when it is built."""
-    return _AnswerShareSettings().v2_answer_shares
-
 
 def _read_cards(
-    cards: Iterable[ShareCardBody], *, shown: Set[tuple[str, int]], deps: SharesDeps
+    cards: Iterable[ShareCardBody], *, deps: SharesDeps
 ) -> tuple[list[ShareCard], Renderings]:
-    """The stored card revisions `cards` name, each with the frame it draws, and the rendering
-    each recorded. The frames are checked together once the cards are read. A revision in
-    `shown`, which the share shows already, is read from `deps.slot_revisions` and its frame is
-    not checked here, so a share keeps a revision of a card withdrawn since, and its slot refuses
-    each read. While the slot pass runs, the replace itself is refused (`revoked`), and none of its
-    cards is stored, when the only frame a slot the pass keeps can keep is withdrawn
-    (`_kept_write`).
-
-    Raises:
-        PathParamInvalid: A component id is malformed.
-        DraftNotFound: No component exists at an id.
-        RevisionNotFound: A component has no such revision.
-        EditConflict: A component has no revision at all.
-        FrameUnavailable: A card or the frame it draws is withdrawn (`revoked`), or its frame is
-            an analysis whose inputs cannot be named (`unknown`).
-        DatasetsStoreUnavailable: The withdrawals could not be read.
+    """Raises:
+    PathParamInvalid, DraftNotFound, RevisionNotFound, EditConflict: A card cannot be read.
+    FrameUnavailable: A card or its frame is withdrawn (`revoked`), or analysis inputs cannot
+        be named (`unknown`).
+    DatasetsStoreUnavailable: The withdrawals could not be read.
     """
     read: list[ShareCard] = []
     renderings: dict[tuple[str, int], Mapping[str, object] | None] = {}
@@ -358,11 +286,7 @@ def _read_cards(
         record = read_stored_revision(
             component_id=card.component_id,
             revision=card.revision,
-            revision_store=(
-                deps.slot_revisions
-                if (card.component_id, card.revision) in shown
-                else deps.share_revisions
-            ),
+            revision_store=deps.share_revisions,
         )
         frame = cast("Mapping[str, str] | None", record.stored_intent.get("frame_ref"))
         read.append(
@@ -373,21 +297,13 @@ def _read_cards(
             )
         )
         renderings[(card.component_id, card.revision)] = record.frame_rendering
-    deps.check_frame(
-        *dict.fromkeys(
-            card.frame
-            for card in read
-            if card.frame is not None and (card.component_id, card.revision) not in shown
-        )
-    )
+    deps.check_frame(*dict.fromkeys(card.frame for card in read if card.frame is not None))
     return read, renderings
 
 
 def _require_live_data_cards(cards: Iterable[ShareCard]) -> None:
-    """Refuse more than `MAX_LIVE_SHARE_DATA_CARDS` data cards for a live share.
-
-    Raises:
-        RequestValidationError: `cards` has more data cards than a live share takes.
+    """Raises:
+    RequestValidationError: Too many data cards for a live share.
     """
     count = sum(1 for card in cards if card.frame is not None)
     if count > MAX_LIVE_SHARE_DATA_CARDS:
@@ -405,8 +321,7 @@ def _require_live_data_cards(cards: Iterable[ShareCard]) -> None:
 
 
 def _pin(cards: Iterable[ShareCard], *, caller: Caller, deps: SharesDeps) -> None:
-    """Pin the frame each distinct card in `cards`, as `_read_cards` gave them, draws, with a
-    derived frame's roots, each new pinned copy spending `caller`'s units. A note pins nothing."""
+    """A note pins nothing."""
     for card in dict.fromkeys(cards):
         if card.frame is not None:
             deps.frame_store.pin(
@@ -415,10 +330,8 @@ def _pin(cards: Iterable[ShareCard], *, caller: Caller, deps: SharesDeps) -> Non
 
 
 def _pass_kept_slots(cards: Sequence[ShareCard], *, deps: SharesDeps) -> dict[int, ShareCard]:
-    """The cards of a live share's slots, by slot number from 1, that the slot pass keeps
-    (`share_holds.slot_pass_keeps`), or none while the setting is off or the door lacks the
-    deps."""
-    if deps.slot_pass is None or deps.slot_pins is None or not live_slot_pass_enabled():
+    """None when the door lacks the deps."""
+    if deps.slot_pass is None or deps.slot_pins is None:
         return {}
     store = deps.slot_pass.keeping.store
     return {
@@ -431,61 +344,19 @@ def _pass_kept_slots(cards: Sequence[ShareCard], *, deps: SharesDeps) -> dict[in
     }
 
 
-# The refusals of a keep of a slot's served frame that leave the slot to keep its card's frame.
-_LOST_FRAME_REASONS = frozenset({"expired", "revoked"})
-
-
-def _served_frames(
-    current: ShareRecord | None, kept: Mapping[int, ShareCard], *, deps: SharesDeps
-) -> dict[int, FrameRef]:
-    """The frame each slot of `kept` serves now where `current` shows the same card in it: its
-    check's frame, as `slot_pass.settle_slot` keeps it, when the slot pass keeps that frame
-    (`share_holds.slot_pass_keeps`). The caller must lock the slots first."""
-    if current is None:
-        return {}
-    slot_pass = deps.slot_pass
-    assert slot_pass is not None
-    served: dict[int, FrameRef] = {}
-    for slot, card in kept.items():
-        if slot > len(current.slots) or current.slots[slot - 1].card != card:
-            continue
-        check = deps.share_store.slot_check(share_id=current.id, slot=slot, card=card)
-        if (
-            check is not None
-            and check.frame != card.frame
-            and slot_pass_keeps(
-                slot_pass.keeping.store,
-                dataset_id=check.frame.spec_id,
-                version_id=check.frame.content_version,
-            )
-        ):
-            served[slot] = check.frame
-    return served
-
-
 def _kept_write[R](
     share_id: str,
     kept: Mapping[int, ShareCard],
-    write: Callable[[Mapping[int, FrameRef]], R],
+    write: Callable[[], R],
     *,
-    current: ShareRecord | None,
     caller: Caller,
     deps: SharesDeps,
 ) -> R:
-    """Keep the frame of each slot in `kept` for the slot's holder in share `share_id`, each
-    keep that copies spending `caller`'s units, then run `write` with the frame each slot's
-    `hold` row was placed for, all under the locks of those slots, taken in slot order in one
-    transaction that commits after `write` returns. A settle of one of the slots
-    (`slot_pass.settle_slot`) therefore reads the share `write` committed, or the share as it
-    was when `write` fails, and never ends a `hold` row kept for a write that then commits. A
-    slot that `current`, the share a replace read, shows with the same card keeps the frame it
-    serves, read under the locks (`_served_frames`), which may be newer than its card's. When
-    that frame cannot be kept, as expired or withdrawn, the slot keeps its card's frame.
+    """Keep each slot's frame, then run `write`, all under the slots' locks, taken in slot order.
 
-    `write` runs inside a dataset store transaction that re-reads, under the retention lock,
-    that each kept frame is still servable (`slot_pass.unservable`), so no withdrawal commits
-    between that read and the write. A slot whose served frame was withdrawn after its keep
-    keeps its card's frame on a second try.
+    A settle of one of the slots therefore reads the committed share or none, and never ends a
+    `hold` row kept for a write that commits. `write` runs in a transaction that rechecks under the
+    retention lock that each frame is still servable, so no withdrawal commits between.
 
     Raises:
         FrameUnavailable: A card's frame is withdrawn or gone at the write (`revoked`).
@@ -495,83 +366,34 @@ def _kept_write[R](
     with slot_pass.locks.transaction() as lock_tx:
         for slot in sorted(kept):
             lock_slot(lock_tx, slot_holder(share_id, slot).id)
-        # A delete can commit while a replace waits for its slot locks.
-        if current is not None:
-            deps.share_store.read_share(share_id=share_id)
-        served = _served_frames(current, kept, deps=deps)
-        while True:
-            held = _keep_slots(share_id, kept, served, caller=caller, deps=deps)
-            holders = {slot_holder(share_id, slot).id: slot for slot in held}
-            with slot_pass.keeping.store.transaction() as fence_tx:
-                refused = unservable(
-                    fence_tx,
-                    {holder: held[slot].content_version for holder, slot in holders.items()},
-                )
-                if not refused:
-                    return write(held)
-            lost = {holders[holder] for holder in refused}
-            if any(held[slot] == kept[slot].frame for slot in lost):
-                slot = min(slot for slot in lost if held[slot] == kept[slot].frame)
+        held: dict[str, FrameRef] = {}
+        for slot, card in kept.items():
+            assert card.frame is not None
+            holder = slot_holder(share_id, slot)
+            slot_pins.pin(
+                frame_ref=card.frame,
+                component_id=card.component_id,
+                caller=caller,
+                holder=holder,
+            )
+            held[holder.id] = card.frame
+        with slot_pass.keeping.store.transaction() as fence_tx:
+            refused = unservable(
+                fence_tx, {holder: frame.content_version for holder, frame in held.items()}
+            )
+            if refused:
+                frame = next(frame for holder, frame in held.items() if holder in refused)
                 raise FrameUnavailable(
                     reason="revoked",
-                    detail=f"{held[slot]} was taken down while share {share_id!r} kept it",
+                    detail=f"{frame} was taken down while share {share_id!r} kept it",
                 )
-            served = {slot: frame for slot, frame in served.items() if slot not in lost}
-
-
-def _keep_slots(
-    share_id: str,
-    kept: Mapping[int, ShareCard],
-    served: Mapping[int, FrameRef],
-    *,
-    caller: Caller,
-    deps: SharesDeps,
-) -> dict[int, FrameRef]:
-    """Keep each slot's served frame when possible, otherwise keep the card's frame.
-    Return the frame kept for each slot. The caller must lock the slots first."""
-    slot_pins = deps.slot_pins
-    assert slot_pins is not None
-    held: dict[int, FrameRef] = {}
-    for slot, card in kept.items():
-        assert card.frame is not None
-        holder = slot_holder(share_id, slot)
-        if (frame := served.get(slot)) is not None:
-            try:
-                slot_pins.pin(
-                    frame_ref=frame,
-                    component_id=card.component_id,
-                    caller=caller,
-                    holder=holder,
-                )
-                held[slot] = frame
-                continue
-            except FrameUnavailable as exc:
-                if exc.reason not in _LOST_FRAME_REASONS:
-                    raise
-                logger.warning(
-                    "Share digest %s slot %s cannot keep the frame it serves, %s; it keeps "
-                    "its card's frame %s",
-                    key_digest("share", share_id),
-                    slot,
-                    frame,
-                    card.frame,
-                    exc_info=True,
-                )
-        slot_pins.pin(
-            frame_ref=card.frame,
-            component_id=card.component_id,
-            caller=caller,
-            holder=holder,
-        )
-        held[slot] = card.frame
-    return held
+            return write()
 
 
 def _settled_on_failure[R](
     share_id: str, slots: int, write: Callable[[], R], *, deps: SharesDeps
 ) -> R:
-    """Run `write`, and when it raises, settle slots 1 to `slots` of share `share_id` before
-    raising it, so the `hold` rows kept for a write that did not commit end."""
+    """Settle the slots when `write` raises, so `hold` rows kept for an uncommitted write end."""
     try:
         return write()
     except Exception:
@@ -587,11 +409,8 @@ def _created_share(
     deps: SharesDeps,
     create: Callable[[str | None], ShareRecord],
 ) -> ShareRecord:
-    """Pin `cards` and store the share through `create`, given the share id the door minted
-    or `None`, by the rules of the module docstring.
-
-    Raises:
-        GeneratedIdCollision: Every id minted for a share whose slots are kept was taken.
+    """Raises:
+    GeneratedIdCollision: Every id minted for a share with kept slots was taken.
     """
     kept = _pass_kept_slots(cards, deps=deps) if live else {}
     _pin(
@@ -608,8 +427,7 @@ def _created_share(
             return _kept_write(
                 share_id,
                 kept,
-                lambda held: create(share_id),
-                current=None,
+                lambda: create(share_id),
                 caller=caller,
                 deps=deps,
             )
@@ -621,25 +439,28 @@ def _created_share(
     raise GeneratedIdCollision(subject_kind="share")
 
 
-def _release_answer_keeps(versions: Iterable[str], share_id: str, *, deps: SharesDeps) -> None:
-    """End the `hold` rows the answer share `share_id` has on `versions` (`answer_holder`), for a
-    create that did not commit or a share taken down. Releasing a version it has not kept
-    changes nothing. A release that fails is logged, and `reconcile-slot-holds` ends the keep
-    once its share is gone."""
+def _settle_answer_keeps(share_id: str, *, deps: SharesDeps) -> None:
+    """Bring the answer share's `hold` rows in line with the share as stored now.
+
+    It is read here because a create that raised can have stored its share, and a refused id belongs
+    to another. A failure is left to `reconcile-slot-holds`.
+    """
     if deps.dataset_store is None:
         return
-    holder = answer_holder(share_id)
-    for version_id in versions:
+    try:
         try:
-            keeping.release(deps.dataset_store, version_id=version_id, holder=holder)
-        except Exception:
-            logger.exception(
-                "releasing %s for share digest %s failed", version_id, key_digest("share", share_id)
-            )
+            needs = _answer_keeps(deps.share_store.read_share(share_id=share_id))
+        except ShareNotFound:
+            needs = []
+        with deps.dataset_store.transaction() as tx:
+            keeping.settle_holds(tx, {answer_holder(share_id): needs})
+    except Exception:
+        logger.exception(
+            "settling the keeps of share digest %s failed", key_digest("share", share_id)
+        )
 
 
 def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
-    """The `version_parts` of a share of a v2 answer, `None` for any other share."""
     payload = share.payload
     if share.kind != "search" or not isinstance(payload, Mapping):
         return None
@@ -649,18 +470,14 @@ def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
     return [part for part in parts if isinstance(part, Mapping)]
 
 
-# How long a share read or create waits for a datasets connection to read the withdrawals on, so
-# a stalled database keeps few of the door's threads waiting.
+# So a stalled database keeps few of the door's threads waiting.
 _WITHDRAWALS_WAIT_SECONDS = 2.0
 
 
 def _withdrawn(references: Set[VersionReference], *, deps: SharesDeps) -> Set[VersionReference]:
-    """The `references` that name a withdrawn version or a frame computed from one
-    (`withdrawn_among`).
-
-    Raises:
-        SharesUnavailable: The door has no dataset store to read withdrawals from.
-        DatasetsStoreUnavailable: The withdrawals could not be read.
+    """Raises:
+    SharesUnavailable: The door has no dataset store.
+    DatasetsStoreUnavailable: The withdrawals could not be read.
     """
     if deps.dataset_store is None:
         raise SharesUnavailable
@@ -674,7 +491,6 @@ def _withdrawn(references: Set[VersionReference], *, deps: SharesDeps) -> Set[Ve
 
 
 def _given(cards: Sequence[ShareCard]) -> SlotCards:
-    """The cards a create gives the slots of its share."""
     held = [
         HeldCard(
             slot=number,
@@ -691,13 +507,9 @@ def _given(cards: Sequence[ShareCard]) -> SlotCards:
 def _require_unwithdrawn(
     payload: object, *, kind: ShareKind, cards: Sequence[ShareCard], deps: SharesDeps
 ) -> None:
-    """Refuse a payload that shows withdrawn data (`withdrawn_cards.require_unwithdrawn`), for a
-    share with `cards` in its slots.
-
-    Raises:
-        ShareDataWithdrawn: The payload shows withdrawn data.
-        SharesUnavailable, DatasetsStoreUnavailable: As `_withdrawn`.
-        PresentationStoreUnavailable: The versions its components drew could not be read.
+    """Raises:
+    ShareDataWithdrawn: The payload shows withdrawn data.
+    SharesUnavailable, DatasetsStoreUnavailable, PresentationStoreUnavailable: A read failed.
     """
     try:
         require_unwithdrawn(
@@ -715,11 +527,9 @@ def _require_unwithdrawn(
 
 
 def _shown(share: ShareRecord, *, deps: SharesDeps) -> ShareRecord:
-    """`share` with its payload and title as a reader may see them now (`withdrawn_cards.withhold`).
-
-    Raises:
-        FrameUnavailable: The payload names a withdrawn version outside its cards (`revoked`).
-        SharesUnavailable, DatasetsStoreUnavailable: As `_withdrawn`.
+    """Raises:
+    FrameUnavailable: The payload names a withdrawn version outside its cards (`revoked`).
+    SharesUnavailable, DatasetsStoreUnavailable: Withdrawals could not be read.
     """
     try:
         return visible_share(
@@ -732,7 +542,6 @@ def _shown(share: ShareRecord, *, deps: SharesDeps) -> ShareRecord:
 
 
 def _answer_keeps(share: ShareRecord) -> list[str]:
-    """The versions a snapshot of a v2 answer keeps, every part's `version`."""
     parts = _answer_parts(share) or []
     versions = (part.get("version") for part in parts)
     return list(dict.fromkeys(v for v in versions if isinstance(v, str)))
@@ -747,12 +556,8 @@ def _answer_share(
     deps: SharesDeps,
     create: Callable[[str | None, object], ShareRecord],
 ) -> ShareRecord:
-    """Keep the version every part of `answer` names for a snapshot, and store the share through
-    `create`, given the share id the door minted or `None` and the payload, by the rules of the
-    module docstring. `read` is `search_parts.read_answer`'s.
-
-    A minted id another share took (`ShareIdTaken`) releases the keeps and pins every version
-    again under the next id, so that retry can spend pin budget twice for one version.
+    """A minted id another share took ends the keeps and pins again, which can spend pin budget
+    twice.
 
     Raises:
         SharePayloadTooLarge: The payload is over the bound, and nothing is kept or stored.
@@ -765,7 +570,7 @@ def _answer_share(
     if live:
         return create(None, payload)
     pins = deps.slot_pins
-    if pins is None or not v2_serving.keeping_enabled():
+    if pins is None:
         raise FrameUnavailable(
             reason="unknown",
             detail="this deployment keeps no v2 version, so it stores no snapshot of a v2 answer",
@@ -774,11 +579,8 @@ def _answer_share(
     for _ in range(MINT_ATTEMPTS):
         share_id = deps.share_store.mint_share_id()
         holder = answer_holder(share_id)
-        # Every version whose keep started, the one whose pin raised included.
-        kept: list[str] = []
         try:
             for version in versions:
-                kept.append(version.version_id)
                 pins.pin(
                     frame_ref=FrameRef(
                         spec_id=version.dataset_id, content_version=version.version_id
@@ -789,36 +591,30 @@ def _answer_share(
                 )
             return create(share_id, payload)
         except ShareIdTaken:
-            _release_answer_keeps(kept, share_id, deps=deps)
+            _settle_answer_keeps(share_id, deps=deps)
             continue
         except BaseException:
-            _release_answer_keeps(kept, share_id, deps=deps)
+            _settle_answer_keeps(share_id, deps=deps)
             raise
     raise GeneratedIdCollision(subject_kind="share")
 
 
 async def run_share_job[R: Response](deps: SharesDeps, job: Callable[[], R], /) -> R:
-    # A live slot's newest frame offers the refill queue of any file whose move facts are
-    # unread, which runs before the response.
-    async with joining_creates(PhaseTimings()):
-        with frame_reads_bounded_by(timeout_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS):
-            return await asyncio.wait_for(
-                deps.executor.run(
-                    job, refuse=SharesUnavailable, wait_seconds=SHARES_ADMISSION_WAIT_SECONDS
-                ),
-                timeout=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,
-            )
+    with frame_reads_bounded_by(timeout_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS):
+        return await asyncio.wait_for(
+            deps.executor.run(
+                job, refuse=SharesUnavailable, wait_seconds=SHARES_ADMISSION_WAIT_SECONDS
+            ),
+            timeout=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,
+        )
 
 
 def _replay_create(
     *, token_sha256: bytes, request_sha256: bytes, deps: SharesDeps
 ) -> ShareRecord | None:
-    """The first share a client's token made, answered as its create was, or `None` when no
-    share has the token.
-
-    Raises:
-        CreateRequestInvalid: The token's share was made from another request, or from none.
-        ShareNotFound: The token's share was taken down.
+    """Raises:
+    CreateRequestInvalid: The token's share was made from another request, or from none.
+    ShareNotFound: The token's share was taken down.
     """
     prior = deps.share_store.prior_create(write_token_sha256=token_sha256)
     if prior is None:
@@ -832,16 +628,6 @@ def _replay_create(
     return deps.share_store.read_share(share_id=prior.share_id)
 
 
-async def create_share(
-    body: CreateShareBody,
-    request: Request,
-    deps: SharesDeps,
-    *,
-    private_reply: bool = False,
-) -> Response:
-    return await _create_share(body, None, request=request, deps=deps, private_reply=private_reply)
-
-
 async def create_answer_share(
     body: CreateAnswerShareBody,
     request: Request,
@@ -849,20 +635,7 @@ async def create_answer_share(
     *,
     private_reply: bool = False,
 ) -> Response:
-    return await _create_share(
-        body, body.answer, request=request, deps=deps, private_reply=private_reply
-    )
-
-
-async def _create_share(
-    body: CreateShareBody,
-    answer: SearchAnswerBody | None,
-    *,
-    request: Request,
-    deps: SharesDeps,
-    private_reply: bool,
-) -> Response:
-    """Create the share `body` names, of the v2 answer `answer` when one is given."""
+    answer = body.answer
     caller = resolve_caller(request, deps.caller)
     site = None if private_reply else deps.site.public_site_url
 
@@ -886,7 +659,7 @@ async def _create_share(
             raise RequestValidationError(
                 [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
             )
-        cards, renderings = _read_cards(body.cards, shown=frozenset(), deps=deps)
+        cards, renderings = _read_cards(body.cards, deps=deps)
         if body.latest:
             _require_live_data_cards(cards)
         _require_unwithdrawn(body.payload, kind=body.share_kind, cards=cards, deps=deps)
@@ -930,9 +703,8 @@ async def _create_share(
                         create=lambda share_id: create(share_id, body.payload, body.title),
                     )
         except ShareWriteTokenInUse:
-            # A create with the same token committed first, so this one replays it. A collision of
-            # a server-minted token, 128 random bits, means the minter is broken. The unit went
-            # back, since the first create used its allocation.
+            # A create with the same token committed first, so replay it. A collision of a 128-bit
+            # minted token means the minter is broken.
             if request_sha256 is None:
                 raise GeneratedIdCollision(subject_kind="share write token") from None
             replayed = _replay_create(
@@ -947,82 +719,13 @@ async def _create_share(
     return await run_share_job(deps, job)
 
 
-async def replace_share(
-    share_id: str,
-    body: ShareCardsBody,
-    request: Request,
-    deps: SharesDeps,
-    write_token: str | None = None,
-) -> Response:
-    require_share_id(share_id)
-
-    def job() -> Response:
-        current = deps.share_store.read_share(share_id=share_id)
-        authorise_share_write(current, presented=write_token)
-        if current.mode == "snapshot":
-            raise ShareNotReplaceable(share_id)
-        caller = resolve_caller(request, deps.caller)
-        kind = "canvas" if current.kind == "card" and len(body.cards) > 1 else current.kind
-        if refusal := card_count_refusal(kind, len(body.cards)):
-            raise RequestValidationError(
-                [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
-            )
-        shown = {
-            (slot.card.component_id, slot.card.revision)
-            for slot in current.slots
-            if slot.card is not None
-        }
-        cards, renderings = _read_cards(body.cards, shown=shown, deps=deps)
-        _require_live_data_cards(cards)
-        kept = _pass_kept_slots(cards, deps=deps)
-        _pin(
-            (
-                card
-                for slot, card in enumerate(cards, start=1)
-                if slot not in kept and (card.component_id, card.revision) not in shown
-            ),
-            caller=caller,
-            deps=deps,
-        )
-
-        def replace(held: Mapping[int, FrameRef]) -> ShareRecord:
-            now = deps.now()
-            return deps.share_store.replace_share(
-                share_id=share_id,
-                revision=current.revision,
-                cards=cards,
-                renderings=renderings,
-                held={
-                    slot: SlotCheck(
-                        frame=frame, freshness="stale", checked_at=now, next_check_at=now
-                    )
-                    for slot, frame in held.items()
-                },
-            )
-
-        def write() -> ShareRecord:
-            if not kept:
-                return replace({})
-            return _kept_write(share_id, kept, replace, current=current, caller=caller, deps=deps)
-
-        slots = max(len(current.slots), len(cards))
-        share = _settled_on_failure(share_id, slots, write, deps=deps) if kept else write()
-        _settle_slots(share_id, max(len(current.slots), len(share.slots)), deps=deps)
-        return JSONResponse(locations(share, site=deps.site.public_site_url))
-
-    return await run_share_job(deps, job)
-
-
 def _settle_slots(share_id: str, slots: int, *, deps: SharesDeps) -> None:
-    """Settle slots 1 to `slots` of share `share_id` (`slot_pass.settle_slot`) while the slot
-    pass runs, and dispatch each pass job a settle inserts through `deps.dispatch_pass`. A failed
-    settle is logged and leaves the slot to `reconcile-slot-holds`, and a failed dispatch is
-    logged and leaves the job to the `recover` task."""
-    if deps.slot_pass is None or not live_slot_pass_enabled():
+    """Failed settles are left to `reconcile-slot-holds`, failed dispatches to `recover`."""
+    if deps.slot_pass is None:
         return
     for slot in range(1, slots + 1):
         try:
-            job = settle_slot(share_id, slot, deps.slot_pass)
+            job = settle_slot(share_id, slot, deps.slot_pass).job
         except Exception:
             logger.warning(
                 "Share digest %s slot %s: settling its holds failed; "
@@ -1048,7 +751,7 @@ def _settle_slots(share_id: str, slots: int, *, deps: SharesDeps) -> None:
 
 
 def _holds_token(share_id: str, *, presented: str | None, deps: SharesDeps) -> bool:
-    """Whether `presented` is the write token of the share `share_id`, taken down or not."""
+    """True for a share taken down too."""
     if presented is None:
         return False
     held = deps.share_store.prior_create(write_token_sha256=write_token_digest(presented))
@@ -1074,7 +777,8 @@ async def delete_share(
         with contextlib.suppress(ShareNotFound):
             deps.share_store.delete_share(share_id=share_id)
         _settle_slots(share_id, len(current.slots), deps=deps)
-        _release_answer_keeps(_answer_keeps(current), share_id, deps=deps)
+        if _answer_keeps(current):
+            _settle_answer_keeps(share_id, deps=deps)
         return Response(status_code=204)
 
     return await run_share_job(deps, job)
@@ -1106,20 +810,19 @@ async def post_share_snapshot(
     def job() -> Response:
         current = deps.share_store.read_share(share_id=share_id)
         authorise_share_write(current, presented=write_token)
-        if deps.answer_shares and current.mode == "live" and _answer_parts(current) is not None:
+        if current.mode == "live" and _answer_parts(current) is not None:
             raise ShareNotConvertible(share_id)
         if current.mode == "live":
             caller = resolve_caller(request, deps.caller)
             frames: dict[int, FrameRef] = {}
-            pins: dict[tuple[str, FrameRef], None] = {}
+            pinned: dict[tuple[str, FrameRef], FrameRef] = {}
             for slot in current.slots:
                 if slot.card is None or slot.card.frame is None:
                     continue
                 frame = serving_frame(share=current, slot=slot.slot, card=slot.card, deps=deps)
-                frames[slot.slot] = frame
-                pins[(slot.card.component_id, frame)] = None
-            for component_id, frame in pins:
-                deps.frame_store.pin(frame_ref=frame, component_id=component_id, caller=caller)
+                frames[slot.slot] = _pin_for_snapshot(
+                    frame, card=slot.card, pinned=pinned, caller=caller, deps=deps
+                )
             current = deps.share_store.snapshot_share(
                 share_id=share_id,
                 revision=current.revision,
@@ -1130,6 +833,44 @@ async def post_share_snapshot(
         return write_response(current, site=None if private_reply else deps.site.public_site_url)
 
     return await run_share_job(deps, job)
+
+
+def _pin_for_snapshot(
+    frame: FrameRef,
+    *,
+    card: ShareCard,
+    pinned: dict[tuple[str, FrameRef], FrameRef],
+    caller: Caller,
+    deps: SharesDeps,
+) -> FrameRef:
+    """Pin the frame a live slot serves now and return the frame pinned.
+
+    A frame gone for good falls back to the card's frame, which reads of the slot serve instead.
+
+    Raises:
+        FrameUnavailable: The card's frame cannot be pinned, or `frame` cannot be pinned yet.
+    """
+    assert card.frame is not None
+    key = (card.component_id, frame)
+    if key in pinned:
+        return pinned[key]
+    try:
+        deps.frame_store.pin(frame_ref=frame, component_id=card.component_id, caller=caller)
+    except FrameUnavailable as exc:
+        if frame == card.frame or exc.reason in TRANSIENT_FRAME_REASONS:
+            raise
+        logger.warning(
+            "Snapshot of component digest %s cannot pin %s (%s); keeping its own frame",
+            key_digest("component", card.component_id),
+            frame,
+            exc.reason,
+        )
+        pinned[key] = _pin_for_snapshot(
+            card.frame, card=card, pinned=pinned, caller=caller, deps=deps
+        )
+        return pinned[key]
+    pinned[key] = frame
+    return frame
 
 
 async def read_share_history(
@@ -1164,31 +905,19 @@ async def read_share_history(
 
 def _settled_state(
     share: ShareRecord, *, slot: int, card: ShareCard, deps: SharesDeps
-) -> SlotState | None:
-    """What slot `slot` of `share`, showing `card`, serves now, when a read need not check for
-    newer data first: a note's card, a snapshot's frame, or a live slot's last check before it
-    falls due, or the check of a slot the slot pass keeps (`slots.kept_slot_check`). `None` for
-    a live slot whose check is due or has never run, so the read runs it
-    (`slots.serve_on_slot_frame`)."""
+) -> SlotState:
     if card.frame is None:
         return SlotState(frame=None, freshness="current", checked_at=None)
     if share.mode == "snapshot":
         return SlotState(frame=card.frame, freshness="current", checked_at=None)
-    kept = kept_slot_check(share=share, slot=slot, card=card, deps=deps)
-    if kept is not None:
-        return SlotState(frame=kept.frame, freshness=kept.freshness, checked_at=kept.checked_at)
-    check = deps.share_store.slot_check(share_id=share.id, slot=slot, card=card)
-    if check is None or check.next_check_at <= deps.now():
-        return None
+    check = live_slot_check(share=share, slot=slot, card=card, deps=deps)
     return SlotState(frame=check.frame, freshness=check.freshness, checked_at=check.checked_at)
 
 
 def _redrawn_under(
     card: ShareCard, frame: FrameRef | None, *, worded: bool, deps: SharesDeps
 ) -> list[str | None] | None:
-    """The catalogue release a card drawn on `frame` instead of its original frame, is drawn
-    under, and with `worded` the vocabulary revision its read is worded in. `None` on the card's
-    frame, whose export and read are stored, and for a note."""
+    """`None` on the card's frame, whose export and read are stored, and for a note."""
     if frame is None or frame == card.frame:
         return None
     vocabulary = (
@@ -1199,9 +928,8 @@ def _redrawn_under(
     return [deps.release_registry.pinned().catalog_version, vocabulary]
 
 
-# The shape version of a slot reply's body. A change to what a body states for the same
-# inputs bumps it, so an ETag minted for a body of the old shape answers 200 with the new one.
-SLOT_BODY_VERSION = 7
+# Bump on any change to what a body states for the same inputs, so old ETags answer 200.
+SLOT_BODY_VERSION = 8
 
 
 def _slot_etag(
@@ -1213,14 +941,11 @@ def _slot_etag(
     variant: str,
     drawn_with: object,
     untitled: bool,
+    linked: bool = False,
 ) -> str:
-    """A slot reply's strong ETag. It hashes what the body is drawn from, so a revalidation
-    answers 304 without drawing the body: the body's shape version (`SLOT_BODY_VERSION`), the
-    share, its mode and the slot, the card revision, the frame served and its freshness,
-    `variant` (the route and format), `drawn_with`, whatever else the body states (a card
-    read's retention, a newer frame's release and vocabulary), and whether the card is drawn
-    `untitled`. Equal inputs draw equal bodies,
-    so they include one ETag."""
+    """A slot reply's strong ETag, hashing everything the body is drawn from, so a revalidation
+    answers 304 without drawing it. Any new input to the body must be added here.
+    """
     validator = {
         "body": SLOT_BODY_VERSION,
         "share": share.id,
@@ -1231,9 +956,11 @@ def _slot_etag(
             [state.frame.spec_id, state.frame.content_version] if state.frame is not None else None
         ),
         "freshness": state.freshness,
+        **({"ended": str(state.checked_at)} if state.freshness == "ended" else {}),
         "variant": variant,
         "drawn_with": drawn_with,
         **({"untitled": True} if untitled else {}),
+        **({"linked": True} if linked else {}),
     }
     encoded = json.dumps(validator, sort_keys=True, separators=(",", ":")).encode()
     return f'"{hashlib.sha256(encoded).hexdigest()[:32]}"'
@@ -1266,7 +993,7 @@ async def read_share_slot_data(
         )
     variant = f"data:{format_}:bundle" if bundle else f"data:{format_}"
 
-    def etag(share: ShareRecord, shown: ShownRevision, state: SlotState) -> str:
+    def etag(share: ShareRecord, shown: ShownRevision, state: SlotState, linked: bool) -> str:
         drawn_with = _redrawn_under(shown.card, state.frame, worded=False, deps=deps)
         return _slot_etag(
             share,
@@ -1276,12 +1003,19 @@ async def read_share_slot_data(
             variant=variant,
             drawn_with=drawn_with,
             untitled=shown.untitled_on(state.frame),
+            linked=linked,
         )
 
     def job() -> Response:
         share = deps.share_store.read_share(share_id=share_id)
         card = shown_card(share, slot, deps=deps)
         shown = ShownRevision(card, deps)
+        # Read once: the card can be mapped while the body is drawn, and the ETag states its links.
+        linked = (
+            bundle
+            and deps.card_answers is not None
+            and deps.card_answers(card.component_id, card.revision)
+        )
         # A note's slot refuses `not_found` in `serve_slot`, with a frame named or not.
         resolved = (
             named_frame(
@@ -1302,10 +1036,8 @@ async def read_share_slot_data(
                 if resolved is None
                 else named_state(resolved)
             )
-            if (
-                state is not None
-                and etag_matches(if_none_match, tag := etag(share, shown, state))
-                and (resolved is not None or not withheld(state.frame, deps=deps))
+            if etag_matches(if_none_match, tag := etag(share, shown, state, linked)) and (
+                resolved is not None or not withheld(state.frame, deps=deps)
             ):
                 headers = slot_headers(state=state, etag=tag)
                 return Response(status_code=304, headers=headers)
@@ -1315,10 +1047,11 @@ async def read_share_slot_data(
             shown=shown,
             format=format_,
             bundle=bundle,
+            linked=linked,
             deps=deps,
             named=resolved,
         )
-        tag = etag(share, shown, SlotState.of(data))
+        tag = etag(share, shown, SlotState.of(data), linked)
         return slot_response(data, etag=tag, if_none_match=if_none_match)
 
     return await run_share_job(deps, job)
@@ -1372,25 +1105,23 @@ async def read_share_slot_card(
                 return Response(status_code=304, headers=headers)
         elif if_none_match is not None:
             state = _settled_state(share, slot=slot, card=card, deps=deps)
-            if state is not None:
-                standing = (
-                    frame_standing(state.frame, snapshot_reader=deps.snapshot_reader)
-                    if state.frame is not None
-                    else FrameStanding(retention=None)
+            standing = (
+                frame_standing(state.frame, snapshot_reader=deps.snapshot_reader)
+                if state.frame is not None
+                else FrameStanding(retention=None)
+            )
+            # A taken down frame is refused or replaced below, whatever the client has cached.
+            if (
+                standing.taken_down is None
+                and etag_matches(
+                    if_none_match, tag := etag(share, shown, state, standing.retention)
                 )
-                # A frame that was taken down is refused or replaced below, whatever the client
-                # has cached.
-                if (
-                    standing.taken_down is None
-                    and etag_matches(
-                        if_none_match, tag := etag(share, shown, state, standing.retention)
-                    )
-                    and not withheld(state.frame, deps=deps)
-                ):
-                    headers = slot_headers(state=state, etag=tag)
-                    return Response(status_code=304, headers=headers)
+                and not withheld(state.frame, deps=deps)
+            ):
+                headers = slot_headers(state=state, etag=tag)
+                return Response(status_code=304, headers=headers)
         data = serve_slot_card(share=share, slot=slot, shown=shown, deps=deps, named=resolved)
-        # The read states its frame's retention as it read it, so the ETag hashes that.
+        # The ETag hashes the retention the read states.
         retention = json.loads(data.body)["retention"] if resolved is None else resolved.retention
         tag = etag(share, shown, SlotState.of(data), retention)
         return slot_response(data, etag=tag, if_none_match=if_none_match)
@@ -1399,9 +1130,6 @@ async def read_share_slot_card(
 
 
 def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
-    """The share refusals, then the components door's for the card, store and frame failures
-    the share routes share with it, a slot read's refusal of the card's stored intent
-    (`StoredIntentRefused`) included."""
     if isinstance(exc, WriteTokenRequired):
         return refused(
             "write_token_required",
@@ -1411,12 +1139,6 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
     if isinstance(exc, WriteTokenInvalid):
         return refused(
             "write_token_invalid",
-            detail=str(exc),
-            retryable=False,
-        )
-    if isinstance(exc, ShareNotReplaceable):
-        return refused(
-            "share_not_replaceable",
             detail=str(exc),
             retryable=False,
         )
@@ -1439,13 +1161,6 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
             detail=str(exc),
             retryable=False,
         )
-    if isinstance(exc, SlotDrawsNoFrame):
-        return refused(
-            "request_invalid",
-            detail=str(exc),
-            pointer=f"/slots/{exc.index}/frame",
-            retryable=False,
-        )
     if isinstance(exc, ShareNotFound | ShareSlotEmpty):
         return refused("not_found", detail=str(exc), retryable=False)
     if isinstance(exc, FrameNotServed):
@@ -1454,11 +1169,7 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
         return refused("frame_expired", detail=str(exc), retryable=False)
     if isinstance(exc, RetentionUnavailable):
         return refused("service_unavailable", detail=str(exc), retryable=True)
-    if isinstance(exc, SlotCheckMoving):
-        return refused("service_unavailable", detail=str(exc), retryable=True, headers=exc.headers)
-    if isinstance(
-        exc, PinBudgetExhausted | OpenPinBudgetExhausted | PinUnitHeld | CopyClaimUnsettled
-    ):
+    if isinstance(exc, PinBudgetExhausted | OpenPinBudgetExhausted | PinUnitHeld):
         return refused(
             "service_unavailable",
             detail=exc.detail or str(exc),
@@ -1489,7 +1200,6 @@ def build_shares_lifespan(
     revision_store: RevisionStore | None = None,
     frame_store: FrameStore | None = None,
     snapshot_reader: SnapshotReader | None = None,
-    newest: NewestFrames | None = None,
     dispatch_pass: Callable[[Job], object] | None = None,
     vocabulary_source: VocabularySource | None = None,
     allowances: SharedAllowanceLedger | None = None,
@@ -1499,15 +1209,9 @@ def build_shares_lifespan(
     now: Callable[[], datetime] | None = None,
     pool_size: int | None = None,
     budget: ShutdownBudget | None = None,
-    answer_shares: bool | None = None,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
-    """Bind the share operations to one executor and the supplied or live stores.
-
-    The live frame store and rate limit ledger share the datasets pool. This lifespan
-    closes each borrowed resource on shutdown. Compose it once per share surface.
-    """
+    """Composed once per share surface, since it closes each borrowed resource on shutdown."""
     _budget = budget if budget is not None else ShutdownBudget()
-    enabled = answer_shares_enabled() if answer_shares is None else answer_shares
     executor = build_class_executor(
         pool_size if pool_size is not None else PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
         "shares",
@@ -1517,7 +1221,6 @@ def build_shares_lifespan(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         opened_presentation_pool = False
-        # The live frame store and the limit ledger each borrow the datasets pool once.
         dataset_borrows = 0
         owned_graph = None
 
@@ -1551,7 +1254,6 @@ def build_shares_lifespan(
                 )
                 dataset_borrows += 1
             effective_frame_store = frame_store
-            import_frame_store = frame_store
             effective_snapshot_reader = snapshot_reader
             effective_share_store = (
                 share_store
@@ -1568,7 +1270,6 @@ def build_shares_lifespan(
                 dataset_borrows += 1
                 owned_graph = live.graph
                 effective_frame_store = live.frame_store
-                import_frame_store = live.unmetered_frame_store
                 effective_snapshot_reader = live.snapshot_reader
                 if live.keeping is not None:
                     effective_slot_pass = SlotDeps.over(live.keeping, effective_share_store)
@@ -1612,9 +1313,7 @@ def build_shares_lifespan(
                 caller=effective_caller,
                 site=site,
                 executor=executor,
-                import_frame_store=cast(FrameStore, import_frame_store),
                 snapshot_reader=effective_snapshot_reader,
-                newest=newest,
                 vocabulary_source=(
                     vocabulary_source if vocabulary_source is not None else LiveVocabularySource()
                 ),
@@ -1622,7 +1321,6 @@ def build_shares_lifespan(
                 dispatch_pass=dispatch_pass,
                 slot_pins=slot_pins,
                 dataset_store=effective_dataset_store,
-                answer_shares=enabled,
             )
             if now is not None:
                 deps.now = now

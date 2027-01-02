@@ -1,51 +1,8 @@
-"""The `growth` engine: growth-rate computation over a frame's table,
-across each entity's calendar window, read from the window's two endpoint
-years.
+"""The `growth` engine: each entity's change across a window, read from its two endpoint years.
 
-Growth is single-op arithmetic -- one subtraction, one division per entity
--- not a reduction over many rows, so `sums.summed_total` is never used here.
-Single-op arithmetic (growth, compare, filter predicates) is IEEE-exact
-as-is: IEEE-754 arithmetic on two already-finite floats is exact for that
-purpose.
-
-Declared policy: `change="relative"` (the default) computes
-`growth_rate = (value_end - value_start) / value_start`, the total change
-across the window as a fraction of its start value -- a plainer, directly
-sanity-checkable number, not a compound annual rate. Each output row states
-it under `dfo_analysis_engine.vocabulary.unit_refs.RELATIVE_CHANGE_UNIT`, a distinct unit,
-so a growth rate never pairs with a share (`Percent`) in a two-sided
-verb. `change="absolute"` computes `value_end - value_start` directly, the
-change in the input's unit. Both read only the entity's rows in `window_start` and `window_end`.
-An entity with a row in each is computed, whatever years between them it
-lacks. Those interior gaps lower its `realised_coverage_fraction` and add a
-warning counting the entities that have them. An entity missing either
-endpoint is left out of the output and its in-window rows are recorded as an
-`endpoint_missing` exclusion. When no entity has both endpoints, the call
-refuses (`GrowthEndpointsMissingError`), counting how many entities miss
-each endpoint and suggesting a window at least one entity has both ends
-of.
-
-Under `change="relative"` only, a zero or sign-crossing base (`value_start`
-or `value_end` zero, or the two differing in sign) makes a percentage change
-undefined, so that entity is excluded as `zero_or_sign_crossing_base` before
-any division is attempted, checked explicitly and not caught after a
-`ZeroDivisionError` or a `**` on a negative base silently promoting to a
-complex number. An absolute change over the same base is defined
-(subtraction, unlike division, does not break at zero or across a sign
-crossing), so that exclusion does not apply there. Either mode excludes an
-entity whose computed value overflows to a non-finite float as
-`non_finite`. The call refuses (`GrowthNonFiniteResultError`) only when
-every entity with both endpoints is excluded this way.
-
-Where the caller says how the years without a row are read (`kernel.keys.MissingYears`), an
-entity with a row in the window and none in an endpoint year has zero there if that year counts
-for each of its lines. Its absolute change counts the zero. A relative change from zero is
-undefined as above, and one from a positive value to zero is a fall of the whole, -1.
-`GrowthResult.keys_at_zero` names the entities by the year.
-
-Each output row's `time_period` is the window as a span,
-`span_label([window_start, window_end])` (`2018/2022`), so two growth results
-over different windows include different labels.
+`relative` is the total change as a fraction of the start value, not a compound annual rate, and has
+a separate unit so it never pairs with a share. It is undefined on a zero or sign-crossing base,
+which `absolute` allows.
 """
 
 from __future__ import annotations
@@ -102,19 +59,10 @@ from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
 
 
 class GrowthEndpointsMissingError(Exception):
-    """No entity has a row in both `window_start` and `window_end`, so no
-    entity has the two values growth reads.
+    """No entity has a row in both endpoint years.
 
-    The counts cover every entity in the narrowed input, including one
-    with no row inside the window: `missing_start` and `missing_end` count
-    the entities lacking each endpoint, so an entity lacking both counts in
-    each. `suggested_window` is a window inside the requested one that
-    `suggested_window_entities` entities (at least one) have both endpoints
-    of. It spans the earliest and latest year every entity with an in-window
-    row has or, when those entities share fewer than two years, the widest
-    observed span of one entity (the first in sorted entity order on a tie). It is
-    `()` with a count of 0 when no entity has two years inside the window.
-    These are what the `growth_gap_year` refusal's fix names.
+    An entity lacking both counts in `missing_start` and `missing_end`. `suggested_window` is `()`
+    when no entity has two years inside the window.
     """
 
     def __init__(
@@ -141,10 +89,7 @@ class GrowthEndpointsMissingError(Exception):
 
 
 class GrowthAmbiguousEntityError(Exception):
-    """More than one row shares one entity's `time_period` inside the
-    window -- `entity_by` doesn't uniquely identify one row per period, so
-    there is no single value to call "the" observation for that year.
-    """
+    """`entity_by` does not identify one row per period inside the window."""
 
     def __init__(self, *, entity_by: Sequence[str], available: Sequence[str]) -> None:
         self.entity_by = tuple(entity_by)
@@ -155,11 +100,7 @@ class GrowthAmbiguousEntityError(Exception):
 
 
 class GrowthNonFiniteResultError(Exception):
-    """No entity with both endpoints has a finite growth value.
-    `zero_or_sign_crossing_base` counts the entities whose zero or
-    sign-crossing base leaves a relative change undefined (only under
-    `change="relative"`). `non_finite` counts those whose computed value
-    overflowed to a non-finite float. Together they make `entity_count`."""
+    """No entity with both endpoints has a finite growth value. The two counts make `entity_count`."""
 
     def __init__(
         self, *, entity_count: int, zero_or_sign_crossing_base: int, non_finite: int
@@ -173,28 +114,12 @@ class GrowthNonFiniteResultError(Exception):
         )
 
 
-# The closed two-member vocabulary `GrowthOpSpec.change` and `run_growth`
-# both compare against -- see `op_spec.GrowthOpSpec`'s docstring for why
-# a `Literal` here rather than an engine-enforced open `str`.
 GrowthChange = Literal["relative", "absolute"]
 
 
 @dataclass(frozen=True, kw_only=True)
 class EntityGrowth:
-    """One entity's growth result, addressed by its `entity_by`-keyed
-    identity -- the same "never trust row position" discipline
-    `dfo_analysis_engine.verbs.aggregate.GroupSummary` follows.
-
-    `growth_rate` is a relative rate (a fraction of the start value) under
-    `change="relative"`, and an absolute change in the input's unit
-    under `change="absolute"` -- the field keeps its established name across
-    both, since which reading applies is `GrowthResult.change`'s job to
-    state, not a second field's.
-
-    `realised_coverage_fraction` is the share of the window's calendar years
-    this entity has a row in. It is below 1.0 when the entity lacks interior
-    years.
-    """
+    """One entity's growth. `growth_rate` is an absolute change under `change="absolute"`."""
 
     entity_key: tuple[tuple[str, str], ...]
     value_start: float
@@ -205,29 +130,7 @@ class EntityGrowth:
 
 @dataclass(frozen=True, kw_only=True)
 class GrowthResult:
-    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the store,
-    and render the digest.
-
-    `observed_periods` is every distinct `time_period` the computed
-    entities' rows include inside the window, sorted. `calls.call_verb` passes
-    them to the call's interval (`calls.call_verb`) to say whether the window
-    is contiguous across them.
-
-    `entities_left_out` counts the entities of the narrowed input each
-    reason leaves out, for each reason that leaves any out:
-    `endpoint_missing` for an entity with no row in `window_start` or in
-    `window_end` (one with no row inside the window included), then
-    `zero_or_sign_crossing_base` and `non_finite`. With
-    `len(entity_growths)` they make every entity in the narrowed input.
-    `keys_left_out` names every one of them: those with no row in `window_start`, those with one
-    there and none in `window_end`, and those whose change cannot be computed.
-    `keys_at_zero` names, by endpoint year, the entities with no row in it whose value there
-    counts as zero, those no change can be computed for among them.
-    `reporter_cells` contains one reporter cell per row of `frame`, which names
-    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
-    None when no cell names any beside the member it shows. `reads` has the rows inside the window
-    of the entities computed.
-    """
+    """What `call_verb` needs of a `growth`."""
 
     frame: Frame
     resolved_unit: UnitCell | None
@@ -251,15 +154,12 @@ class GrowthResult:
 
 
 def _indices(positions: Iterable[int]) -> pa.Array:
-    """`positions` as an `int64` array `take` accepts, empty included."""
     return pa.array(positions, pa.int64())
 
 
 def _group_rows(
     indices: Sequence[int], groups: Groups, *, without: Collection[int] = ()
 ) -> pa.Array:
-    """The row positions of every group in `indices`, for a table whose
-    groups are contiguous runs in `groups.offsets` order, less those of `without`."""
     return _indices(
         row
         for index in indices
@@ -277,12 +177,11 @@ def _endpoints_missing(
     window_start: str,
     window_end: str,
 ) -> GrowthEndpointsMissingError:
-    """The refusal for a call where no group of `windowed` has both
-    endpoints, counted over every entity in `table` (the narrowed input before
-    windowing)."""
+    """The refusal when no group has both endpoints, counted over every entity in `table`, the input
+    before windowing.
+    """
     entity_count = group_rows(table, entity_by).count
     periods = cast("list[str]", windowed.column(TIME_PERIOD_COLUMN).to_pylist())
-    # One year set per entity with an in-window row, in sorted entity order.
     held = [set(periods[start:end]) for start, end in pairwise(groups.offsets)]
     shared = sorted(set.intersection(*held)) if held else []
     if len(shared) > 1:
@@ -319,28 +218,13 @@ def run_growth(
     overlapping_reporters: frozenset[str] = frozenset(),
     missing_in: Callable[[pa.Table], MissingYears | None] = lambda _: None,
 ) -> GrowthResult:
-    """Compute each entity's growth across `[window_start, window_end]`
-    (whole calendar years) -- a relative rate or an absolute change per
-    `change`. See the module docstring for the endpoint and non-finite-base
-    policies. See each raised exception's docstring for its refusal
-    condition. An `entity_by` ISO code column whose window rows read
-    `untyped` for more than one place refuses
-    (`aggregate.refuse_untyped_code_groups`), since those places would grow
-    as one observation group.
-    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
-    reporter cell continues those its `window_end` row read, the current period
-    (`columnar.agreed_cells`). A growth rate adds none.
-    `missing_in` says how the years without a row in the rows inside the window are read, `None`
-    where nothing is known of them. A relative fall to zero then has no rate.
+    """Compute each entity's growth across `[window_start, window_end]`.
+
+    A row's reporter cell continues that of its `window_end` row.
     """
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
-    # `exclude_unitless=True`: `resolved.unit` is one frame-wide label for
-    # every entity's growth rate. An entity whose rows leave `unit` unbound
-    # fully is excluded. A wholly-unitless entity never becomes a group in
-    # the output, only surfaced as a row-count warning. A partially-unitless
-    # entity is computed when its unit-bound rows include both endpoints and
-    # excluded as `endpoint_missing` otherwise.
+    # `exclude_unitless=True` since `resolved.unit` labels every entity's result.
     table, resolved, exclusions = narrow_and_resolve(
         frame, pinned_unit=pinned_unit, exclude_unitless=True
     )
@@ -354,9 +238,7 @@ def run_growth(
         reason="outside_window",
         dropped=table.filter(array_kernel("invert", in_window)),
     )
-    # Sorted by entity then period, so groups come out in sorted entity order
-    # and each group's rows in period order. Role values are never null, and
-    # Arrow orders strings by UTF-8 bytes, which is code-point order.
+    # Groups must come out in sorted entity order, each in period order.
     in_order: list[tuple[str, Literal["ascending", "descending"]]] = [
         (column, "ascending") for column in (*entity_by, TIME_PERIOD_COLUMN)
     ]
@@ -373,8 +255,8 @@ def run_growth(
     if missing is not None and missing.rows is not None:
         windowed = pa.concat_tables([windowed, missing.rows]).sort_by(in_order)
 
-    # With one row per period in period order, a group has both endpoints
-    # exactly when its first row is `window_start` and its last `window_end`.
+    # A group has both endpoints exactly when its first row is `window_start` and its last
+    # `window_end`.
     groups = group_rows(windowed, entity_by)
     periods = windowed.column(TIME_PERIOD_COLUMN)
     firsts = periods.take(_indices(groups.offsets[:-1])).to_pylist()
@@ -399,7 +281,6 @@ def run_growth(
         if entity_by
         else [()]
     )
-    # The rows of zero are none of the input's, so no exclusion counts them.
     zero_at = {
         groups.offsets[index] if year == window_start else groups.offsets[index + 1] - 1
         for year, of_year in ((year, set(named)) for year, named in keys_at_zero.items())
@@ -444,16 +325,11 @@ def run_growth(
                 continue
             growth_rate = (value_end - value_start) / value_start
         else:
-            # `change == "absolute"`: subtraction is defined over a zero or
-            # sign-crossing base, so the relative-only check above does not
-            # apply here.
             growth_rate = value_end - value_start
         if not math.isfinite(growth_rate):
             non_finite.append(index)
             continue
-        # Normalised here, at the engine boundary, not left to the digest's
-        # render-time `+ 0.0` -- signed zero is an engine-level
-        # invariant this toolkit states for every verb, not a render patch.
+        # Normalise `-0.0` here, as every verb does.
         growth_rate += 0.0
 
         computed.append(index)
@@ -521,7 +397,6 @@ def run_growth(
         VALUE_COLUMN: pa.array([growth.growth_rate for growth in entity_growths], pa.float64()),
         **{column: groups.keys.column(column).take(computed) for column in entity_by},
         **facet_columns(resolved.facet_selections, count=count),
-        # A growth row reads its two endpoint rows alone, so it keeps the members they name.
         **attribute_column(
             agreed_cells(
                 row_cells(windowed, _indices(groups.offsets[index] for index in computed)),
@@ -531,11 +406,7 @@ def run_growth(
             )
         ),
     }
-    # A relative growth rate is a fraction of its start value, regardless of the input unit:
-    # `resolved.unit` selected which input rows this entity's `value_start`/`value_end` were
-    # read from, and the ratio of those two values cancels it. An absolute change keeps the
-    # input's unit -- it is that unit's value, subtracted -- which is `None` when the
-    # input itself was unitless, and `Percent` over a share_of result.
+    # A relative rate cancels the input unit. An absolute change keeps it.
     columns[UNIT_COLUMN] = (
         unit_column(computed_rows, count=count)
         if change == "absolute"

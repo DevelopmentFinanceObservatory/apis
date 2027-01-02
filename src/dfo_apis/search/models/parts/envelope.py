@@ -5,11 +5,8 @@ from typing import Literal, Self
 from pydantic import Field, PrivateAttr
 
 from dfo_apis.search.models.terms.base import StrictModel
-from dfo_apis.search.models.terms.dataset_ref import DatasetRef
 from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
-
-# QueryEcho, Warning, Timing, Diagnostics
 
 
 class QueryEcho(StrictModel):
@@ -29,7 +26,6 @@ class QueryEcho(StrictModel):
 
 
 type Menu = Literal["slot", "entity", "facet", "currency"]
-"""A kind of option menu a part lists."""
 
 
 def _is_none(value: object) -> bool:
@@ -57,7 +53,7 @@ class Warning(StrictModel):
     )
     severity: WarningSeverity = Field(description="the severity level")
     message: str = Field(description="human-readable explanation of the warning")
-    spec_id: DatasetRef | None = Field(
+    spec_id: str | None = Field(
         default=None,
         description=(
             "the spec_id this warning attaches to, when it concerns one returned "
@@ -129,12 +125,10 @@ class Warning(StrictModel):
 
     @property
     def lost_menu(self) -> Menu | None:
-        """The one kind of menu the lost read behind this warning fills, None when the read
-        may touch more of the answer. It stays inside the process."""
+        """The one kind of menu the lost read fills, or None if it may affect more. Not on the wire."""
         return self._lost_menu
 
     def losing(self, menu: Menu) -> Self:
-        """This warning, marked as a lost read that fills `menu` alone."""
         self._lost_menu = menu
         return self
 
@@ -169,8 +163,7 @@ class Diagnostics(StrictModel):
     )
     trace_id: str = Field(
         description=(
-            "this request's trace_id, shared verbatim with every RFC 9457 "
-            "problem-details body and the SSE stream's `done` event"
+            "this request's trace_id, shared verbatim with every RFC 9457 problem-details body"
         )
     )
     warnings: list[Warning] = Field(
@@ -191,9 +184,7 @@ class Diagnostics(StrictModel):
         default=None,
         description=(
             "True when the pipeline's soft deadline truncated this result to a "
-            "partial response; False when it ran to completion. None on the SSE "
-            "response event (whose `done` event carries the authoritative flag "
-            "instead) -- only resolve_async's buffered ResolveResponse populates "
-            "this, since a buffered caller has no `done` event of its own to read."
+            "partial response; False when it ran to completion. None until the run "
+            "ends, when resolve_async states it."
         ),
     )

@@ -1,9 +1,5 @@
-"""The stored description of a calculation: its steps down to the base datasets, each with what it
-kept and left out, and the base datasets it was computed from.
-
-A build has the steps of its own definition (`runner.planning.described_steps`), each with the
-counts the engine made as it ran. `whole_steps` puts the steps of each calculation it reads, from
-that version's own stored description, in place of the step that retrieves it.
+"""The stored description of a calculation: its steps down to the base datasets, and those datasets.
+A calculation it reads contributes the steps of its stored description.
 """
 
 from __future__ import annotations
@@ -54,9 +50,7 @@ logger = logging.getLogger(__name__)
 
 _RETRIEVE = "retrieve"
 _FILTER = "filter"
-# The comparisons of a filter that the engine names otherwise than the text of a step reads them.
 _COMPARISONS = {"gte": "ge", "lte": "le"}
-# What a step says of the variables it added.
 _SUMS = ("summed", "reporters_summed")
 
 
@@ -73,18 +67,8 @@ def calculation_description(
     titles: Mapping[str, str],
     labels: Mapping[str, str],
 ) -> StoredDescription:
-    """The description to store with the version `version_id` of the calculation `dataset_id`.
-
-    Args:
-        computed: the day the version was computed, which its citation gives.
-        frame: its rows, `None` where they are not read, which leaves their counts unknown.
-        continuing: the series of `frame` that a source's estimates continue.
-        steps: the steps of its definition as its run recorded them (`described_steps`).
-        inputs: the dataset id of each version its definition reads, by version id.
-        read: the stored description of each of `inputs` that has one, by version id.
-        titles: what each base dataset under it is called, by dataset id
-            (`variable_names`), which its steps name it by.
-        labels: the labels of what its steps name, by dcid, such as the members a filter keeps.
+    """The description to store with a calculation's version. A `None` frame leaves the counts
+    unknown.
     """
     bases: dict[str, DescriptionRecord] = {}
     for held in read.values():
@@ -158,14 +142,12 @@ def whole_steps(
     read: Mapping[str, StoredDescription],
     titles: Mapping[str, str],
 ) -> list[Step] | None:
-    """`steps` with the steps of each calculation they retrieve in place of its `retrieve`, down to
-    the base datasets, numbered `s1`, `s2` and on, each of which a base's `titles` entry names. A
-    step that two calculations share is stated once. A `retrieve` that states the variables it
-    `summed` gives a `sum_variables` step after it, or after the calculation's own steps.
+    """`steps` with the steps of each calculation they retrieve in place of its `retrieve`, numbered
+    `s1` on, a shared step once.
 
-    `None` where a calculation they retrieve has no stored steps, or where the list is over the
-    bounds of a computed version's steps, `MAX_COMPUTED_STEPS` and `MAX_STEPS_BYTES`, with no
-    coverage left to shed (`shed_coverage`)."""
+    `None` where a retrieved calculation has no stored steps, or the list is over the bounds of a
+    computed version's steps with no coverage left to shed.
+    """
     whole: list[dict[str, Any]] = []
     ids: dict[str, str] = {}
 
@@ -179,7 +161,6 @@ def whole_steps(
         return ids[key]
 
     def put(listed: Sequence[Step]) -> str | None:
-        """Add the steps `listed` and those under them, and return the id of the last."""
         placed: dict[str, str] = {}
         last = None
         for step in listed:
@@ -219,8 +200,6 @@ def whole_steps(
 
 
 def _renamed(step: Step, ids: Mapping[str, str]) -> dict[str, Any]:
-    """`step` with each step it reads under its id in `ids`, and the comparisons of a filter as the
-    text of a step reads them (`_COMPARISONS`)."""
     stated = step.model_dump(mode="json")
     if step.op == _FILTER:
         for predicate in stated.get("params", {}).get("predicates", ()):
@@ -239,9 +218,7 @@ def _renamed(step: Step, ids: Mapping[str, str]) -> dict[str, Any]:
 def _composed(
     steps: Sequence[Step], *, bases: Mapping[str, DescriptionRecord]
 ) -> list[ComposedVariable]:
-    """The variable that each step of two sides writes, with the variables each side has, from
-    which a description finds the publisher's codes. A step with a side whose variables are not
-    known is left out."""
+    """A step with a side whose variables are not known is left out."""
     held: dict[str, list[str]] = {}
     composed: list[ComposedVariable] = []
     for step in steps:

@@ -32,11 +32,6 @@
       "condition": "An API response carries a Deprecation or Sunset header, once per process per distinct pair of their values."
     },
     {
-      "code": "series_left_out",
-      "class": "SeriesLeftOutWarning",
-      "condition": "A derived frame left series out for missing data; the client returns the frame."
-    },
-    {
       "code": "server_warning",
       "class": "DfoWarning",
       "condition": "An API response carries an x-dfo-warning header, once per process per message."

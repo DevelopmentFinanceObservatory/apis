@@ -1,6 +1,3 @@
-"""Route 4's `base` body without `text`: the described part of a stored dataset, buffered and
-streamed, over the offline engine, a fake dataset store and a model that fails when called."""
-
 # The tests take route 7's `rig` fixture by name, which F811 reads as a redefinition.
 # ruff: noqa: F811
 
@@ -14,19 +11,15 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from dfo_apis.contract import document
 from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.database.withheld_rows import WithheldRows
-from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import runtime_rules
-from dfo_apis.v2.answer import base as base_module
 from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.answer.identity_entry import base_definition
-from dfo_apis.v2.answer.projection import Projected
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.limits.ledger import CallerSpendExhausted, Share
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -50,7 +43,6 @@ from tests.apis.search.test_v2_dataset_options import (
     rig,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import (
-    PRINCIPAL_HEADER,
     PUBLISH,
     SPEC_ID,
     Definitions,
@@ -67,6 +59,7 @@ from tests.apis.v2.answer.test_route import (
 from tests.apis.v2.options_support import stored_definition
 from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import make_resolver
+from tests.service_accounts import service_headers
 
 
 def _app(rig: Rig, definitions: Definitions, ledger: Ledger):
@@ -84,7 +77,6 @@ def _base(dataset_id: str) -> dict[str, Any]:
 
 
 def test_a_base_alone_is_its_described_part_on_both_transports(rig: Rig):
-    """It needs no model, so it is answered with the caller's model spend used."""
     definitions = Definitions()
     ledger = Ledger(
         refusal=CallerSpendExhausted(share=Share.ANONYMOUS, reset_seconds=60, in_flight=False)
@@ -109,7 +101,7 @@ def test_a_base_alone_is_its_described_part_on_both_transports(rig: Rig):
     # closest match to a question.
     assert answer["question"] == part["question"] == GERMANY_TO_GUATEMALA.spec_id
     assert "closest_match" not in {d["code"] for d in part.get("departures", [])}
-    # The second request is served from the kept part: one describe, without coverage.
+    # The second request is served from the kept part.
     assert rig.describes == [False]
 
 
@@ -163,8 +155,6 @@ def test_a_total_of_every_donor_says_how_the_answers_own_edit_lists_each(
 
 
 def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig: Rig):
-    """The describe is kept from before the takedown or the naming of a row, and serves the answer
-    that follows it."""
     dataset_id = GERMANY_TO_GUATEMALA.spec_id
     app = _app(rig, Definitions(), Ledger())
     before = asyncio.run(call(app, _base(dataset_id))).json()
@@ -191,69 +181,14 @@ def test_a_base_whose_dataset_is_withdrawn_shows_no_figure_from_a_kept_part(rig:
     assert "observations_withdrawn" in {w["code"] for w in named["parts"][0]["warnings"]}
 
 
-def test_with_identity_version_2_off_route_4_answers_a_base_alone(
-    rig: Rig, monkeypatch: pytest.MonkeyPatch
-):
-    """The base and route 7 only read what is stored. A question would store the definitions it
-    names, so it is refused before it is charged, and so is an alternative of the base's answer
-    that names another dataset. No route takes an edit then, so neither answer offers one."""
-    other = "spec_" + "b" * 32
-    checked = base_module.project_checked
-
-    async def with_alternatives(*args: Any, **kwargs: Any) -> Projected:
-        projected = await checked(*args, **kwargs)
-        for part in projected.answer["parts"]:
-            part["alternatives"] = [
-                {"relation": "source", "label": "A", "dataset": {"id": other}},
-                {"relation": "ask", "label": "B", "ask": {"question": "ODA to Kenya"}},
-                *part.get("alternatives", []),
-            ]
-        return projected
-
-    dataset_id = GERMANY_TO_GUATEMALA.spec_id
-    on = _app(rig, Definitions(), Ledger())
-    offered = asyncio.run(call(on, _base(dataset_id))).json()["parts"][0]["alternatives"]
-    listed = _page(_options(TestClient(on), GERMANY_TO_GUATEMALA, "recipient"))
-    assert any("edit" in each for each in offered) and any(each["edits"] for each in listed)
-    monkeypatch.setattr(base_module, "project_checked", with_alternatives)
-    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: False)
-    definitions, ledger = Definitions(), Ledger()
-    app = _app(rig, definitions, ledger)
-
-    base = asyncio.run(call(app, _base(dataset_id)))
-    asked = [
-        asyncio.run(call(app, body, sse=sse))
-        for body in ({"question": "ODA to Kenya"}, {"parts": [{"variable_text": "ODA"}]})
-        for sse in (False, True)
-    ]
-    options = _options(TestClient(app), GERMANY_TO_GUATEMALA, "recipient")
-
-    assert base.status == 200, base.body
-    (part,) = base.json()["parts"]
-    assert part["dataset"]["id"] == dataset_id
-    first, *rest = part["alternatives"]
-    assert first["label"] == "B"
-    assert rest and not any("edit" in each for each in rest)
-    refused = [each for each in rest if each.get("available") is False]
-    assert {each["reason"] for each in refused} >= {"service_unavailable"}
-    assert definitions.written == {dataset_id}
-    assert [(r.status, r.json()["code"]) for r in asked] == [(503, "service_unavailable")] * 4
-    assert {r.headers["retry-after"] for r in asked} == {"3600"}
-    assert (rig.llm.calls, ledger.counted) == ([], [])
-    assert [each["id"] for each in _page(options)] == [each["id"] for each in listed]
-    assert not any(each["edits"] for each in _page(options))
-
-
 def test_a_base_with_skip_cache_describes_again_past_a_kept_part(rig: Rig):
-    """The first base keeps its described part; the same base with `skip_cache`, from the
-    publish principal, neither reads nor keeps it and describes again."""
     app = _app(rig, Definitions(), Ledger())
     body = _base(GERMANY_TO_GUATEMALA.spec_id)
 
     async def run() -> list[Reply]:
         return [
             await call(app, body),
-            await call(app, body | {"skip_cache": True}, headers={PRINCIPAL_HEADER: PUBLISH}),
+            await call(app, body | {"skip_cache": True}, headers=service_headers(PUBLISH)),
         ]
 
     kept, skipped = asyncio.run(run())
@@ -286,8 +221,6 @@ def test_the_rows_written_are_the_ids_the_base_answer_names(rig: Rig):
 
 
 def test_a_base_alone_describes_with_the_reads_an_answer_shows(rig: Rig):
-    """A coverage part route 7 kept has no observations or skills, which a base answer reads,
-    so the base body describes again and keeps its own part for the next base body."""
     with rig.v2() as v2:
         _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
     first, again = (
@@ -299,8 +232,6 @@ def test_a_base_alone_describes_with_the_reads_an_answer_shows(rig: Rig):
 
 
 def test_an_id_an_answer_named_and_nobody_built_opens_on_route_4_and_route_7(rig: Rig):
-    """An alternative an answer named has a definition row and no registry row until a route
-    looks it up and promotes the row."""
     alternative = ANY_DONOR_TO_GUATEMALA.spec_id
     del rig.datasets.stored[alternative]
     document = _aid_identity({"destination": [_GTM]})
@@ -489,8 +420,6 @@ def test_routes_6_to_11_keep_their_308_for_an_old_id_the_map_holds(
 def test_routes_10_and_11_name_the_moved_to_dataset_for_a_version_of_an_old_id_with_no_row(
     rig: Rig, old_id: str, path: str
 ):
-    """A version is read by its own row (`known.resolve_version`), so a version of a mapped
-    old id with no row answers `404 version_unknown` with `next` naming the moved-to dataset."""
     rig.datasets.id_map[old_id] = ANY_DONOR_TO_GUATEMALA.spec_id
     with rig.v2(groups=(RouteGroup.SEARCH, RouteGroup.DATASETS)) as v2:
         refused = v2.get(f"/v2/datasets/{old_id}{path}", follow_redirects=False)
@@ -509,11 +438,7 @@ def test_route_6_answers_not_found_for_an_unmapped_id_outside_the_grammar(rig: R
 def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ):
-    """The describe runs under route 4's one budget and ends at its hard deadline.
-
-    The describe sleeps 30 s, so a run that waits it out takes at least 30 s; the 15 s bound
-    tells the two apart however loaded the runner is.
-    """
+    """The describe sleeps 30 s, so the 15 s bound tells the two apart on a loaded runner."""
     from dfo_apis.v2.answer import described as described_module
     from tests.apis.v2.answer.test_route import short_budget
 

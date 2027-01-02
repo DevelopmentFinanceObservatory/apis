@@ -1,6 +1,3 @@
-"""`write_named` writes an answer part's definition rows and maps a store fault to the `/v2`
-problem of the contract registry."""
-
 from __future__ import annotations
 
 import pytest

@@ -1,7 +1,3 @@
-"""Tests refusal when `stat_var` is omitted and no decoded summable axis can collapse multiple
-contributors. A sole contributor remains a no-op, and a decoded summable axis still collapses.
-"""
-
 from __future__ import annotations
 
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
@@ -66,7 +62,6 @@ def _statvar(dcid: str, *, purpose: str) -> StatVarRow:
     )
 
 
-# SV_A and SV_B have different purposes, so a declared summable axis can collapse them.
 _STATVARS = (
     _statvar("SV_A", purpose=_PURPOSE_HEALTH.dcid),
     _statvar("SV_B", purpose=_PURPOSE_MALARIA.dcid),
@@ -75,8 +70,8 @@ _CODES = (_PURPOSE_HEALTH, _PURPOSE_MALARIA)
 
 _NO_SUMMABLE_AXIS_INDEX = CodeIndex(
     stamp=_STAMP,
-    # The StatVars carry `crsPurpose`, but this index declares no summable code system.
-    # `axes_to_collapse` is empty for every `by` value.
+    # The `StatVars` have `crsPurpose`, but this index declares no summable code system, so nothing
+    # collapses for any `by`.
     declarations=(),
     codes=_CODES,
     statvars=_STATVARS,
@@ -123,7 +118,6 @@ def test_by_omitting_stat_var_refuses_when_no_summable_axis_and_multiple_contrib
 
 
 def test_a_sole_contributor_with_no_summable_axis_stays_a_no_op():
-    # A single contributing StatVar needs no axis to collapse.
     options = MintOptions(groupby=GroupbyOptions(by=["financingProvider"], op="sum"))
 
     reshaped = reshape_frame(
@@ -144,8 +138,6 @@ def test_a_sole_contributor_with_no_summable_axis_stays_a_no_op():
 
 
 def test_by_naming_stat_var_explicitly_never_refuses_even_with_multiple_contributors():
-    # The caller explicitly kept `stat_var`, so more than one contributing
-    # StatVar staying on the frame is exactly what they asked for.
     options = MintOptions(groupby=GroupbyOptions(by=["stat_var"], op="sum"))
 
     reshaped = reshape_frame(
@@ -166,7 +158,6 @@ def test_by_naming_stat_var_explicitly_never_refuses_even_with_multiple_contribu
 
 
 def test_a_decoded_summable_axis_still_collapses_instead_of_refusing():
-    # A decoded summable axis enters the collapse path, so this request sums successfully.
     declared_index = CodeIndex(
         stamp=_STAMP,
         declarations=(

@@ -1,5 +1,3 @@
-"""Graph routes through the composed app, using the existing Graph readers and test release."""
-
 import base64
 import json
 from collections.abc import Iterator
@@ -8,12 +6,12 @@ from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
+from urllib.parse import parse_qsl, urlsplit
 
 import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
@@ -54,13 +52,14 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     WDI_DATASET,
 )
 from tests.search_catalogue.support import origin_snapshot
+from tests.service_accounts import granting, service_headers
 
 _PATH = "/v2/graph/node"
-_SECRET = "graph-fixture-secret"
-_PUBLISH_SECRET = "graph-publish-only-fixture-secret"
+_READER = "graph-reader"
+_PUBLISHER = "graph-publish-only"
 _CODES_PATH = "/internal/graph/codes"
 _CRS_SYSTEM = "CRSPurposeCodeEnum"
-_FIRST_PARTY = {"x-dfo-principal": _SECRET}
+_FIRST_PARTY = service_headers(_READER)
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
 _CRS_DATASET = "dataset/CreditorReportingSystem"
 _UN_PROPERTY = "unCode"
@@ -196,6 +195,16 @@ def graph_client(
             "crsPurpose": {"typeOf": ("Property",), "name": ("CRS purpose",)},
             UN_VARIABLE: {"typeOf": ("StatisticalVariable",), "name": ("Child mortality",)},
             WDI: {"typeOf": ("Provenance",), "name": ("World Development Indicators",)},
+            "dc/d/WHO_GHO": {
+                "typeOf": ("Dataset",),
+                "name": ("Global Health Observatory",),
+                "isPartOf": ("dc/s/WHO",),
+            },
+            "dc/base/WHO_GHO": {
+                "typeOf": ("Provenance",),
+                "name": ("GHO_csv",),
+                "isPartOf": ("dc/d/WHO_GHO",),
+            },
             "Person": {
                 "typeOf": ("Class",),
                 "name": ("Person",),
@@ -238,7 +247,6 @@ def graph_client(
     outer = create_app(
         [
             graph_surface(
-                with_doors=WITH_V1,
                 graph=graph,
                 deps_cell=cell,
                 read_observations=observation_years,
@@ -257,10 +265,7 @@ def graph_client(
             )
         ]
     )
-    principals = Principals(
-        header="x-dfo-principal",
-        secrets=((_SECRET, Grant.refresh), (_PUBLISH_SECRET, Grant.publish)),
-    )
+    principals = granting({_READER: Grant.refresh, _PUBLISHER: Grant.publish})
     v2 = build_v2_app(
         [RouteGroup.GRAPH],
         graph_deps=cell,
@@ -310,6 +315,15 @@ def test_graph_batch_matches_fixture_nodes_and_revalidates(graph_client) -> None
     )
 
 
+def test_a_dataset_has_its_own_name_and_a_provenance_that_of_its_dataset(graph_client) -> None:
+    client, _, _ = graph_client
+    nodes = ["dc/d/WHO_GHO", "dc/base/WHO_GHO"]
+
+    details = [client.get(f"{_PATH}/detail", params={"id": node}) for node in nodes]
+
+    assert [each.json()["label"] for each in details] == ["Global Health Observatory"] * 2
+
+
 def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
     client, cell, _ = graph_client
     policy = cell.get().membership
@@ -354,10 +368,8 @@ def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
     ],
     ids=["nodes", "names", "codes"],
 )
-@pytest.mark.parametrize(
-    "headers", [{}, {"x-dfo-principal": "not-the-secret"}], ids=["none", "wrong"]
-)
-def test_first_party_graph_reads_refuse_a_caller_without_a_principal_proof(
+@pytest.mark.parametrize("headers", [{}, {"x-dfo-service-token": "wrong"}], ids=["none", "wrong"])
+def test_first_party_graph_reads_refuse_a_caller_without_a_verified_account(
     graph_client, path, params, headers
 ) -> None:
     client, _, _ = graph_client
@@ -433,7 +445,7 @@ def test_typed_graph_codes_require_the_refresh_grant(graph_client) -> None:
     refused = client.get(
         _CODES_PATH,
         params={"code_system": _CRS_SYSTEM, "name": "PHC"},
-        headers={"x-dfo-principal": _PUBLISH_SECRET},
+        headers=service_headers(_PUBLISHER),
     )
     assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
 
@@ -562,6 +574,9 @@ def test_graph_includes_paginates_and_checks_date_and_projection(graph_client) -
     invalid_date = client.get(f"{_PATH}/members", params={**params, "as_of": "0"})
     assert invalid_date.status_code == 400
     assert invalid_date.json()["parameter"] == "as_of"
+    for query in ({"relation": "code", "projection": "countries"}, {"projection": "moons"}):
+        refused = client.get(f"{_PATH}/members", params={**params, **query})
+        assert (refused.status_code, refused.json()["parameter"]) == (400, "projection"), query
 
 
 @pytest.mark.parametrize(
@@ -734,6 +749,18 @@ def test_indicator_detail_answers_without_the_read_of_a_place_the_graph_did_not_
 
     assert result.status_code == 200, result.text
     assert result.json()["coverage"] == {"place": "country/GBR", "years": [], "complete": False}
+
+
+def test_indicator_detail_links_each_source_to_its_v2_documentation(graph_client) -> None:
+    client, _, _ = graph_client
+    result = client.get(f"{_PATH}/detail", params={"id": GDP})
+    assert result.status_code == 200, result.text
+    assert "/api/" not in result.text
+    coverage = result.json()["coverage"]
+    for entry in [coverage["default"], *coverage["sources"]]:
+        source = entry["source"]
+        assert dict(parse_qsl(urlsplit(source["documentation"]).query)) == {"id": source["ref"]}
+        assert source["documentation"].startswith(f"{_PATH}/detail?")
 
 
 def test_indicator_detail_does_not_cache_empty_coverage_after_a_un_refusal(graph_client) -> None:

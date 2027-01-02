@@ -1,5 +1,5 @@
-"""A data-less also-plausible alternate leaves one survivor.
-An unbound query qualifier still produces `qualifier_not_bound` (#971).
+"""A data-less also-plausible alternate leaves one survivor, and an unbound query qualifier still
+produces `qualifier_not_bound` (#971).
 """
 
 from __future__ import annotations
@@ -42,8 +42,7 @@ pytestmark = pytest.mark.usefixtures(
 
 _QUERY = "non-concessional grants to Kenya"
 
-# The obligation shape's one member is the ODA commitment, which holds the flow and
-# finance type the query reads, as a question electing the shape binds them.
+# The obligation shape's one member has the flow and finance type the query reads.
 _recalled1_row = real_row(EXTRA_SV1)
 
 _NODES = {
@@ -63,8 +62,7 @@ _NODES = {
         meas_qual=MEAS_QUAL_1,
         constraint_props=list(SHAPE1_BOUND_PROPS),
     ),
-    # standard_bindings_from_arcs' own "value" bindings need each bound value
-    # dcid to resolve too (build_slot falls back to unbound otherwise).
+    # Each bound value dcid must resolve too, or `build_slot` falls back to unbound.
     **{
         v: {"label": v}
         for p, v in _recalled1_row.constraint_properties.items()
@@ -72,9 +70,7 @@ _NODES = {
     },
 }
 
-# Shape 1 (the also_plausible alt) carries no observations entry here: it
-# never survives _materialise_alt_shapes, so candidate_triples collapses to
-# the elected shape alone -- the single-survivor path this test targets.
+# Shape 1 has no observations, so it never survives `_materialise_alt_shapes`.
 _OBS = {
     f"{E2E_SV_DCID}|{E2E_KEN_DCID}": [
         {"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}
@@ -83,10 +79,6 @@ _OBS = {
 
 
 class _ElectShape0AlsoPlausibleShape1LLM:
-    """Elects shape 0 (the CRS grant-equivalent flow), drafts no binding of
-    its own, and names shape 1 (the financial-obligation shape) as
-    also_plausible."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return (
@@ -124,14 +116,7 @@ def test_lone_also_plausible_survivor_refuses_qualifier_not_bound():
     assert result.no_data_reason == "qualifier_not_bound"
 
 
-# --- 2+ genuinely distinct survivors: candidates carries the warning --------
-
-# Unlike _OBS above, shape 1 (the also_plausible alt) carries its own
-# observations entry here, so it survives _materialise_alt_shapes alongside
-# the elected shape 0: candidate_triples keeps two genuinely distinct
-# entries, and resolve_candidates' own "2+ survivors" branch (not the lone-
-# survivor collapse the test above targets) answers "candidates" instead of
-# refusing.
+# Shape 1 has observations here, so two distinct survivors answer `candidates`.
 _OBS_TWO_SURVIVORS = {
     **_OBS,
     f"{EXTRA_SV1}|{E2E_KEN_DCID}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}],

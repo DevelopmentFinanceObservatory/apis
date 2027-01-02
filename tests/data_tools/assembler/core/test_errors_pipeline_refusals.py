@@ -1,5 +1,3 @@
-"""Pin required `SchemaInvalid` disclosure fields."""
-
 from __future__ import annotations
 
 import pytest

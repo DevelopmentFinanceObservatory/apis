@@ -1,12 +1,5 @@
-"""A part's provider reading elected before its read (`reading.elect_reading`), applied to
-the identity the answer phase mints after the read (`scope_decision.build_part_scope`),
-states the scope decided over that identity itself (`scope_decision.decide_scope`), which
-the answer phase checks it against. Where the range the answer settles on would read a
-composite the years read withheld, the answer says so. A place set reads with the election
-of the place it settles on, and a composite that refuses its table read answers no_data.
-
-The fixture is `test_dac2a_destination_populations`': France's 206 to Ethiopia, to the
-European Commission and to `DACAllRecipients`, and its imputed 106 to Ethiopia.
+"""A part's provider reading elected before its read (`reading.elect_reading`) states the scope
+decided over the identity the answer phase mints after it.
 """
 
 from __future__ import annotations
@@ -44,11 +37,11 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views import members
 from search.engine.region import (
+    definition_read,
     phase_answer,
     phase_place_materialise,
     pipeline,
     reading,
-    resubmit,
     scope_decision,
 )
 from search.engine.region.place_context import empty_place_context
@@ -107,9 +100,6 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @dataclasses.dataclass(frozen=True)
 class _Decided:
-    """The scope decided over an identity the answer phase minted: what it read and what
-    it decided."""
-
     spec_id: str
     identity: BaseIdentity
     facts: ScopeFacts
@@ -119,10 +109,6 @@ class _Decided:
 def _elect_and_decide(
     request: ResolveRequest, sdmx: FakeSdmxClient, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[list[ReadingDecision | None], list[_Decided]]:
-    """The reading each table read of `request` elects from the part's state before it
-    reads, and the scope decided over each identity the answer phase mints after it
-    (`scope_decision.decide_scope`), which the answer phase checks its applied choice
-    against (`reading._checked`)."""
     elected: list[ReadingDecision | None] = []
     decided: list[_Decided] = []
     task, checked = phase_place_materialise._materialise_task, reading._checked
@@ -169,7 +155,6 @@ def _elect_and_decide(
 
 
 def _stated(decision: ScopeDecision) -> dict[str, Any]:
-    """What a scope decision states of its answer."""
     return {
         "scope": None if decision.scope is None else decision.scope.model_dump(mode="json"),
         "composite": decision.composite,
@@ -180,8 +165,6 @@ def _stated(decision: ScopeDecision) -> dict[str, Any]:
 def _assert_elected_scope_is_decided(
     elected: list[ReadingDecision | None], decided: list[_Decided]
 ) -> ReadingDecision:
-    """The one reading elected before the read, applied to the identity the answer phase
-    minted, states the scope it decided over that identity."""
     (reading,) = elected
     (answer,) = decided
     assert reading is not None
@@ -193,7 +176,6 @@ def _assert_elected_scope_is_decided(
 
 
 def _composite(decision: ScopeDecision) -> str | None:
-    """The provenance the decision's scope compiles to, where it is a composite."""
     if not decision.composite:
         return None
     assert decision.scope is not None
@@ -213,11 +195,8 @@ _TO_AGENCY = lambda: fresh_request(  # noqa: E731
     [
         pytest.param(SCENARIOS["H1"], BILATERAL, True, id="H1"),
         pytest.param(SCENARIOS["H2"], DAC2A_INCLUSIVE, True, id="H2"),
-        # All recipients spans both sides, so the default reads total ODA there.
         pytest.param(SCENARIOS["H5"], None, False, id="H5"),
-        # A ranking over every donor has no provider axis and still reads the composite.
         pytest.param(SCENARIOS["H6"], BILATERAL, True, id="H6"),
-        # An agency is a multilateral destination, which the composite holds no row for.
         pytest.param(_TO_AGENCY, None, False, id="agency"),
     ],
 )
@@ -238,7 +217,6 @@ def test_the_reading_elected_before_the_read_states_the_scope_decided_after_it(
 @pytest.mark.parametrize(
     ("years", "source"),
     [
-        # The bilateral destinations lack 2021, the newest year of the settled range.
         pytest.param(COMPOSITE_BEHIND, None, id="composite-behind"),
         pytest.param(COMPOSITE_AHEAD, BILATERAL, id="composite-ahead"),
     ],
@@ -248,9 +226,6 @@ def test_a_reading_elected_over_the_read_window_states_the_settled_range_s_scope
     source: str | None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ "The last five years" reads a window wider than the range the answer settles on
-    after the read (`dates.read_window`), and the reading elected over the wider window
-    states the settled range's scope."""
     sdmx = ragged(monkeypatch, years)
 
     elected, decided = _elect_and_decide(trailing("H1"), sdmx, monkeypatch)
@@ -264,13 +239,11 @@ def test_a_reading_elected_over_the_read_window_states_the_settled_range_s_scope
 
 
 def _pin(part: DefinitePart) -> str | None:
-    """The provenance `part`'s definition pins."""
     pin = (part.spec.definition.identity.facets or {}).get("provenance")
     return pin.ref if isinstance(pin, IdentityBindingValue) else None
 
 
 def _faults(caplog: pytest.LogCaptureFixture) -> list[str]:
-    """The ERROR records the reading decision logged, a fault in the reading election."""
     return [
         record.getMessage()
         for record in caplog.records
@@ -278,17 +251,15 @@ def _faults(caplog: pytest.LogCaptureFixture) -> list[str]:
     ]
 
 
-# The bilateral destinations' rows start a year after the rest of the table's, so "the last
-# five years" settles on 2017 to 2021, which the composite covers, but reads 2016 too.
 _WINDOW_GAP = {
     key: TOTAL_YEARS if key[2] == ETH else (TOTAL_YEARS[0] - 1, *TOTAL_YEARS) for key in HELD
 }
 
 
 def _unwithheld(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every election from here on withholds nothing, as an election whose document lost the
-    bilateral default would. That diverges the pre-read identity from the minted one
-    (`reading._pre_read_identity`)."""
+    """Withholding nothing diverges the pre-read identity from the minted one
+    (`reading._pre_read_identity`).
+    """
     elect = reading.elect_reading
 
     def unwithheld(*args: Any, **kwargs: Any) -> ReadingDecision | None:
@@ -303,7 +274,6 @@ def _unwithheld(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _degraded(monkeypatch: pytest.MonkeyPatch, module: Any) -> list[str]:
-    """The subject of each degraded read `module` notes from here on."""
     noted: list[str] = []
     monkeypatch.setattr(module, "note_degraded_read", noted.append)
     return noted
@@ -315,10 +285,7 @@ def _degraded(monkeypatch: pytest.MonkeyPatch, module: Any) -> list[str]:
         pytest.param(
             "H6", True, [{"why": READ_WINDOW_NOT_COVERED}], False, id="option-not-covered"
         ),
-        # Withheld for no reason, the table election is no window gap, so it is a fault.
         pytest.param("H6", False, [], True, id="withheld-nothing"),
-        # A part with a provider axis withholds nothing: its bilateral option states the
-        # composite's years, so the window gap reads the table with no warning and no fault.
         pytest.param("H1", True, [], False, id="provider-axis"),
     ],
 )
@@ -330,11 +297,6 @@ def test_a_reading_the_read_window_withholds_and_the_settled_range_allows_says_s
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The reading is elected over the years the read reads, so a composite missing a year
-    the settled range leaves out is withheld, and the answer reads total ODA saying the
-    bilateral destinations do not cover every year read, with no fault logged. An election
-    of the table that withheld nothing is a different case. It is logged at ERROR and
-    noted as a degraded read."""
     sdmx = ragged(monkeypatch, _WINDOW_GAP)
     if not withheld:
         _unwithheld(monkeypatch)
@@ -362,17 +324,12 @@ def test_a_reading_the_read_window_withholds_and_the_settled_range_allows_says_s
     "step",
     [
         pytest.param("_elected_dataset", id="electing-the-dataset"),
-        # Before the document exists, so the bilateral default's reach is read after the read.
         pytest.param("_pre_read_identity", id="building-the-document"),
     ],
 )
 def test_an_election_that_raises_building_its_document_reads_total_oda_saying_so(
     step: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """An election that raises before its choice, building its document or electing the
-    dataset that document names, is logged at ERROR and noted as a degraded read, and the
-    part reads the table as total ODA saying its scope could not be decided."""
-
     def raising(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("index fault")
 
@@ -401,10 +358,9 @@ def test_an_election_that_raises_building_its_document_reads_total_oda_saying_so
 def test_a_composite_elected_without_its_read_within_reads_as_the_table(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A reading whose choice names the bilateral composite but whose read was not made within
-    the composite's population (`ReadingDecision.table` None) read the whole table, so the
-    answer is the table's Spec, never minted as the composite. It says it reads total ODA,
-    and the election's fault is logged at ERROR and noted as a degraded read."""
+    """`ReadingDecision.table` None means the whole table was read, so the answer must never be
+    minted as the composite.
+    """
     elect = reading.elect_reading
 
     def unread(*args: Any, **kwargs: Any) -> ReadingDecision | None:
@@ -433,9 +389,6 @@ def test_a_composite_elected_without_its_read_within_reads_as_the_table(
 
 
 def _decided_as_the_table(monkeypatch: pytest.MonkeyPatch, *, spec_id: str | None) -> None:
-    """The answer phase's scope from here on compiles no composite and mints none, so the
-    finished answer is the table's Spec. The decision is made for another answer, or, with
-    `spec_id` None, for the answer itself, the table's Spec (`ReadScope.answer`)."""
     decide = phase_answer._decide_answer_scope
 
     def as_table(*args: Any) -> Any:
@@ -456,8 +409,6 @@ def _decided_as_the_table(monkeypatch: pytest.MonkeyPatch, *, spec_id: str | Non
     ("within", "decided_for"),
     [
         pytest.param(True, "other", id="read-within"),
-        # The table's decision states the answer's spec_id, but its rows were read within the
-        # population, so no table label stands over them.
         pytest.param(True, None, id="read-within-as-table"),
         pytest.param(False, "other", id="table-read"),
     ],
@@ -468,16 +419,7 @@ def test_a_finished_answer_decided_again_chooses_no_composite(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A finished answer no decision made before its read states is decided again from its
-    Spec, which here, the table of H1, chooses the bilateral composite. That decision chooses
-    nothing. It is logged at ERROR and noted as a degraded read, and the answer fails
-    closed. Rows read within the composite's population and not minted as it answer no_data,
-    `facet_not_available`, before anything is decided, whatever the decision made before the
-    read states, and before the answer's related read is awaited, which is cancelled. Rows
-    read from the whole table read total ODA, saying its scope could not be decided, and
-    state their related read."""
     if not within:
-        # The read elects no reading, so it reads the whole table.
         monkeypatch.setattr(reading, "elect_reading", lambda *args, **kwargs: None)
     _decided_as_the_table(monkeypatch, spec_id=decided_for)
     degraded = _degraded(monkeypatch, scope_decision)
@@ -520,9 +462,7 @@ def test_a_finished_answer_decided_again_chooses_no_composite(
         assert [params for _spec_id, params in withheld_readings(part)] == [
             {"why": "scope_undecided"}
         ]
-    # Rows read within the population fail closed before anything is decided again.
     assert decided_again == ([] if within else [part.spec.spec_id])
-    # Each read but the answer's last is replaced as its years settle, and cancelled.
     *replaced, read = related
     assert all(earlier.task.cancelled() for earlier in replaced)
     assert awaited == ([] if within else [read])
@@ -535,13 +475,9 @@ def test_a_finished_answer_decided_again_chooses_no_composite(
 def test_a_finished_answer_that_fails_closed_raises_and_judges_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An answer that fails closed at its check contributes no warning, departure fact or
-    judgement. Over the trailing years, grounding departs `date_coverage_partial` for the
-    stale years it settles on (`phase_answer._ground_elected_answer`), the Spec minted as
-    the composite rewords `role_scope_defaulted` to count the composite's parties
-    (`CompositeMint.role_scope_warnings`), and the carve-outs judge the answer
-    (`requirements.settle_answer`). Refused at its check, the part holds what it had raised
-    and judged before grounding (`ResolveState.mark_answer`, `phase_answer.failed_closed`)."""
+    """Grounding departs and the composite mint rewords warnings before the check, so a refusal
+    there must roll them back (`ResolveState.mark_answer`).
+    """
 
     async def refused(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -584,7 +520,6 @@ def test_a_finished_answer_that_fails_closed_raises_and_judges_nothing(
     ((result, judgement),) = closed
     warnings, facts, before = held["grounding"]
     assert (result.status, result.no_data_reason) == ("no_data", "facet_not_available")
-    # Grounding departed for the stale years before assembly started.
     assert [w.code for w in held["assembly"][0]] == [
         *(w.code for w in warnings),
         "date_coverage_partial",
@@ -602,12 +537,7 @@ def test_a_finished_answer_that_fails_closed_raises_and_judges_nothing(
 def test_a_finished_answer_is_judged_by_the_reading_its_own_rows_were_read_under(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A finished answer is judged by the reading its own rows were read under (the
-    `reading` its producer passes `phase_answer.finished_scope`), which on the candidates
-    path is the survivor's, not the elected shape's (`ResolveState.reading`). Here the
-    elected shape read the whole table and the answer's rows were read within the bilateral
-    population. Not minted as the composite and stated by no decision, it fails closed,
-    noted as a degraded read."""
+    """On the candidates path the reading is the survivor's, not the elected shape's."""
     captured: list[tuple[Any, Any]] = []
     composite_preview = pipeline._with_composite_preview
 
@@ -647,9 +577,6 @@ def test_a_finished_answer_is_judged_by_the_reading_its_own_rows_were_read_under
 def test_a_definite_answer_carries_the_scope_decision_it_states(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The definite answer's producer carries the decision its check returned on the result
-    (`RegionResult.scope_decision`), and the pass states that decision's scope, whatever the
-    pass's state holds by then. A definite result carrying none raises."""
     captured: list[Any] = []
     scope_choices = pipeline._with_scope_choices
 
@@ -675,9 +602,6 @@ def test_a_definite_answer_carries_the_scope_decision_it_states(
 
 
 def _narrowed(start: int, end: int) -> Any:
-    """`phase_answer._over_conversion_period` narrowing every answer to `start` to `end`, as
-    a conversion whose tables cover those years alone narrows it (`_narrowed_to_period`)."""
-
     def over_period(
         state: Any, mat_result: Any, filtered: Any, admission: Any, *, settled: Any
     ) -> Any:
@@ -698,7 +622,6 @@ def _narrowed(start: int, end: int) -> Any:
     ("years", "source", "withheld"),
     [
         pytest.param(dict.fromkeys(HELD, TOTAL_YEARS), BILATERAL, [], id="composite-every-year"),
-        # The bilateral destinations lack 2021, the latest year, but cover 2018 to 2020.
         pytest.param(
             COMPOSITE_BEHIND,
             None,
@@ -714,10 +637,6 @@ def test_a_latest_request_narrowed_to_a_range_keeps_the_reading_it_read(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A `latest` request elects its reading over the latest year, and a conversion's period
-    narrows its answer to a range after the read (`_narrowed_to_period`). The answer keeps
-    the reading it read. Where the range would have read the composite the latest year
-    withheld, it says so, and no fault is logged."""
     sdmx = ragged(monkeypatch, years)
     monkeypatch.setattr(phase_answer, "_over_conversion_period", _narrowed(2018, 2020))
     (parsed,) = SCENARIOS["H6"]().input.parts
@@ -741,9 +660,6 @@ def test_a_latest_request_narrowed_to_a_range_keeps_the_reading_it_read(
 def test_a_place_set_settling_on_its_members_reads_with_their_election(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A place set read at its node and then at its members elects at each, and the read
-    the set settles on, the members', carries the members' election and reads within the
-    population that election names, where the node's read elected none."""
     population = destination_population(get_index(), DAC2A)
     document = base_identity(DAC2A).model_dump(mode="json", exclude_none=True)
     document.pop("facets")
@@ -797,7 +713,6 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
         deadline=None,
         coverage=None,
         include_observations=False,
-        stream_observations=False,
         scope_selection=ScopeState(),
         operations=(),
         excluded_sources=frozenset(),
@@ -822,8 +737,6 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
     [
         pytest.param(1, 1, id="read-once"),
         pytest.param(2, 1, id="read-twice"),
-        # The members of a place set, or other windows or shapes, each elect the composite
-        # under an identity of their own.
         pytest.param(2, 2, id="read-twice-under-two-identities"),
     ],
 )
@@ -833,12 +746,6 @@ def test_a_composite_that_refuses_its_table_read_answers_facet_not_available(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A composite the part's scope compiles to that refuses its table read is logged at
-    ERROR and noted as a degraded read, so no cache stores the answer, and the part reads
-    nothing and answers no_data, `facet_not_available`. A part whose reads elect the refused
-    composite twice logs and notes it once (`reading.noting_refusals_once`), also where
-    each read elects it under its own identity."""
-
     def refusing(*_args: object, **_kwargs: object) -> object:
         raise EngineInputError("refused", code="requested_option_unavailable", status=422)
 
@@ -875,7 +782,6 @@ def test_a_composite_that_refuses_its_table_read_answers_facet_not_available(
 @pytest.mark.parametrize(
     ("code", "raises"),
     [
-        # The answer's mint refuses a reversed window, so no election is made for it.
         pytest.param("request_invalid", False, id="reversed-window"),
         pytest.param("requested_option_unavailable", True, id="other-refusal"),
     ],
@@ -918,14 +824,10 @@ _AID_TYPE_206 = SlotBindingDraft(
 def test_a_composite_that_cannot_be_minted_answers_no_data_not_the_table(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A part read within the bilateral composite's population whose composite cannot be
-    minted answers no_data, `facet_not_available`, and logs at ERROR, since the table's
-    label would state the population's rows as total ODA."""
-
     def raising(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("mint failed")
 
-    monkeypatch.setattr(resubmit, "composite_mint", raising)
+    monkeypatch.setattr(definition_read, "composite_mint", raising)
 
     with caplog.at_level(logging.ERROR, logger=reading.__name__):
         response = offline_resolve(
@@ -945,11 +847,6 @@ def test_a_composite_that_cannot_be_minted_answers_no_data_not_the_table(
 def test_a_carve_out_flagging_a_reading_that_reads_total_oda_says_so(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Over every donor with bilateral destinations covering fewer years than the answer,
-    the part reads total ODA. A carve-out refusal that flags that answer
-    (`phase_answer._assemble_carve_outs`), here no member holding data at the place, carries
-    the decision's `bilateral_reading_unavailable` keyed to the flagged match, as a definite
-    answer of it does."""
     years_short(monkeypatch)
     carve_outs = phase_answer._assemble_carve_outs
 
@@ -982,11 +879,9 @@ def test_a_carve_out_flagging_a_reading_that_reads_total_oda_says_so(
 def test_a_part_whose_dataset_fixes_the_aid_type_elects_the_bilateral_composite(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A part whose draft leaves DAC2a's aid type unbound while the dataset it names fixes
-    206 as an invariant mints an identity binding 206 (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`),
-    which the bilateral default reaches after the read. The election reads that identity
-    before the read by the same rule (`provider.counted_source`), so it elects the bilateral
-    composite and reads within its population, as the part's answer is minted."""
+    """`provider.counted_source` reads the invariant aid type 206 before the read, as
+    `canonical_identity` binds it after.
+    """
     state = ended_state(monkeypatch, "H1")
     elected_invariants = members.elected_invariants
 
@@ -1025,10 +920,6 @@ def test_a_part_whose_dataset_fixes_the_aid_type_elects_the_bilateral_composite(
 def test_the_elections_of_one_part_s_reads_share_one_set_of_scope_facts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each read of a part elects at the place it tries, a set's node and then its members,
-    and each nearest-real relaxation elects at its own read. All of them read one
-    `ScopeFacts` per dataset (`reading.ElectionFacts`), so its family scans and coverage
-    reads run once for the part."""
     state = ended_state(monkeypatch, "H1")
     read: list[ScopeFacts] = []
     choose = reading.choose_provider
@@ -1090,9 +981,6 @@ def test_the_elections_of_one_part_s_reads_share_one_set_of_scope_facts(
 def test_the_roles_a_read_lists_keep_every_context_role_and_add_its_totals(
     roles: list[tuple[str, Any]], listed: list[tuple[str, str]]
 ) -> None:
-    """A read that binds a total on an axis the part leaves out lists the context's roles,
-    every key in order, with the total before the first origin, as a resubmit of the
-    composite lists destinations first (`reading.roles_read`)."""
     elected = ReadingDecision(
         choice=cast(Any, None),
         table=cast(Any, SimpleNamespace()),

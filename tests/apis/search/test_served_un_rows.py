@@ -1,8 +1,4 @@
-"""UN System Data Commons rows read through the graph reader the served search app builds:
-`LiveGraphClient.from_search_settings`, as `_open_search_deps` builds it. It returns the
-origin client's UN reader, so a UN preview and an answer electing a UN series read rows
-through it, embedded in a buffered answer and in the streamed answer's trailing observations
-event."""
+"""UN System rows are read through the graph client the served search app builds."""
 
 from __future__ import annotations
 
@@ -16,7 +12,6 @@ import pytest
 import dfo_apis.search.retrieval.clients.graph_client as graph_client_module
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
@@ -27,7 +22,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.probe_results import _ObsProbeResult
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -69,7 +63,6 @@ def deployments() -> UnDeployments:
 def served_graph(
     deployments: UnDeployments, search_settings, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[LiveGraphClient]:
-    """The served app's graph client, with both deployments answered by `deployments`."""
     search_settings(
         graph_base=OURS_API.removesuffix("/core/api"),
         un_graph_base_url=UN_API,
@@ -152,7 +145,6 @@ def _un_answer_graph() -> FakeGraph:
             _OURS_VARIABLE: _sv_node(_OURS_VARIABLE, population_type="Person"),
             UN_VARIABLE: _sv_node(UN_VARIABLE, population_type=f"{UN_VARIABLE}/series"),
         },
-        # Resolve reads the facet the UN deployment serves the preview.
         obs={
             f"{UN_VARIABLE}|{_KEN}": [
                 {
@@ -209,34 +201,5 @@ def test_a_buffered_un_answer_embeds_un_rows_read_through_the_served_reader(
     assert [sv.ref.ref for sv in spec.resolved.members] == [UN_VARIABLE]
     assert spec.resolved.observations is not None
     (series,) = spec.resolved.observations.series
-    assert [p.value for p in series.points] == [value for _, value in UN_SERIES[_KEN]]
-
-
-def test_a_streamed_un_answer_enriches_with_un_rows_read_through_the_served_reader(
-    served_graph: LiveGraphClient, served_sdmx: SdmxClient
-) -> None:
-    async def resolve_and_enrich() -> tuple[RegionResult, _ObsProbeResult]:
-        async with scoped_concurrency():
-            result = await _un_answer(
-                EngineOptions(
-                    include_observations=True,
-                    stream_observations=True,
-                    materialise_graph=served_graph,
-                    materialise_sdmx=served_sdmx,
-                )
-            )
-            assert result.observations_task is not None
-            return result, await result.observations_task
-
-    result, (events, warnings) = asyncio.run(resolve_and_enrich())
-
-    assert result.status == "definite"
-    (spec,) = result.specs
-    assert spec.resolved.observations is None
-    assert warnings == ()
-    (event,) = events
-    assert event.spec_id == spec.spec_id
-    assert event.observations is not None
-    (series,) = event.observations.series
     assert series.stat_var.ref == UN_VARIABLE
     assert [(p.date, p.value) for p in series.points] == UN_SERIES[_KEN]

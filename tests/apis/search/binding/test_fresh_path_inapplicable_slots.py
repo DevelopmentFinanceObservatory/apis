@@ -1,10 +1,3 @@
-"""Checks fresh-path `inapplicable_slots` against each resolved StatVar's graph arcs.
-
-Three siblings share one shape. The fixture tests absent bindings, a bound property, and a
-value-mismatched asserter. No sibling satisfies every bound property, so the result is flagged
-`no_data`.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,9 +29,7 @@ _VAL_DOMESTIC_GOVT = "DomesticGeneralGovernmentHealthFinancing"
 _PROP_FUNCTION = "healthCareFunction"
 _VAL_FUNCTION = "HC_6_1"
 _PROP_AGE = "ageGroup"
-# What SV_BY_AGE's own arcs actually assert:
 _VAL_AGE_ASSERTED = "AgeGroup_18OrMore"
-# The bound value mismatches SV_BY_AGE, so that sibling cannot satisfy the member probe.
 _VAL_AGE_BOUND = "AgeGroup_65OrMore"
 
 _SV_DOMESTIC_GOVT = "TEST/HealthSpend_DomesticGovt"
@@ -89,8 +80,8 @@ _NODES = {
             constraint_value=_VAL_AGE_ASSERTED,
         ),
     },
-    # Needed to ground the (oddly-drafted) ageGroup="value" binding below --
-    # build_slot falls back to unbound when a value dcid doesn't resolve.
+    # Needed to ground the "value" binding below: `build_slot` falls back to unbound when a value
+    # dcid does not resolve.
     _VAL_AGE_BOUND: {"label": "65 years or more", "type": "Thing"},
 }
 
@@ -101,8 +92,6 @@ _DETECT = {
     },
 }
 
-# Observations keep all three properties in the shape.
-# The mismatched age binding leaves no sibling for the member probe.
 _OBS = {
     f"{_SV_DOMESTIC_GOVT}|{_KEN_DCID}": [
         {"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}
@@ -115,8 +104,6 @@ _OBS = {
 
 
 class _AbsentMisclassifyLLM:
-    """Drafts two absent bindings and a mismatched ageGroup value."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -163,7 +150,6 @@ def _run():
 
 
 def test_selected_statvar_asserts_the_property_so_it_is_not_inapplicable():
-    """The resolved StatVar's arcs keep its declared financing source out of `inapplicable_slots`."""
     result = _run()
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"
@@ -171,8 +157,6 @@ def test_selected_statvar_asserts_the_property_so_it_is_not_inapplicable():
     spec = result.flagged_match[0]
     assert [sv.ref.ref for sv in spec.resolved.members] == [_SV_DOMESTIC_GOVT]
     assert _PROP_FIN_SOURCE not in spec.resolved.inapplicable_slots
-    # Still unbound on the wire (the query never named a financing source) --
-    # this is "unbound, and not inapplicable", not a bound slot.
     fin_source_slot = next(
         s
         for s in spec.resolved.slots
@@ -182,11 +166,6 @@ def test_selected_statvar_asserts_the_property_so_it_is_not_inapplicable():
 
 
 def test_genuinely_undeclared_property_is_still_reported():
-    """The true-positive case: healthCareFunction was
-    ALSO drafted "absent", and the resolved StatVar (SV_DOMESTIC_GOVT) really
-    doesn't assert it -- only the never-selected sibling SV_BY_FUNCTION does.
-    "no resolved StatVar declares this property" is true here, so it must
-    still appear."""
     result = _run()
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"
@@ -196,7 +175,6 @@ def test_genuinely_undeclared_property_is_still_reported():
 
 
 def test_bound_slot_is_never_reported_inapplicable_even_if_drafted_oddly():
-    """The bound ageGroup slot stays out of `inapplicable_slots` even without a matching arc."""
     result = _run()
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"
@@ -212,8 +190,6 @@ def test_bound_slot_is_never_reported_inapplicable_even_if_drafted_oddly():
 
 
 def test_no_property_is_both_bound_and_inapplicable():
-    """The same coherence invariant test_resubmit_inapplicable_slots.py
-    checks after every resubmit scenario, checked here for the fresh path."""
     result = _run()
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"

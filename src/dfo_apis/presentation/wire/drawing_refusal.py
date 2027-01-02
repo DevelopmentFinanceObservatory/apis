@@ -1,4 +1,4 @@
-"""Classify failures when a stored share checks a new drawing."""
+"""Classify failures of a new drawing."""
 
 from __future__ import annotations
 
@@ -17,16 +17,10 @@ from dfo_apis.presentation.store.store_errors import (
 from dfo_apis.presentation.wire.codes import retryable_for
 from dfo_apis.presentation.wire.path_params import PathParamInvalid
 from dfo_apis.presentation.wire.refusals import (
-    NewestNotReady,
     binding_invalid_spec,
     frame_unavailable_spec,
-    newest_not_ready_spec,
-    retry_mode,
+    refused,
 )
-from dfo_apis.presentation.wire.routes import (
-    SHARES_ENDPOINT,
-)
-from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.core.errors import (
     BindingInvalid,
@@ -35,7 +29,6 @@ from dfo_data_tools.assembler.core.errors import (
     ResourceExhausted,
     RevisionNotFound,
     SchemaInvalid,
-    WriteRefused,
 )
 from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,
@@ -47,24 +40,17 @@ from dfo_data_tools.platform.wire.caller import (
     CallerHeaderInvalid,
     CallerUnresolved,
 )
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
-from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec, refused
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 
 logger = logging.getLogger(__name__)
 
 
 class PresentationBackpressure(Exception):
-    """Raised when the shared components semaphore is full."""
+    """The shared components semaphore is full."""
 
 
 def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
-    if isinstance(exc, StoredIntentRefused):
-        # The caller replays a stored intent it cannot change.
-        spec = classify_components_exception(exc.refusal)
-        if spec is None:
-            return None
-        return spec._replace(retry_mode=retry_mode(spec, stored_intent=True))
     if isinstance(exc, PathParamInvalid):
         return refused(
             "request_invalid",
@@ -96,12 +82,6 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
             detail=str(exc) or "the component or composition moved before this write committed",
             retryable=retryable_for("edit_conflict"),
         )
-    if isinstance(exc, WriteRefused):
-        return refused(
-            "write_refused",
-            detail=f"{exc.detail} fix: {exc.fix}",
-            retryable=retryable_for("write_refused"),
-        )
     if isinstance(exc, DraftNotFound):
         return refused(
             "not_found",
@@ -116,8 +96,6 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
         )
     if isinstance(exc, FrameUnavailable):
         return frame_unavailable_spec(exc)
-    if isinstance(exc, NewestNotReady):
-        return newest_not_ready_spec(exc)
     if isinstance(exc, ResourceExhausted):
         return refused(
             "resource_exhausted",
@@ -182,7 +160,6 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
             retryable=False,
         )
     if isinstance(exc, CallerUnresolved):
-        # The one Presentation mapping. The shares classifier falls through to this one.
         return refused(
             exc.code,
             log=f"Presentation cannot name a caller: {exc}",
@@ -207,10 +184,8 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
 
 
 def _schema_invalid_spec(exc: SchemaInvalid) -> ProblemSpec:
-    """`minimal_intent` and `legal_fields` are mutually exclusive. Minimal intents go in
-    `detail`, and legal fields become `alternatives`. A missing field is fixed by changing the
-    request, so `retryable` comes from `retryable_for`, as for every other refusal. An illegal
-    field is never retryable.
+    """`minimal_intent` and `legal_fields` are mutually exclusive. An illegal field is never
+    retryable.
     """
     if exc.minimal_intent is not None:
         detail = (
@@ -233,22 +208,17 @@ def _schema_invalid_spec(exc: SchemaInvalid) -> ProblemSpec:
 
 
 def drawing_refusal(exc: Exception) -> ProblemSpec | None:
-    """The refusal `exc` a draw raised, as the components door classifies it, or None for a
-    failure no refusal names. A classifier that raises is logged and reads as None, so the
-    slot still serves a stale frame."""
+    """`None` for a failure no refusal names, including when a classifier raises, so the slot still
+    serves a stale frame.
+    """
     try:
-        # The draw runs off the request's task, where no registry endpoint is bound.
-        with bound_registry_endpoint(SHARES_ENDPOINT):
-            return classify_components_exception(exc)
+        return classify_components_exception(exc)
     except Exception:
         logger.exception("Cannot classify why a draw failed: %s", type(exc).__name__)
         return None
 
 
 def drawing_refusal_fields(exc: Exception) -> dict[str, str]:
-    """The log fields naming the refusal a draw of a card raised (`exc`), as the components
-    door classifies it: `code`, and `constraint_id` where the refusal has one. Empty for a
-    failure no refusal names."""
     return refusal_fields(drawing_refusal(exc))
 
 

@@ -1,5 +1,3 @@
-"""The legacy mapper preserves the original card revision and saved frame."""
-
 from __future__ import annotations
 
 import hashlib
@@ -30,7 +28,6 @@ from dfo_apis.presentation.components.share_layout import shows_more
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
-from dfo_apis.presentation.shares.withdrawn_cards import find_drawings
 from dfo_apis.presentation.store import v2_component_reads, v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -91,6 +88,7 @@ from tests.apis.v2.test_component_write_routes_live import (
 )
 from tests.apis.v2.test_components_routes import _client
 from tests.apis.v2.token_support import install_signer
+from tests.stored_shares import store_next_revision
 
 copies = dataset_fixtures.copies
 store = dataset_fixtures.store
@@ -101,13 +99,6 @@ pg = pytest.mark.skipif(
     reason="set both live store DSNs",
 )
 _CARD = "cmp_legacy"
-
-
-def test_periodic_mapping_is_off_by_default(monkeypatch):
-    monkeypatch.delenv("DFO_V2_MOUNT_COMPONENTS", raising=False)
-    assert not mapping.mapping_enabled()
-    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "true")
-    assert mapping.mapping_enabled()
 
 
 def _card_revision(
@@ -184,12 +175,10 @@ def _share(
 
 
 def draws_alike(*_, **__):
-    """A `CardCheck` that passes every card, for versions stored without a Parquet frame."""
     return frozenset()
 
 
 def _no_originals(_record):
-    """An `Originals` for cards that no calculation made."""
     return None
 
 
@@ -206,7 +195,6 @@ def _map(presentation, store, copies, *, check=draws_alike, originals=_no_origin
 
 _TABLE = "presentation.presentation_store_schema_migrations"
 _WITHDRAWALS = ("component_withdrawals_present", "1003_component_withdrawal.sql")
-# The mapper writes a component with its write intent and subject fence.
 _MAPPED = [
     ("v2_components_present", "1000_v2_component.sql"),
     ("component_writes_present", "1001_component_write.sql"),
@@ -229,7 +217,6 @@ def _connect_as_migrator(presentation):
 
 
 def _preflight_legacy_reader(presentation) -> list[tuple[str, str]]:
-    """`verify_compatible`'s refusals, as `(code, subject)`, for the image before 1000."""
     other = {
         name: digest for name, digest in migration_manifest(MIGRATIONS_DIR).items() if name < "1000"
     }
@@ -352,7 +339,6 @@ def test_a_card_v2_draws_differently_stays_on_v1_with_its_code(presentation, sto
     }
     assert mapping.mapped_component_id(presentation, "liveOneA") is None
 
-    # The same ids map once the drawings agree.
     assert _map(presentation, store, copies).deferred == 0
     assert {row["kind"]: row["editing_state"].get("select") for row in _states(presentation)} == {
         "bar": {"intent": {}},
@@ -378,7 +364,6 @@ def test_a_card_mapped_without_an_intent_gets_one_in_place_once(presentation, st
     connection.commit()
     connection.close()
     with presentation.transaction() as tx:
-        # A refresh since the map moved the live slot to a newer version.
         tx.execute(
             "UPDATE presentation.v2_component SET drawn_on = %s WHERE id = %s",
             (_OTHER, slot),
@@ -392,8 +377,6 @@ def test_a_card_mapped_without_an_intent_gets_one_in_place_once(presentation, st
 
     planned = _map(presentation, store, copies, check=check, dry_run=True)
     assert _states(presentation) == before
-    # Each revision is checked on its own frame, on the one a snapshot pins it with, and on the
-    # one a refresh has moved it to.
     assert checked == {(1, _DERIVED), (1, _OTHER), (2, _OTHER), (2, _DERIVED)}
 
     def refuse(*_, **__):
@@ -408,7 +391,6 @@ def test_a_card_mapped_without_an_intent_gets_one_in_place_once(presentation, st
     assert _states(presentation) == before
 
     def refresh(*_, **__):
-        """A live refresh moves the component while its drawing is compared."""
         with presentation.transaction() as tx:
             tx.execute("UPDATE presentation.v2_component SET state_seq = state_seq + 1")
         return frozenset()
@@ -463,7 +445,6 @@ def test_a_card_gets_its_intent_only_once_every_frame_it_is_shown_on_is_checked(
     assert result.outcomes == planned.outcomes
     gone = [(_CARD, "frame_gone"), ("snapOneA", "frame_gone")]
     assert [(o.old_id, o.code) for o in result.outcomes if o.result == "mapped"] == gone
-    # Each later run lists them again, and counts them as neither mapped nor deferred.
     for dry_run in (True, False):
         again = _map(presentation, store, copies, check=check, dry_run=dry_run)
         assert again == mapping.Mapped(0, 0, None)
@@ -483,7 +464,6 @@ def test_a_card_gets_its_intent_only_once_every_frame_it_is_shown_on_is_checked(
 def test_a_later_share_on_a_frame_that_is_gone_waits_until_its_drawing_is_checked(
     presentation, store, copies
 ):
-    """The card has its intent already, so a page that pinned it there would draw unchecked."""
     _card_revision(presentation, 1, _DERIVED)
     assert _map(presentation, store, copies).deferred == 0
     _share(presentation, "snapOneA", version=_OTHER)
@@ -501,7 +481,6 @@ def test_a_later_share_on_a_frame_that_is_gone_waits_until_its_drawing_is_checke
     (mapped,) = _map(presentation, store, copies).outcomes
     assert (mapped.old_id, mapped.result, mapped.code) == ("snapOneA", "mapped", None)
 
-    # Both frames are checked now, so a later share revision on either maps after it is gone.
     for revision, version in ((2, _OTHER), (3, _DERIVED)):
         _share(presentation, "snapOneA", revision=revision, version=version)
         _expire(store, version)
@@ -518,8 +497,9 @@ _TAKEN_OFF = {**_NAMED, "removedIds": ["c1"]}
 @pg
 @pytest.mark.parametrize("mode", ["snapshot", "live"])
 def test_a_share_with_a_slot_its_page_never_draws_stays_on_v1(presentation, store, copies, mode):
-    """The rule itself is `share_slots.json`'s. Here a hidden slot in an earlier revision keeps
-    the share back as well, since a page's earlier revisions can be read."""
+    """The rule is that of `share_slots.json`. A hidden slot in an earlier revision keeps the share
+    back too, since earlier revisions can be read.
+    """
     _card_revision(presentation, 1, _DERIVED)
     assert _map(presentation, store, copies).deferred == 0
     _share(presentation, "hiddenAA", mode=mode, kind="canvas", payload=_TAKEN_OFF)
@@ -541,7 +521,6 @@ def test_a_share_with_a_slot_its_page_never_draws_stays_on_v1(presentation, stor
     assert "slot 1" in result.outcomes[0].detail
     for old_id in ("hiddenAA", "hiddenAA:1", "olderAAA"):
         assert mapping.mapped_component_id(presentation, old_id) is None
-    # A checked share is not read again.
     again = _map(presentation, store, copies)
     assert {o.old_id for o in again.outcomes} == {"hiddenAA", "olderAAA"}
 
@@ -556,7 +535,6 @@ def test_a_mapped_share_with_a_slot_its_page_never_draws_is_named_and_left_as_it
     for old_id, payload in (("hiddenAA", _TAKEN_OFF), ("namedAAA", _NAMED)):
         _share(presentation, old_id, mode="live", kind="canvas", payload=payload)
     with monkeypatch.context() as earlier:
-        # An image without the rule.
         earlier.setattr(mapping, "unshown_slots", lambda *_: ())
         earlier.setattr(mapping, "_SLOTS_CHECKED", "legacy_unknown")
         assert _map(presentation, store, copies).deferred == 0
@@ -574,7 +552,6 @@ def test_a_mapped_share_with_a_slot_its_page_never_draws_is_named_and_left_as_it
     assert _states(presentation) == before
     assert mapping.mapped_component_id(presentation, "hiddenAA") == page
 
-    # Its deletion still reaches the page.
     with presentation.transaction() as tx:
         tx.execute("UPDATE presentation.share SET deleted_at = now() WHERE id = 'hiddenAA'")
     (deleted,) = _map(presentation, store, copies).outcomes
@@ -641,7 +618,6 @@ _CARDS = ["cmp_first", "cmp_second", "cmp_third"]
 
 
 def _put(presentation, share, revision, cards, *, version=_DERIVED):
-    """V1's record of a `PUT` that gives the live share `cards`, with the slots before it kept."""
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, %s)",
@@ -671,8 +647,7 @@ def _put(presentation, share, revision, cards, *, version=_DERIVED):
 def test_a_card_taken_off_a_refused_share_leaves_its_page(
     presentation, store, copies, code, left, withdrawn
 ):
-    """A refusal stops what a mapped share gains. A card its owner removes is withdrawn anyway,
-    from the live page and from the page of the snapshot the share becomes."""
+    """A refusal stops what a mapped share gains; a card its owner removes is withdrawn anyway."""
     for card in _CARDS:
         _card_revision(presentation, 1, _DERIVED, card=card)
     widget = _NAMED["widgets"][0]
@@ -736,8 +711,9 @@ def _current_card(tx, component_id):
 @pytest.mark.usefixtures("live_database")
 @pg
 def test_a_mapped_card_keeps_the_version_of_every_revision(presentation, store, copies):
-    """A live slot shows the revision it was shared with, and v1's rules for a later version read
-    the one that revision was made on, after the card has a newer revision too."""
+    """Version 1 rules for a later version read the one that revision was made on, after the card
+    has a newer revision too.
+    """
     with store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = ANY(%s)",
@@ -774,7 +750,6 @@ def test_a_dry_run_counts_as_the_real_run_does_when_a_share_is_in_a_later_batch(
         return outcomes
 
     planned = drained(dry_run=True)
-    # The frame of the card's first revision is gone, and no link shows that revision.
     assert [(o.old_id, o.result, o.code) for o in planned] == [
         (_CARD, "mapped", None),
         ("snapOneA", "mapped", None),
@@ -817,7 +792,6 @@ def test_a_live_page_with_a_refused_card_stores_none_of_its_slots(presentation, 
 @pytest.mark.usefixtures("live_database")
 @pg
 def test_a_live_page_keeps_its_slots_while_a_later_head_is_refused(presentation, store, copies):
-    """The head's card draws alike on the share's frame and differs on its own."""
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "liveOneA", mode="live")
     assert _map(presentation, store, copies).deferred == 0
@@ -862,7 +836,6 @@ def test_the_runtime_login_can_add_a_missing_intent_to_a_mapped_card_and_nothing
                 (component_id, revision, json.dumps(intent)),
             )["filled"]
 
-    # A revision with an intent, a page, and a revision that does not exist.
     assert [fill(card, {"scale": "log"}), fill(page, {}), fill(card, {}, 2)] == [None] * 3
     assert _states(presentation) == before
     connection = _connect_as_migrator(presentation)
@@ -872,7 +845,6 @@ def test_the_runtime_login_can_add_a_missing_intent_to_a_mapped_card_and_nothing
     )
     connection.commit()
     assert [fill(card, value) for value in (None, [], "text")] == [None] * 3
-    # The same state without the v1 card is a native component's.
     cursor.execute(
         "UPDATE presentation.v2_component_revision "
         "SET editing_state = editing_state - 'legacy_component_id' WHERE component_id = %s",
@@ -903,8 +875,6 @@ def test_the_scan_reads_the_revisions_without_an_intent_from_their_index(present
 def test_the_deploy_guide_finds_a_share_a_card_and_a_page_from_their_digests(
     presentation, store, copies
 ):
-    """The share's row shows the card of its latest revision and the frame its check serves. What
-    a line of the map gives fills the same queries."""
     _card_revision(presentation, 1, _DERIVED)
     _card_revision(presentation, 2, _OTHER)
     _share(presentation, "oldOneAb", mode="live")
@@ -958,7 +928,6 @@ _SHOWS_WHAT_ITS_PAGE_DOES = (
     _ARRANGED,
     {**_ARRANGED, "notes": {}, "textCards": [], "titles": None, "views": {}, "theme": None},
     {**_ARRANGED, "theme": _HOUSE_THEME, "pads": {"c1": 2}, "ratios": {"c1": 1.5}},
-    # What the owner took off the canvas is not shown.
     {
         "widgets": [*_NAMED["widgets"], {"id": "c2", "kind": "bar", "turn": 1, "rows": []}],
         "textCards": [{"id": "n1", "kind": "text", "body": "A note"}],
@@ -1023,7 +992,6 @@ def test_a_page_states_its_code_only_where_it_holds_all_its_share_shows(
     with presentation.transaction() as tx:
         tx.execute("UPDATE presentation.v2_component_map SET authority = 'v2'")
     assert stated() == expected
-    # Its old id still finds the page.
     assert client.get("/v2/components/share006", follow_redirects=False).status_code == 308
 
 
@@ -1031,8 +999,6 @@ def test_a_page_states_its_code_only_where_it_holds_all_its_share_shows(
 @pytest.mark.usefixtures("live_database")
 @pg
 def test_a_page_read_leaves_out_the_rows_of_its_share_and_decides_the_same(presentation):
-    """The payload a read takes from the store decides as the whole one does, on each case of
-    `share_slots.json` with a note on one card at a time, and holds no card's rows or note."""
     cases = json.loads(Path(share_slot_cases.__file__).with_name("share_slots.json").read_text())
     payloads = [*_SHOWS_WHAT_ITS_PAGE_DOES, *_SHOWS_MORE, [], "text", 3]
     payloads += [{"widgets": wrong, "notes": wrong, "textCards": wrong} for wrong in (None, 1, "c")]
@@ -1067,7 +1033,9 @@ def test_a_page_read_leaves_out_the_rows_of_its_share_and_decides_the_same(prese
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentation, store, copies):
+def test_a_later_v1_revision_is_reconciled_before_handoff_and_delete_is_fenced(
+    presentation, store, copies
+):
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "oldOneAb", mode="live")
     assert _map(presentation, store, copies).deferred == 0
@@ -1081,10 +1049,9 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     assert alias.status_code == 308, alias.text
     assert alias.headers["cache-control"] == "no-store"
     assert alias.headers["location"] == f"/v2/components/{first}?expand=items&revision=1"
-    legacy = LiveShareStore(store=presentation)
-    legacy.replace_share(
+    store_next_revision(
+        LiveShareStore(store=presentation),
         share_id="oldOneAb",
-        revision=1,
         cards=[ShareCard(component_id=_CARD, revision=1, frame=FrameRef(_DATASET, _DERIVED))],
         renderings={},
     )
@@ -1121,13 +1088,12 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
             editing_state={"kind": "page", "published": True},
         ),
     )
-    # The old id is the page's code, so it finds the revision the edit made.
     edited = client.get(old + "?revision=3", follow_redirects=False)
     assert (edited.status_code, edited.headers["location"]) == (308, page + "?revision=3")
     assert client.get(page).json()["share_code"] == "oldOneAb"
     assert client.get(old + "?revision=4", follow_redirects=False).status_code == 404
     with pytest.raises(EditConflict, match=first):
-        legacy.delete_share(share_id="oldOneAb")
+        LiveShareStore(store=presentation).delete_share(share_id="oldOneAb")
 
 
 @pytest.mark.live
@@ -1167,7 +1133,6 @@ def test_the_author_of_an_ownerless_share_deletes_it_after_a_curator_listed_it(
             "WHERE c.withdrawn_at IS NULL"
         )
     assert len(rows) == 3
-    # The card is a component of its own, not the share's.
     assert [row["old_id"] for row in left] == [_CARD]
 
 
@@ -1403,9 +1368,7 @@ def test_a_page_takes_no_revision_that_shows_a_withdrawn_version(presentation, s
     slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
     assert page and slot
     with store.transaction() as tx:
-        # The slot draws `_DERIVED`, whose input is the withdrawn version.
         insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="operator", reason="takedown")
-    # The saved card closes too, and a page can still show it closed.
     for closed in (slot, mapping.mapped_component_id(presentation, _CARD)):
         assert withdraw_component(
             presentation=presentation,
@@ -1512,7 +1475,6 @@ def test_owner_export_advances_the_current_mapping_without_replacing_its_revisio
 def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(
     presentation, store, copies, cause, refusal
 ):
-    """The version still stands, so the refusal is of the component's own withdrawal."""
     _card_revision(presentation, 1, _DERIVED)
     assert _map(presentation, store, copies).deferred == 0
     card = mapping.mapped_component_id(presentation, _CARD)
@@ -1535,7 +1497,7 @@ def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(
         legacy.read_revision(component_id=_CARD, revision=1)
     with (
         pytest.raises(refusal),
-        legacy.begin_write(component_id=_CARD, is_create=False, composition_id=None),
+        legacy.begin_write(component_id=_CARD),
     ):
         pytest.fail("the withdrawn legacy card accepted a write")
 
@@ -1684,8 +1646,6 @@ def test_a_store_outage_stops_the_scan_and_leaves_its_cursor(
 
 
 def _calculation(store, digit, *, form=None):
-    """A v1 frame, `ops_` and `ocv_`, of one calculation on `_INPUT`. Each refresh of a v1 share
-    makes such a pair. `form` is its normal form where the recipe has another."""
     frame = "ops_" + digit * 32, "ocv_" + digit * 32
     recipe = _recipe()
     form = form or _form(recipe)
@@ -1729,7 +1689,6 @@ def _latest(store, version):
 
 
 def _serve(presentation, share, frame, *, card_revision=1):
-    """The check of v1's daily refresh, which moved the share's first slot to `frame`."""
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
@@ -1774,7 +1733,6 @@ def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
     mapped = {_CARD: unmapped, "liveOneA": ("mapped", None), "snapOneA": unmapped}
     assert run(dry_run=True)[0] == mapped
     assert run()[0] == mapped
-    # Only what the share shows now is compared, with the version it is drawn on from now on.
     assert checked == [(*served, _OTHER)] * 2
     slot, card = _bars(presentation)
     assert slot["editing_state"]["source"] == {"dataset": _DATASET}
@@ -1791,7 +1749,6 @@ def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
         selected, record = saved_card_record(tx, _CARD, 1)
     assert _same_frame(store, selected, record.stored_intent["frame_ref"])
 
-    # The share as it was saved keeps v1's figures.
     _put(presentation, "liveOneA", 2, [])
     assert run()[0]["liveOneA"] == ("mapped", None)
     _, rig = _writer_client(store, presentation, tmp_path)
@@ -1808,15 +1765,12 @@ def test_a_live_share_of_a_proven_calculation_follows_its_dataset(
     (item,) = first.json()["items"]
     assert saved_frame_read(item["payload"]["rows"]) == (1.0, saved[1])
 
-    # The card has no version on `/v2`, and a takedown of its input finds and closes it.
     with store.transaction() as tx:
         insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="test", reason="test")
     assert not _same_frame(store, selected, record.stored_intent["frame_ref"])
     with pytest.raises(ProblemError) as refused:
         saved_drawing(store=presentation, component_id=selected.id, revision=1, runtime=rig.runtime)
     assert refused.value.code == "component_withdrawn"
-    found = find_drawings(presentation, {saved}, datasets={saved[0]})
-    assert found.components == {saved: {_CARD}}
 
 
 @pytest.mark.live
@@ -1848,14 +1802,11 @@ def test_a_moved_calculation_stays_moved_when_v1_and_the_dataset_part(
     assert mapping.mapped_component_id(presentation, "liveOneA") == page
     slot = _bars(presentation)[0]
     assert slot["drawn_on"] == _OTHER
-    # V1's frame can be gone by then.
     assert slot["editing_state"][ORIGINAL_VALUES] == values
 
 
 @contextmanager
 def _stopping_at_the_page(monkeypatch):
-    """Runs that stop once they have stored the slots of a share's head and before they store its
-    page."""
     commit = mapping._Mapper.commit
 
     def stop(mapper, source, **values):
@@ -1870,8 +1821,6 @@ def _stopping_at_the_page(monkeypatch):
 
 @contextmanager
 def _stopping_inside_the_write(monkeypatch, kind):
-    """Runs that stop once they have opened the write of a share's page or slot (`kind`), which
-    stays pending."""
     commit_batch = write_module._commit_batch
 
     def stop(presentation, batch_id, *args):
@@ -1938,8 +1887,8 @@ def test_a_slot_that_an_interrupted_move_left_is_compared_again(
     assert mapping.mapped_component_id(presentation, "liveOneA") is not None
     assert slot() == {"drawn_on": _DERIVED, "current_revision": 1}
 
-    # So is a slot of the moved page that a stopped run gave another card, and one that got its
-    # card back from a second stopped run.
+    # So is a slot of the moved page that a stopped run gave another card, and one that got its card
+    # back from a second stopped run.
     _card_revision(presentation, 2, served[1], dataset=served[0])
 
     def give(card_revision, *, revision):
@@ -2005,7 +1954,7 @@ def test_a_slot_withdrawn_after_an_interrupted_move_is_replaced_on_its_page(
     )
     if not calculated:
         _latest(store, _DERIVED)
-    # Until v1 refreshes the card, a page stored now would keep the withdrawn slot.
+    # Until version 1 refreshes the card, a page stored now would keep the withdrawn slot.
     [waiting] = _map(presentation, store, copies, after="cmp_z").outcomes
     code = "calculation_unbuilt" if calculated else "version_withdrawn"
     assert (waiting.result, waiting.code) == ("deferred", code)
@@ -2041,13 +1990,11 @@ def _take_down(store, version, *, blocked):
 
 
 def _outcome(presentation, store, copies, **options):
-    """What a run does with the one share that is due."""
     [outcome] = _map(presentation, store, copies, after="cmp_z", **options).outcomes
     return outcome.result, outcome.code
 
 
 def _slot_component(presentation):
-    """The slot's component, whether or not the share's head is past it."""
     with presentation.transaction() as tx:
         return mapping._current(tx, "liveOneA:1")["id"]
 
@@ -2059,7 +2006,6 @@ def _slot(presentation):
 
 
 def _pass(presentation, store, copies, slot, version):
-    """Move the slot to `version` as the component pass does."""
     owner = Owner(kind="user", subject="account")
     write_component(
         presentation=presentation,
@@ -2080,14 +2026,12 @@ def _pass(presentation, store, copies, slot, version):
 
 
 def _page_revision(presentation):
-    """The share revision that the page of the live share has, or `None` without a page."""
     with presentation.transaction() as tx:
         page = mapping._current(tx, "liveOneA")
     return page and page["legacy_revision"]
 
 
 def _subscriptions(store):
-    """The version that each component follows its dataset from (`component_live`)."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT component_id, drawn_on FROM datasets.component_live_subscription"
@@ -2116,10 +2060,6 @@ def _subscriptions(store):
 def test_a_share_waits_with_a_withdrawn_card_until_v1_refreshes_it(
     presentation, store, copies, monkeypatch, before, saved_again
 ):
-    """V1 shows the card on the version taken down. The share did not move `before`, or its move
-    stopped at the page with the slot open, which the takedown closed or left open, or the share
-    has a page, whose slot can be empty since, or ahead of it. Its owner then saved it again
-    `saved_again` times."""
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "liveOneA", mode="live", version=_OTHER)
 
@@ -2201,8 +2141,6 @@ def test_a_closed_slot_that_its_owner_edited_on_v2_does_not_hold_the_page(
 def test_a_takedown_between_a_slot_and_its_page_keeps_the_closed_slot_off_the_page(
     presentation, store, copies, monkeypatch, moved, overlapped
 ):
-    """Where the run is `overlapped`, another one gives the slot a new component before the page
-    is stored."""
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "liveOneA", mode="live", version=_OTHER)
     if moved:
@@ -2259,7 +2197,6 @@ def test_a_takedown_once_a_drawing_is_chosen_leaves_the_slot_on_the_card_it_held
 
     def then_take_down(*args):
         drawn.append(slot_drawing(*args))
-        # The first drawing is the check before any slot is stored.
         if len(drawn) == 2:
             _take_down(store, taken, blocked=False)
         return drawn[-1]
@@ -2271,7 +2208,6 @@ def test_a_takedown_once_a_drawing_is_chosen_leaves_the_slot_on_the_card_it_held
         assert mapping._current(tx, "liveOneA")["legacy_revision"] == 1
     slot = _bars(presentation)[0]
     assert (slot["editing_state"]["legacy_revision"], slot["drawn_on"]) == (1, held)
-    # The slot still draws a sound version, which the next run draws the new card on.
     assert _outcome(presentation, store, copies) == ("mapped", None)
     slot = _bars(presentation)[0]
     assert (slot["editing_state"]["legacy_revision"], slot["drawn_on"]) == (2, held)
@@ -2284,8 +2220,6 @@ def test_a_takedown_once_a_drawing_is_chosen_leaves_the_slot_on_the_card_it_held
 def test_a_share_waits_with_a_withdrawn_calculation(
     presentation, store, copies, monkeypatch, stopped
 ):
-    """The dataset of the calculation still has a sound version where no slot was stored. Where a
-    stopped run stored one, the version that it draws is withdrawn too."""
     saved = _calculation(store, "1")
     _prove(store)
     _latest(store, _OTHER)
@@ -2336,8 +2270,6 @@ def test_a_slot_on_a_sound_version_stays_when_its_calculation_is_withdrawn(
 
     [outcome] = _map(presentation, store, copies, after="cmp_z", check=states_differently).outcomes
     assert (outcome.result, outcome.code) == ("mapped", None)
-    # A card is compared that the slot has not shown, or that no run compared on this version
-    # before the page was stored.
     compared = card_revision == 2 or (passed and not on_page)
     assert outcome.stated == (("warnings_differ",) if compared else ())
     assert _page_items(presentation, "liveOneA") == [slot]
@@ -2373,7 +2305,6 @@ def test_a_slot_that_a_takedown_left_to_the_component_pass_waits_for_it_and_stay
     assert current["withdrawn_at"] is None
     assert _subscriptions(store) == {slot: _OTHER}
 
-    # The pass moves the slot, and v1 cannot refresh its own card while the dataset is blocked.
     _pass(presentation, store, copies, slot, _DERIVED)
     assert _subscriptions(store) == {slot: _DERIVED}
     differ = ("deferred", "values_differ")
@@ -2393,8 +2324,6 @@ def test_a_slot_that_a_takedown_left_to_the_component_pass_waits_for_it_and_stay
 def test_a_withdrawn_slot_is_replaced_only_until_its_page_is_stored(
     presentation, store, copies, monkeypatch
 ):
-    """The slot had moved to a version that a takedown withdrew, so its replacement draws the
-    version that the slot was made on."""
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "liveOneA", mode="live", owner=None)
     with _stopping_at_the_page(monkeypatch):
@@ -2418,7 +2347,6 @@ def test_a_withdrawn_slot_is_replaced_only_until_its_page_is_stored(
     assert replacement != stopped
     assert writer_fixtures._component(presentation, replacement)["drawn_on"] == _DERIVED
 
-    # The page shows the replacement, so a later run on the same revision leaves it closed.
     assert mapping.reconcile_owners(presentation, {"liveOneA": "account"}) == {"named": 1}
     assert _map(presentation, store, copies, after="cmp_z").deferred == 0
     with presentation.transaction() as tx:
@@ -2552,7 +2480,6 @@ def test_every_revision_of_a_card_that_moved_on_an_earlier_one_stays_readable(
             read(unknown)
         assert refused.value.code == "not_found"
 
-    # A takedown of an input closes the revisions made on it.
     _, rig = _writer_client(store, presentation, tmp_path)
     with store.transaction() as tx:
         insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="test", reason="test")
@@ -2581,7 +2508,6 @@ def test_every_revision_of_a_card_that_moved_on_an_earlier_one_stays_readable(
 
 
 def _bars(presentation):
-    """The live slot's component and the saved card's."""
     with presentation.transaction() as tx:
         return tx.fetch_all(
             "SELECT r.editing_state, c.drawn_on FROM presentation.v2_component_map m "
@@ -2601,7 +2527,6 @@ def test_a_live_share_whose_calculation_draws_differently_now_stores_nothing(
     _prove(store)
     _latest(store, _OTHER)
     _card_revision(presentation, 1, saved[1], dataset=saved[0])
-    # Both shares show one card on one version. Only the first shows the figures of that version.
     _share(presentation, "liveOneA", mode="live", dataset=saved[0], version=saved[1])
     _share(presentation, "liveTwoA", mode="live", dataset=saved[0], version=saved[1])
     _serve(presentation, "liveTwoA", served)
@@ -2613,7 +2538,7 @@ def test_a_live_share_whose_calculation_draws_differently_now_stores_nothing(
 
     result = _map(presentation, store, copies, check=check, after="liveOneA")
     assert [(o.old_id, o.code) for o in result.outcomes] == [("liveTwoA", "values_differ")]
-    # The dataset can be older than v1's data, so it is refreshed if it is due.
+    # The dataset can be older than version 1 data, so it is refreshed if due.
     assert result.awaited == {_DATASET}
     assert _states(presentation) == []
     result = _map(presentation, store, copies, check=check)
@@ -2623,14 +2548,12 @@ def test_a_live_share_whose_calculation_draws_differently_now_stores_nothing(
         ("liveTwoA", "values_differ"),
     ]
 
-    # The normal form is proven, and this recipe is not of it.
     odd = _calculation(store, "3", form="rnf_" + "a" * 32)
     _prove(store, "rnf_" + "a" * 32)
     _share(presentation, "liveZedA", mode="live", dataset=odd[0], version=odd[1])
     result = _map(presentation, store, copies, after="liveTwoA")
     assert [o.code for o in result.outcomes] == ["frame_unmapped"]
 
-    # A calculation of withdrawn rows never moves to a version without them.
     with store.transaction() as tx:
         insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="test", reason="test")
     result = _map(presentation, store, copies, after="liveOneA")
@@ -2868,7 +2791,6 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
 ):
     old_id = "oldOneAb"
     _card_revision(presentation, 1, _DERIVED)
-    # A legacy slot can save a frame different from the one on the card's original intent.
     _share(presentation, old_id, mode="live", kind="canvas", version=_OTHER)
     if first_projection == "older-mapper":
         commit = mapping._Mapper.commit
@@ -2911,7 +2833,6 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
     assert saved_frame_read(item["payload"]["rows"]) == (1.0, _OTHER)
     assert item["drawn_on"] == {"version": _OTHER, "retention": "kept"}
     assert "legacy_saved_items" not in historical.json()
-    # The page reads as it was recorded. The map records a revision v1 replaced as fixed.
     assert historical.json()["live"] is (first_projection != "after")
     head = client.get(f"/v2/components/{page}?expand=items")
     assert head.status_code == 200, head.text
@@ -2967,7 +2888,6 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
             )
 
     if revision == 2:
-        # A kept slot carries forward without a new served_frame entry.
         prior = "2026-02-28T00:00:00+00:00"
         page_time(1, prior)
         served(_OTHER, prior)
@@ -3185,7 +3105,6 @@ def test_mapped_slot_history_counts_each_draw_once_and_marks_later_withdrawals(
             insert_withdrawal(tx, version_id=_DERIVED, withdrawn_by="operator", reason="withdrawn")
         visible = client.get(path).json()["items"][0]
         assert visible["drawn_on"]["version"] == _OTHER
-        # Each draw keeps its place; the withdrawn version's draws carry the mark.
         keys = ("version", "revision", "since", "withdrawn")
         assert [
             {key: entry[key] for key in keys if key in entry} for entry in visible["history"]
@@ -3209,9 +3128,7 @@ def test_mapped_slot_history_counts_each_draw_once_and_marks_later_withdrawals(
 def test_saved_history_keeps_withdrawn_draws_in_place_and_marked(
     presentation, store, copies, tmp_path, monkeypatch, bound, entries
 ):
-    """60 frames were served and the newest 20 are withdrawn. A read of the whole timeline shows
-    the newest 50, the withdrawn 20 marked. A read that stops at 45 frames shows those 45 and
-    adds no starting entry."""
+    """60 frames were served and the newest 20 are withdrawn."""
     if bound is not None:
         monkeypatch.setattr(v2_component_reads, "MAX_SLOT_DRAWINGS", bound)
     old_id = "oldOneAb"
@@ -3375,10 +3292,9 @@ def test_legacy_delete_withdraws_stale_page_and_live_slot_before_the_mapper(
     old = f"/v2/components/{legacy_id}"
     assert client.get(old, follow_redirects=False).status_code == 308
 
-    # A legacy edit makes the projection stale without removing either public id.
-    LiveShareStore(store=presentation).replace_share(
+    store_next_revision(
+        LiveShareStore(store=presentation),
         share_id=legacy_id,
-        revision=1,
         cards=[ShareCard(component_id=_CARD, revision=1, frame=FrameRef(_DATASET, _DERIVED))],
         renderings={},
     )
@@ -3491,7 +3407,6 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
             lambda **kwargs: FrameRef(_DATASET, _OTHER),
         )
         if missed:
-            # Simulate both a previous conversion and its already-current page projection.
             patch.setattr(
                 "dfo_apis.presentation.store.shares.record_legacy_snapshot_slots",
                 lambda *args: None,
@@ -3508,10 +3423,8 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
             assert writer_fixtures._component(presentation, page)["current_revision"] == 2
 
     if missed:
-        # No page revision is missing, but the live slot still needs retirement.
         assert _map(presentation, store, copies) == mapping.Mapped(1, 0, None)
     else:
-        # The canonical page can still read its saved drawing while its alias is stale.
         prior = client.get(f"/v2/components/{page}?revision=1&expand=items")
         assert prior.status_code == 200, prior.text
         (item,) = prior.json()["items"]
@@ -3566,7 +3479,6 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
                 )
     else:
         saved, served = _calculation(store, "1"), _calculation(store, "2")
-    # An earlier revision of the card, which no name covers, keeps v1's figures too.
     earlier = _calculation(store, "6", form="rnf_" + "6" * 32)
     _card_revision(presentation, 1, earlier[1], dataset=earlier[0])
     _card_revision(presentation, 2, saved[1], dataset=saved[0])
@@ -3611,7 +3523,6 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
     assert slot["editing_state"]["source"] == {"dataset": _DATASET}
     assert slot["editing_state"][ORIGINAL_VALUES] == values
     assert slot["drawn_on"] == _OTHER
-    # The card as it was saved keeps v1's figures, and the share stays moved without the word.
     assert not {"source", "select"} & card["editing_state"].keys()
     assert run() == dict.fromkeys((_CARD, "snapOneA"), "frame_unmapped")
 
@@ -3620,19 +3531,16 @@ def test_a_live_share_follows_the_dataset_an_operator_named_for_its_slot(
             mapping.check_follow(presentation, store, {"liveOneA:1": "spec_" + "9" * 32})
 
     follows_already()
-    # Its page gains an owner, and the share maps again on what its slot stored.
     page = mapping.mapped_component_id(presentation, "liveOneA")
     with presentation.transaction() as tx:
         tx.execute("UPDATE presentation.share SET owner = 'other' WHERE id = 'liveOneA'")
     assert run(originals=_no_originals)["liveOneA"] == "mapped"
     assert mapping.mapped_component_id(presentation, "liveOneA") == page
-    # A run stores the slot's next revision and stops before the page's.
     _share(presentation, "liveOneA", revision=2, mode="live", **shown)
     with _stopping_at_the_page(monkeypatch):
         assert run(originals=_no_originals)["liveOneA"] == "failed"
     follows_already()
     assert run(originals=_no_originals)["liveOneA"] == "mapped"
-    # Its card moves to another slot.
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.share_revision (share_id, revision) VALUES ('liveOneA', 3)"
@@ -3694,7 +3602,6 @@ def test_two_slots_with_one_card_each_follow_the_dataset_named_for_them(
 
     slots = {"liveOneA:1"}
     assert deferred() == 0
-    # The card is added a second time, and a run stops between the new slot and the page.
     _share(presentation, "liveOneA", revision=2, mode="live", kind="canvas")
     with presentation.transaction() as tx:
         for table, frame, match in (
@@ -3719,17 +3626,14 @@ def test_two_slots_with_one_card_each_follow_the_dataset_named_for_them(
                 frame,
             )
 
-    # V1 moves the stored slot to a version of another dataset, and then back.
     serve((_DATASET, _DERIVED))
     assert deferred() == 1
     only_these()
     serve(_calculation(store, "3"))
-    # A proof that arrives later leaves each slot on the dataset named for it.
     _prove(store)
     assert deferred() == 0
 
     only_these()
-    # Its owner edits a title, which numbers the slot past its page.
     headers = install_signer(tmp_path, monkeypatch)(sub="account")
     headers["Content-Type"] = "application/merge-patch+json"
     client, _ = _writer_client(store, presentation, tmp_path)
@@ -3738,7 +3642,6 @@ def test_two_slots_with_one_card_each_follow_the_dataset_named_for_them(
     edited = client.patch(path, json={"title": "Aid"}, headers={**headers, "If-Match": etag})
     assert edited.status_code == 200, edited.text
     only_these()
-    # An edit of what the slot draws drops the card it came from.
     connection = _connect_as_migrator(presentation)
     connection.cursor().execute(
         "UPDATE presentation.v2_component_revision SET editing_state = editing_state "

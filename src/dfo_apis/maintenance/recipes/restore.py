@@ -76,60 +76,16 @@ def run_normalise_recipes(
     accepts: Sequence[str] = (),
     now: Clock = utc_now,
 ) -> int:
-    """Bring every stored recipe at schema version 1 to the canonical form `RECIPE_FORM` names
-    (`_normalised_recipe`), with its two hashes recomputed and `schema_version` 2, in one
-    Datasets transaction, and return how many rows it leaves at version 1 whose verdict is
-    `Settleable` (`replay_verdict.replay_verdict`): rows an operator can still settle. A row it
-    leaves `Frozen`, whose roots the runner does not read or whose owner accepted it, is not
-    counted. `accepts` names, by `spec_id@content_version`, each row the owner accepts as never
-    replaying: the run writes `recipe_store.FROZEN_MARK` on it, with its first skip reason,
-    when the run leaves it at version 1, judged once its write set is settled. An `--accept`
-    naming a pair with no version 1 row, or a pair twice, stops the run before it writes, and
-    one naming a row the run wrote rolls its transaction back whole. Both raise `AcceptRefused`.
-    `runner_since` is when the analysis route first wrote a recipe: a row recorded before it
-    whose roots have no `stat_var_count` is a data-mcp row from before the count. `bases`
-    gives the deflation basis of a pin whose roots cannot give it, by its row's
-    `spec_id@content_version` and the pin's name (`_pin_names`), or with no name, of every
-    such pin of the row when it is a candidate of each, and `shared` the `RENDERING_SHARED` mark of a `count_unrecorded`
-    row's roots. A flag the run cannot apply, or a pair named twice, stops it before it
-    writes.
+    """Bring stored recipes at schema version 1 to `RECIPE_FORM` in one Datasets transaction.
 
-    The run reads the rows and everything their rewrites read before its transaction, then
-    locks each row it would write, writes it, and retires (`superseded_at`) a live row whose
-    new replay key a version 2 row of the same recipe uses. A row whose new key another
-    unswept row has waits for that row, and the run passes over the waiting rows until a
-    pass changes nothing. A row still waiting has `replay_key_held`. Each write runs under a
-    savepoint, so a live row the route stores with the same key after the holder check leaves
-    assigned only to that row (`_write_upgrade`). A row the rewrite cannot read takes
-    `form_unreached` and the run continues. With `dry_run` the same statements run over a
-    temporary copy of the rows the run reads (`dry_copy`) and the transaction rolls back, so
-    its lines are the real run's and it locks no stored row.
+    Returns how many rows left at version 1 an operator can still settle. A dry run runs the same
+    statements over a temporary copy and rolls back, so it locks no stored row and its lines are the
+    real run's. Each rewrite keeps a pre-image under `run_id` for `run_restore_recipes`.
 
-    Each row takes one outcome, so the summary's `normalised`, `superseded`, `unchanged` and
-    skip counts add up to its `recipes`, the rows read at version 1. A row's skip line names
-    every reason that applies in `reasons`, what settles it in `settle`, its `verdict` as the
-    run leaves it, and the detail of its reasons: `holder`, `unresolved_roots`,
-    `unverified_scopes`, `anchor_cause`, `pins` (each undetermined pin with
-    its `pin` name, `roots`, `unread_roots`, `cause` and `candidate_bases`), `faults`, and
-    `error`, the class of what reading an unreadable recipe raised. `replay_key` is the key the rewrite
-    computes, left out when the run computes none.
-
-    The summary also counts, over the rows written, the roots and recipes whose `kind` it
-    rewrites (`kind_roots`, `kind_recipes`), the other roots and their recipes it gives the
-    flow enrichment (`widened_roots`, `widened_recipes`), the recipes it gives `anchor_roots`
-    (`anchor_recipes`) and those whose inner `anchor_roots` it hoists (`anchors_hoisted`), the
-    mint-record copies it judges (`judged_roots`) and marks shared (`shared_roots`), the rows
-    whose pins a `--basis` settled (`bases_applied`) and whose roots a `--shared` marked
-    (`shared_applied`), the rows with a root marked shared
-    (`frozen_recipes`), the cards whose latest revision draws one (`frozen_cards`) and every
-    revision drawing one (`frozen_revisions`), these two read before the transaction opens and
-    null when the Presentation database cannot answer. `periods_moved` counts the rows the run
-    would write whose hoist changes the roots their latest period is taken over, which stop the
-    run, dry or real, before it writes unless `allow_moved_periods`, and
-    `periods_moved_skipped` those it leaves. `current` counts the rows already at version 2, which the run does not read.
-
-    Each rewrite writes its row's pre-image under the run's `run_id`, which the summary names
-    and `run_restore_recipes` reads, and a dry run names none."""
+    Raises:
+        AcceptRefused: An `--accept` names no version 1 row, a pair twice, or a row the run wrote.
+            Nothing is written.
+    """
     form = json.dumps(RECIPE_FORM)
     with datasets.transaction() as tx:
         counted = tx.fetch_one(
@@ -188,14 +144,11 @@ def run_normalise_recipes(
         if "accepts_refused" in refused:
             raise AcceptRefused
         return 1
-    # A row whose anchor hoist changes the roots its latest period is taken over has op-spec
-    # literals resolved under the former roots. Where the period over the new roots differs,
-    # an exact read (`latest` false) of its frame refuses `literal_differs` and a refresh on
-    # newer data computes the new period under a new pair, so the owner reads the count before
-    # allowing the run. A card can draw a superseded row as a live one, so both count.
+    # A moved latest period changes what a stored literal resolves to (`literal_differs`), so the
+    # owner reads the count first. A card can draw a superseded row, so both count.
     periods_moved = sum(plan.upgraded is not None and plan.periods_moved for plan in plans)
     periods_moved_skipped = sum(plan.upgraded is None and plan.periods_moved for plan in plans)
-    # A dry run refuses as the real run would, so its lines are the real run's.
+    # A dry run refuses as the real run would, so its lines match.
     if periods_moved and not allow_moved_periods:
         emit(
             "datasets_recipes_normalise_refused",
@@ -206,8 +159,7 @@ def run_normalise_recipes(
             periods_moved_skipped=periods_moved_skipped,
         )
         return 1
-    # One Presentation failure leaves every card count unknown: `accepted_draws` is `None`
-    # exactly when `presentation_error` names the failure.
+    # One Presentation failure leaves every card count unknown.
     drawn, presentation_error = drawing_cards(presentation, plans)
     accepted_draws: dict[str, Draws] | None = None
     if presentation_error is None:
@@ -224,7 +176,6 @@ def run_normalise_recipes(
     except RolledBack as rolled:
         swept = rolled.swept
     except AcceptsRefused as normalised:
-        # The transaction rolled back whole, so the run wrote nothing.
         emit(
             "datasets_recipes_normalise_refused",
             severity="ERROR",
@@ -234,7 +185,7 @@ def run_normalise_recipes(
         )
         raise AcceptRefused from None
     except SweptElsewhere as elsewhere:
-        # Another run wrote a row this one planned. This run's transaction rolled back whole.
+        # Another run wrote a planned row. The whole transaction rolled back.
         emit(
             "datasets_recipes_normalise_refused",
             severity="ERROR",
@@ -291,13 +242,12 @@ def run_normalise_recipes(
         "datasets_recipes_normalised",
         severity="WARNING" if swept.skips else "INFO",
         dry_run=dry_run,
-        # The id `restore-recipes --run` takes. A dry run does not keep any pre-image to restore.
+        # A dry run keeps no pre-image to restore.
         run_id=None if dry_run else run.run_id,
         recipes=len(unswept),
         current=current,
         **outcomes,
         **counts,
-        # The card counts are unknown when the Presentation database could not be read.
         frozen_cards=None if presentation_error else frozen_cards,
         frozen_revisions=None if presentation_error else frozen_revisions,
         **({} if presentation_error is None else {"presentation_error": presentation_error}),
@@ -307,21 +257,18 @@ def run_normalise_recipes(
         left_settleable=settleable,
         left_frozen=len(swept.skips) - settleable,
         accepted=sum(skip.accepted is not None for skip in swept.skips),
-        # What the accepts this run wrote end: unknown when Presentation could not be read.
         **accepted_totals(swept.skips, accepted_draws),
     )
     return settleable
 
 
 def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int:
-    """Read every stored recipe and write one `datasets_recipes_surveyed` line: how many rows
-    there are (`recipes`) and how many state schema version 2 (`current`), the newest
-    `recorded_at` of a row with a root copied from a data-mcp mint record (it includes
-    `stat_var_count`), which says whether a writer of copied records still writes
-    (`newest_copied_recorded_at`, `None` when no row has one), and how many rows with no
-    such root at schema version 1 were recorded before `runner_since`, when the analysis route
-    first wrote a recipe (`uncounted_before_runner`): data-mcp rows from before the count,
-    which `normalise-recipes` leaves as `count_unrecorded`. It writes nothing and returns 0."""
+    """Write one line summarising the stored recipes, and write nothing to the store.
+
+    `uncounted_before_runner` counts version 1 rows recorded before `runner_since` (the v1 API's
+    first write) with no data-mcp copied root: data-mcp rows from before `stat_var_count`, which
+    `normalise-recipes` leaves as `count_unrecorded`.
+    """
     with datasets.transaction() as tx:
         rows = tx.fetch_all("SELECT recipe, recorded_at FROM datasets.frame_recipe")
     copied: list[datetime] = []
@@ -331,8 +278,7 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
         if holds_copied_root(row["recipe"]):
             copied.append(recorded_at)
         elif recorded_at < runner_since and form_of(row["recipe"]) != RECIPE_FORM:
-            # A row already at version 2 was swept or written in the canonical form, so it
-            # waits on no mark.
+            # Only version 1 rows wait on a mark.
             uncounted += 1
     emit(
         "datasets_recipes_surveyed",
@@ -347,8 +293,6 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
 
 
 def _key_without_coverage(body: Mapping[str, Any], normal_form_hash: str) -> str:
-    """The replay key of the recipe `body` over all `recipe_hashes` reads but what its
-    `leave_out` names covered."""
     return replay_key(
         normal_form_hash=normal_form_hash,
         root_datasets=[
@@ -362,24 +306,13 @@ def _key_without_coverage(body: Mapping[str, Any], normal_form_hash: str) -> str
 def run_rekey_left_out_recipes(
     *, datasets: DatasetStore, dry_run: bool = False, now: Clock = utc_now
 ) -> int:
-    """Give each schema version 2 row whose tree leaves members out (`left_out_coverage`) the
-    replay key that hashes what they covered (`recipe_hashes`), in one Datasets transaction, and
-    return how many such rows it leaves under another key.
+    """Rekey schema version 2 rows whose tree leaves members out, so the key hashes what they
+    covered.
 
-    It rewrites a row, superseded or not, only where the stored body gives the stored
-    `normal_form_hash` and, with the coverage left out, the stored `replay_key`. A row under its
-    present key counts as `current`, and any other is left as `unreproducible`. Each rewrite is
-    `write_upgrade`'s: it changes the key in the column and the body, keeps `superseded_at` and
-    writes the row's pre-image, so `run_restore_recipes` undoes the run. A live row whose new
-    key a live row of the same recipe holds (`is_current_twin`) is written and retired, and one
-    whose key another recipe holds is left as `replay_key_held`.
-
-    A version 2 row it cannot read, or one changed between the read and the lock, stops the run
-    with one `datasets_recipes_rekey_refused` line and no row written. With `dry_run` the same
-    statements run over a temporary copy (`dry_copy`) that rolls back. Each row left gets one
-    `datasets_recipe_rekey_skipped` line, and one `datasets_recipes_rekeyed` line counts the
-    version 2 rows read (`recipes`), those leaving members out (`leaving_out`) and each outcome,
-    which add up to `leaving_out`."""
+    Returns how many such rows stay under another key. A row is rewritten only where its stored body
+    reproduces both stored hashes. A version 2 row that cannot be read, or that changes before the
+    lock, stops the run with nothing written. `run_restore_recipes` undoes the run.
+    """
     with datasets.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
@@ -490,7 +423,7 @@ def run_rekey_left_out_recipes(
         "datasets_recipes_rekeyed",
         severity="WARNING" if left else "INFO",
         dry_run=dry_run,
-        # The id `restore-recipes --run` takes. A dry run keeps no pre-image to restore.
+        # A dry run keeps no pre-image to restore.
         run_id=None if dry_run else run.run_id,
         recipes=len(rows),
         leaving_out=len(plans) + current + len(left) - held_back,
@@ -504,22 +437,18 @@ def run_rekey_left_out_recipes(
 
 
 class _DryRunDone(Exception):
-    """Rolls a dry run's transaction back once it has done what the real run does."""
+    """Rolls a dry run's transaction back."""
 
 
 class RestoreRefusal(StrEnum):
     """Why `restore-recipes` leaves a swept row as it is."""
 
-    # The row's live columns are neither what the run wrote nor what it found, and no `--force`
-    # was given.
+    # Changed since the run, and no `--force` was given.
     CHANGED = "changed_since_run"
-    # Another live row has the replay key the row had before the run.
     KEY_HELD = "replay_key_held"
 
 
 _RECIPE_COLUMNS = ("recipe", "normal_form_hash", "replay_key", "superseded_at")
-"""The `datasets.frame_recipe` columns `normalise-recipes` and `rekey-left-out-recipes` rewrite
-and a restore puts back."""
 
 
 def run_restore_recipes(
@@ -529,28 +458,12 @@ def run_restore_recipes(
     pair: tuple[str, str] | None = None,
     force: bool = False,
 ) -> int:
-    """Put back each row run `run_id` of `normalise-recipes` or `rekey-left-out-recipes` rewrote,
-    or `normalise-recipes` marked for an `--accept`, or the one row of `pair`,
-    from its pre-image (`datasets.frame_recipe_preimage`), in one Datasets transaction, and
-    return how many rows it refuses.
+    """Put back the rows a normalise or rekey run rewrote or marked, from their pre-images.
 
-    It locks each row and compares its live `recipe`, hashes and `superseded_at` with the
-    pre-image. A row with what the run wrote takes back what the run found, copied in the
-    database from the pre-image, so the row and its hashes are the ones the run read. A row
-    already matching what the run found is left (`already_restored`), so a second restore
-    changes nothing. Any other row changed since the run and is refused as `changed_since_run`
-    unless `force`, which restores it too (`forced`). A row whose old replay key another live
-    row has is left under a savepoint and tried again after the rest, pass after pass while a
-    pass restores a row (`in_passes`), so a key the run moved from one row to another goes back
-    whatever order the rows come in. A row still blocked when a pass restores none is refused
-    as `replay_key_held`, naming the holder: a row outside the run, which a later restore gets
-    past once the holder has moved off the key, or a row of a cycle, each row waiting on the
-    next, which no restore resolves.
-
-    It writes one `datasets_recipe_restore_row_refused` line per refused row and one
-    `datasets_recipes_restored` line with `preimages`, `restored`, `forced`, `already_restored`
-    and `refused`. With no pre-image for `run_id` and `pair` it writes one
-    `datasets_recipes_restore_no_preimage` line and returns 1."""
+    Returns how many rows it refuses, or 1 when there is no pre-image. A row changed since the run
+    is refused unless `force`, and a second restore changes nothing. A row whose old key another
+    live row has is retried pass after pass, since a run can move keys between rows.
+    """
     selected = "" if pair is None else " AND subject_id = %s AND content_version = %s"
     refused: list[tuple[tuple[str, str], RestoreRefusal, str | None]] = []
     restorable: list[tuple[tuple[str, str], object, bool]] = []
@@ -587,8 +500,7 @@ def run_restore_recipes(
             held, replay_key, _ = row
             return _restore_row(tx, run_id=run_id, pair=held, replay_key=replay_key)
 
-        # A run can move a key from one row to another. Wait to restore a row if its old key
-        # is still assigned to another row from this run.
+        # A run can move a key from one row to another, so restore order matters.
         blocked = in_passes(restorable, restore)
     held_back = {row[0] for row, _ in blocked}
     refused.extend((row[0], RestoreRefusal.KEY_HELD, taken.holder) for row, taken in blocked)
@@ -633,10 +545,9 @@ def run_restore_recipes(
 def _restore_row(
     tx: Transaction, *, run_id: str, pair: tuple[str, str], replay_key: object
 ) -> KeyTaken | None:
-    """Put the pre-image stored for `run_id` and `pair` back on its row and return `None`; or, when
-    another live row has the row's old `replay_key`, leave the row as it is and name that row
-    (`KeyTaken`). The columns are copied from the pre-image in the database, so the restored
-    body is the stored one, byte for byte."""
+    """Copied in the database, so the restored body is the stored one byte for byte. Returns
+    `KeyTaken` and leaves the row when another live row has its old `replay_key`.
+    """
     tx.execute("SAVEPOINT recipe_restore", ())
     try:
         tx.execute(
@@ -732,7 +643,6 @@ def restore_recipes(run_id: str, *, pair: tuple[str, str] | None, force: bool) -
 
 
 def pair_flag(value: str) -> tuple[str, str]:
-    """A `--pair SPEC_ID@CONTENT_VERSION` flag."""
     spec_id, _, content_version = value.partition("@")
     if not spec_id or not content_version:
         raise argparse.ArgumentTypeError(f"{value!r} is not SPEC_ID@CONTENT_VERSION")
@@ -740,7 +650,6 @@ def pair_flag(value: str) -> tuple[str, str]:
 
 
 def runner_since(value: str) -> datetime:
-    """The `--runner-since` instant, which must state its UTC offset."""
     instant = datetime.fromisoformat(value)
     if instant.tzinfo is None:
         raise argparse.ArgumentTypeError(f"{value!r} states no UTC offset, such as Z")
@@ -748,7 +657,6 @@ def runner_since(value: str) -> datetime:
 
 
 def shared_flag(value: str) -> tuple[str, bool]:
-    """A `--shared SPEC_ID@CONTENT_VERSION=true|false` flag."""
     pair, _, mark = value.rpartition("=")
     spec_id, _, content_version = pair.partition("@")
     if not spec_id or not content_version or mark not in ("true", "false"):
@@ -757,7 +665,6 @@ def shared_flag(value: str) -> tuple[str, bool]:
 
 
 def accept_flag(value: str) -> str:
-    """An `--accept SPEC_ID@CONTENT_VERSION` flag."""
     spec_id, _, content_version = value.partition("@")
     if not spec_id or not content_version:
         raise argparse.ArgumentTypeError(f"{value!r} is not SPEC_ID@CONTENT_VERSION")
@@ -765,8 +672,7 @@ def accept_flag(value: str) -> str:
 
 
 def basis_flag(value: str) -> tuple[str, str | None, DeflationBasis]:
-    """A `--basis SPEC_ID@CONTENT_VERSION:PIN=BASIS` flag, or `SPEC_ID@CONTENT_VERSION=BASIS`
-    for every pin of the row, its basis one of `DeflationBasis`."""
+    """`SPEC_ID@CONTENT_VERSION=BASIS` without a `:PIN` covers every pin of the row."""
     target, _, basis = value.rpartition("=")
     pair, colon, pin = target.partition(":")
     spec_id, _, content_version = pair.partition("@")

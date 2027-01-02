@@ -1,11 +1,5 @@
-"""A role-bearing per-series preview with more reads than `obs_preview_concurrency` reads its
-rows from SDMX in one bulk request per time period (`bulk_pair_reads.BulkPairSdmx`) and serves
-the preview the per-series reads serve: the same series, values, order, facets, conversions,
-omissions and warnings. Below the threshold, and for every request the bulk rows cannot serve,
-each read requests its own rows.
-
-The SDMX double answers as the mixer does: a request names any number of variables, filters
-each role and the facets as a product, and `LATEST` keeps each series' newest row.
+"""A large role-bearing preview reads its rows in bulk from SDMX and must serve what the per-series
+reads serve. The SDMX double filters each role and the facets as a product, as the mixer does.
 """
 
 from __future__ import annotations
@@ -92,13 +86,12 @@ _RATE_BODIES = recipe_table_bodies(
 )
 _FAILING = "TESTFIXTURE/BulkPair/V03"
 _MEMBERS = 12
-"""Members, one read each: above a threshold of 2 and below one of 100."""
+"""Above a threshold of 2 and below one of 100."""
 
 
 @dataclass(frozen=True)
 class _Holding:
-    """`years` of one facet at one series, each valued from the series and the year.
-    `planned` is whether the read plan lists the facet among the series' candidates."""
+    """`planned` is whether the read plan lists the facet among the series' candidates."""
 
     stat_var: str
     creditor: str
@@ -115,13 +108,9 @@ class _Holding:
 
 @dataclass
 class _Mixer:
-    """The SDMX `/data` rows of `holdings`, every request it served and the variables
-    whose requests fail with a 500."""
-
     holdings: Sequence[_Holding]
     failing: frozenset[str] = frozenset()
-    # A response to a request naming several variables states an extra role column
-    # (`"extra_role"`) or no facet ids (`"no_facet_id"`).
+    # The quirk of a response to a request naming several variables.
     bulk_quirk: str | None = None
     data_requests: list[httpx.QueryParams] = field(default_factory=list)
 
@@ -196,7 +185,6 @@ _DEFAULT = ObsFacetFixture(facet_id="f-default", provenance_id=_PROVENANCE, unit
 _SECOND_METHOD = ObsFacetFixture(
     facet_id="f-method", provenance_id=_PROVENANCE, unit=_USD, measurement_method="Estimated"
 )
-# A second facet under the default's method, which contests its years.
 _SECOND_RELEASE = ObsFacetFixture(facet_id="f-release", provenance_id=_PROVENANCE, unit=_USD)
 
 
@@ -207,11 +195,9 @@ class _Case:
     failing: frozenset[str] = frozenset()
     unit_request: IdentityUnitRequest | None = None
     elect: Mapping[str, int] | None = None
-    # The debtors the answer binds. Odd members hold no series at the second.
     debtors: tuple[str, ...] = (_KEN,)
-    # Whether the first member's second-method rows are held by SDMX alone, outside the plan.
+    # SDMX has these rows and the plan does not list them.
     unplanned_second_facet: bool = False
-    # The years a composite serves, which a component's plan is read in (`read_in_years`).
     served: frozenset[int] | None = None
     second: ObsFacetFixture = _SECOND_METHOD
 
@@ -299,8 +285,6 @@ def _elected(members: Sequence[str]) -> dict[str, tuple[Mapping[str, FacetSelect
 def _preview(
     case: _Case, *, concurrency: int, search_settings
 ) -> tuple[SpecObservations, Warning | None, list[httpx.QueryParams]]:
-    """The preview of `case` under a pool of `concurrency` workers, and the `/data`
-    requests it made for observations."""
     search_settings(obs_preview_concurrency=concurrency)
     holdings = _holdings(case)
     plan = _plan(holdings, case)
@@ -352,9 +336,7 @@ _CASES = {
         years=TimeWindow(start_year=2015, end_year=2024),
         unplanned_second_facet=True,
     ),
-    # The first member reads one facet and asks SDMX for the span's years, the others two
-    # and ask from the span's first year to the window's end, or under every date to the
-    # clock's year: every read of the group asks for the union.
+    # The members' reads ask for different year spans, and the group's request asks for their union.
     "served_years_mixed_facets": _Case(
         two_facets=True,
         years=TimeWindow(start_year=2015, end_year=2024),
@@ -382,10 +364,6 @@ _CASES = {
 def test_the_bulk_read_serves_the_preview_the_per_series_reads_serve(
     name: str, search_settings, caplog
 ) -> None:
-    """Twelve members, each read with its creditor open and two series, preview alike from
-    twelve per-series requests and from bulk rows, under every window, a member holding a
-    second method's facet, a failing member, a currency conversion and a conversion into
-    the debtor's own currency."""
     case = _CASES[name]
     per_series, per_series_warn, per_series_requests = _preview(
         case, concurrency=100, search_settings=search_settings
@@ -398,24 +376,22 @@ def test_the_bulk_read_serves_the_preview_the_per_series_reads_serve(
     assert bulk_warn == per_series_warn
     assert len(per_series_requests) >= _MEMBERS
     if case.failing:
-        # The bulk request fails, and each read then requests its own rows.
+        # The bulk request fails, and each read then requests its rows.
         assert len(bulk_requests) == len(per_series_requests) + 1
         assert per_series_warn is not None and per_series_warn.code == OBSERVATIONS_PROBE_FAILED
     else:
         periods = {params.get("c[TIME_PERIOD]") for params in per_series_requests}
-        # Members whose reads name the same debtors share a request: `two_debtors` has
-        # members reading both debtors and members reading the first alone.
-        # A composite component's reads ask for the union of their years, one request.
+        # Reads naming the same debtors share a request. A composite's reads ask for the union of
+        # years.
         expected = 1 if case.served is not None else len(periods)
         assert len(bulk_requests) == expected * (2 if name == "two_debtors" else 1)
-        # The first member's one-facet read is the one the union widens.
+        # The union widens the first member's one-facet read.
         widened = [f["span_reads_widened"] for f in json_fields(caplog, "span_reads_widened")]
         assert sum(widened) == (1 if case.served is not None else 0)
         assert all(len(params["c[variableMeasured]"].split(",")) > 1 for params in bulk_requests)
 
 
 def test_reads_at_the_threshold_request_their_own_rows(search_settings) -> None:
-    """With as many reads as the pool has workers, each read requests its own rows."""
     _observations, _warn, requests = _preview(
         _Case(), concurrency=_MEMBERS, search_settings=search_settings
     )
@@ -436,18 +412,14 @@ def _rows(sdmx: SdmxClient | BulkPairSdmx, read: PlannedRead, facet_ids: list[st
 
 @pytest.mark.parametrize(
     "period",
-    # A component's read in the years it serves asks for those years (`PlannedRead.periods`).
     [None, "LATEST", ["2018", "2019", "2020"]],
     ids=["every_date", "latest", "years"],
 )
 @pytest.mark.parametrize("quirk", [None, "extra_role", "no_facet_id"])
 def test_each_read_gets_the_rows_its_own_request_returns(period, quirk) -> None:
-    """Each planned read, the first member's dispatching its default facet alone and every
-    other member's both facets, gets from the bulk rows the rows its own request returns,
-    under one bulk request: the first member's second-method rows, which the bulk request
-    returns for the other members' sake, are not its own. A bulk response naming a role
-    the reads do not declare, or holding a row with no facet id, serves no read, and each
-    read requests its own rows."""
+    """The bulk request returns the first member's second-method rows for the other members' sake,
+    and the first member must not serve them.
+    """
     case = _Case(two_facets=True, debtors=(_KEN, _UGA))
     mixer = _Mixer(_holdings(case), bulk_quirk=quirk)
     inner = SdmxClient(base_url=MATERIALISE_BASE_URL, transport=httpx.MockTransport(mixer.handle))
@@ -476,9 +448,6 @@ def test_each_read_gets_the_rows_its_own_request_returns(period, quirk) -> None:
 
 
 class _RecordingSdmx:
-    """An inner client that answers every request with no rows, records the entity filters
-    it was asked for, and holds a request naming `hold_donor` until `release` is set."""
-
     def __init__(self, *, hold_donor: str | None = None) -> None:
         self.requests: list[Mapping[str, Sequence[str]]] = []
         self.hold_donor = hold_donor
@@ -532,9 +501,6 @@ def _pair_rows(bulk: BulkPairSdmx, read: PlannedRead) -> None:
 def test_a_bulk_request_asks_for_the_series_the_reads_need_and_no_more(
     reads: list[PlannedRead], request_count: int
 ) -> None:
-    """The mixer filters roles as a product, so each bulk request's donors times its
-    recipients are the pairs of its reads: 30 reads on a diagonal ask for 30 series, and
-    900 reads on a full grid ask for 900."""
     inner = _RecordingSdmx()
     bulk = BulkPairSdmx(cast(SdmxClient, inner), reads, deadline=None)
 
@@ -554,8 +520,6 @@ def test_a_bulk_request_asks_for_the_series_the_reads_need_and_no_more(
 
 
 def test_a_slow_bulk_read_does_not_block_a_read_of_another_request() -> None:
-    """A worker waiting for its request's rows holds nothing a worker of another request
-    needs."""
     slow, other = _pair_read("country/D0", "country/R0"), _pair_read("country/D1", "country/R1")
     inner = _RecordingSdmx(hold_donor="country/D0")
     bulk = BulkPairSdmx(cast(SdmxClient, inner), [slow, other], deadline=None)

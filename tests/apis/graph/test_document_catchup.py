@@ -1,5 +1,3 @@
-"""Both independent pointer rechecks can advance after a process has been idle."""
-
 from __future__ import annotations
 
 import pytest

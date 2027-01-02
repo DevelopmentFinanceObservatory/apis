@@ -1,37 +1,7 @@
-"""Runs a `cases.generate_cases()` case through a verb engine and serialises
-the whole outcome, for `engine_cases.jsonl` and its replay test.
+"""Runs a generated case through a verb engine and serialises the whole outcome.
 
-`IMPLEMENTATIONS` maps each verb to the engine functions under test. Every
-entry takes the verb's input frames positionally and the case's `params` as
-keyword arguments, the signature of today's `run_<verb>` functions. Adding a
-second function to a verb's tuple (an Arrow engine beside the row engine)
-replays every case of that verb against both.
-
-An outcome is one of:
-
-- `{"result": ...}`: every field of the engine's result dataclass but those
-  marked `engine.common.NOT_A_FACT` (an exclusion record's `series`), those
-  marked `FACT_WHEN_SET` that have their empty default and those marked
-  `FACT_WHEN_KNOWN` that are None, the output
-  frame as its `frame_sha256`, columns and canonical rows, a `UnitRequest`
-  as `{"unit_request": {...}}`, join's `MatchedKeys` as the list of its
-  `MatchedKey` rows, and rank's `Ranking` as the list of its `EntityRank`s.
-- `{"refusal": {"code", "message", "fix"}}`: an engine exception the verb
-  refuses, mapped by `dfo_analysis_engine.run.engine_refusals.refusal_for_engine_error`
-  and read back from the JSON of `Refusal.as_json`. The mapping is tried
-  before the `FrameError` check, so an exception the verb refuses is a
-  refusal whatever its type.
-- `{"frame_error": category}`: a `FrameError` from building the output frame.
-  A service turns it into `internal_error`. Only its category is compared.
-- `{"crash": {"stage", "type"}}`: any other exception, from the engine
-  (`"engine"`) or from mapping the engine exception to a refusal and
-  rendering it (`"refusal"`, such as a `TypeError` from a `fix` without a
-  JSON form). Only the type is kept, since a message's operand order can
-  follow set iteration order.
-
-Record the fixture again, from `packages/dfo-analysis-engine/tests`, with
-`uv run python -m differential.harness`. Do so only when an engine change is
-meant to move an outcome, and review the diff.
+Record the fixture again, from `packages/dfo-analysis-engine/tests`, with `uv run python -m
+differential.harness`, only when an engine change is meant to move an outcome.
 """
 
 from __future__ import annotations
@@ -72,8 +42,7 @@ IMPLEMENTATIONS: dict[str, tuple[Engine, ...]] = {
     "filter": (run_filter,),
 }
 
-# How many input frames each verb's engine takes positionally. A two-input
-# case with one frame spec passes that frame as both sides.
+# A two-input case with one frame spec passes that frame as both sides.
 _ARITY = {
     "aggregate": 1,
     "compare": 2,
@@ -88,12 +57,10 @@ _PREDICATES = TypeAdapter(list[Predicate])
 
 
 def implementation_label(engine: Engine) -> str:
-    """The dotted name a replay test id shows for `engine`."""
     return f"{engine.__module__}.{engine.__qualname__}"
 
 
 def input_frames(case: Case) -> list[Frame]:
-    """The frames `case` passes to its engine, one per positional input."""
     frames = [frame_from_spec(spec) for spec in case["frames"]]
     if _ARITY[case["verb"]] == 2:
         return [frames[0], frames[-1]]
@@ -108,7 +75,6 @@ def _engine_kwargs(case: Case) -> dict[str, Any]:
 
 
 def to_json(value: object) -> object:
-    """`value` as JSON: see the module docstring for the shapes."""
     if isinstance(value, MatchedKeys):
         value = value.rows()
     if isinstance(value, Ranking):
@@ -140,8 +106,10 @@ def to_json(value: object) -> object:
 
 
 def outcome_of_exception(case: Case, exc: Exception) -> dict[str, object]:
-    """The outcome of `exc`, an exception `case`'s engine raised: the refusal
-    the verb gives for it, else a `frame_error`, else a `crash`."""
+    """The refusal mapping is tried before the `FrameError` check, so an exception the verb refuses
+    is a refusal whatever its type. A crash keeps only the type, since message order can follow
+    set order.
+    """
     try:
         refusal = refusal_for_engine_error(case["verb"], exc)
         emitted = None if refusal is None else json.loads(json.dumps(refusal.as_json()))
@@ -155,7 +123,6 @@ def outcome_of_exception(case: Case, exc: Exception) -> dict[str, object]:
 
 
 def run_case(case: Case, engine: Engine) -> dict[str, object]:
-    """`engine`'s outcome on `case`, serialised."""
     frames = input_frames(case)
     try:
         result = engine(*frames, **_engine_kwargs(case))
@@ -165,8 +132,7 @@ def run_case(case: Case, engine: Engine) -> dict[str, object]:
 
 
 def record_case(case: Case) -> dict[str, object]:
-    """`case` plus its input frames' `frame_sha256` and the outcome of the
-    first engine `IMPLEMENTATIONS` lists for its verb."""
+    """Records the outcome of the first engine listed for the case's verb."""
     engine = IMPLEMENTATIONS[case["verb"]][0]
     return {
         **case,
@@ -176,12 +142,10 @@ def record_case(case: Case) -> dict[str, object]:
 
 
 def dumps(value: object) -> str:
-    """The one-line JSON form each fixture line contains."""
     return json.dumps(value, separators=(",", ":"))
 
 
 def load_fixture(path: Path = FIXTURE_PATH) -> list[dict[str, Any]]:
-    """Every recorded case, in file order."""
     return [json.loads(line) for line in path.read_text().splitlines() if line]
 
 

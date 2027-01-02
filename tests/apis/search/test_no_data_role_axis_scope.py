@@ -1,5 +1,5 @@
-"""Tests for `no_data_role_axis`. The role axis is open only when materialisation
-finds no data; a later empty-window result retains the discovered recipients.
+"""`no_data_role_axis` is open only when materialisation finds no data; a later empty-window result
+keeps the discovered recipients.
 """
 
 from __future__ import annotations
@@ -32,7 +32,6 @@ _SV = "TESTFIXTURE/NoDataRoleAxis/Flow"
 
 
 def _role_bearing_shape() -> ShapeDraft:
-    """Build a shape whose sole declared role, `debtor`, maps to `destination`."""
     return ShapeDraft(
         shape_id="test_no_data_role_axis_shape",
         label="test flow",
@@ -47,7 +46,6 @@ def _role_bearing_shape() -> ShapeDraft:
 
 
 def _state(*, mat_result: Materialised | NoDataDraft) -> ResolveState:
-    """Build the fields that `no_data` reads; other state fields are placeholders."""
     return ResolveState(
         identity_version="spec1",
         variable="aid",
@@ -64,11 +62,8 @@ def _state(*, mat_result: Materialised | NoDataDraft) -> ResolveState:
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -95,7 +90,6 @@ def test_no_data_role_axis_is_none_when_mat_result_is_already_materialised():
 
 
 def test_no_data_role_axis_names_the_open_axis_for_a_no_data_draft():
-    """A `no_observations` draft exposes the unresolved destination axis."""
     state = _state(mat_result=NoDataDraft(reason="no_observations"))
 
     result = state.no_data("no_observations")

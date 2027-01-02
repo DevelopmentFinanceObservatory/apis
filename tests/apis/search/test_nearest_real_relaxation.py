@@ -1,6 +1,5 @@
-"""Tests for nearest-real relaxation, confidence, and option-coverage enrichment.
-The two synthetic members each match one of two bindings, so the original query
-has no data and relaxing either binding can produce a suggestion.
+"""Nearest-real relaxation, confidence and option coverage. The two synthetic members each match one
+of two bindings, so the query has no data and relaxing either can suggest.
 """
 
 from __future__ import annotations
@@ -164,7 +163,6 @@ def _patch_coverage_snapshot(
     role_names: dict,
     facet_metadata: dict | None = None,
 ) -> CoverageSnapshot:
-    """Return a snapshot over the patched coverage index."""
     index = patch_coverage(monkeypatch, rows, role_names=role_names, facet_metadata=facet_metadata)
     return FakeCoverageService(index).snapshot()
 
@@ -180,11 +178,6 @@ def _obs_graph(*, a_has_data: bool, b_has_data: bool) -> FakeGraph:
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}
         ]
     return FakeGraph(nodes=_NODES, obs=obs, detect={}, resolve={})
-
-
-# ---------------------------------------------------------------------------
-# Relaxation capture + perturbation: relax a different binding, relaxation moves.
-# ---------------------------------------------------------------------------
 
 
 def test_relaxation_names_the_dropped_binding_when_a_relaxes():
@@ -222,15 +215,11 @@ def test_relaxation_names_the_dropped_binding_when_a_relaxes():
     assert suggestion.relaxation.property_dcid == _PROP_A
     assert suggestion.relaxation.dropped_value_dcids == [_VAL_A1]
     assert [sv.ref.ref for sv in suggestion.resolved.members] == [_SV_RELAX_A]
-    # Price bases are stated beside a conversion offer, and a suggestion states no offer,
-    # so it leaves them unstated.
+    # Price bases are stated beside a conversion offer, and a suggestion states no offer.
     assert suggestion.resolved.price_bases is None
 
 
 def test_relaxation_moves_to_the_other_binding_when_data_moves():
-    """Moving the data to the other member makes relaxation move from propA
-    to propB, with both original bindings unchanged.
-    """
     graph = _obs_graph(a_has_data=False, b_has_data=True)
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         identity_version="spec1",
@@ -264,9 +253,6 @@ def test_relaxation_moves_to_the_other_binding_when_data_moves():
 
 
 def test_untouched_binding_keeps_the_caller_supplied_provenance():
-    """The suggestion drops propA but preserves the caller's provenance for
-    untouched propB.
-    """
     graph = _obs_graph(a_has_data=True, b_has_data=False)
     suggestions, _, _reads, _presence = _suggest_nearest_real(
         identity_version="spec1",
@@ -337,10 +323,6 @@ _REGION_SET = PlaceSet(
 
 
 def _region_suggestions(held_at: str):
-    """The suggestions for the two bindings asked at the test region, where relaxing
-    property A finds data at `held_at` alone. The original answer held no data at the
-    region's node or its members, so its context binds the members, and so does its
-    where slot."""
     graph = FakeGraph(
         nodes=_NODES,
         obs={
@@ -389,9 +371,6 @@ def _region_suggestions(held_at: str):
 
 @pytest.mark.parametrize("held_at", [_REGION, _OTHER_MEMBER])
 def test_a_relaxation_settles_its_sets_on_its_own_read(held_at):
-    """The relaxed series holds data at the region's node alone, or at one member alone.
-    Its suggestion binds the node in the first case and the members in the second,
-    whatever the original answer bound, and its where slot holds the places it binds."""
     (suggestion,) = _region_suggestions(held_at)
 
     places = [_REGION] if held_at == _REGION else sorted(_REGION_SET.members)
@@ -402,8 +381,6 @@ def test_a_relaxation_settles_its_sets_on_its_own_read(held_at):
 
 
 def test_a_relaxation_over_the_place_bound_is_not_suggested(search_settings):
-    """The relaxed series holds data at a member and none at the node, so the relaxation
-    binds the region's two members. Under a bound of one place it is not suggested."""
     search_settings(max_child_places=1)
 
     assert _region_suggestions(_OTHER_MEMBER) == []
@@ -413,9 +390,6 @@ def test_a_relaxation_over_the_place_bound_is_not_suggested(search_settings):
 
 
 def test_label_miss_warning_is_deduped_across_two_surviving_suggestions():
-    """Both siblings have data under the default `n_max=2`; the missing
-    recipient label produces one warning for two suggestions.
-    """
     label_miss_nodes = {**_NODES, _RECIPIENT: {"type": "Country"}}  # no ->name arc
     obs = {
         f"{_SV_RELAX_A}|{_RECIPIENT}": [
@@ -454,11 +428,6 @@ def test_label_miss_warning_is_deduped_across_two_surviving_suggestions():
     assert _RECIPIENT in entity_warnings[0].message
 
 
-# ---------------------------------------------------------------------------
-# Shaping: confidence is computed for nearest_real suggestions.
-# ---------------------------------------------------------------------------
-
-
 def test_suggestion_carries_confidence():
     graph = _obs_graph(a_has_data=True, b_has_data=False)
     suggestions, _, _reads, _presence = _suggest_nearest_real(
@@ -488,11 +457,6 @@ def test_suggestion_carries_confidence():
     assert resolved.confidence in ("high", "medium")
 
 
-# ---------------------------------------------------------------------------
-# Option-coverage enrichment: opt-in, fail-open.
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("error", "code"),
     [
@@ -502,9 +466,6 @@ def test_suggestion_carries_confidence():
     ids=["failed", "late"],
 )
 def test_option_coverage_probe_failure_is_fail_open(monkeypatch, error, code):
-    """A coverage-probe error leaves the suggestion and reports a warning that tells a read
-    past its deadline from a failed one."""
-
     def lost(**_kwargs):
         raise error
 
@@ -537,10 +498,6 @@ def test_option_coverage_probe_failure_is_fail_open(monkeypatch, error, code):
 
 
 def test_real_materialise_transport_failure_is_fail_open():
-    """A real materialise graph transport error leaves the suggestion and
-    returns `OPTION_COVERAGE_PROBE_FAILED`.
-    """
-
     class _RaisingGraphReader(FakeGraphReader):
         def observation_facets_batch(self, *, stat_var, entities, deadline: float | None = None):
             raise GraphReadError("simulated transport error")
@@ -579,8 +536,6 @@ def test_real_materialise_transport_failure_is_fail_open():
 
 
 def test_option_coverage_off_by_default_is_a_no_op(monkeypatch):
-    """The default skips `standard_option_coverage`."""
-
     def unwanted(**_kwargs):
         raise AssertionError("coverage was not asked for")
 
@@ -611,10 +566,6 @@ def test_option_coverage_off_by_default_is_a_no_op(monkeypatch):
     assert warnings == []
 
 
-# Relaxing propA on a subject-only shape suggests what the relaxed query's own first answer
-# serves (`standard.standard_resolve`): Relax A, whether or not its propC value resolves. A
-# value that does not resolve is reported in `unresolved_slots`.
-
 _PROP_C = "TestPropC"
 _VAL_C = "TestValC"
 
@@ -627,8 +578,7 @@ def _sv_arcs_with_c(*, label: str, prop_a: str, prop_b: str, c_node: dict) -> di
 
 
 def _shape_with_c(c_node: dict) -> tuple[ShapeDraft, dict]:
-    """The relaxation shape with Relax A asserting propC as `c_node`, and its graph nodes.
-    An empty `c_node` is a value node with no dcid or value, which does not resolve."""
+    """An empty `c_node` is a value node with no dcid or value, which does not resolve."""
     sv_arc_facts = {
         _SV_RELAX_A: _sv_arcs_with_c(
             label="Relax A", prop_a=_VAL_A_OTHER, prop_b=_VAL_B1, c_node=c_node
@@ -711,13 +661,6 @@ def test_relaxation_suggests_what_the_relaxed_first_answer_serves(
     assert suggestions[0].resolved.unresolved_slots == unresolved
 
 
-# ---------------------------------------------------------------------------
-# Role-bearing option-coverage probe: the probe entities are built through
-# entities_by_role's by_axis form, keyed by the declared destination/origin
-# role names, mirroring the same construction graph_confirm_resolve's own
-# role-bearing branch uses for its primary read.
-# ---------------------------------------------------------------------------
-
 _DONOR = "country/FRA"
 _DONOR_2 = "country/SWE"
 
@@ -751,9 +694,6 @@ def _shape_role_bearing(declared_roles: tuple[str, ...]) -> ShapeDraft:
 
 
 def test_role_bearing_probe_entities_are_keyed_by_the_declared_names(monkeypatch):
-    """The option-coverage probe receives entities keyed by `debtor` and
-    `creditor`, the shape's declared role names.
-    """
     captured: list[dict[str, list[str]]] = []
 
     def _record_entities(*, entities, slot_options, **_kwargs):
@@ -795,9 +735,6 @@ def test_role_bearing_probe_entities_are_keyed_by_the_declared_names(monkeypatch
 
 
 def test_role_bearing_nearest_real_uses_every_provider_and_second_provider_data(monkeypatch):
-    """Only the second provider has a coverage row; both providers must reach
-    confirmation and option-coverage calls.
-    """
     captured: list[dict[str, list[str]]] = []
 
     def _record_entities(*, entities, slot_options, **_kwargs):
@@ -848,9 +785,7 @@ def test_role_bearing_nearest_real_uses_every_provider_and_second_provider_data(
 
 
 def test_role_bearing_probe_degrades_on_an_entity_this_shape_has_no_role_for(monkeypatch):
-    """A destination-only shape cannot place the bound donor. The test stubs
-    primary resolution to reach the probe's `RoleEntityUnplaced` handling.
-    """
+    """The test stubs primary resolution to reach the probe's `RoleEntityUnplaced` handling."""
     shape = _shape_role_bearing(("debtor",))
 
     def _stub_graph_confirm_resolve(**_kwargs):
@@ -895,20 +830,10 @@ def test_role_bearing_probe_degrades_on_an_entity_this_shape_has_no_role_for(mon
     assert not any(w.code == OPTION_COVERAGE_PROBE_FAILED for w in warnings)
 
 
-# ---------------------------------------------------------------------------
-# Plural destinations: the primary probe (graph_confirm_resolve, called
-# outside this module) confirms against every named destination. This
-# relaxation probe's own graph_confirm_resolve call must do the same, not
-# fall back to the scalar destination_dcid (the first named destination).
-# ---------------------------------------------------------------------------
-
 _RECIPIENT_2 = "country/ABC"
 
 
 def test_relaxation_probe_uses_every_named_destination_not_just_the_first(monkeypatch):
-    """The second of two named destinations has data, so both destinations
-    must reach the relaxation probe.
-    """
     coverage = _patch_coverage_snapshot(
         monkeypatch,
         [(_SV_RELAX_A, "f1", _DONOR, _RECIPIENT_2, [2020])],
@@ -942,9 +867,6 @@ def test_relaxation_probe_uses_every_named_destination_not_just_the_first(monkey
 
 
 def test_a_role_suggestion_cites_the_sources_its_plan_serves(monkeypatch):
-    """The relaxed member holds IDS for 2010 to 2020 and a shorter Alternative series the
-    2015 to 2020 plan does not elect: the suggestion's `resolved_sources` and source count
-    state IDS alone, the source its plan serves."""
     ids, alt = "dc/base/Ids", "dc/base/Alt"
     coverage = _patch_coverage_snapshot(
         monkeypatch,
@@ -994,9 +916,7 @@ def test_a_role_suggestion_cites_the_sources_its_plan_serves(monkeypatch):
 
 
 def test_a_relaxation_with_no_point_in_the_window_is_not_suggested():
-    """The relaxed member holds 2010 to 2019 alone, so "since 2021" (2021 to the 2026
-    clock) reads nothing: its plan serves no point and the relaxation offers no
-    suggestion, rather than one whose coverage counts zero observations."""
+    """ "since 2021" runs to the 2026 clock, past the member's last year."""
     years = [str(y) for y in range(2010, 2020)]
     graph = FakeGraph(
         nodes=_NODES,
@@ -1042,10 +962,6 @@ def test_a_relaxation_with_no_point_in_the_window_is_not_suggested():
     assert suggestions == []
 
 
-# ---------------------------------------------------------------------------
-# Each relaxation answers with the family the mint's walk settles for its own query.
-# ---------------------------------------------------------------------------
-
 _SV_BOTH = "TEST/RelaxBoth"
 
 
@@ -1054,8 +970,6 @@ def _sv_walked() -> dict:
 
 
 def _walked_shape() -> ShapeDraft:
-    """The answer's shape once the walk settled the original query: its one member asserts
-    both bound values and holds no data."""
     return dataclasses.replace(
         _shape(),
         sv_arc_facts={_SV_BOTH: _sv_walked()},
@@ -1065,8 +979,6 @@ def _walked_shape() -> ShapeDraft:
 def _walk_graph(
     graph_class: type[fixture_world.MaterialiseGraph] = fixture_world.MaterialiseGraph,
 ) -> fixture_world.MaterialiseGraph:
-    """The member graph the walk reads, through `graph_class`: the three members of the
-    measured property."""
     members = {
         _SV_RELAX_A: (_VAL_A_OTHER, _VAL_B1),
         _SV_RELAX_B: (_VAL_A1, _VAL_B_OTHER),
@@ -1092,7 +1004,6 @@ def _walk_graph(
 
 
 def _walked_nodes() -> dict:
-    """The graph nodes of the three members the walk reads."""
     return {
         **_NODES,
         _SV_BOTH: {"label": "Relax both", "type": "StatisticalVariable", "arcs": _sv_walked()},
@@ -1128,10 +1039,6 @@ def _suggest_over_walked_shape(walks: RoleClassWalks | None):
 
 
 def test_each_relaxation_answers_with_the_family_its_own_walk_settles(monkeypatch):
-    """The answer's shape holds only the member its own bindings walked, so relaxing a
-    binding over that shape finds no other member. Each relaxed query walks its own family,
-    as its first answer does, and suggests the member with data. Both walks start at the same
-    request depth, so the no-data path waits for one walk, not one per relaxation."""
     assert _suggest_over_walked_shape(None)[0] == []
 
     fixture_world.carry_logical_clock(monkeypatch)
@@ -1156,7 +1063,6 @@ def test_each_relaxation_answers_with_the_family_its_own_walk_settles(monkeypatc
 def _known_presence(
     countries: tuple[str, ...], held: dict[str, frozenset[str]]
 ) -> ConsultedPresence:
-    """A presence whose StatVars each hold their `held` places as their every-place scope."""
     return ConsultedPresence(
         DefaultPresence(
             countries=countries,
@@ -1166,14 +1072,10 @@ def _known_presence(
 
 
 def _mode(scope: DefaultPlaceScope) -> PlaceMode:
-    """The mode of a place context probed over `scope`."""
     return "every_place" if scope.every_place else "countries_fallback"
 
 
 class _PresenceLogGraph(FakeGraph):
-    """Records the StatVars of each presence read, each default-scope availability read
-    (`availability_reads`) and each listing of Earth's countries."""
-
     @functools.cached_property
     def scope_availability(self) -> ScopeAvailability:
         return super().scope_availability
@@ -1199,7 +1101,6 @@ class _PresenceLogGraph(FakeGraph):
 
 
 def _unsettling(monkeypatch, stat_var: str) -> None:
-    """Make every default-scope read leave `stat_var` a countries fallback."""
     read = default_presence.read_default_presence
 
     def unsettled_read(**kwargs):
@@ -1212,10 +1113,6 @@ def _unsettling(monkeypatch, stat_var: str) -> None:
 def test_a_placeless_relaxation_reads_the_presence_of_the_members_its_walk_adds(
     monkeypatch, unsettled: bool
 ):
-    """No place is named, and the request's presence read covered the answer's one walked
-    member. Each relaxed query's walk adds a member with data, so one presence read tops up
-    the request's presence with those members' availability, and each relaxation is
-    suggested over its own member's scope."""
     nodes = {
         **_NODES,
         _SV_BOTH: {"label": "Relax both", "type": "StatisticalVariable", "arcs": _sv_walked()},
@@ -1283,8 +1180,6 @@ def _recipient_place():
 def test_a_suggestion_whose_walk_settles_nothing_warns_membership_unverified(
     graph_class, unverified: bool
 ):
-    """A relaxed query whose own member walk settles nothing answers with its recalled
-    members and warns `membership_unverified`, so its suggestion does too."""
     obs = {
         f"{sv}|{_RECIPIENT}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}]
         for sv in (_SV_RELAX_A, _SV_RELAX_B)
@@ -1313,8 +1208,6 @@ def test_a_suggestion_whose_walk_settles_nothing_warns_membership_unverified(
 def test_every_relaxation_is_walked_in_one_round_and_the_first_suggestions_are_kept(
     monkeypatch,
 ):
-    """With one suggestion wanted, both relaxations are walked at once, and the first in
-    query order that suggests is kept: Relax A when relaxing propA suggests it, else Relax B."""
     walked: list[str] = []
     walk = grounding_module.elected_role_class_shape
 
@@ -1376,10 +1269,6 @@ def test_every_relaxation_is_walked_in_one_round_and_the_first_suggestions_are_k
 
 
 def test_a_place_less_suggestion_reads_its_own_members_default_scope():
-    """The query names no place, so the answer reads the default place scope of the members
-    its mint serves. Relax A holds data only in its own scope, which the original answer's
-    scope does not reach; its suggestion reads that scope, as the relaxed query's first
-    answer does, from the request's presence read."""
     a_land, b_land, original = "country/AAA", "country/BBB", "country/ORG"
     graph = FakeGraph(
         nodes={
@@ -1398,8 +1287,7 @@ def test_a_place_less_suggestion_reads_its_own_members_default_scope():
         (a_land, b_land, original),
         {_SV_RELAX_A: frozenset({a_land}), _SV_RELAX_B: frozenset({b_land})},
     )
-    # The answer's bindings hold both values no member holds together, so it serves no
-    # member and its own scope is empty.
+    # The two values are held by no member together, so the answer's scope is empty.
     scope = presence.consulted_union([])
 
     def suggest(place: PlaceContext, presence: DefaultPresence | None):
@@ -1436,9 +1324,6 @@ def test_a_place_less_suggestion_reads_its_own_members_default_scope():
 
 
 def test_the_relaxed_queries_read_no_scope_their_requests_presence_holds():
-    """Both relaxed queries name no place, and the request's presence read covers both
-    members. No presence read or listing is made for the relaxations, and each suggestion
-    reads its own member's scope."""
     a_land, b_land = "country/AAA", "country/BBB"
     graph = _PresenceLogGraph(
         nodes={**_NODES, **{p: {"label": p, "type": "Country"} for p in (a_land, b_land)}},
@@ -1495,9 +1380,6 @@ def test_the_relaxed_queries_read_no_scope_their_requests_presence_holds():
 
 
 class _PresenceDownGraph(_PresenceLogGraph):
-    """Fails the default scope's check of the places availability lists, as a graph failure
-    does, and counts those checks (`place_checks`)."""
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.place_checks = 0
@@ -1510,10 +1392,6 @@ class _PresenceDownGraph(_PresenceLogGraph):
 
 
 def test_a_failed_presence_read_for_the_members_a_walk_adds_gives_no_suggestion():
-    """As in `test_a_placeless_relaxation_reads_the_presence_of_the_members_its_walk_adds`,
-    each walk adds a member the request's presence read did not cover, and the check of the
-    places their availability lists fails. The suggestions are optional, so the failure gives none and
-    raises nothing: the no-data answer stands as it is."""
     obs = {
         f"{sv}|{_RECIPIENT}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}]
         for sv in (_SV_RELAX_A, _SV_RELAX_B)

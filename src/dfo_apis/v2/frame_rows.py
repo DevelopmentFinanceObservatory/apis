@@ -1,6 +1,4 @@
-"""The `/v2` read of a component's rows (`row_projection`), whose names are read from the graph as
-they are served, with a failed label read a retryable `503` and projected rows past the component
-bound `select_limit_exceeded`."""
+"""The `/v2` read of a component's rows, whose names are read from the graph as they are served."""
 
 from __future__ import annotations
 
@@ -42,18 +40,10 @@ def served_rows(
     component: str | None = None,
     names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """A component's `payload.rows` (`row_projection.served_rows`), the rows of `version`, `None`
-    for a saved v1 card on a frame with no v2 version, with the label read
-    stopping at the deadline the definition and options routes take
-    (`definition.sdmx_deadline`). A read
-    of `component` refused for the bound logs `component_rows_over_bound` at warning with
-    the component, its projected rows and their bytes (`selection.envelope_bytes`), so a card
-    whose labels outgrew the bound is found.
+    """`version` is `None` for a saved v1 card on a frame with no v2 version.
 
-    Raises:
-        ProblemError: a retryable `503 service_unavailable` with `Retry-After` when the graph
-            read fails, and
-            `select_limit_exceeded` for projected rows past the component bound.
+    A read of `component` past the row bound is logged, so that a card whose labels outgrew it is
+    found. Raises `ProblemError` (a retryable `503`, or `select_limit_exceeded`).
     """
     if not rows:
         return []

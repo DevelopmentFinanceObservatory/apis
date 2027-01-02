@@ -1,16 +1,14 @@
-"""How long a worker claim owns an operation.
-
-`LiveOperationStore` reads `LEASE_SECONDS` to judge a `running` row without a lease, so these
-constants sit apart from the worker, which imports the store.
+"""How long a worker claim owns an operation. These sit apart from the worker, which imports
+`operations.store`.
 """
 
 from __future__ import annotations
 
-# The run's work deadline, counted from the claim time. No write starts after it.
+# Counted from the claim time. No write starts after it.
 RUN_DEADLINE_SECONDS = 1_500
 
-# A claim's static lease is the work deadline plus 120 s for the writes that started before it,
-# under the 1,800-second `DISPATCH_DEADLINE_SECONDS` after which Cloud Tasks retries the delivery.
+# The margin covers writes that started before the deadline, and it stays under Cloud Tasks'
+# `DISPATCH_DEADLINE_SECONDS`.
 LEASE_SECONDS = RUN_DEADLINE_SECONDS + 120
 
 __all__ = ["LEASE_SECONDS", "RUN_DEADLINE_SECONDS"]

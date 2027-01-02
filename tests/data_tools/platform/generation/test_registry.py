@@ -1,5 +1,3 @@
-"""`CacheRegistry` registration, removal, clearing, and stats behaviour."""
-
 from __future__ import annotations
 
 import logging

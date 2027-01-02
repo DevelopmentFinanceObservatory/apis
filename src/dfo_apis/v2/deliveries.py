@@ -1,10 +1,7 @@
-"""The `datasets.delivery` line of each `/v2` route that serves a dataset (`runtime.delivery`).
+"""The `datasets.delivery` line of each `/v2` route that serves a dataset.
 
-A route fills a `Delivery` from the version it has read (`note_version`) and logs it under its
-door as it answers (`delivered`), but for a `HEAD`, which delivers nothing. `VERSION_REQUEST` is the door of a caller that asked for a version
-and got one, from the version request itself or from the read of the job that built it. Every
-such caller writes it, since a client that has the version's rows reads no more. Each read of a job
-that has succeeded writes one, and a client stops at the first. A request of `background` priority readies a version for a later reader and writes none.
+Every caller that gets a version writes it, since a client that has its rows reads no more. A
+`background` request and a `HEAD` deliver nothing and write none.
 """
 
 from __future__ import annotations
@@ -19,13 +16,12 @@ from dfo_apis.v2.head import read_method
 
 VERSION_REQUEST = "version_request"
 CALCULATION_REQUEST = "calculation_request"
-"""`VERSION_REQUEST` for a version made from other versions, so a count of the data read can leave
-calculations out."""
+"""`VERSION_REQUEST` for a version made from others, so that a count of data read can leave
+calculations out.
+"""
 
 
 def note_version(event: Delivery, version: Version, *, measures: bool = False) -> None:
-    """Fill `event` with the counts `version` recorded, and with `measures` its statistical
-    variables."""
     event.content_version = version.version_id
     coverage = version.facts.get("coverage")
     if isinstance(coverage, Mapping) and type(rows := coverage.get("rows")) is int:
@@ -49,7 +45,6 @@ def delivered(response: Response, *, door: str, event: Delivery) -> Response:
 
 
 def version_requested(version: Version) -> None:
-    """Log the line of a caller that asked for a version and is told of `version`."""
     event = Delivery(spec_id=version.dataset_id, rows_served=0)
     note_version(event, version, measures=True)
     log_delivery(CALCULATION_REQUEST if version.inputs else VERSION_REQUEST, event)

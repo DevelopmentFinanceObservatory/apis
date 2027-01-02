@@ -1,5 +1,3 @@
-"""`check_rows` against the schema fixture graph, extended with the nodes the rules need."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
@@ -110,8 +108,7 @@ _CHECK_NODES = {
         "domainIncludes": ("FinancingEvent",),
         "rangeIncludes": ("GenderType",),
     },
-    # A DFO enumeration with no member of its own above the base one, which leaves it
-    # incomplete.
+    # No member above the base ones, which leaves the DFO enumeration incomplete.
     "BeneficiaryGroupEnum": {"typeOf": ("Class",), "subClassOf": ("Enumeration",)},
     "GenderType": {"typeOf": ("Class",), "subClassOf": ("BeneficiaryGroupEnum",)},
     "beneficiaryGroup": {
@@ -119,13 +116,12 @@ _CHECK_NODES = {
         "domainIncludes": ("FinancingEvent",),
         "rangeIncludes": ("BeneficiaryGroupEnum",),
     },
-    # Held base properties outside the document, for a row naming the most ids a row can.
     **{
         f"baseProperty{i}": {"typeOf": ("Property",)}
         for i in range(CHECK_MAX_CONSTRAINT_PROPERTIES)
     },
-    # A DFO range whose instances are DFO currencies, beside base currencies typed `Currency`,
-    # a class outside the document two levels above the document's `Intangible`.
+    # A DFO range of DFO currencies, beside base ones typed `Currency`, a class outside the
+    # document.
     "currencyOfDenomination": {
         "typeOf": ("Property",),
         "domainIncludes": ("FinancingEvent",),
@@ -144,9 +140,6 @@ _CHECK_NODES = {
 
 
 class _RecordingReader(FakeGraphNodeReader):
-    """The check graph, or `nodes`, recording the dcids, the properties and the probe budget of
-    every `node_arcs_many` call."""
-
     def __init__(self, nodes: Mapping[str, Mapping[str, tuple[str, ...]]] = _CHECK_NODES) -> None:
         super().__init__(nodes=nodes)
         self.batches: list[list[str]] = []
@@ -179,7 +172,6 @@ def _schema() -> Schema:
 
 
 def _lookup_of(schema: Schema) -> SchemaLookup:
-    """The lookup of `schema` with the build's record."""
     return SchemaLookup.of(
         schema.document,
         unresolved_types=schema.unresolved_types,
@@ -231,7 +223,6 @@ def _checked(
     un_served: bool = True,
     catalogue: Catalogue = CATALOGUE,
 ) -> CheckedRows:
-    """`check_rows` over the rows `plan_reads` takes."""
     lookup = lookup or _lookup()
     plan = plan_reads(rows, lookup=lookup, un_served=un_served)
     return check_rows(
@@ -258,7 +249,6 @@ def _check(
     un_served: bool = True,
     catalogue: Catalogue = CATALOGUE,
 ) -> list[_Finding]:
-    """The findings over every row, as `(field, property, subject, value, served, code)`."""
     checked = _checked(rows, reader, lookup, un_served=un_served, catalogue=catalogue)
     assert checked.rows_checked == len(rows)
     return [
@@ -667,8 +657,6 @@ def test_an_id_outside_the_document_is_read_once_for_every_row() -> None:
 
 
 def test_an_id_named_in_two_roles_is_read_once() -> None:
-    """An id named as an observation property and as the value of a property outside the
-    document is read once, in the check's one read."""
     reader = _RecordingReader()
     rows = [
         *(
@@ -700,9 +688,9 @@ _RULE_TERMS = {
     "DomOnlyU": ("Class", (DFO,)),
 }
 
-# One graph the build reads and the check reads. `Thing` has more descendants than the
-# patched `RANGE_CLOSURE_CAP`, so it is the one open range; `Place`, `CurrencyDenomination`
-# and `CRSPurposeCodeEnum` are closed. `Currency` and `ReadKind` stay outside the document.
+# One graph the build reads and the check reads. `Thing` has more descendants than the patched
+# `RANGE_CLOSURE_CAP`, so it is the one open range. `Currency` and `ReadKind` stay outside the
+# document.
 _RULE_NODES = {
     **_CHECK_NODES,
     "anythingProperty": {
@@ -723,8 +711,6 @@ _RULE_NODES = {
     "RHALFIN": {"typeOf": ("CurrencyUnit", UNRESOLVED_NODE)},
     "RUNTYPE": {"typeOf": ("undata/Kind",)},
     "RWEIRDTYPE": {"typeOf": ("Weird:Kind",)},
-    # UN-origin classes a StatVar row names, so the document holds them: one outside the
-    # range, one below it.
     "undata/HeldKind": {"typeOf": ("Class",), "subClassOf": ("MeasureKind",)},
     "undata/HeldCurrency": {"typeOf": ("Class",), "subClassOf": ("CurrencyDenomination",)},
     "RUNHELD": {"typeOf": ("undata/HeldKind",)},
@@ -732,11 +718,9 @@ _RULE_NODES = {
     "DomKind": {"typeOf": ("Class",), "subClassOf": ("Thing", UNRESOLVED_NODE)},
     "DomChild": {"typeOf": ("Class",), "subClassOf": ("DomKind",)},
     "DomAbsent": {"typeOf": ("Class",), "subClassOf": ("NoSuchKind",)},
-    # The graph answers `OnlyU` only with unresolved targets (`_rules_graph`).
+    # The graph answers `OnlyU` only with unresolved targets.
     "DomOnlyU": {"typeOf": ("Class",), "subClassOf": ("OnlyU",)},
     "OutsideKind": {"typeOf": ("Class",), "subClassOf": ("Intangible",)},
-    # DFO properties whose `rangeIncludes` or `domainIncludes` the graph answers with a target
-    # it cannot resolve beside a resolved one.
     "currencyOrUnread": {
         "typeOf": ("Property",),
         "domainIncludes": ("FinancingEvent",),
@@ -747,7 +731,6 @@ _RULE_NODES = {
         "domainIncludes": ("FinancingEvent", UNRESOLVED_NODE),
         "rangeIncludes": ("CRSPurposeCodeEnum",),
     },
-    # A DFO property whose only `rangeIncludes` target the graph cannot resolve.
     "onlyUnresolved": {
         "typeOf": ("Property",),
         "domainIncludes": ("FinancingEvent",),
@@ -915,9 +898,6 @@ _RANGE_CASES = [
 def test_the_range_rule_judges_a_value_by_its_types_and_the_closed_ranges(
     case: tuple[SchemaCheckRow, bool], verdict: str | list[_Finding]
 ) -> None:
-    """A value is in range when a type the document holds reaches the range, outside it when
-    no type does, none is unknown and every range class is closed, and not judged otherwise.
-    The check reads the value and nothing more."""
     row, un_served = case
     ((prop, value),) = row.constraint_properties.items()
     reader = _RecordingReader(_RULE_NODES)
@@ -969,7 +949,6 @@ type _Nodes = Mapping[str, Mapping[str, tuple[str, ...]]]
 
 
 def _batch(name: str) -> tuple[list[SchemaCheckRow], SchemaLookup, _Nodes, bool]:
-    """The rows of one batch, the lookup and graph they are checked over, and `un_served`."""
     rows = {
         "check": [param.values[0] for param in _RULE_CASES],
         "un": [param.values[0] for param in _UN_CASES],
@@ -998,9 +977,7 @@ def _findings_of(checked: CheckedRows, row: int) -> list[tuple[object, ...]]:
 def test_each_row_gets_inside_a_batch_the_findings_it_gets_alone(
     batch: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every row of the rule, UN, range and domain grids gets inside a batch of them the
-    findings it gets checked alone. The read and findings caps are patched to 3, so each batch
-    takes several requests, each resumed at the `rows_checked` of the one before."""
+    """The read and findings caps are patched to 3, so each batch takes several requests."""
     monkeypatch.setattr(schema_check, "CHECK_MAX_READ_IDS", 3)
     monkeypatch.setattr(schema_check, "CHECK_MAX_FINDINGS", 3)
     rows, lookup, nodes, un_served = _batch(batch)
@@ -1082,9 +1059,6 @@ def test_a_property_is_judged_by_the_provenances_its_types_carry(
     expected: list[_Finding],
     batches: list[list[str]],
 ) -> None:
-    """`crsPurpose` with no sourced type is served `declared_by` null, so neither its range nor
-    its domain is judged and its value is read. With one type sourced by DFO it stays a
-    DFO-declared property, and both rules apply."""
     targets = {"crsPurpose": {**node_targets(_CHECK_NODES, _CHECK_TERMS)["crsPurpose"]}}
     targets["crsPurpose"]["typeOf"] = types
     graph = schema_graph(terms=_CHECK_TERMS, nodes=_CHECK_NODES, arc_targets=targets)
@@ -1104,10 +1078,6 @@ def test_a_property_is_judged_by_the_provenances_its_types_carry(
 
 
 def test_a_value_typed_by_a_base_subclass_of_a_dfo_value_list_is_judged_in_the_document() -> None:
-    """`Male` is typed `GenderType`, a base subclass of the DFO value list
-    `BeneficiaryGroupEnum`. No reference names `GenderType`, and the list's subclass listing
-    brings it into the document, so the check reads `Male` alone and judges it through
-    `GenderType`'s ancestry there, which reaches the range."""
     terms = {k: v for k, v in _CHECK_TERMS.items() if k not in ("gender", "recipientGender")}
     nodes = {k: v for k, v in _CHECK_NODES.items() if k not in ("gender", "recipientGender")}
     index = index_of(index_row("Amount_CRS12220", {"crsPurpose": "CRSPurposeCode12220"}))
@@ -1141,8 +1111,6 @@ def test_rows_naming_the_budget_of_ids_to_read_are_read() -> None:
 
 
 def _maximal_row() -> SchemaCheckRow:
-    """A row naming the most ids a row can, none of them in the document, every constraint
-    property a held base property so its value is read too."""
     return _row(
         population_type="NoSuchClass",
         measured_property="noSuchMeasured",
@@ -1263,8 +1231,8 @@ def test_a_un_id_gets_origin_not_served_with_no_read_while_the_un_origin_is_off(
     assert on.batches != []
 
 
-# A UN System StatVar as the UN deployment serves it: its population type is the series
-# `undata/eclac/SERIES-INSUF_PENSION`, typed by ECLAC's series class and no `Class`.
+# A UN `StatVar` as the UN deployment serves it: its population type is a series node, which is no
+# `Class`.
 _UN_SERIES = "undata/eclac/SERIES-INSUF_PENSION"
 _UN_EXCLUDED_SERIES = "undata/eclac/SERIES-EXCLUDED"
 _UN_VARIABLE = "undata/eclac/INSUF_PENSION.AGE--Y65T79__AVERAGING_METHOD--SIMPLE_AVERAGE"
@@ -1367,7 +1335,6 @@ def test_a_held_node_with_neither_a_type_nor_a_name_reads_as_absent() -> None:
 
 
 def _many_findings_row() -> SchemaCheckRow:
-    """A row with one `not_a_node` finding on each constraint property."""
     return _row(
         constraint_properties={
             f"baseProperty{i}": f"not a dcid {i}" for i in range(CHECK_MAX_CONSTRAINT_PROPERTIES)
@@ -1387,8 +1354,7 @@ def test_findings_past_the_cap_stop_before_the_row_that_passes_it() -> None:
 
 
 def _escaped_row() -> SchemaCheckRow:
-    """A row of 16 `not_a_node` findings, each echoing a 512-character value whose every
-    character JSON escapes to six bytes."""
+    """16 findings, each echoing a 512-character value that JSON escapes to six bytes a character."""
     escaped = "\x01" * 512
     return _row(
         constraint_properties={
@@ -1432,8 +1398,9 @@ def test_the_first_row_is_taken_past_the_body_budget(monkeypatch: pytest.MonkeyP
 def test_one_row_yields_fewer_findings_than_the_cap() -> None:
     """The most a row yields, from the per-row caps: 5 on the shape fields, 2 on each constraint
     property, 1 on each observation property, and a `definition_differs` warning on each shape
-    field, each constraint property the row or a served StatVar names, and the observation
-    properties."""
+    field, each constraint property the row or a served `StatVar` names, and the observation
+    properties.
+    """
     served_most = max(len(row.constraint_properties) for row in INDEX.statvars)
     most = (
         5

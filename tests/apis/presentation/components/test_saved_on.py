@@ -1,6 +1,3 @@
-"""A mapped card on a version that lacks a value it lists: `/v2` draws what v1's own render of
-the card draws, and refuses once the version the card was made on cannot be read."""
-
 from __future__ import annotations
 
 import json
@@ -34,7 +31,6 @@ _MEMBER = {"bar": "bar_chart", "line": "line_chart", "table": "table", "key_numb
 
 
 def _on(version_id: str, countries, variables=(_VAR,)):
-    """A version with one value a country and year."""
     stream, version = source(
         *(
             (country, year, 10 * place + int(year) - 2000)
@@ -47,7 +43,6 @@ def _on(version_id: str, countries, variables=(_VAR,)):
 
 
 def _card(made_on, read=None, settled=False):
-    """`SavedOn` over a version in memory. `read` replaces its file read."""
     stream, version = made_on
     reads = []
 
@@ -68,7 +63,6 @@ def _card(made_on, read=None, settled=False):
 
 
 def _made_on_a_calculation(made_on, *, recorded=True):
-    """`SavedOn` of a live card made on a v1 calculation of these rows, as its state holds them."""
     stream, version = made_on
     frame = chart._read_frame(stream, version=version, datasets=None, enrichment=None)
     pair = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
@@ -98,8 +92,6 @@ def _made_on_a_calculation(made_on, *, recorded=True):
 
 
 class _Expired(FakeFrameStore):
-    """V1's frame store, in which each frame it was not given has expired."""
-
     def load(self, *, frame_ref):
         if frame_ref not in self._frames:
             raise FrameUnavailable(reason="expired", detail="gone")
@@ -107,8 +99,6 @@ class _Expired(FakeFrameStore):
 
 
 def _v1(kind, intent, made_on, shown_on, *, lost=False):
-    """V1's render of the card on `shown_on`: its component and warnings, or `None` refused. With
-    `lost`, v1 no longer has the frame the card was made on."""
     frames = [
         chart._read_frame(stream, version=version, datasets=None, enrichment=None)
         for stream, version in (made_on, shown_on)
@@ -225,7 +215,6 @@ def test_a_card_whose_original_is_gone_draws_where_it_stands_as_v1_renders_it(
 
     with pytest.raises(OriginalUnread):
         draw(settled=False)
-    # A calculation whose values were never recorded.
     calculation = _made_on_a_calculation(made_on, recorded=False)
     if drawn is None:
         assert expected is None
@@ -241,7 +230,6 @@ def test_a_card_whose_original_is_gone_draws_where_it_stands_as_v1_renders_it(
 
 @pytest.mark.parametrize("readable", [True, False])
 def test_a_page_reads_one_original_once_for_all_its_cards(monkeypatch, readable):
-    """24 cards made on one version, on a later one without a listed country."""
     made_on, shown_on = _on("a", _TWO), _on("b", [_ETH, _UGA])
     card = _card(made_on, read=None if readable else lambda: b"not a frame", settled=True)
     decoded = []

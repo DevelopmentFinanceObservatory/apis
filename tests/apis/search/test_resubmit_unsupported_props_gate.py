@@ -1,22 +1,14 @@
-"""A resubmit serves the members that assert every bound value.
-
-A ratio-backed identity answers from the member asserting every bound property, and a set
-binding elects each member asserting one of its values beside the other bound values.
-"""
-
 from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     Slot,
     SlotValue,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     make_identity,
@@ -45,12 +37,9 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Ratio-backed narrow selects a survivor that asserts every retained binding.
-
 _KEN_DCID = "country/KEN"
 
-# Mirrors _mortality_sv_node's own populationType/measuredProperty/statType/
-# measurementDenominator arcs below, which the resubmit's walk filters on.
+# The resubmit's walk filters on these arcs.
 _RATIO_SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": "MortalityEvent",
@@ -66,7 +55,6 @@ _RATIO_INFANT_FULL_SV = (
 
 
 def _mortality_sv_node(label: str, age_group: str, gender: str | None = None) -> dict:
-    """Build a ratio-backed MortalityEvent StatVar with the shared fixture shape."""
     constraint_props = [{"dcid": "ageGroupClassification"}]
     arcs = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -85,7 +73,6 @@ def _mortality_sv_node(label: str, age_group: str, gender: str | None = None) ->
 
 
 def _ratio_gate_graph() -> FakeGraph:
-    """Three ratio siblings share a shape. Infant(full) asserts age and gender."""
     nodes = {
         _KEN_DCID: {"label": "Kenya", "type": "Country"},
         "Youth": {"label": "Youth", "type": None},
@@ -109,18 +96,17 @@ class TestRatioBackedNarrowAnswersFromFullAssertingSurvivor:
         entities = [subject_entity(_KEN_DCID)]
         age_group_set = _set_slot("how", "ageGroupClassification", "age group", ["Youth", "Infant"])
 
-        # Narrow to Infant. Only the full sibling asserts the untouched Female binding.
         age_group_narrowed = Slot(
             key=age_group_set.key,
             binding=BindingValue(value=SlotValue(ref=_gref("Infant"), value_kind="enum_value")),
         )
         gender_slot = _value_slot("how", "gender", "gender", "Female")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 _RATIO_SHAPE, [age_group_narrowed, gender_slot], entities=entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_ratio_gate_graph(),
@@ -141,8 +127,6 @@ class TestRatioBackedNarrowAnswersFromFullAssertingSurvivor:
         assert gender_result.binding.value.ref is not None
         assert gender_result.binding.value.ref.ref == "Female"
 
-
-# Construct-and-confirm uses the narrow's survivors as its seed.
 
 _IND_DCID = "country/IND"
 
@@ -171,7 +155,6 @@ def _person_sv_node(label: str, residence: str, gender: str, age: str | None = N
 
 
 def _adult_graph() -> FakeGraph:
-    """Urban male, rural female, and adult rural female and male counts in India."""
     nodes = {
         _IND_DCID: {"label": "India", "type": "Country"},
         "Urban": {"label": "Urban", "type": None},
@@ -200,21 +183,19 @@ def _adult_graph() -> FakeGraph:
 
 class TestASetBindingElectsEveryMemberAssertingTheBoundValues:
     def test_a_gender_set_with_a_bound_age_elects_each_adult_member(self):
-        """Rural residence, either gender and adult age: the walk elects the adult rural
-        female and male counts, and leaves out the counts that assert no age."""
         entities = [subject_entity(_IND_DCID)]
         residence_slot = _value_slot("how", "placeOfResidenceClassification", "place", "Rural")
         gender_set_slot = _set_slot("how", "gender", "gender", ["Male", "Female"])
         age_value_slot = _value_slot("how", "age", "age", "Years18Onwards")
 
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE,
                 [residence_slot, gender_set_slot, age_value_slot],
                 entities=entities,
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_adult_graph(),
@@ -226,8 +207,6 @@ class TestASetBindingElectsEveryMemberAssertingTheBoundValues:
         resolved_svs = {sv.ref.ref for sv in region.specs[0].resolved.members}
         assert resolved_svs == {_RURAL_FEMALE_ADULT_SV, _RURAL_MALE_ADULT_SV}
 
-
-# A residence set elects the members asserting the bound age.
 
 _MV_URBAN_SV = "Count_Person_Urban"
 _MV_RURAL_ADULT_SV = "Count_Person_Rural_Adult"
@@ -252,7 +231,6 @@ def _residence_age_sv_node(label: str, residence: str, age: str | None = None) -
 
 
 def _mv_gate_graph() -> FakeGraph:
-    """Urban, adult rural and adult peri-urban counts share a shape."""
     nodes = {
         _IND_DCID: {"label": "India", "type": "Country"},
         "Urban": {"label": "Urban", "type": None},
@@ -277,21 +255,20 @@ def _mv_gate_graph() -> FakeGraph:
 
 class TestAResidenceSetElectsTheMembersAssertingTheBoundAge:
     def test_a_residence_set_with_a_bound_age_elects_the_adult_rural_count(self):
-        """Urban or rural residence, adult age: the walk elects the adult rural count. The
-        urban count asserts no age, and the peri-urban one sits outside the set. Every term
-        the identity posts is applied, refused or disclosed: no member read carries Urban,
-        so the answer reads the set and departs `measure_not_applied` naming Urban."""
+        """No member read has Urban, so the answer reads the set and departs `measure_not_applied`
+        naming it.
+        """
         entities = [subject_entity(_IND_DCID)]
         age_slot = _value_slot("how", "age", "age", "Adult")
         residence_set_slot = _set_slot(
             "how", "placeOfResidenceClassification", "place of residence", ["Urban", "Rural"]
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE, [residence_set_slot, age_slot], entities=entities
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_mv_gate_graph(),

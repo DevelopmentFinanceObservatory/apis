@@ -1,8 +1,3 @@
-"""`materialise_group`: N=1 byte-identity with `materialise_spec`, N>=2 row
-concatenation/one `content_version`/sorted `resolved_stat_vars`, per-member
-`observation_count`, and `declared_roles`/stat_var agreement across members.
-"""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -47,10 +42,6 @@ from tests.data_tools.materialise._group_support import (
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader, only_chunk
 
-# ---------------------------------------------------------------------------
-# N=1 byte-identity
-# ---------------------------------------------------------------------------
-
 
 def test_n1_agrees_with_materialise_spec_on_content_version_frame_and_trace():
     request = group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS)
@@ -94,7 +85,6 @@ def test_n1_agrees_with_materialise_spec_on_content_version_frame_and_trace():
     golden_frame = only_chunk(golden)
     assert grouped_frame.columns == golden_frame.columns
     assert grouped_frame.rows == golden_frame.rows
-    # Each fake graph serves a generation of its own, which each trace records.
     assert grouped.trace.graph_revision == graph_group.generation_stamp().token
     assert golden.trace.graph_revision == graph_spec.generation_stamp().token
     assert {**grouped.trace.to_dict(), "graph_revision": None} == {
@@ -102,20 +92,11 @@ def test_n1_agrees_with_materialise_spec_on_content_version_frame_and_trace():
         "graph_revision": None,
     }
 
-    # A recorded pin, independent of both call paths agreeing with each
-    # other: an unrelated change to the grammar's own hashing would move
-    # this without necessarily moving `golden`/`grouped` apart from EACH
-    # OTHER, so this asserts against the actual value once observed, not
-    # just their mutual agreement.
+    # A recorded pin: a change to the grammar's hashing would move both paths together.
     assert golden.content_version == mint_version(golden_frame)
     assert golden.trace.resolved_stat_vars == (
         {"ref": STAT_VAR_A, "roles": [ROLE], "observation_count": 1},
     )
-
-
-# ---------------------------------------------------------------------------
-# N=2 / N=3 row concatenation, sorted resolved_stat_vars
-# ---------------------------------------------------------------------------
 
 
 def test_n2_concatenates_rows_mints_one_content_version_two_resolved_stat_vars():
@@ -163,12 +144,6 @@ def test_n2_concatenates_rows_mints_one_content_version_two_resolved_stat_vars()
         coverage=coverage,
     )
 
-    # Candidates come from `coverage`, an in-memory lookup: only the one
-    # combined data fetch runs. Both members bind the same entity scope, so
-    # `_plan_collection_chunks` puts them in one shared chunk at
-    # `member_concurrency=1` (its own lane target, `ceil(2 / 1) == 2`);
-    # the default `4` would already split two same-scope members into
-    # singleton chunks instead.
     assert len(requests) == 1
     assert result.coverage.rows == 2
     assert len(only_chunk(result).rows) == 2
@@ -180,7 +155,6 @@ def test_n2_concatenates_rows_mints_one_content_version_two_resolved_stat_vars()
 
 
 def test_progress_counter_ends_equal_to_the_frame_row_count():
-    """`RowProgress` equals the returned frame's row count."""
     request_a = group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS)
     request_b = group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS)
     graph = FakeGraphReader(
@@ -231,10 +205,6 @@ def test_progress_counter_ends_equal_to_the_frame_row_count():
 
 
 def test_two_members_each_with_two_disjoint_year_facets_keep_all_four_rows():
-    # Each member's own two facets share (unit, measurementMethod,
-    # provenance) but report DIFFERENT years for the SAME recipient -- no
-    # grain collision anywhere, so every row from every facet survives,
-    # across both members.
     request_a = group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS)
     request_b = group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS)
     facets = [
@@ -303,12 +273,6 @@ def test_two_members_each_with_two_disjoint_year_facets_keep_all_four_rows():
         coverage=coverage,
     )
 
-    # Candidates come from `coverage`, an in-memory lookup: only the one
-    # combined data fetch runs. Both members bind the same entity scope, so
-    # `_plan_collection_chunks` puts them in one shared chunk at
-    # `member_concurrency=1` (its own lane target, `ceil(2 / 1) == 2`);
-    # the default `4` would already split two same-scope members into
-    # singleton chunks instead.
     assert len(requests) == 1
     assert result.coverage.rows == 4
     assert len(only_chunk(result).rows) == 4
@@ -430,15 +394,7 @@ def test_frame_bytes_independent_of_member_order():
     assert result_forward.content_version == result_reversed.content_version
 
 
-# ---------------------------------------------------------------------------
-# Per-member observation_count: a member contributing no rows to the
-# group's shared frame must not be invisible in the trace
-# ---------------------------------------------------------------------------
-
-
 def test_group_member_with_zero_matching_rows_is_named_with_zero_count():
-    # B has a facet but returns no rows. Group-level warnings do not identify
-    # an empty member; its `observation_count` must be zero.
     request_a = group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS)
     request_b = group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS)
     graph = FakeGraphReader(
@@ -460,8 +416,6 @@ def test_group_member_with_zero_matching_rows_is_named_with_zero_count():
         ),
         BARE_B: CSV_HEADER,  # facet-viable, zero data rows
     }
-    # The role-bearing LATEST probe needs a row to discover `facet1`; the
-    # actual data fetch remains empty.
     probe_bodies = {
         BARE_B: CSV_HEADER
         + csv_row(
@@ -475,7 +429,6 @@ def test_group_member_with_zero_matching_rows_is_named_with_zero_count():
         ),
     }
     sdmx, requests = sdmx_client_for(bodies, probe_bodies_by_bare_stat_var=probe_bodies)
-    # Coverage makes B facet-viable; its data response remains header-only.
     coverage = coverage_for([(BARE_A, "facet1"), (BARE_B, "facet1")])
 
     result = materialise_group(
@@ -489,12 +442,6 @@ def test_group_member_with_zero_matching_rows_is_named_with_zero_count():
         coverage=coverage,
     )
 
-    # Candidates come from `coverage`, an in-memory lookup: only the one
-    # combined data fetch runs. Both members bind the same entity scope, so
-    # `_plan_collection_chunks` puts them in one shared chunk at
-    # `member_concurrency=1` (its own lane target, `ceil(2 / 1) == 2`);
-    # the default `4` would already split two same-scope members into
-    # singleton chunks instead.
     assert len(requests) == 1
     assert result.coverage.rows == 1
     assert result.warnings == ()  # neither the group-empty nor coverage warning fires
@@ -504,12 +451,7 @@ def test_group_member_with_zero_matching_rows_is_named_with_zero_count():
 
 
 def test_group_member_observation_count_reflects_post_collapse_rows_not_raw_rows():
-    # Member A's own response carries two facets that share one
-    # (unit, measurementMethod, provenance) identity for one shared
-    # recipient/period, a grain collision `facet_collapse.
-    # collapse_duplicate_identity_facets_table` resolves to one surviving
-    # row. `member_observation_counts` must report member A's own count
-    # once collapsed (1), not its raw response row count (2).
+    # A's two facets collide on one grain, so its count is the collapsed 1, not the raw 2.
     request_a = group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS)
     request_b = group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS)
     facet_1 = Facet(
@@ -587,11 +529,8 @@ def test_group_member_observation_count_reflects_post_collapse_rows_not_raw_rows
 
 
 def test_group_observation_counts_join_by_stat_var_not_positional_order():
-    # `_finish_group` sorts `resolved_stat_vars` by `stat_var` to guarantee
-    # order-independence; request order here (C, A, B) differs from that
-    # sorted order (A, B, C), and every member carries a DIFFERENT
-    # observation count, so a naive index-based zip of per-member counts
-    # against the sorted requests would land every count on the wrong ref.
+    # Request order differs from sorted order and every count differs, so an index zip would
+    # misassign them.
     requests = [
         group_request(stat_var=STAT_VAR_C, facet_bindings=BOUND_FACETS),
         group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS),
@@ -636,7 +575,6 @@ def test_group_observation_counts_join_by_stat_var_not_positional_order():
             facet_id="facet1",
         ),
     }
-    # B's LATEST probe discovers `facet1`; its data fetch has zero rows.
     probe_bodies = {
         BARE_B: CSV_HEADER
         + csv_row(
@@ -650,7 +588,6 @@ def test_group_observation_counts_join_by_stat_var_not_positional_order():
         ),
     }
     sdmx, _requests = sdmx_client_for(bodies, probe_bodies_by_bare_stat_var=probe_bodies)
-    # Coverage supplies B's facet; its data response remains header-only.
     coverage = coverage_for([(BARE_A, "facet1"), (BARE_B, "facet1"), (BARE_C, "facet1")])
 
     result = materialise_group(
@@ -670,13 +607,6 @@ def test_group_observation_counts_join_by_stat_var_not_positional_order():
 
 
 def test_group_generation_serves_a_populated_member_alongside_an_empty_pool_member():
-    # Member B's own probe returns no candidate at all, so it shares no
-    # facet with A and the group's one selection comes from A alone. Both
-    # members bind the same entity scope, so they share one chunk: B
-    # dispatches nothing inside that chunk while A's rows stream through,
-    # and `member_observation_counts` still carries B's own entry at zero.
-    # This reaches the generation layer directly, since neither count
-    # survives onto `MaterialisationResult`.
     request_a = group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS)
     request_b = group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS)
     graph = FakeGraphReader(facets={(BARE_A, ENTITY): [SHARED_FACET]})
@@ -694,9 +624,6 @@ def test_group_generation_serves_a_populated_member_alongside_an_empty_pool_memb
         BARE_B: CSV_HEADER,
     }
     sdmx, requests = sdmx_client_for(bodies)
-    # B's own candidates come from `coverage`, which carries no `RoleNames`
-    # entry for it at all (the same "B's own probe finds nothing" shape,
-    # matching `graph.facets` above, which is empty for B too).
     coverage = coverage_for([(BARE_A, "facet1")])
 
     outcome = generate_group(
@@ -708,19 +635,12 @@ def test_group_generation_serves_a_populated_member_alongside_an_empty_pool_memb
         coverage_index=coverage,
     )
 
-    # Candidates come from `coverage`, an in-memory lookup: only the one
-    # combined data fetch runs for the chunk they share.
     assert len(requests) == 1
     assert outcome.row_count == 1
     assert outcome.member_observation_counts == {STAT_VAR_A: 1, STAT_VAR_B: 0}
     assert outcome.selections["provenance"].ref == "PROV1"
     stat_vars = only_chunk(outcome).table["stat_var"].to_pylist()
     assert stat_vars == [STAT_VAR_A]
-
-
-# ---------------------------------------------------------------------------
-# Role agreement
-# ---------------------------------------------------------------------------
 
 
 def test_mismatched_declared_roles_raises_usage_error_before_any_network_call():
@@ -753,10 +673,8 @@ def test_mismatched_declared_roles_raises_usage_error_before_any_network_call():
 
 
 def test_duplicate_stat_var_in_group_raises_usage_error_before_any_network_call():
-    # Two members sharing the same stat_var would otherwise collapse onto
-    # one dict key in `generate_group`'s `member_observation_counts`,
-    # silently keeping only the last member's count under BOTH trace
-    # entries -- refused outright instead of left to that coincidence.
+    # Two members with one stat_var would share a key in `member_observation_counts` and lose a
+    # count, so they are refused.
     graph = FakeGraphReader(facets={(BARE_A, ENTITY): [SHARED_FACET]})
     sdmx, requests = sdmx_client_for({})
     request_a1 = group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS)
@@ -790,11 +708,8 @@ def test_empty_requests_raises_usage_error():
 
 
 def test_mismatched_unit_bindings_raise_usage_error_before_any_network_call():
-    # `group_facets.group_pool` narrows the merged candidate pool using
-    # only `requests[0].facet_bindings` -- correct only because every
-    # member is required to carry the same bindings. Two members differing
-    # on the unit axis alone must be refused here, before that trust is
-    # ever relied on.
+    # `group_pool` narrows with `requests[0].facet_bindings` alone, so differing bindings must be
+    # refused first.
     graph = FakeGraphReader(
         facets={
             (BARE_A, ENTITY): [SHARED_FACET],
@@ -843,9 +758,9 @@ def test_mismatched_unit_bindings_raise_usage_error_before_any_network_call():
 def test_a_row_its_source_states_no_unit_for_takes_the_stated_unit_in_both_mints(
     stated, units, stated_units
 ):
-    """A growth rate the source serves with no unit is minted in per cent, the same way by a
-    spec and by a group of one, a unit binding of `Percent` selects its facet, and the trace
-    says so; with no stated unit the cell stays empty and a null unit binding selects it."""
+    """A unitless row takes the stated unit in both mints, and a unit binding of it selects the
+    facet.
+    """
     facet = replace(SHARED_FACET, unit=None)
     facet_bindings = {**BOUND_FACETS, "unit": FacetBinding(state="bound", ref=units[0])}
     request = replace(
@@ -929,11 +844,6 @@ def _growth_index(**rows: tuple[StatVarRow, ...]) -> CodeIndex:
 def test_a_growth_rate_mints_its_rows_in_percent_however_its_member_resolved(
     identity_shape: dict[str, str], index: CodeIndex, unit: str | None
 ):
-    """A growth rate's rows arrive with no unit and its `statType` fixes `Percent`. The mint
-    keeps and states them in `Percent` whether the identity pins the `StatVar` or describes
-    it, whichever path resolves the member. The identity binds `Percent` as the origin
-    catalogue states it on the facet (`graph_reads.admit_facets`), or null as one stored
-    before the facets stated it does."""
     identity = {
         "identity_version": "spec1",
         "shape": identity_shape,
@@ -993,5 +903,4 @@ def test_a_growth_rate_mints_its_rows_in_percent_however_its_member_resolved(
     assert [row[frame.columns.index("unit")] for row in frame.rows] == ["Percent"]
     trace = result.trace.to_dict()
     assert trace["stated_units"][0]["unit"] == "Percent"
-    # A described identity names its members' arcs, so only a pinned one's trace repeats them.
     assert ("stat_type" in trace["resolved_stat_vars"][0]) is (identity_shape["kind"] == "stat_var")

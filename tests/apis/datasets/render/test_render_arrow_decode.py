@@ -1,7 +1,3 @@
-"""The Arrow decode of a frame slice (`render._decode_in_arrow`) against the row decode it
-stands in for (`dfo_data_tools.materialise.output.pivot.decode_columns`): the same rows, warnings, refusals and
-written files, over seeded frames and through a whole frame-layout render."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -13,7 +9,6 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render import collapse, render_and_store
 from dfo_apis.datasets.render import reshape as render
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -26,7 +21,7 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of, frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 from tests.apis.datasets.frames.test_move_facts import _FRAME_FILE, _STAMP, _statvar
 
 
@@ -46,8 +41,9 @@ _RENDERING = Rendering(column_types={"value": "number"})
 
 
 def _seeded_slice(seed: int, rows: int, *, null_refs: bool) -> collapse.FrameSlice:
-    """A slice of a seeded frame over `_REFS`, units structured and plain. With `null_refs`
-    some `stat_var` cells are null, which a slice trusts and the lookup reads as a miss."""
+    """With `null_refs` some `stat_var` cells are null, which a slice trusts and the lookup reads as
+    a miss.
+    """
     rng = random.Random(seed)
     frame = frame_of_rows(
         _COLUMNS,
@@ -75,8 +71,6 @@ def _seeded_slice(seed: int, rows: int, *, null_refs: bool) -> collapse.FrameSli
 
 
 def _seeded_lookup(seed: int, code_systems: tuple[str, ...]) -> dict[str, dict[str, str]]:
-    """Each ref's cells: a code, an absent reading, an empty string, or no entry, and some refs
-    with no entry at all, so the decode leaves empty cells and warns."""
     rng = random.Random(seed + 1000)
     lookup: dict[str, dict[str, str]] = {}
     for ref in _REFS:
@@ -141,8 +135,8 @@ def test_an_arrow_decode_refuses_what_the_row_decode_refuses(requests):
 
 
 def test_a_decoded_name_that_repeats_a_column_leaves_the_decode_to_the_rows():
-    # A role named as the decoded column: the row decode writes two columns of one name, which
-    # an Arrow table of `ArrowRows` cannot read by name.
+    # A role named as the decoded column: the row decode writes two columns of one name, which an
+    # Arrow table cannot read by name.
     frame = frame_of_rows(
         ("stat_var", "stat_var_crsPurpose", "time_period", "value", "unit"),
         [("dcid:SV_0", "country/KEN", "2020", 1.0, "USDollar")],
@@ -190,8 +184,7 @@ _CODES = (
 
 
 def _two_system_index() -> CodeIndex:
-    """SV_A declares both systems, SV_B a purpose alone, so its flow reads absent, and SV_C is
-    missing from the index, so its cells are empty and warn."""
+    """`SV_C` is missing from the index, so its cells are empty and warn."""
     both = dataclasses.replace(
         _statvar("SV_A", "dcid:CRSPurposeCode122"),
         constraint_properties={
@@ -224,7 +217,6 @@ def _render_frame_file(fmt: str):
         spec={"spec_id": "spec_arrow_decode"},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=FakeArtifactStore(),
         entity_columns=("recipient",),
@@ -233,7 +225,6 @@ def _render_frame_file(fmt: str):
         resolved_stat_var_refs=("dcid:SV_A", "dcid:SV_B", "dcid:SV_C"),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
         partial_years=frozenset(),
     )

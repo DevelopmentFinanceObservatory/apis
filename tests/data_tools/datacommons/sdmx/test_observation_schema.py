@@ -1,7 +1,3 @@
-"""Tests for the observation table contract: `observation_columns`,
-`observation_schema`, and the `tests.data_tools.materialise._table_support` builders.
-"""
-
 from __future__ import annotations
 
 import pyarrow as pa
@@ -46,8 +42,6 @@ def test_observation_columns_with_one_role():
 
 
 def test_observation_columns_keeps_role_order_with_two_roles():
-    # Roles land between `variableMeasured` and the trailing run, in header
-    # order.
     assert observation_columns(("destinationCountry", "sourceCountry")) == (
         "variableMeasured",
         "destinationCountry",
@@ -90,7 +84,7 @@ def test_table_from_cells_missing_keys_use_schema_defaults():
     assert row["OBS_VALUE"] == ""
 
 
-# One wire row covers the NA role sentinel, empty OBS_VALUE, and empty facetId rules together.
+# One wire row covers the NA role, empty OBS_VALUE and empty facetId.
 _BODY_WITH_NA_ROLE_AND_EMPTY_TRAILING_CELLS = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,"
     "measurementMethod,observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,"
@@ -112,7 +106,6 @@ def test_table_from_observations_matches_parsed_rows_under_the_contract():
     (parsed,) = parsed_rows
 
     assert row["variableMeasured"] == parsed.variable == "Count_Person"
-    # The NA sentinel leaves the role absent from `role_values` and null in the table.
     assert "observationAbout" not in parsed.role_values
     assert row["observationAbout"] is None
     assert row["unit"] == parsed.unit == "Person"
@@ -125,5 +118,5 @@ def test_table_from_observations_matches_parsed_rows_under_the_contract():
     assert row["scalingFactor"] == parsed.scaling_factor == "0"
     assert parsed.facet_id is None
     assert row["facetId"] is None
-    # The wire names no reporter, so a parsed row holds none.
+    # The wire names no reporter.
     assert row["reporting_organisation"] is None

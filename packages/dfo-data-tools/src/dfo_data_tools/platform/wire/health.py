@@ -22,5 +22,4 @@ class HealthResponse(BaseModel):
 
 
 def health_response(*, capability_version: str) -> HealthResponse:
-    """Build a health response with the current build identity."""
     return HealthResponse(status="ok", build=build_commit(), capability_version=capability_version)

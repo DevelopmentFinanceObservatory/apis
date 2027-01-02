@@ -1,6 +1,6 @@
-"""Tests request-form unit convertibility in options-surface membership decisions.
-
-The fixtures add a unit request after target resolution to isolate surface behaviour."""
+"""Request-form unit convertibility in options-surface membership. The unit request is added after
+target resolution.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.options.resolve import resolve_options_target
-from search.engine.options.surface import build_options_response
+from search.engine.options.surface import compute_options
+from search.engine.region.definition_request import options_definition_plan
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import materialise_double_from_obs
 from tests.apis.search.support._options_fixtures import (
@@ -54,8 +55,8 @@ _CURRENCY_ARCS = {
 
 
 _GDP_ACTIVITY_SOURCE = "GrossDomesticProduction"
-# A fixture-only measured property keeps the shape out of the fixture index, so population
-# comes from graph arcs. `FinancialFlow` is a population type the DAC recipe converts.
+# A fixture-only measured property keeps the shape out of the index, so the population comes from
+# graph arcs. The DAC recipe converts `FinancialFlow`.
 _MEASURED_PROPERTY = "optElectAmount"
 _FLOW_SHAPE = IdentityShapeSchema(
     population_type="FinancialFlow",
@@ -63,12 +64,9 @@ _FLOW_SHAPE = IdentityShapeSchema(
     stat_type="measuredValue",
     measurement_qualifier="Nominal",
 )
-# _STANDARD_GDP_SV's own activitySource value, asserted on its graph node
-# (tests/fixtures/graph_nodes.json).
 
 
 def _standard_place_request(**kwargs):
-    """The GDP place request over a `FinancialFlow` population, the type the DAC recipe converts."""
     req = _gdp_place_request(**kwargs)
     return req.model_copy(
         update={"identity": req.identity.model_copy(update={"shape": _FLOW_SHAPE})}
@@ -78,9 +76,6 @@ def _standard_place_request(**kwargs):
 def _gdp_sv_arcs(
     *, activity_source: str = _GDP_ACTIVITY_SOURCE, population_type: str = "FinancialFlow"
 ) -> dict[str, tuple[str, ...]]:
-    """Builds a GDP StatVar's five-tuple and `activitySource` arcs for population derivation.
-
-    The default `FinancialFlow` population type is one the DAC recipe converts."""
     return {
         "typeOf": ("StatisticalVariable",),
         "populationType": (population_type,),
@@ -95,7 +90,6 @@ def _gdp_sv_arcs(
 
 
 def _materialise_arcs(*, provenance_declares_recipe: bool) -> dict[str, dict]:
-    """Builds GDP and currency arcs, with an optional recipe on the provenance."""
     return {
         _STANDARD_GDP_SV: _gdp_sv_arcs(),
         **_CURRENCY_ARCS,
@@ -108,10 +102,8 @@ _GDP_SUBJECTS = {
         dcids=(_STANDARD_GDP_SV,), truncated=False
     )
 }
-# enumerate_members' own reverse query (node_subjects(_MEASURED_PROPERTY,
-# property="measuredProperty", ...)) -- FakeGraphReader.node_subjects
-# answers strictly from this explicit mapping rather than scanning `arcs`
-# itself, so every population fixture in this file needs a matching entry.
+# `FakeGraphReader.node_subjects` answers only from this explicit mapping, so every population
+# fixture needs an entry.
 
 
 def _obs_facet(*, unit: str, facet_id: str, method: str | None = None) -> dict:
@@ -135,8 +127,6 @@ def _with_unit_request(
     unit_request: IdentityUnitRequest,
     other_facets: dict[str, IdentityFacetBinding] | None = None,
 ):
-    """Adds a unit request, and any other facet pins, to a resolved target without changing
-    its population, anchors, or window."""
     return dataclasses.replace(
         target,
         facets={"unit": IdentityFacetValueRequest(request=unit_request), **(other_facets or {})},
@@ -167,7 +157,7 @@ def _present_dcids(
     target = resolve_options_target(req, graph=graph, materialise_graph=materialise_graph)
     if unit_request is not None:
         target = _with_unit_request(target, unit_request, other_facets)
-    response = build_options_response(
+    response = compute_options(
         req,
         target,
         graph=graph,
@@ -175,16 +165,12 @@ def _present_dcids(
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=empty_coverage_snapshot(),
+        plan=options_definition_plan(req.identity),
     )
     return {item.value.ref.ref for item in response.options.items}
 
 
 def test_request_form_unit_counts_only_the_facet_a_mint_would_elect():
-    """{USD, current} on a stat_var carrying a native CurrencyUSD facet
-    (Guatemala) and a native CurrencyEUR facet (USA), no recipe needed on
-    either side: the native USD match wins outright, so elected_units admits
-    only Guatemala. The literal unit_refs.satisfies rule would admit both,
-    the over-admission this decision fixes."""
     obs = {
         f"{_STANDARD_GDP_SV}|{_GTM}": [_obs_facet(unit="CurrencyUSD", facet_id="f_gtm")],
         f"{_STANDARD_GDP_SV}|{_USA}": [_obs_facet(unit="CurrencyEUR", facet_id="f_usa")],
@@ -198,10 +184,6 @@ def test_request_form_unit_counts_only_the_facet_a_mint_would_elect():
 
 
 def test_request_form_unit_with_a_recipe_counts_the_converting_native_facet():
-    """{EUR, current} against a stat_var carrying only a native CurrencyUSD
-    facet, under a provenance that declares a conversionRecipe: the decision
-    elects the native USD facet (the one a mint would actually convert), so
-    membership admits Guatemala."""
     obs = {f"{_STANDARD_GDP_SV}|{_GTM}": [_obs_facet(unit="CurrencyUSD", facet_id="f_gtm")]}
     present = _present_dcids(
         obs=obs,
@@ -212,11 +194,6 @@ def test_request_form_unit_with_a_recipe_counts_the_converting_native_facet():
 
 
 def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
-    """GDP at Guatemala carries a recorded US dollar series with no method and an Estimated
-    euro series, under a provenance that declares the DAC recipe. With the method pinned to
-    the facets that declare none and euros requested, the decision converts the recorded
-    series, as a mint would serve it, so Guatemala is offered. Deciding with the method open
-    elects the native euro facet, which the null-method pin then rejects."""
     obs = {
         f"{_STANDARD_GDP_SV}|{_GTM}": [
             _obs_facet(unit="CurrencyUSD", facet_id="f_recorded"),
@@ -233,11 +210,6 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
 
 
 def test_a_method_set_pin_decides_the_unit_for_each_method_in_the_set():
-    """GDP at Guatemala carries US dollars under Recorded and euros under Estimated, under a
-    provenance that declares the DAC recipe. With euros requested and the method pinned to
-    the set {Recorded, Estimated}, the decision runs per method: it converts the Recorded
-    series and takes the Estimated one natively, so Guatemala is offered. Deciding with the
-    method open elects only the euro facet and leaves Recorded with no unit."""
     obs = {
         f"{_STANDARD_GDP_SV}|{_GTM}": [
             _obs_facet(unit="CurrencyUSD", facet_id="f_recorded", method="Recorded"),
@@ -254,11 +226,6 @@ def test_a_method_set_pin_decides_the_unit_for_each_method_in_the_set():
 
 
 def test_request_form_unit_with_no_recipe_refuses_with_the_doors_own_code_and_cause():
-    """{EUR, current} against the same native-USD-only stat_var, under a
-    provenance lacking a conversionRecipe: decide_spec_unit raises
-    RecipeNotDeclaredError, and the options surface raises the identical
-    EngineInputError shape region/promote_ground.py's _phase_ground_build
-    raises for it (code, cause.code, pointer)."""
     obs = {f"{_STANDARD_GDP_SV}|{_GTM}": [_obs_facet(unit="CurrencyUSD", facet_id="f_gtm")]}
     with pytest.raises(EngineInputError) as exc_info:
         _present_dcids(
@@ -275,7 +242,6 @@ def test_request_form_unit_with_no_recipe_refuses_with_the_doors_own_code_and_ca
 
 
 def test_deadline_is_threaded_into_the_request_form_unit_decision():
-    """The request deadline reaches `variable_facets_batch` in the unit-conversion probe."""
     obs = {f"{_STANDARD_GDP_SV}|{_GTM}": [_obs_facet(unit="CurrencyUSD", facet_id="f_gtm")]}
     graph = FakeGraph(
         nodes=GDP_PLACE_NODES,
@@ -305,7 +271,7 @@ def test_deadline_is_threaded_into_the_request_form_unit_decision():
     target = _with_unit_request(target, IdentityUnitRequest(currency="USD", prices="current"))
 
     before = time.monotonic()
-    build_options_response(
+    compute_options(
         req,
         target,
         graph=graph,
@@ -313,6 +279,7 @@ def test_deadline_is_threaded_into_the_request_form_unit_decision():
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=empty_coverage_snapshot(),
+        plan=options_definition_plan(req.identity),
     )
 
     assert deadlines, "the request-form unit decision's own probe must have been issued at all"
@@ -321,7 +288,6 @@ def test_deadline_is_threaded_into_the_request_form_unit_decision():
 
 
 def test_no_request_form_unit_is_unaffected():
-    """Without a unit binding, both candidates remain regardless of currency."""
     obs = {
         f"{_STANDARD_GDP_SV}|{_GTM}": [_obs_facet(unit="CurrencyUSD", facet_id="f_gtm")],
         f"{_STANDARD_GDP_SV}|{_USA}": [_obs_facet(unit="CurrencyEUR", facet_id="f_usa")],
@@ -330,15 +296,8 @@ def test_no_request_form_unit_is_unaffected():
     assert present == {_GTM, _USA}
 
 
-# ---------------------------------------------------------------------------
-# Two resolved stat_vars: elected_units must narrow per stat_var, never a
-# union pooled across stat_vars.
-# ---------------------------------------------------------------------------
-
 _SV_B = "Amount_EconomicActivity_GrossDomesticProduction_Nominal_ElectedTwoSv"
 _SV_B_ACTIVITY_SOURCE = "OptElectTwoSvAltSource"
-# _STANDARD_GDP_SV's own activitySource value, asserted on its graph node
-# (tests/fixtures/graph_nodes.json).
 _SV1_ACTIVITY_SOURCE = "GrossDomesticProduction"
 _PROVENANCE_SV1 = "dc/base/OptElectTwoSvSrc1"
 _PROVENANCE_SV2 = "dc/base/OptElectTwoSvSrc2"
@@ -346,16 +305,12 @@ _PROVENANCE_SV2 = "dc/base/OptElectTwoSvSrc2"
 _CURRENCY_ARCS_TWO_SV = {
     "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
     "CurrencyGBP": {"typeOf": ("CurrencyUnit",)},
-    # The request's currency (see the test docstring): not a native facet
-    # in this fixture, but it must resolve as a currency for
-    # decide_member_conversion's EUR-side lookup once each stat_var's native
-    # facet converts into it.
+    # Not a native facet here, but it must resolve as a currency for the conversion.
     "CurrencyEUR": {"typeOf": ("CurrencyUnit",)},
 }
 
 
 def _sv_b_node() -> dict:
-    """Mirrors `_SV_B` in the search graph with its distinct `activitySource` value."""
     node = copy.deepcopy(gdp_sv_node())
     node["arcs"]["activitySource"]["nodes"][0]["dcid"] = _SV_B_ACTIVITY_SOURCE
     node["arcs"]["activitySource"]["nodes"][0]["name"] = _SV_B_ACTIVITY_SOURCE
@@ -363,17 +318,11 @@ def _sv_b_node() -> dict:
 
 
 def _materialise_arcs_two_sv() -> dict[str, dict]:
-    """Builds two GDP members with the same constraint key and distinct `activitySource` values.
-
-    Their equal key sets keep both StatVars in the population."""
+    """Equal constraint key sets keep both StatVars in the population."""
     return {
         _STANDARD_GDP_SV: _gdp_sv_arcs(activity_source=_SV1_ACTIVITY_SOURCE),
         _SV_B: _gdp_sv_arcs(activity_source=_SV_B_ACTIVITY_SOURCE),
         **_CURRENCY_ARCS_TWO_SV,
-        # Both provenances name the same real recipe body (RECIPE_BODIES):
-        # what this test turns on is each stat_var electing a different
-        # native currency through the obs_count ranking, which the
-        # observation facets decide, not the recipe.
         _PROVENANCE_SV1: {"conversionRecipe": (_RECIPE,)},
         _PROVENANCE_SV2: {"conversionRecipe": (_RECIPE,)},
     }
@@ -387,7 +336,6 @@ _GDP_SUBJECTS_TWO_SV = {
 
 
 def _obs_facet_ranked(*, unit: str, facet_id: str, provenance: str, obs_count: int) -> dict:
-    """Adds provenance and `obsCount` to control each StatVar's elected facet."""
     return {
         "earliestDate": "2020",
         "latestDate": "2020",
@@ -401,10 +349,7 @@ def _obs_facet_ranked(*, unit: str, facet_id: str, provenance: str, obs_count: i
 
 
 def test_request_form_unit_narrows_per_stat_var_not_pooled_across_stat_vars():
-    """For EUR conversion, Guatemala's top-ranked USD and GBP facets are elected per StatVar.
-
-    The USA has the opposite, lower-ranked facets. Per-StatVar filtering excludes it; pooling
-    elected facets would admit it."""
+    """Per-StatVar filtering excludes the USA; pooling the elected facets would admit it."""
     obs = {
         f"{_STANDARD_GDP_SV}|{_GTM}": [
             _obs_facet_ranked(
@@ -443,7 +388,7 @@ def test_request_form_unit_narrows_per_stat_var_not_pooled_across_stat_vars():
         activity_source_refs=[_SV1_ACTIVITY_SOURCE, _SV_B_ACTIVITY_SOURCE],
     )
     target = resolve_options_target(req, graph=graph, materialise_graph=materialise_graph)
-    # Both StatVars must survive derivation; otherwise a one-member union would mask pooling.
+    # Both StatVars must survive, or a one-member union would mask pooling.
     resolved_sv_dcids = set(target.population.stat_var_dcids)
     assert resolved_sv_dcids == {_STANDARD_GDP_SV, _SV_B}, (
         f"expected both {_STANDARD_GDP_SV!r} and {_SV_B!r} in the resolved family, "
@@ -451,7 +396,7 @@ def test_request_form_unit_narrows_per_stat_var_not_pooled_across_stat_vars():
         "no longer holds"
     )
     target = _with_unit_request(target, IdentityUnitRequest(currency="EUR", prices="current"))
-    response = build_options_response(
+    response = compute_options(
         req,
         target,
         graph=graph,
@@ -459,6 +404,7 @@ def test_request_form_unit_narrows_per_stat_var_not_pooled_across_stat_vars():
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=empty_coverage_snapshot(),
+        plan=options_definition_plan(req.identity),
     )
     present = {item.value.ref.ref for item in response.options.items}
     assert present == {_GTM}

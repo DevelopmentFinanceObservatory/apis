@@ -1,5 +1,3 @@
-"""Publish real heads and switch subscribers without any legacy share slots."""
-
 from __future__ import annotations
 
 import json
@@ -109,14 +107,11 @@ def _component(presentation, store, copies, owner, *, drawn_on=_A, series="regio
     ids=["account", "guest", "guest-unpublished", "tokenless"],
 )
 def test_independent_publication_switches_twice_and_records_fallback(
-    presentation, store, copies, owner, published, monkeypatch
+    presentation, store, copies, owner, published
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     jobs = LiveJobStore(store=store, backlog_max=20)
     assert _publish(store, copies, jobs, _A).component_pass_job is None
     item = _component(presentation, store, copies, owner, published=published)
-    # An unpublished component of a guest is the one that keeps nothing.
     held = published or (owner is not None and owner.kind == "user")
     expected = {("component", item.component_id)} if held else set()
     assert _holders(store, _A) == expected
@@ -147,17 +142,13 @@ def test_independent_publication_switches_twice_and_records_fallback(
     assert _holders(store, _D) == _holders(store, _E) == set()
 
 
-def test_daily_refresh_and_old_worker_compatibility(presentation, store, copies, monkeypatch):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "false")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
+def test_daily_refresh_and_old_worker_compatibility(presentation, store, copies):
     jobs = LiveJobStore(store=store, backlog_max=20)
     old_worker = LiveJobStore(store=store, backlog_max=20, kinds=_OLD_KINDS)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, Owner(kind="guest", subject="visitor"))
-    assert _publish(store, copies, jobs, _B, step=1).component_pass_job is None
     tasks = FakeTaskClient()
     assert run_refresh_live_components(store=store, task_client=tasks, job_store=jobs) == (0, 0)
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     with store.transaction() as tx:
         v2.mark_stale(tx, _DATASET)
     assert run_refresh_live_components(store=store, task_client=tasks, job_store=jobs) == (1, 0)
@@ -191,12 +182,8 @@ def test_daily_refresh_and_old_worker_compatibility(presentation, store, copies,
 
 
 def test_a_block_leaves_a_card_on_a_version_that_stands_as_it_was(
-    presentation, store, copies, monkeypatch, tmp_path
+    presentation, store, copies, tmp_path
 ):
-    """The head is taken down with a pass to it queued, which blocks the dataset. The pass ends,
-    the card stays on the earlier version, and its card and rows read as before."""
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     owner = Owner(kind="guest", subject="visitor")
@@ -246,7 +233,6 @@ def test_a_block_leaves_a_card_on_a_version_that_stands_as_it_was(
     with store.transaction() as tx:
         assert dataset_blocks.blocked_datasets(tx, [_DATASET]) == {_DATASET}
     assert writer_fixtures._component(presentation, item.component_id)["drawn_on"] == _A
-    # With its latest version withdrawn the dataset has none to compare the drawing with.
     (status, body), rows = before
     assert b',"stale":false' in body
     assert reads() == [(status, body.replace(b',"stale":false', b"")), rows]
@@ -255,7 +241,6 @@ def test_a_block_leaves_a_card_on_a_version_that_stands_as_it_was(
 def test_an_old_pass_cannot_move_a_later_drawing_backwards(
     presentation, store, copies, monkeypatch
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, None)
@@ -268,9 +253,7 @@ def test_an_old_pass_cannot_move_a_later_drawing_backwards(
     assert [entry["version"] for entry in row["history"]] == [_C, _A]
 
 
-def test_rollback_precondition_requires_draining_component_passes(
-    presentation, store, copies, monkeypatch
-):
+def test_rollback_precondition_requires_draining_component_passes(presentation, store, copies):
     from dfo_apis.stores.database.migrate import (
         MIGRATIONS_DIR,
         migration_manifest,
@@ -278,7 +261,6 @@ def test_rollback_precondition_requires_draining_component_passes(
     )
     from tests.apis.stores.database.live_database import connect_live
 
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     name = "1021_v2_live_components.sql"
     # The older image lacks the file and every later one.
     other = {
@@ -295,7 +277,6 @@ def test_rollback_precondition_requires_draining_component_passes(
     _publish(store, copies, jobs, _A)
     _component(presentation, store, copies, None)
     publication = _publish(store, copies, jobs, _B, step=1)
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "false")
     assert refusals() == [("precondition_rows", name, 1)]
     _run(presentation, store, copies, jobs, publication)
     assert refusals() == []
@@ -304,7 +285,6 @@ def test_rollback_precondition_requires_draining_component_passes(
 def test_pass_skips_expired_fallback_and_updates_later_subscription(
     presentation, store, copies, monkeypatch, caplog
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     expired = _component(presentation, store, copies, Owner(kind="guest", subject="visitor"))
@@ -344,12 +324,10 @@ def test_pass_skips_expired_fallback_and_updates_later_subscription(
 def test_a_fallback_keeps_the_frame_it_draws_after_an_input_expires(
     presentation, store, copies, monkeypatch
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, Owner(kind="user", subject="account"))
     with store.transaction() as tx:
-        # The input's own row went after it expired.
         tx.execute(
             "UPDATE datasets.v2_version SET inputs = %s WHERE id = %s",
             ({"member": "cv_" + "f" * 32}, _A),
@@ -369,7 +347,6 @@ def test_a_fallback_keeps_the_frame_it_draws_after_an_input_expires(
 def test_pass_retries_transient_keep_without_advancing_cursor(
     presentation, store, copies, monkeypatch
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, Owner(kind="user", subject="account"))
@@ -401,9 +378,6 @@ def test_pass_retries_transient_keep_without_advancing_cursor(
 
 
 def _cards(presentation, store, copies, monkeypatch, *, owners):
-    """A job claimed for the pass to `_B` over a live component drawn on `_A` for each of
-    `owners`, one per batch."""
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     monkeypatch.setattr(component_pass, "_BATCH", 1)
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
@@ -416,7 +390,6 @@ def _cards(presentation, store, copies, monkeypatch, *, owners):
 
 
 def _two_cards(presentation, store, copies, monkeypatch):
-    """`_cards` for two components: the first owned by a guest, the second ownerless."""
     owners = (Owner(kind="guest", subject="visitor"), None)
     jobs, job, (first, later) = _cards(presentation, store, copies, monkeypatch, owners=owners)
     return jobs, job, first, later
@@ -441,8 +414,6 @@ def _labelled(presentation, store, copies, labels, *, timeout=None):
 def test_pass_retries_failed_draw_after_visiting_later_batches(
     presentation, store, copies, monkeypatch, caplog
 ):
-    """A frame read that fails on the first component leaves it on its old drawing with no
-    fallback recorded, switches the later one, and retries the first."""
     jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
     deps = _labelled(presentation, store, copies, _NoLabels())
     original = component_pass._check_draw
@@ -480,10 +451,9 @@ def test_pass_retries_failed_draw_after_visiting_later_batches(
 
 
 class _Graph:
-    """A graph's `/v2/node` endpoint, for `httpx.MockTransport`: it answers each label request
-    with the next of `faults`, then names every node a request asks for, as it does for a
-    fault that is `None`. It answers every
-    confirming read with `confirming`, or as a graph that is up when that is `None`."""
+    """A graph's `/v2/node` endpoint: each label request takes the next of `faults`, `None`
+    answering normally, and each confirming read gets `confirming`.
+    """
 
     def __init__(self, *faults, confirming=None) -> None:
         self.faults = list(faults)
@@ -514,8 +484,6 @@ class _Graph:
 
 
 def _graph_labels(graph: _Graph, **options) -> EnrichmentLookup:
-    """The worker's label lookup over a real `GraphClient` that reads `graph`, with one
-    attempt per request unless `options` say otherwise."""
     client_options = {"max_attempts": 1, **options}
     return EnrichmentLookup(
         GraphClient(
@@ -558,8 +526,7 @@ def _unreadable(request: httpx.Request) -> httpx.Response:
 
 
 class _CapOnce(_NoLabels):
-    """A label lookup whose first read passes its byte cap. `EnrichmentLookup` reads with no
-    cap, so no graph answer reaches this fault through it."""
+    """`EnrichmentLookup` reads with no cap, so no graph answer reaches this fault through it."""
 
     def __init__(self) -> None:
         self.requests = 0
@@ -572,7 +539,6 @@ class _CapOnce(_NoLabels):
 
 
 def _count_opened(monkeypatch, copies) -> list[str]:
-    """The objects the working tier opens for reading from now on."""
     opened: list[str] = []
     reads = type(copies.source)
     original = reads.open_reader
@@ -603,7 +569,6 @@ _FAULTS = [
     pytest.param(_DOWN, (_unminted,), id="mint_failed"),
     pytest.param(_HOLD, (_status(404),), id="404"),
     pytest.param(_HOLD, (_unreadable,), id="unreadable_2xx"),
-    # The batch is refused, then the first of its halves alone.
     pytest.param(_HOLD, (_front_door, _front_door), id="front_door_403"),
 ]
 
@@ -612,13 +577,9 @@ _FAULTS = [
 def test_a_failed_label_read_is_classed_by_what_it_proves(
     presentation, store, copies, monkeypatch, caplog, request, expected, faults
 ):
-    """The worker's label read fails on the first card, through `GraphClient`. A fault proven
-    the card's own falls back as `labels_unreadable` and the job completes. A fault an outage
-    gives, which the confirming read meets too, holds both cards with one label read, opens no
-    frame for the later one and defers the job, and a refused credential logs an error line
-    naming the job and the refusal. Any other fault holds the first card alone, by name, and the
-    attempt ends retryable: the next one switches that card once its read answers. The later
-    card is visited in each."""
+    """A fault proven to be the card's falls back, one the confirming read meets too defers the job,
+    and any other keeps back that card alone for a retry.
+    """
     caplog.set_level(logging.INFO, logger=component_pass.logger.name)
     jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
     confirming = faults[0] if expected == _DOWN else None
@@ -692,11 +653,9 @@ def test_a_failed_label_read_is_classed_by_what_it_proves(
 def test_a_card_whose_read_fails_as_an_outage_does_is_held_alone_while_the_graph_answers(
     presentation, store, copies, monkeypatch, caplog, fault, reuse_seconds, confirms
 ):
-    """The first two of three cards fail their label read as an outage does while the graph
-    answers the confirming read: they are held by name, the third switches, and the attempt is
-    counted. The next attempt reads the held cards alone and switches the one whose read
-    answers, and the last switches the other. An answered confirming read stands for
-    `CONFIRMATION_REUSE_SECONDS`, so two failures in a row send one."""
+    """An answered confirming read stands for `CONFIRMATION_REUSE_SECONDS`, so two failures in a row
+    send one.
+    """
     caplog.set_level(logging.INFO, logger=component_pass.logger.name)
     if reuse_seconds is not None:
         monkeypatch.setattr(component_pass, "CONFIRMATION_REUSE_SECONDS", reuse_seconds)
@@ -748,9 +707,6 @@ def test_a_card_whose_read_fails_as_an_outage_does_is_held_alone_while_the_graph
 def test_a_graph_down_past_the_attempt_cap_leaves_the_job_queued_until_it_answers(
     presentation, store, copies, monkeypatch
 ):
-    """Each attempt that finds the graph down returns the job to the queue with no attempt
-    counted, where the `recover` task finds it, so an outage longer than `JOB_MAX_ATTEMPTS`
-    attempts ends with every card switched once the graph answers."""
     jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
     graph = _Graph(*[_status(503)] * (JOB_MAX_ATTEMPTS + 1), confirming=_status(503))
     labels = _graph_labels(graph)
@@ -758,7 +714,6 @@ def test_a_graph_down_past_the_attempt_cap_leaves_the_job_queued_until_it_answer
         assert not run_component_pass(job=job, deps=_labelled(presentation, store, copies, labels))
         queued = jobs.get(job.id)
         assert queued.state == "pending" and queued.attempt_count - queued.deferrals == 0
-        # An outage is no release swap.
         assert (queued.swap_deferrals, queued.swap_deferred_since) == (0, None)
         recoverable = jobs.recoverable_jobs(retry_after=timedelta(seconds=-1), limit=100)
         assert job.id in {listed.id for listed in recoverable}
@@ -773,9 +728,6 @@ def test_a_graph_down_past_the_attempt_cap_leaves_the_job_queued_until_it_answer
 
 
 class _Clock:
-    """A `time.monotonic` the test moves: a request that hangs moves it by its timeout, and
-    a retry's back-off by its wait."""
-
     def __init__(self) -> None:
         self.now = monotonic()
 
@@ -787,8 +739,6 @@ class _Clock:
 
 
 def _hangs(monkeypatch):
-    """A `_Clock` the pass and its graph client read, a fault that hangs until the request's
-    timeout on it, and the timeouts of the requests that hung, in order."""
     clock = _Clock()
     fake_time = SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep)
     for module in (transport_module, node_arcs_module, definition_module):
@@ -807,9 +757,6 @@ def _hangs(monkeypatch):
 def test_label_reads_are_cut_short_after_two_hang_while_the_graph_answers(
     presentation, store, copies, monkeypatch, caplog
 ):
-    """Of four cards the first, third and fourth hang while the graph answers the confirming
-    read. The third still gets the full label timeout after one hung read, and the fourth gets
-    `SHORT_LABEL_READ_SECONDS` after two, though the second card's read succeeded."""
     caplog.set_level(logging.INFO, logger=component_pass.logger.name)
     owners = [Owner(kind="guest", subject=f"visitor-{n}") for n in range(4)]
     _, job, cards = _cards(presentation, store, copies, monkeypatch, owners=owners)
@@ -824,8 +771,8 @@ def test_label_reads_are_cut_short_after_two_hang_while_the_graph_answers(
             job=job, deps=_labelled(presentation, store, copies, labels, timeout=timeout)
         )
 
-    # A 30 s attempt, a 0.5 s back-off and an 8.5 s attempt, twice, then one 9 s attempt: a
-    # read ends 1 s before its limit (`sdmx_deadline`).
+    # A 30 s attempt, a 0.5 s back-off and an 8.5 s attempt, twice, then one 9 s attempt: a read
+    # ends 1 s before its limit (`sdmx_deadline`).
     assert timeouts == pytest.approx([30, 8.5, 30, 8.5, 9])
     drawn = [writer_fixtures._component(presentation, c.component_id)["drawn_on"] for c in cards]
     assert drawn == [_A, _B, _A, _A]
@@ -850,11 +797,9 @@ def test_a_reader_that_cannot_confirm_an_outage_holds_the_card_by_name(
 def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
     presentation, store, copies, monkeypatch, caplog
 ):
-    """A graph that never answers, through the worker's `GraphClient` (30 s requests, three
-    attempts), shows as `graph=unavailable` within the pass's label timeout and the confirming
-    read's 10 s, on a clock the test moves, though the label read's three attempts would take
-    92.5 s unbounded. A card drawn at the end of a batch's third of the job's lease so ends
-    inside the lease, after the 29 s a saved card's frame load may take."""
+    """Unbounded, three attempts of 30 s would take 92.5 s. The bound lets a card drawn late in a
+    batch end inside the job's lease, after the 29 s a frame load may take.
+    """
     caplog.set_level(logging.INFO, logger=component_pass.logger.name)
     jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
     clock, hang, _ = _hangs(monkeypatch)
@@ -873,8 +818,8 @@ def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
         (key_digest("component", first.component_id), "graph_unavailable"),
         (key_digest("component", later.component_id), "graph_unavailable"),
     ]
-    # A 30 s attempt, a 0.5 s back-off, then an attempt the deadline cuts at 8.5 s. The
-    # confirming read's one attempt is cut at 10 s.
+    # A 30 s attempt, a 0.5 s back-off, then an attempt the deadline cuts at 8.5 s. The confirming
+    # read's one attempt is cut at 10 s.
     assert (graph.requests, graph.confirms) == (2, 1)
     assert jobs.get(job.id).state == "pending"
 
@@ -882,7 +827,6 @@ def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
 def test_pass_does_not_skip_an_expired_target_after_validating_its_frame(
     presentation, store, copies, monkeypatch
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     item = _component(presentation, store, copies, Owner(kind="user", subject="account"))

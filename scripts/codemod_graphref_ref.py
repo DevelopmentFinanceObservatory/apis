@@ -1,66 +1,11 @@
-"""Rename the dcid of every graph reference Search serves or accepts from `dcid` to `ref`.
+"""Rename the dcid of every Search graph reference from `dcid` to `ref`, in place and idempotently.
 
-A graph reference on the Search wire is `{ref, label}`, the shape the Graph API serves. The
-script rewrites the repository in place and is idempotent: a second run changes nothing.
+Python renames follow ty's errors, plus reads ty cannot type. JSON fixtures are walked beside their
+model types and YAML is edited in the text, so `dcid` keys that are the graph's, not a renamed
+model's, are left alone.
 
-Models. The `dcid` field becomes `ref` on the models whose instances are a graph reference
-with a display name, in `src/dfo_apis/search/models`:
-
-- `GraphRef` (grammar.py) and, by inheritance, `ProvenanceRef`;
-- `AmbiguousEntityCandidate` (outcomes.py), one candidate of `NoData.ambiguous_entities`;
-- `EntityGroup` (entity.py), served on `ResolvedSpec.entity_groups` and posted on
-  `ResubmitIdentityEntry.entity_groups` and `ResubmitCandidate.entity_groups`.
-
-Inside those class bodies a `"dcid"` subscript (the `documentation` default factory reads
-`data["dcid"]`) becomes `"ref"`.
-
-Python readers. ty reports every attribute read and constructor keyword the field rename
-breaks, in `src`, `tests` and `scripts`: an `unresolved-attribute` on `dcid`
-for an object whose type is one of the models above, and an `unknown-argument` `dcid` in
-a call to one of them. The script renames the attribute or keyword at each reported
-position and runs ty again until it reports none. A `dcid` read on a reference field whose
-receiver ty cannot type (`slot.key.property.dcid` with `slot` unannotated) is renamed too,
-where the field name holds a renamed model, or a list of them, on every Search model that
-declares it (`property`, `ref`, `population_type`, `refs`, `resolved_sources`, ...;
-`value` is excluded, since it also names `SlotBinding.value` and pytest's
-`ExceptionInfo.value`): a read on the field, on an item of the list, or on a loop
-variable over the list. A rename ty then types as a miss stops the run. A dict literal whose string keys
-include `dcid` and `label` and fall within the renamed models' fields (a `model_validate`
-payload or a posted body) has its `dcid` key renamed too.
-
-JSON. Each fixture below is walked beside the model type it records, and a `dcid` key
-becomes `ref` only in an object the walk places at one of the models above:
-
-- `tests/apis/search/render/heading_words_specs.json` (spec key to recorded Spec) and
-  `tests/apis/search/render/mls_001_spec.json` (one recorded Spec), each Spec carrying its
-  `SentenceFacts` under `sentence_facts`;
-- `tests/fixtures/first_answer_place_scenarios.json`, whose `answer.specs`,
-  `answer.flagged_match` and `answer.alternate_match` hold `ResolvedSpec` dumps;
-- `tests/fixtures/sentence_panel/*.jsonl.gz`, one golden line per query, whose `parts` are
-  `Part` and `sentence_plan` is a list of `SentenceToken`.
-
-Each file is written back in the formatting it was read in; a file whose formatting the
-script cannot reproduce stops the run.
-
-YAML. The evaluation corpus (`corpus`) is walked this way: a top-level
-file as a list of `search.eval.cases.Case`, whose `resubmit` slots are a posted Search
-request, and a file under `families/` as `Family` by id. The script renames each `dcid`
-key in place in the text, so comments and layout stay as written.
-
-Excluded. `ParsedEntity.dcid` (a dcid pinned on a parsed entity's `text`, no display name);
-the flat `ref` of the catalogue and the Datasets manifests; `stat_var` columns; the
-recorded graph request logs under `tests/fixtures/requests`, the graph node fixtures and
-every other Data Commons payload, whose `dcid` is the graph's own key; and the expected
-entities of an evaluation case (`search.eval.cases.ExpectedEntity`), which name what an
-answer must bind and are never served or posted.
-
-Every Python file the script changes is formatted with ruff afterwards.
-
-Untyped readers of the wire JSON (a test indexing a response body, an evaluation check
-reading a dumped body) are outside ty's reach and are edited by hand.
-
-Usage:
-    uv run python scripts/codemod_graphref_ref.py
+Untyped readers of the wire JSON are edited by hand. Run with `uv run python
+scripts/codemod_graphref_ref.py`.
 """
 
 from __future__ import annotations
@@ -93,11 +38,9 @@ _MODEL_FILES: dict[str, tuple[str, ...]] = {
     "src/dfo_apis/search/models/outcomes.py": ("AmbiguousEntityCandidate",),
     "src/dfo_apis/search/models/terms/entity.py": ("EntityGroup",),
 }
-# The names ty prints for the renamed models' instances.
 _TYPE_NAMES = frozenset({"GraphRef", "ProvenanceRef", "AmbiguousEntityCandidate", "EntityGroup"})
 _PY_ROOTS = ("src", "tests", "scripts")
-# The keys a renamed model's dump can carry: a dict literal holding `dcid` and `label` and no
-# key outside these is one of them.
+# A dict literal with `dcid` and `label` and no key outside these is a renamed model's dump.
 _REF_KEYS = frozenset(
     {_OLD, _NEW, "label", "source", "data_commons", "documentation", "kind", "entity_type", "total"}
 )
@@ -107,13 +50,7 @@ _TY_DIAGNOSTIC = re.compile(
 )
 
 
-# ---------------------------------------------------------------------------
-# Python source
-# ---------------------------------------------------------------------------
-
-
 type _Edit = tuple[int, int, int, str]
-"""A replacement: 1-based line, start and end byte columns, new text."""
 
 
 def _apply(path: Path, edits: Iterable[_Edit]) -> bool:
@@ -130,7 +67,6 @@ def _apply(path: Path, edits: Iterable[_Edit]) -> bool:
 
 
 def _name_end(node: ast.Attribute) -> _Edit:
-    """The edit renaming `node`'s attribute, which ends the node."""
     assert node.end_lineno is not None and node.end_col_offset is not None
     return (node.end_lineno, node.end_col_offset - len(_OLD), node.end_col_offset, _NEW)
 
@@ -140,13 +76,11 @@ def _keyword_edit(keyword: ast.keyword) -> _Edit:
 
 
 def _constant_edit(node: ast.Constant) -> _Edit:
-    """The edit renaming a quoted `dcid` string literal, keeping its quotes."""
     assert node.end_col_offset is not None
     return (node.lineno, node.col_offset + 1, node.end_col_offset - 1, _NEW)
 
 
 def _rename_model_fields() -> list[Path]:
-    """Rename the `dcid` field, and `"dcid"` subscripts, inside each renamed model's body."""
     changed = []
     for relative, classes in _MODEL_FILES.items():
         path = _REPO / relative
@@ -174,7 +108,7 @@ def _rename_model_fields() -> list[Path]:
 
 def _ty_diagnostics() -> list[tuple[Path, int, int, str, str]]:
     result = subprocess.run(
-        # pyproject's ty include leaves the tests out; name every root to check them too.
+        # pyproject's ty include leaves the tests out.
         [
             *("uv", "run", "--no-sync", "ty", "check", "--output-format", "concise"),
             *("--config", f"src.include={json.dumps(list(_PY_ROOTS))}"),
@@ -201,14 +135,13 @@ def _ty_diagnostics() -> list[tuple[Path, int, int, str, str]]:
 
 
 def _names_renamed_type(message: str) -> bool:
-    """Whether a type ty prints in `message` (`GraphRef`, `GraphRef | None`,
-    `GraphRef & ~AlwaysFalsy`) names a renamed model."""
     return any(_RENAMED_TYPE.search(printed) for printed in re.findall(r"`([^`]*)`", message))
 
 
 def _ty_edits() -> dict[Path, list[_Edit]]:
-    """The renames ty's diagnostics point at, by file. ty places an attribute diagnostic at
-    the start of the attribute expression and an argument diagnostic at the keyword."""
+    """ty places an attribute diagnostic at the start of the expression and an argument one at the
+    keyword.
+    """
     wanted: dict[Path, set[tuple[str, int, int]]] = defaultdict(set)
     for path, line, col, rule, message in _ty_diagnostics():
         if rule == "unresolved-attribute" and f"ttribute `{_OLD}`" in message:
@@ -222,7 +155,6 @@ def _ty_edits() -> dict[Path, list[_Edit]]:
         rows = source.splitlines()
 
         def position(node: ast.AST, rows: list[bytes] = rows) -> tuple[int, int]:
-            """`node`'s start as ty prints it: 1-based line and character column."""
             line, offset = node.lineno, node.col_offset  # type: ignore[attr-defined]
             return line, len(rows[line - 1][:offset].decode()) + 1
 
@@ -257,7 +189,6 @@ def _python_files() -> list[Path]:
 
 
 def _dict_literal_edits(path: Path) -> list[_Edit]:
-    """`dcid` keys of dict literals shaped as a renamed model's dump."""
     edits = []
     for node in ast.walk(ast.parse(path.read_bytes())):
         if not isinstance(node, ast.Dict):
@@ -285,7 +216,7 @@ def _rewrite_python() -> list[Path]:
     changed |= {path for path, edits in chained.items() if _apply(path, edits)}
     _refuse_chain_misreads(chained)
     if changed:
-        # A shorter key can let ruff join a wrapped line; format as the repository does.
+        # A shorter key can let ruff join a wrapped line.
         subprocess.run(
             ["uv", "run", "--no-sync", "ruff", "format", "--quiet", *map(str, sorted(changed))],
             cwd=_REPO,
@@ -294,15 +225,12 @@ def _rewrite_python() -> list[Path]:
     return sorted(changed)
 
 
-# `ExceptionInfo.value` and `SlotBinding.value` share the name with `OpenAxisFact.value`.
+# `ExceptionInfo.value` and `SlotBinding.value` share the name.
 _AMBIGUOUS_FIELDS = frozenset({"value"})
 
 
 @functools.cache
 def _reference_fields() -> tuple[frozenset[str], frozenset[str]]:
-    """The Search fields (`_search_fields`) that hold renamed models: those holding one, and
-    those holding a list of them. A name another Search field uses for other models is left
-    out, since a read through it may reach either."""
     single, listed, other = set(), set(), set()
     for field_name, annotation in _search_fields():
         args = _flat_args(annotation)
@@ -330,11 +258,7 @@ def _reference_fields() -> tuple[frozenset[str], frozenset[str]]:
 
 
 def _search_fields() -> list[tuple[str, Any]]:
-    """Each field of the Search wire models and of the engine's results
-    (`search.engine.region.result`, which `RegionResult.elected_stat_vars` and the Specs it
-    carries pass through), with its annotation."""
-    # `dfo_apis.search.runtime.config` builds its settings at import and requires a graph base; the
-    # script reads only class annotations and makes no request.
+    # `dfo_apis.search.runtime.config` requires a graph base at import. No request is made.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.invalid")
     import dfo_apis.search.models as models
     import search.engine.region.result as results
@@ -354,8 +278,7 @@ def _search_fields() -> list[tuple[str, Any]]:
 
 
 def _annotation(annotation: Any, namespace: dict[str, Any]) -> Any:
-    """A postponed dataclass annotation evaluated in its module, or None when it names a type
-    imported only for type checking, which holds no Search model."""
+    """None when the annotation names a type imported only for type checking."""
     if not isinstance(annotation, str):
         return annotation
     try:
@@ -372,17 +295,12 @@ def _flat_args(tp: Any) -> list[Any]:
 
 
 def _iterated_list(iterable: ast.expr) -> str | None:
-    """The field a loop iterates, `spec.trace.refs` or `spec.trace.refs or []`."""
     if isinstance(iterable, ast.BoolOp) and isinstance(iterable.op, ast.Or):
         iterable = iterable.values[0]
     return iterable.attr if isinstance(iterable, ast.Attribute) else None
 
 
 def _chain_edits(path: Path) -> list[_Edit]:
-    """`dcid` reads ty cannot type, such as through an unannotated parameter, on a reference
-    field (`slot.key.property.dcid`), on an item of a reference list
-    (`filter.refs[0].dcid`), and on a loop variable over one (`ref.dcid for ref in
-    filter.refs`)."""
     single, listed = _reference_fields()
     tree = ast.parse(path.read_bytes())
     reads: list[ast.Attribute] = []
@@ -416,7 +334,6 @@ def _chain_edits(path: Path) -> list[_Edit]:
 
 
 def _refuse_chain_misreads(chained: dict[Path, list[_Edit]]) -> None:
-    """Stop when ty types a renamed chain read's receiver as something without `ref`."""
     edited = {(path, line) for path, edits in chained.items() for line, *_ in edits}
     misreads = [
         f"{path.relative_to(_REPO)}:{line}: {message}"
@@ -430,11 +347,6 @@ def _refuse_chain_misreads(chained: dict[Path, list[_Edit]]) -> None:
         raise SystemExit("a chained rename reached a non-reference:\n" + "\n".join(misreads))
 
 
-# ---------------------------------------------------------------------------
-# JSON fixtures
-# ---------------------------------------------------------------------------
-
-
 def _renamed_models() -> tuple[type[BaseModel], ...]:
     from dfo_apis.search.models.outcomes import AmbiguousEntityCandidate
     from dfo_apis.search.models.terms.entity import EntityGroup
@@ -444,8 +356,6 @@ def _renamed_models() -> tuple[type[BaseModel], ...]:
 
 
 def _walk(tp: Any, value: Any, extras: dict[str, Any]) -> None:
-    """Rename `dcid` in every object of `value` the type `tp` places at a renamed model.
-    `extras` types keys a recording stores beside a model's own fields."""
     origin = typing.get_origin(tp)
     if origin is Annotated:
         _walk(typing.get_args(tp)[0], value, extras)
@@ -491,8 +401,6 @@ def _is_abc(origin: Any, name: str) -> bool:
 
 
 def _branches(args: tuple[Any, ...], value: Any) -> list[Any]:
-    """The union branches `value` can be: for an object, the models whose fields hold its
-    keys and whose literal discriminators it matches; otherwise every branch."""
     if not isinstance(value, dict):
         return [arg for arg in args if arg is not type(None)]
     branches = []
@@ -524,8 +432,6 @@ def _bare(tp: Any) -> Any:
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class _Record:
-    """A recording's own object around model dumps: the type of each key it walks."""
-
     fields: dict[str, Any]
 
 
@@ -565,8 +471,6 @@ _GOLDEN_GLOB = "tests/fixtures/sentence_panel/*.jsonl.gz"
 
 
 def _json_dumper(text: str, data: Any) -> Callable[[Any], str]:
-    """The `json.dumps` call that reproduces `text` from `data`. A file whose keys are sorted
-    keeps them sorted, as the recorders that write sorted fixtures do."""
     for indent, ensure_ascii, sort_keys, trailer in itertools.product(
         (None, 1, 2, 4), (False, True), (True, False), ("\n", "")
     ):
@@ -613,14 +517,8 @@ def _golden_text(lines: list[Any]) -> str:
     return "".join(json.dumps(line, separators=(",", ":")) + "\n" for line in lines)
 
 
-# ---------------------------------------------------------------------------
-# YAML evaluation corpora
-# ---------------------------------------------------------------------------
-
-
 class _YamlMapping(dict):
-    """A YAML mapping read for `_walk`, with the position of each key, so a rename edits the
-    key in the file's text and leaves every other byte as written."""
+    """Keeps each key's position, so a rename leaves every other byte as written."""
 
     def __init__(self, items: dict[str, Any], key_marks: dict[str, yaml.Mark], edits: list):
         super().__init__(items)
@@ -651,8 +549,6 @@ _CORPUS_DIRS = ("corpus",)
 
 
 def _rewrite_yaml() -> list[Path]:
-    """Rename `dcid` keys in each evaluation corpus file: its cases (`Case`), whose
-    `resubmit` slots are posted as Search requests, and its families (`Family`)."""
     corpus_types = _corpus_types()
     changed = []
     for directory in _CORPUS_DIRS:

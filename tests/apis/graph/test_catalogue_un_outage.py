@@ -1,5 +1,3 @@
-"""Losing the live UN terms cache cannot block an otherwise publishable catalogue."""
-
 import pytest
 
 from dfo_apis.graph import release_documents as documents

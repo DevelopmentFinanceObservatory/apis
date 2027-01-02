@@ -1,7 +1,6 @@
-"""The declared flow default stamps ``CRSTypeOfFlow10`` as ``declared_default`` (#968).
-
-The fixture uses a fixture-index CRS StatVar.
-Omitting "ODA" from the query leaves the flow slot open for the default."""
+"""The declared flow default stamps `CRSTypeOfFlow10` as `declared_default` (#968). A query omitting
+"ODA" leaves the flow slot open.
+"""
 
 from __future__ import annotations
 
@@ -37,10 +36,6 @@ _QUERY = "standard grants"
 
 
 class _FlowOpenLLM:
-    """Elects the sole shape and leaves ``crsTypeOfFlow`` unbound.
-
-    ``crsTypeOfFinance`` is eligible for text recognition."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -56,8 +51,8 @@ class _FlowOpenLLM:
         ), None
 
 
-# The fixture's member measures grant equivalents, which count ODA as CRS flows 10 and 60
-# (`dfo_data_tools.indexes.code_index.model.scope_conventions.BASIS_MEASURES`), so the ODA default binds both.
+# Grant equivalents count ODA as CRS flows 10 and 60, so the default binds both
+# (`scope_conventions.BASIS_MEASURES`).
 _GE_ODA_FLOWS = ["CRSTypeOfFlow10", "CRSTypeOfFlow60"]
 
 
@@ -93,19 +88,16 @@ def test_grants_question_with_no_flow_type_defaults_crs_type_of_flow_to_oda():
     assert result.status == "definite"
     spec = result.specs[0]
 
-    # The default provenance is carried on the flow filter.
     flow_filter = filter_for(spec, "crsTypeOfFlow")
     assert flow_filter.binding_kind == "set"
     assert [ref.ref for ref in flow_filter.refs] == _GE_ODA_FLOWS
     assert flow_filter.provenance == "declared_default"
 
-    # The default leaves text-recognised finance provenance unchanged.
     finance_filter = filter_for(spec, "crsTypeOfFinance")
     assert finance_filter.provenance == "text_recognized"
 
 
 def test_a_flow_type_named_in_text_keeps_its_own_binding_not_the_default():
-    """Naming "ODA" binds the flow through text recognition."""
     query = "ODA standard grants"
     graph = e2e_graph_for(query)
 
@@ -134,8 +126,7 @@ def test_a_flow_type_named_in_text_keeps_its_own_binding_not_the_default():
 
 
 def test_non_concessional_aid_still_refuses_qualifier_not_bound():
-    """Unsupported "non-concessional" text triggers ``qualifier_not_bound`` even when the
-    declared flow default applies."""
+    """ "non-concessional" is unsupported text."""
     query = "non-concessional aid to Kenya"
     graph = e2e_graph_for(query)
 
@@ -162,8 +153,6 @@ def test_non_concessional_aid_still_refuses_qualifier_not_bound():
 
 
 class _ExtractFlowOpenLLM(_FlowOpenLLM):
-    """Adds a scripted raw-text reading of Kenya and the requested variables."""
-
     def __init__(self, variables: list[str]) -> None:
         self._variables = variables
 
@@ -181,7 +170,6 @@ def _flow_filters(response) -> list:
 
 
 def test_single_variable_raw_query_naming_aid_defaults_the_flow_type():
-    """A single read measure lets the default match "aid" in the raw query."""
     response = offline_resolve(
         make_request("How much aid did Kenya get?"),
         graph=e2e_graph_for("funding"),
@@ -196,13 +184,10 @@ def test_single_variable_raw_query_naming_aid_defaults_the_flow_type():
 
 
 def test_two_variable_raw_query_naming_aid_leaves_the_flow_type_open():
-    """Two read measures leave "aid" unattributed, so both flow slots stay open. The
-    grant-equivalent flow both parts elect does not state "loans", as the binder rates it,
-    so that part refuses on it, flagging the flow with its slot open. "loans" names
-    `CRSTypeOfFinance400`, which only IATI rows hold, so the CRS shape records it as
-    unavailable. 400 is a withdrawn DAC finance type that IATI publishers still report;
-    once the graph recodes the withdrawn finance types to the codes that replaced them, no
-    row holds 400 and the record returns to ("loans", "no_vocabulary", "uncovered")."""
+    """Two measures leave "aid" unattributed. `CRSTypeOfFinance400` is a withdrawn type only IATI
+    rows have, so the CRS shape records "loans" as unavailable; once the graph recodes withdrawn
+    types, the record returns to ("loans", "no_vocabulary", "uncovered").
+    """
     response = offline_resolve(
         make_request("How much aid did Kenya get?"),
         graph=e2e_graph_for("funding", "loans"),

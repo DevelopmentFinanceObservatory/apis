@@ -28,7 +28,6 @@ from dfo_data_tools.assembler.core.errors import ReleaseMismatch
 from dfo_data_tools.assembler.core.ports import RevisionRecord
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.describe_component import describe_revision
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 
 @cache
@@ -38,7 +37,6 @@ def _envelope_validator() -> Validator:
 
 
 def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_frame: object) -> bool:
-    """Whether `selected` draws `stored_frame`, and that frame is not withdrawn."""
     state = selected.editing_state
     spec_id, version_id = (
         state.get("legacy_frame_spec_id"),
@@ -54,11 +52,11 @@ def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_fram
         return False
     if source is None and drawn is None and selected.drawn_version is None:
         # A card on a v1 calculation, which has no version, is drawn from the frame itself.
-        with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+        with datasets.transaction() as tx:
             return saved_frames.drawing_refusal(tx, (spec_id, version_id)) is None
     if not isinstance(source, Mapping):
         return False
-    with datasets.transaction(deadline=bounded_deadline(None)) as tx:
+    with datasets.transaction() as tx:
         pin = pinned_version_under(tx, spec_id, version_id)
         dataset, version = (pin.dataset_id, pin.new_version) if pin else (spec_id, version_id)
         if (
@@ -79,13 +77,9 @@ def saved_card_record(
 ) -> tuple[ComponentRevision | None, RevisionRecord]:
     """Resolve the public mapping, or require an exact revision of a card that has none.
 
-    A v1 card can't be deleted or change hands, so its mapping is behind only while the card has a
-    later revision. A move maps a card up to the revision its share shows, and the later ones may
-    never map. Each exact revision of such a card is then read from v1, unless its component was
-    withdrawn.
-
-    Read the mapping and revision together. The caller must still check the
-    stored frame against the datasets store before showing the data.
+    A move maps a card only up to the revision its share shows, so later revisions are read exactly
+    from v1, unless the component was withdrawn. The caller must still check the stored frame
+    against the datasets store before showing data.
     """
     if component_id.startswith("cmp_"):
         canonical = current_alias(tx, component_id)
@@ -145,7 +139,6 @@ def legacy_card_projection(
 
 
 def original_card_projection(record: RevisionRecord) -> dict[str, object] | None:
-    """Return only the public fields of an original revision after checking its envelope."""
     card_id, revision = record.component_id, record.revision
     stored = record.stored_intent
     frame = stored.get("frame_ref")

@@ -1,16 +1,3 @@
-"""Structural conformance for the packaged catalogue bundle
-(`src/dfo_spec_kit_components/catalogue/`).
-
-Every JSON file in the bundle
-parses, every schema file (`*.schema.json` and the intent grammar) is a
-well-formed JSON Schema draft 2020-12 document, the manifest's digest map
-names exactly the bundle's JSON files, and every digest is
-byte-correct. The manifest also digests, by `$id`, every schema outside the
-bundle that a bundle schema references, directly or through another such
-schema, so a change to one changes the manifest. Grammar and envelope conformance live in
-`test_intent_grammar.py` and `test_envelope_fixtures.py`.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -70,10 +57,7 @@ _SCHEMA_FILES = [entry for entry in _JSON_FILES if _is_schema_file(entry.name)]
 
 
 def test_schema_files_were_discovered() -> None:
-    """A guard against a refactor that silently stops finding schema files.
-    The bundle ships eight schema files (envelope, six component schemas,
-    the intent grammar). The `>= 8` threshold leaves room to add more
-    without touching this test."""
+    """The bundle ships eight schema files; this catches discovery silently finding none."""
     assert len(_SCHEMA_FILES) >= 8
 
 
@@ -117,8 +101,6 @@ def test_every_manifest_digest_verifies() -> None:
 
 
 def _referenced_documents(node: object, base: str) -> Iterator[str]:
-    """The `$id` of every document a `$ref` under `node` points into,
-    resolved against `base`, the `$id` of the schema containing it."""
     if isinstance(node, dict):
         ref = node.get("$ref")
         if isinstance(ref, str):
@@ -131,7 +113,6 @@ def _referenced_documents(node: object, base: str) -> Iterator[str]:
 
 
 def _description_schema_bytes() -> dict[str, bytes]:
-    """The installed descriptions package's schemas, by `$id`."""
     found = {}
     for entry in schema_dir().glob("*.schema.json"):
         raw = entry.read_bytes()
@@ -140,10 +121,7 @@ def _description_schema_bytes() -> dict[str, bytes]:
 
 
 def test_manifest_digests_every_schema_outside_the_bundle_it_references() -> None:
-    """`referenced_schemas` names the closure of out-of-bundle schemas the
-    bundle's schemas reach by `$ref`, and each digest matches the installed
-    bytes, so a change that decides which payloads validate changes the
-    manifest."""
+    """So that a change deciding which payloads validate changes the manifest."""
     manifest = json.loads((_BUNDLE / "manifest.json").read_text(encoding="utf-8"))
     bundle_schemas = {}
     for entry in _SCHEMA_FILES:

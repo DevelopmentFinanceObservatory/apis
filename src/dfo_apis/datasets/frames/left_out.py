@@ -1,9 +1,5 @@
-"""What a member that a sum leaves out covers: the cells of its column whose rows go with it, and those
-that may include its amounts, by the code index and the membership policy.
-
-A calculation reads it as it sums (`dfo_apis.datasets.analysis.runner.covering`), and a stored one is
-judged by it, since its rows are those of another sum once a name covers something else
-(`dfo_apis.datasets.serving.builds.staleness`).
+"""What a member that a sum leaves out covers: the cells whose rows go with it or may include its
+amounts. A stored calculation is judged by it, since a change of coverage makes another sum.
 """
 
 from __future__ import annotations
@@ -26,22 +22,11 @@ def member_covers(
     datasets: Collection[str] | None,
     depths: Collection[int] = (),
 ) -> Covered:
-    """What `member` of `column` covers in rows of `datasets`, `None` where one is not known:
+    """What `member` of `column` covers in rows of `datasets`.
 
-    - A code covers itself and the codes below it, and is held by the codes above it where a
-      parent's row totals its children's (`_code_covers`). The codes its system declares for
-      amounts with no stated code go with it, to be counted where they stay. `depths` are those that
-      the rows were summed up to, which change what holds a code alone.
-    - A party covers its bodies in the datasets (`CodeIndex.party_closure`).
-    - A party total with a declared group, or a group the membership policy lists, covers its
-      current members (`policy_members`), each with its bodies, and the residuals the total
-      counts beside them. One with no known members covers nothing, which the engine refuses.
-    - Any other place covers itself.
-
-    A code its system neither lists nor declares for amounts with no stated code, a party the
-    index does not list and a place that is no country may be the name of a group, so each is
-    `Covered.unlisted`. A party that the datasets do not publish, nor any body below it, may be
-    inside the row of a party above it, as an agency is inside its country's on the CRS.
+    A name that may stand for a group (an unknown code or party, a non-country place) is
+    `Covered.unlisted`. A group with no known members covers nothing, which the engine refuses. A
+    party the datasets do not publish may be inside the row of a party above it.
     """
     system = column.removeprefix(STAT_VAR_PREFIX)
     if system in index.declarations:
@@ -58,8 +43,7 @@ def member_covers(
 
 
 def named_datasets(index: CodeIndex, datasets: Collection[str] | None) -> frozenset[str]:
-    """`datasets` as the index names them, every dataset that publishes a party where they are not
-    known."""
+    """`None` means every dataset that publishes a party."""
     if datasets is None:
         return frozenset(
             dataset for party in index.parties.values() for dataset, _ in party.published
@@ -68,21 +52,18 @@ def named_datasets(index: CodeIndex, datasets: Collection[str] | None) -> frozen
 
 
 def policy_members(group: str) -> frozenset[str]:
-    """The places the membership policy has in `group`, empty when it has none, as
-    `dfo_apis.search.scope.axes.region.policy_members` reads them. The policy is imported here, as
-    `dfo_apis.search.models.terms.role_kinds` imports it, since building it loads resolvekit, which importing
-    `dfo_apis.datasets` must not."""
+    """Imported here because building the policy loads resolvekit, which importing
+    `dfo_apis.datasets` must not.
+    """
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     return frozenset(shared_membership_policy().places(group))
 
 
 def _code_covers(index: CodeIndex, code: str, *, system: str, depths: Collection[int]) -> Covered:
-    """What `code` covers in a column of `system`'s codes. In a system whose parent rows total
-    their children's (`CodeSystemDeclaration.disjoint_from_children` false), every code above it
-    holds it. In any other, a parent's row is apart from its children's, and a read summed up
-    to one of `depths` moves a code's amounts to its ancestor at that depth alone
-    (`CodeIndex.ancestor_at_depth`)."""
+    """A parent's row holds its children only where `disjoint_from_children` is false. Elsewhere a
+    sum up to one of `depths` moves a code's amounts to its ancestor at that depth alone.
+    """
     row = index.code_by_dcid(code)
     if row is None or row.code_system != system:
         return Covered(unlisted=code not in index.declarations[system].not_stated)
@@ -107,11 +88,9 @@ def _code_covers(index: CodeIndex, code: str, *, system: str, depths: Collection
 
 
 def _labels(index: CodeIndex, codes: Collection[str], *, system: str) -> tuple[set[str], set[str]]:
-    """The labels of `codes`, which a frame stored under the `axis_label` render format has as
-    cells in place of dcids (`versions.EARLIER_RENDER_FORMATS`): those naming only codes of
-    `codes`, then those another code of `system` shares. The first are part of the coverage the
-    op-spec hashes, since a stored recipe over such a frame would sum other rows once a code is
-    relabelled if it took its labels from the index of the day."""
+    """Labels of `codes`, then those another code shares. The first are in the coverage the op-spec
+    hashes, so a relabel cannot change which rows a stored recipe over label cells sums.
+    """
     own: set[str] = set()
     shared: set[str] = set()
     for code in codes:
@@ -131,7 +110,6 @@ def _labels(index: CodeIndex, codes: Collection[str], *, system: str) -> tuple[s
 def _party_covers(
     index: CodeIndex, party: str, *, axis: RoleAxis, datasets: frozenset[str]
 ) -> Covered:
-    """What `party` covers on `axis` in `datasets`, with the class of each party."""
     row = index.parties.get(party)
     total = index.totals_by_group.get(party) if row is None else row
     group = party if row is None else row.totals
@@ -166,8 +144,7 @@ def _party_covers(
 def _class_of(
     index: CodeIndex, party: str, *, axis: RoleAxis, datasets: frozenset[str]
 ) -> str | None:
-    """The class of `party`, `None` for one the index does not list, which may be inside any
-    total."""
+    """`None` for a party the index does not list, which may be inside any total."""
     row = index.parties.get(party)
     if row is None:
         return None

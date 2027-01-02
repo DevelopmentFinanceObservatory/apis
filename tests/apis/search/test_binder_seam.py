@@ -1,6 +1,4 @@
-"""The binder seam at `_phase_bind`: the engine elects through `ResolveState.binder`, any
-binder answering alike leaves the part in the same state, and the Gemini binder sends the
-request `bind_universal` sends."""
+"""The binder seam at `_phase_bind`: the engine elects through `ResolveState.binder`."""
 
 from __future__ import annotations
 
@@ -96,8 +94,6 @@ def _shape(shape_id: str, *slots: SlotKeyDraft) -> ShapeDraft:
 
 _MENU = [_shape("population"), _shape("population_by_sex", _GENDER_SLOT)]
 
-# The reply elects the shape by sex, binds "Female" on it, rates it, and names the other as
-# plausible.
 _REPLY = elected_reply(
     1,
     bindings=[
@@ -108,8 +104,6 @@ _REPLY = elected_reply(
 
 
 class _RecordingLLM:
-    """Answers the bind call with `_REPLY` and records each bind request it is sent."""
-
     def __init__(self) -> None:
         self.requests: list[tuple[str, str, type]] = []
 
@@ -131,8 +125,6 @@ def _state(
     operations: tuple[Operation, ...] = (),
     qualifiers: tuple[CodedQualifier, ...] | None = None,
 ) -> ResolveState:
-    """A part whose seated menu is `_MENU`, asking for `variable` under `operations`. The
-    services bind does not read are unset."""
     state = ResolveState(
         identity_version="spec1",
         variable=variable,
@@ -151,11 +143,8 @@ def _state(
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -171,9 +160,6 @@ def _state(
 
 
 def test_a_binder_answering_as_gemini_leaves_the_part_in_the_same_state():
-    """A binder whose reply, with the shared post-steps applied, is the Gemini stub's
-    drives `_phase_bind` to the same bind result, usage and menu state, with no model
-    call of its own. The request it gets carries the part's menu and query text."""
     gemini = _state(llm=_RecordingLLM())
     binder = FixedBinder(ground_bind_output(_REPLY, _MENU), usage=_USAGE)
     fixed = _state(llm=_NoCallLLM(), binder=binder)
@@ -205,9 +191,6 @@ def test_a_binder_answering_as_gemini_leaves_the_part_in_the_same_state():
 
 
 def test_the_gemini_binder_sends_the_request_bind_universal_sends():
-    """Through the seam, the bind call's prompt, system text and schema are the ones
-    `bind_universal` sends for the same menu and frame, and the schema is the bind schema
-    bounded to the menu."""
     llm = _RecordingLLM()
     state = _state(llm=llm)
     assert asyncio.run(_phase_bind(state)) is None
@@ -220,8 +203,6 @@ def test_the_gemini_binder_sends_the_request_bind_universal_sends():
 
 
 class _ReplyLLM:
-    """Answers the bind call with `reply`."""
-
     def __init__(self, reply: _UniversalBindOutput) -> None:
         self.reply = reply
 
@@ -249,9 +230,6 @@ class _ReplyLLM:
     ],
 )
 def test_a_reply_rating_its_pick_below_the_decline_floor_declines(measuring, declines):
-    """A reply that leaves its pick out of `measuring`, an empty one included, or rates it
-    below `DECLINE_FLOOR`, says the pick measures something else: the part refuses
-    `variable_not_resolved` as a reply that asked does. A pick rated at the floor stands."""
     reply = _REPLY.model_copy(update={"measuring": measuring})
     state = _state(llm=_ReplyLLM(reply))
 
@@ -269,8 +247,6 @@ def test_a_reply_rating_its_pick_below_the_decline_floor_declines(measuring, dec
 
 
 class _SlowRecordingLLM(_RecordingLLM):
-    """`_RecordingLLM` answering after a pause, so a call started beside it ends first."""
-
     async def generate_structured(self, *, prompt, system, schema):
         await asyncio.sleep(0.01)
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
@@ -314,11 +290,9 @@ class _SlowRecordingLLM(_RecordingLLM):
 def test_every_binder_runs_the_house_policies_once_per_election(
     caplog, binder, served_by, books_jev
 ):
-    """`_phase_bind` holds the house policies to one run on a call that elects a shape,
-    which it asserts, under the fallback, Jev and the shadow, whose Jev call answers
-    before Gemini's and elects on its own copy of the policy step. A bind that sent a Jev
-    request, failed or answered, books it as `jev_bind`. A defect raised outside a request
-    and the shadow's detached Jev call book none."""
+    """A bind that sent a Jev request, failed or answered, books `jev_bind`; a defect raised outside
+    a request and the shadow's detached call book none.
+    """
     caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
     caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
     state = _state(llm=_SlowRecordingLLM(), binder=binder)
@@ -330,7 +304,6 @@ def test_every_binder_runs_the_house_policies_once_per_election(
     assert state.bind_decision.policy_choice is not None
     assert ("jev_bind" in state.timing) is books_jev
     if isinstance(binder, ShadowBinder):
-        # The shadow line joins the part's bind_decision line on its part and pass.
         (shadow,), (decision,) = (
             [
                 json.loads(r.getMessage().removeprefix(prefix))
@@ -349,7 +322,6 @@ def test_every_binder_runs_the_house_policies_once_per_election(
 
 _GNI_REF = GraphRef(ref="GrossNationalIncome", label="Gross national income")
 _LISTED = [_GNI_REF]
-# ODA, and ODA divided by GNI, whose denominator the quantity read lists.
 _FLOW_SHAPES = [
     dataclasses.replace(_shape("oda"), pop_type_dcid="FinancialFlow", meas_prop_dcid="amount"),
     dataclasses.replace(
@@ -420,8 +392,6 @@ def _share_of(phrase: str) -> tuple[Operation, ...]:
             None,
             id="stated-share-with-no-base",
         ),
-        # A share_of over part of the variable, and a growth, keep the read's form and
-        # denominator.
         pytest.param(
             "ODA as a share of GNI",
             _share_of("share of GNI"),
@@ -447,9 +417,6 @@ def test_a_share_of_spanning_the_variable_reads_it_as_the_numerator_measure(
     named: set[str],
     denominator: GraphRef | None,
 ):
-    """A `share_of` whose phrase is the whole variable names the share and its whole, so
-    the series is held to no share or rate, the read's share and base are not read, and the
-    part reads as its measure's level. Any other operation phrase owns nothing."""
     state = _state(llm=_NoCallLLM(), variable=variable, operations=operations)
 
     _read_quantity_answer(state, read, _LISTED, _FLOW_SHAPES)
@@ -460,8 +427,6 @@ def test_a_share_of_spanning_the_variable_reads_it_as_the_numerator_measure(
 
 
 def test_a_share_of_spanning_the_variable_keeps_the_forms_its_qualifiers_name():
-    """Only the variable's own share wording is the operation's: a qualifier phrase beside
-    it ("as a percentage of GNI") still names a share."""
     variable = "share of bilateral ODA"
     state = _state(
         llm=_NoCallLLM(),
@@ -474,8 +439,6 @@ def test_a_share_of_spanning_the_variable_keeps_the_forms_its_qualifiers_name():
 
 
 def test_a_share_of_the_whole_variable_leaves_its_measure_nouns_judged():
-    """A base the read quotes in a share_of spanning "share of GDP" names no denominator,
-    so "GDP" stays a measure noun admissibility judges."""
     variable = "share of GDP"
     state = _state(llm=_NoCallLLM(), variable=variable, operations=_share_of(variable))
 
@@ -488,9 +451,6 @@ def test_a_share_of_the_whole_variable_leaves_its_measure_nouns_judged():
 def test_a_failed_denominator_read_is_not_raised_for_the_share_of_s_own_base(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Under a share_of spanning the variable nothing about the series is judged on the
-    denominators, so a failed read of them is held and the level is admitted."""
-
     def failing_read(*_args, **_kwargs):
         raise GraphInfraError("graph down")
 
@@ -500,15 +460,14 @@ def test_a_failed_denominator_read_is_not_raised_for_the_share_of_s_own_base(
     asyncio.run(phase_rank_bind._read_denominators(state, _FLOW_SHAPES))
     denominators = phase_rank_bind._quantity_denominators(state, _FLOW_SHAPES)
 
-    # The failed read lists no denominator, so index 0 is "none of these".
     _read_quantity_answer(state, _read("share", "ODA", 0), denominators, _FLOW_SHAPES)
     assert serves_every_form(state.quantity_requirement, _FLOW_SHAPES[0])
 
 
 def test_a_code_pinned_part_reads_no_quantity(monkeypatch):
-    """A part whose text is only its series code, with two admissible shapes, reads its
-    quantity. With one admissible shape the part is code-pinned
-    (`phase_rank_bind._pins_on_code`) and reads none, since the code fixes the measure."""
+    """With one admissible shape the part is code-pinned (`phase_rank_bind._pins_on_code`), since
+    the code fixes the measure.
+    """
     reads: list[str] = []
     answer = phase_rank_bind.posted_quantity_answer
 
@@ -535,15 +494,12 @@ def test_a_code_pinned_part_reads_no_quantity(monkeypatch):
     _read_stated_quantity(state, [shape])
     assert (state.code_pinned, reads) == (True, [])
 
-    # A dropped qualifier phrase Jev reads in the bind keeps the read.
     state.dropped_qualifier_phrases = ["across all debtor types"]
     assert not phase_rank_bind._pins_on_code(state, [shape])
 
 
 _DEBTOR_SLOT = SlotKeyDraft(axis="how", property_dcid="idsDebtorType", label="debtor type")
 _GUARANTEE_SLOT = SlotKeyDraft(axis="how", property_dcid="guaranteeStatus", label="guarantee")
-# The IDS stock by debtor type and guarantee status, and a commitments series that binds
-# guarantee status and has no debtor-type slot.
 _DEBT_MENU = [
     dataclasses.replace(
         _shape("stock_by_debtor", _DEBTOR_SLOT, _GUARANTEE_SLOT),
@@ -599,14 +555,6 @@ _DEBT_JEV_ANSWERS = {
     ],
 )
 def test_a_nominated_reading_that_cannot_hold_a_typed_value_departs_it(binder, llm):
-    """The phrase "public sector PPG debt" elects the stock by debtor type, binding both
-    typed values, and nominates commitments, which have no debtor-type slot: Gemini's pool
-    sets it aside but its rating keeps the nomination, and Jev's dataset-named pool leaves
-    it out while its election keeps it plausible. The candidate set discloses "Public
-    sector" as a departure (`candidate_collapse._record_unheld_values`). A set whose
-    readings hold every typed value, in a slot or on each member under the value's own
-    property, records and departs nothing, as does a value the request's words do not
-    name. A member carrying the value under another property holds nothing of it."""
     state = _state(llm=llm, binder=binder)
     state.variable = state.detect_query = "public sector PPG debt"
     state.capped_shapes = list(_DEBT_MENU)
@@ -632,8 +580,6 @@ def test_a_nominated_reading_that_cannot_hold_a_typed_value_departs_it(binder, l
 
     assert settle([elected, nominated]) == ["Public sector"]
 
-    # Each member of a public-sector commitments series carries the debtor type beside the
-    # guarantee status its slot binds, so the reading holds it without a debtor-type slot.
     def commitments(debtor_property: str) -> ShapeDraft:
         return dataclasses.replace(
             _DEBT_MENU[1],
@@ -651,14 +597,12 @@ def test_a_nominated_reading_that_cannot_hold_a_typed_value_departs_it(binder, l
 
     assert settle([elected, (commitments("idsDebtorType"), nominated[1])]) == []
     assert state.requirements == ()
-    # The same code under a property of another name is no debtor type.
     assert settle([elected, (commitments("debtorSector"), nominated[1])]) == ["Public sector"]
     assert (
         settle([elected, (dataclasses.replace(_DEBT_MENU[0], shape_id="flows"), elected[1])]) == []
     )
     assert state.requirements == ()
-    # A value no word of the request names is the bind model's reading, as LiveBirth is of
-    # "birth rate", and the user did not type it.
+    # A value no word of the request names is the bind model's reading, which the user did not type.
     state.variable = state.detect_query = "PPG debt"
     assert settle([elected, nominated]) == []
     assert state.requirements == ()
@@ -675,8 +619,6 @@ def _member(sv: str, prop: str, value: str) -> dict[str, dict]:
 
 _SECTOR = SlotKeyDraft(axis="how", property_dcid="crsPurpose", label="sector")
 _HEALTH, _EDUCATION = "CRSPurposeCode120", "CRSPurposeCode110"
-# Aid by CRS sector, and an imputed multilateral health series with no sector slot whose
-# member carries the health sector.
 _AID_MENU = [
     dataclasses.replace(
         _shape("aid_by_sector", _SECTOR),
@@ -726,12 +668,6 @@ _AID_JEV_ANSWERS = {
     ],
 )
 def test_a_nominated_reading_holding_part_of_a_typed_set_departs_the_rest(binder, llm):
-    """The phrase "aid to health and education" elects aid by sector, binding both sectors
-    as a set, and nominates an imputed health series whose members carry health alone. The
-    candidate set departs "Education" and not "Health"
-    (`phase_rank_bind.judge_value_requirements`). A reading whose members carry each of the
-    two departs nothing. Beside a reading holding
-    neither, each value is one requirement and departs once."""
     state = _state(llm=llm, binder=binder)
     state.variable = state.detect_query = "aid to health and education"
     state.capped_shapes = list(_AID_MENU)
@@ -764,7 +700,6 @@ def test_a_nominated_reading_holding_part_of_a_typed_set_departs_the_rest(binder
     )
     assert settle(both) == []
     assert state.requirements == ()
-    # Three readings, holding both, health alone and neither: each value departs once.
     neither = dataclasses.replace(_AID_MENU[1], shape_id="general_budget", sv_arc_facts={})
     state.shape_draft, state.bindings = elected
     state.requirements = ()
@@ -793,10 +728,6 @@ def test_a_nominated_reading_holding_part_of_a_typed_set_departs_the_rest(binder
 def test_a_lone_nominated_reading_answering_alone_departs_a_typed_value_it_cannot_hold(
     monkeypatch, binder, llm
 ):
-    """The phrase "public sector PPG debt" elects the stock by debtor type, which has data
-    but misses the quantity the question names, and nominates commitments, which serve it
-    and have no debtor-type slot. The quantity filter leaves commitments to answer alone,
-    and the definite answer departs "Public sector" (`candidate_collapse.assemble_candidates`)."""
     # Imported here: the rule-one module builds its grounded doubles at import.
     from tests.apis.search.test_candidate_collapse_rule_one import grounded_candidates, settle
 
@@ -852,9 +783,6 @@ def test_a_lone_nominated_reading_answering_alone_departs_a_typed_value_it_canno
 def test_a_lone_twin_is_judged_on_the_typed_values_as_any_reading_is(
     monkeypatch, binder, llm, twin, departed
 ):
-    """With no data on the elected stock, a registry twin answers for it alone, and is
-    judged as every answering reading is: a twin whose shape cannot hold "Public sector"
-    departs it, and one holding every typed value records nothing."""
     from tests.apis.search.test_candidate_collapse_rule_one import (
         ELECTED_SV,
         TWIN_SV,
@@ -873,7 +801,6 @@ def test_a_lone_twin_is_judged_on_the_typed_values_as_any_reading_is(
     held = [b for b in state.bindings if b.property_dcid in slots]
 
     grounded = grounded_candidates((twin_spec, TWIN_SV, twin, "twin"))
-    # The twin answers on the drafts its slots hold, as grounding binds them.
     entry = grounded[twin_spec.spec_id]
     grounded = dataclasses.replace(
         grounded,
@@ -894,9 +821,7 @@ def test_a_lone_twin_is_judged_on_the_typed_values_as_any_reading_is(
 
 
 def test_a_stand_in_s_verdict_is_stored_when_it_joins_the_menu(monkeypatch):
-    """A stand-in for a declined election joins the menu after rule 4 judged the admissible
-    shapes, so rule 4 judges it as it joins and the `bind_decision` line logs the stored
-    verdicts of every shape without judging one."""
+    """Rule 4 has run over the admissible shapes, so a stand-in is judged as it joins."""
     state = _state(llm=_NoCallLLM())
     state.variable = "GDP"
     state.named_measures = tuple(declared_measures_named("GDP"))
@@ -915,9 +840,6 @@ def test_a_stand_in_s_verdict_is_stored_when_it_joins_the_menu(monkeypatch):
 
 @pytest.mark.parametrize("fired", [True, False], ids=["broad-reading", "no-reading"])
 def test_a_value_drafted_in_a_set_is_applied_by_the_broad_reading_that_fired(fired):
-    """ "girls and men" drafts Girls in a set. The part's broad reading of Girls as Female
-    fired, and the answer binds Female, so Girls is applied as the reading says; with no
-    reading the answer leaves it unmet."""
     state = _state(llm=_NoCallLLM())
     if fired:
         state.slot_defaults = {
@@ -959,9 +881,6 @@ def test_a_value_drafted_in_a_set_is_applied_by_the_broad_reading_that_fired(fir
     ],
 )
 def test_labels_are_read_only_for_a_value_some_answer_leaves_unmet(monkeypatch, members, reads):
-    """An answer whose members carry each drafted sector applies both by value, so recording
-    the unheld values reads no label. One holding health alone leaves education unmet, and
-    only education's label is read."""
     read: list[list[str]] = []
 
     async def labels(state, values):
@@ -996,9 +915,6 @@ def test_labels_are_read_only_for_a_value_some_answer_leaves_unmet(monkeypatch, 
 
 
 def test_a_value_is_judged_by_its_label_and_never_by_the_words_of_its_dcid(monkeypatch):
-    """The series states "person", a word of the dcid `Person`, and not "women", the label
-    the value is read by. The value rules leave the value unmet on the answer without a
-    gender slot, so its label is read, and the label's words leave it unmet as well."""
     read: list[list[str]] = []
 
     async def labels(state, values):
@@ -1046,11 +962,9 @@ _IDS_GNI = ShapeDraft(
 
 @pytest.mark.parametrize("read_words", [True, False], ids=["with-words", "values-alone"])
 def test_gross_national_income_on_another_property_is_met_by_its_label(read_words):
-    """The placeless-reelect IDS reading of "gross national income": the bind drafts
-    `activitySource` GrossNationalIncome, which the PPP and Atlas series carry, and the IDS
-    series carries GrossNationalIncome on `economicActivityType` instead. No value rule
-    applies the drafted value across properties; the member's name holds every word of the
-    value's label, so the label meets it."""
+    """IDS has GrossNationalIncome on `economicActivityType`, not `activitySource`, so no value rule
+    meets the draft; the label does.
+    """
     requirement = _unheld_requirement(
         "activitySource",
         "GrossNationalIncome",

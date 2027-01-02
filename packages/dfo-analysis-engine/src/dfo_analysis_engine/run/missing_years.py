@@ -1,12 +1,7 @@
-"""How a step reads the years that have no row.
+"""How a step reads the years that have no row, where a caller knows they are years in which nothing
+was given.
 
-A caller may know that a year without a row is a year in which nothing was given (`ZeroYears`,
-`policy.Rules.zero_years`). `reading` says what a step then does with the years its rows lack: a
-change reads a row of zero at either end of its window, a mean or a lowest value counts the year,
-and a sum covers it. A year whose row a check leaves out for its unit has an amount that nobody can
-read, so it is no zero. `at_period` adds rows of zero for a step that reads the latest period alone,
-before the step checks its input. The latest period itself is found by the same years
-(`ZeroYears.among`, `anchor`). `lacking_years` has the years one side of a ratio lacks.
+A year whose row a check leaves out for its unit has an amount nobody can read, so it is no zero.
 """
 
 from __future__ import annotations
@@ -29,21 +24,19 @@ from dfo_analysis_engine.spec.op_spec import AggregateOpSpec, GrowthOpSpec, Rank
 
 @dataclass(frozen=True, kw_only=True)
 class ZeroYears:
-    """The years in which a line with no row counts as zero. `of_line` gives them for the cells of
-    a line by column. `first` and `last` bound the years that were read. Either is `None` where the
-    first or last year with a row bounds them."""
+    """The years in which a line with no row counts as zero. `first` and `last` bound the years
+    read, `None` where the first or last year with a row bounds them.
+    """
 
     of_line: Callable[[Mapping[str, str]], Collection[int]]
     first: int | None = None
     last: int | None = None
 
     def among(self, line: Mapping[str, str], years: Collection[int]) -> frozenset[int]:
-        """Those of `years` that count as zero for `line`. One outside those that were read counts
-        for no line, since nobody knows what it holds."""
+        """Those of `years` that count as zero for `line`. A year outside those read never does."""
         return self.read(years).intersection(self.of_line(line))
 
     def read(self, years: Iterable[int]) -> frozenset[int]:
-        """Those of `years` that were read."""
         return frozenset(
             year
             for year in years
@@ -53,8 +46,7 @@ class ZeroYears:
 
 
 def counts_zero_years(op_spec: OpSpecVariant) -> bool:
-    """Whether a year without a row that counts as zero changes the result of `op_spec`. The highest
-    of several amounts given is the same with or without it."""
+    """Whether a zero year changes the result of `op_spec`. The highest of several amounts does not."""
     match op_spec:
         case GrowthOpSpec():
             return True
@@ -75,11 +67,12 @@ def reading(
     frame: Frame,
     by: Sequence[str],
 ) -> MissingYears | None:
-    """How `op_spec` reads the years without a row in `rows`. `rows` are the rows of its input
-    `frame` that its checks keep, and `by` are the key columns of its result. `None` where `zeros`,
-    the years of the input that count as zero, is `None`, or the step counts none. A row in a unit
-    the step does not read keeps its year from counting. A total left out beside its members does
-    not, since the members have its amount."""
+    """How `op_spec` reads the years without a row in `rows`, the rows its checks keep. `None` where
+    none count.
+
+    A row in a unit the step does not read keeps its year from counting. A total left out beside its
+    members does not, since the members have its amount.
+    """
     if zeros is None or not counts_zero_years(op_spec):
         return None
     lines_by = _lines_by(frame, by)
@@ -100,9 +93,9 @@ def reading(
 
 
 def at_period(frame: Frame, zeros: ZeroYears, *, by: Sequence[str], period: str) -> MissingYears:
-    """A row of zero in `period` for each line of `frame` where `zeros` counts that year for the
-    line, and whose key of the columns `by` has no row in `period` while another key has one. Each
-    row is the line's newest with the year and the value changed."""
+    """A row of zero in `period` for each line `zeros` counts that year for, whose key in `by` has
+    no row in `period` while another key has one.
+    """
     table = frame.table
     if not table.num_rows or not period.isdigit():
         return MissingYears()
@@ -124,19 +117,16 @@ def at_period(frame: Frame, zeros: ZeroYears, *, by: Sequence[str], period: str)
 
 
 def keys_without_row(table: pa.Table, columns: Sequence[str], *, period: str) -> list[KeyPairs]:
-    """The keys of `columns` in `table` with no row in `period`, sorted."""
     there = frozenset(keys_of(_in_period(table, period), columns))
     return [key for key in keys_of(table, columns) if key not in there]
 
 
 def _lines_by(frame: Frame, by: Sequence[str]) -> tuple[str, ...]:
-    """The columns that tell the lines of `frame` apart, those of `by` among them."""
     return tuple(dict.fromkeys((STAT_VAR_COLUMN, *entity_roles(frame), *by)))
 
 
 def _unread(table: pa.Table, rows: pa.Table) -> pa.Table | None:
-    """The rows of `table` in none of the units of `rows`, the rows of `table` that a step reads.
-    `None` where there are none. The step cannot read the amounts of these rows."""
+    """The rows of `table` in units the step does not read, `None` where there are none."""
     if rows.num_rows == table.num_rows or not (units := Units.of(rows).declared()):
         return None
     unread = table.filter(array_kernel("invert", Units.of(table).mask(*units)))
@@ -144,8 +134,6 @@ def _unread(table: pa.Table, rows: pa.Table) -> pa.Table | None:
 
 
 def _years_of(table: pa.Table, columns: Sequence[str]) -> dict[KeyPairs, set[int]]:
-    """The years in which each key of `columns` has a row of `table`. Every period of `table` is a
-    year."""
     held: dict[KeyPairs, set[int]] = {}
     for key in keys_of(table, (*columns, TIME_PERIOD_COLUMN)):
         held.setdefault(key[:-1], set()).add(int(key[-1][1]))
@@ -160,10 +148,9 @@ def _lines_at_zero(
     *,
     window: tuple[int, int] | None,
 ) -> tuple[YearsOfLines, tuple[int, int] | None]:
-    """The years that count as zero for each line of `table` that has any, and the years asked for:
-    those of `window`, or without one those `zeros` were read in. A line is its cells of `lines_by`.
-    A year in which the line has a row of `unread` does not count. A line with no row at all is no
-    line."""
+    """The years that count as zero for each line of `table` that has any, and the years asked for.
+    A year with a row of `unread` does not count.
+    """
     periods = distinct(table, TIME_PERIOD_COLUMN)
     if not periods or any(len(period) != 4 for period in periods):
         return {}, window
@@ -186,8 +173,7 @@ def _lines_at_zero(
 def _for_every_line(
     table: pa.Table, lines_by: Sequence[str], lines: YearsOfLines, unread: pa.Table | None
 ) -> frozenset[int]:
-    """The years of `lines` that count as zero for every line of `table` and have no row of
-    `unread`."""
+    """The years that count as zero for every line of `table`, less those with a row in `unread`."""
     if not lines:
         return frozenset()
     every = frozenset.intersection(
@@ -204,10 +190,9 @@ def _summed(
     *,
     window: tuple[int, int] | None,
 ) -> MissingYears:
-    """The years a sum over the years of `table` covers in addition to those with a row. They are
-    the years that count as zero for every line, both between those with a row and next to them
-    outwards. `lines` has the years that count as zero for each line. A sum covers no year in which
-    some line may have an unknown figure, or in which a row is `unread`."""
+    """The years a sum covers beyond those with a row: those that count as zero for every line,
+    between them and next to them outwards. It covers no year with a row of `unread`.
+    """
     if not lines:
         return MissingYears(window=window)
     every = _for_every_line(table, lines_by, lines, unread)
@@ -235,9 +220,9 @@ def _at_ends(
     by: Sequence[str],
     ends: tuple[str, str],
 ) -> MissingYears:
-    """Rows of zero, one for each key of `by` in `rows` and each year of `ends` that counts as zero
-    for every line of the key and in which none of them has a row of `unread`. Each is the key's
-    first row with the year and the value changed."""
+    """Rows of zero for each key of `by` and each year of `ends` that counts as zero for every line
+    of the key.
+    """
     lines, _ = _lines_at_zero(rows, lines_by, zeros, unread, window=(int(ends[0]), int(ends[1])))
     counted: dict[KeyPairs, frozenset[int]] = {}
     for line in keys_of(rows, lines_by) if lines else ():
@@ -261,7 +246,6 @@ def _in_period(table: pa.Table, period: str) -> pa.Table:
 
 
 def _first_rows(table: pa.Table, columns: Sequence[str]) -> dict[KeyPairs, int]:
-    """The number of the first row of each key of `columns` in `table`."""
     if not columns:
         return {(): 0} if table.num_rows else {}
     groups = group_rows(table, columns)
@@ -274,7 +258,6 @@ def _first_rows(table: pa.Table, columns: Sequence[str]) -> dict[KeyPairs, int]:
 
 
 def _zero_rows(table: pa.Table, rows: Iterable[int], period: str) -> pa.Table:
-    """The `rows` of `table` by number, each with `period` for its period and zero for its value."""
     added = table.take(pa.array(rows, pa.int64()))
     for column, value in ((TIME_PERIOD_COLUMN, period), (VALUE_COLUMN, 0.0)):
         cells = pa.array([value] * added.num_rows, added.schema.field(column).type)
@@ -283,7 +266,6 @@ def _zero_rows(table: pa.Table, rows: Iterable[int], period: str) -> pa.Table:
 
 
 def _span_of(frame: Frame) -> tuple[int, int] | None:
-    """The first and last year of the one period of `frame`, `None` for any other frame."""
     periods = distinct(frame.table, TIME_PERIOD_COLUMN)
     years = periods[0].split("/") if len(periods) == 1 else []
     if not years or any(len(year) != 4 for year in years):
@@ -294,8 +276,9 @@ def _span_of(frame: Frame) -> tuple[int, int] | None:
 def lacking_years(
     inputs: Mapping[str, Input], trees: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, list[int]]:
-    """The years each of the two sides `inputs` of a share or quotient lacks of those they cover
-    together, by side. Empty unless each side is an input, a sum or a mean of one period."""
+    """The years each side of a share or quotient lacks of those they cover together. Empty unless
+    each side is an input, or a sum or mean, of one period.
+    """
     spans = {
         slot: span
         for slot, each in inputs.items()

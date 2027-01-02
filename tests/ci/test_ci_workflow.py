@@ -1,11 +1,6 @@
-"""Check the `ci` fan-in and the shard count in ci.yml without running a workflow.
-
-`ci` is the one check the branch rulesets need to require, so it must need every job a run
-can fail in, and its rule runs here under bash with jq. The `test` job's durations merge
-counts the files the shards and the live store shards upload as literals, which must follow
-the two matrices.
-`just workflow-lint` must run the actionlint image and zizmor release the workflow-lint
-job runs, since no updater keeps the two copies in step.
+"""`ci` is the one check the rulesets require, so it must need every job, and its rule runs here
+under bash with jq. Copied literals must follow the matrices and the workflow-lint job, which no
+updater does.
 """
 
 import json
@@ -26,7 +21,6 @@ _RECORD = "record-passed-tree"
 
 
 def test_just_workflow_lint_runs_the_versions_ci_pins():
-    """A bump to one copy of the actionlint digest or zizmor release leaves the other stale."""
     steps = {step["name"]: step["run"] for step in _JOBS["workflow-lint"]["steps"] if "run" in step}
     image = re.search(r"rhysd/actionlint:\S+@sha256:[0-9a-f]{64}", steps["actionlint"]).group()
     zizmor = re.search(r"zizmor==\S+", steps["zizmor"]).group()
@@ -43,14 +37,13 @@ def test_image_probe_reads_the_v2_graph_from_the_packaged_release():
         if step.get("name") == "Run the image read-only and confirm the Graph surface starts"
     )
     assert "--read-only" in probe
-    assert "-e DFO_V2_MOUNT_GRAPH=1" in probe
+    assert "-e DFO_GRAPH_SURFACE=1" in probe
     assert 'graph_probe="/v2/graph/node?kind=source&page_size=1"' in probe
     assert "x-dfo-commit" in probe
     assert "/api/graph/healthz" not in probe
 
 
 def test_ci_needs_every_job_but_the_record():
-    """A job left out of `ci.needs` can fail without failing the required check."""
     assert sorted(_JOBS[_CI]["needs"]) == sorted(set(_JOBS) - {_CI, _RECORD})
 
 
@@ -66,7 +59,6 @@ def _live_job() -> dict:
 
 
 def _live_suites() -> list[tuple[str, str]]:
-    """Each live suite's step script and the durations file it splits by and rewrites."""
     return [
         (step["run"], match.group(1))
         for step in _live_job()["steps"]
@@ -75,8 +67,7 @@ def _live_suites() -> list[tuple[str, str]]:
 
 
 def test_the_merge_unions_every_shards_durations_into_two_files(tmp_path: Path):
-    """The files are laid out as each matrix uploads them. One missing file saves nothing,
-    since a record without a shard's tests would unbalance the next run."""
+    """One missing shard file saves nothing, since a partial record would unbalance the next run."""
     merge = next(
         step["run"]
         for step in _JOBS["test"]["steps"]
@@ -107,8 +98,7 @@ def test_the_merge_unions_every_shards_durations_into_two_files(tmp_path: Path):
 
 
 def test_each_live_suite_splits_by_the_durations_ci_handed_to_the_run():
-    """A suite that split by a file another suite or shard had rewritten could leave out a test
-    no other shard runs."""
+    """A suite splitting by a file another had rewritten could leave out a test no shard runs."""
     job = _live_job()
     download = next(s for s in job["steps"] if "download-artifact@" in s.get("uses", ""))
     handed = next(s for s in _JOBS[_LOOKUP]["steps"] if "upload-artifact@" in s.get("uses", ""))
@@ -119,18 +109,13 @@ def test_each_live_suite_splits_by_the_durations_ci_handed_to_the_run():
     assert ".live_durations" in handed["with"]["path"].split()
     assert not {"if", "continue-on-error"} & set(download)
     assert shards == list(range(1, len(shards) + 1))
-    assert len({name for _, name in suites}) == len(suites) == 4
+    assert len({name for _, name in suites}) == len(suites) == 3
     assert len([s for s in job["steps"] if "--splits" in s.get("run", "")]) == len(suites)
     for run, name in suites:
-        command = (
-            "uv run python .github/scripts/test_without_v1.py"
-            if name == "deletion.durations"
-            else "uv run pytest"
-        )
-        assert run.index(f"cp .live_durations {name}\n") < run.index(command)
+        assert run.index(f"cp .live_durations {name}\n") < run.index("uv run pytest")
         assert "--splits ${{ strategy.job-total }} --group " in run
         script = run[run.index("cp .live_durations") : run.index(" --splitting-algorithm")]
-        script = script.replace("cp .live_durations", "# ").replace(command, "echo")
+        script = script.replace("cp .live_durations", "# ").replace("uv run pytest", "echo")
         groups = [
             subprocess.run(
                 ["bash", "-c", _on_shard(script, shard, len(shards))],
@@ -151,12 +136,11 @@ def _on_shard(script: str, shard: int, total: int) -> str:
 
 
 def _needs(passed: str, **results: str) -> dict:
-    """A `toJSON(needs)` payload: every job but the lookup succeeded unless overridden."""
     needs = {
         name: {"result": results.get(name, "success"), "outputs": {}}
         for name in _JOBS[_CI]["needs"]
     }
-    # The rule ignores the lookup's result, which is whatever `continue-on-error` left.
+    # The rule ignores the lookup's result, whatever `continue-on-error` left.
     needs[_LOOKUP] = {"result": "failure", "outputs": {"passed": passed}}
     return needs
 
@@ -223,8 +207,6 @@ def test_contract_history_is_checked_on_both_ci_paths():
 
 
 def test_every_shard_has_the_history_the_rollback_tests_read():
-    """Two tests in test_rollback_route.py skip in a shallow clone, on whichever shard holds
-    them."""
     (checkout,) = [
         s for s in _JOBS["test-shard"]["steps"] if s.get("uses", "").startswith("actions/checkout@")
     ]
@@ -232,16 +214,14 @@ def test_every_shard_has_the_history_the_rollback_tests_read():
 
 
 def test_no_extras_step_reads_the_matrix():
-    """`test-extras` has no matrix, so a condition on one is false: the step would skip and
-    the job would pass."""
+    """`test-extras` has no matrix, so a matrix condition would skip the step and pass the job."""
     job = _JOBS["test-extras"]
     assert "strategy" not in job
     assert [step for step in job["steps"] if "matrix." in json.dumps(step)] == []
 
 
 def test_no_workflow_or_script_weakens_the_served_answer_check():
-    """`DFO_V2_CONFORMANCE` set to `off` or `report` lets a response that breaks the /v2
-    contract pass every test (`tests/apis/v2/conformance.py`), so it is for a local run only."""
+    """`DFO_V2_CONFORMANCE` set to `off` or `report` is for local runs only."""
     root = _WORKFLOW_PATH.parents[2]
     listed = subprocess.run(
         [
@@ -278,8 +258,6 @@ def test_no_workflow_or_script_weakens_the_served_answer_check():
 def test_a_pull_request_into_another_branch_than_dev_looks_for_no_record(
     event_name: str, base_ref: str, looks: bool
 ) -> None:
-    """A record says nothing of the rollback rehearsal, which reads the tip of main too, so a
-    release into main cannot pass on one."""
     (lookup,) = [step for step in _JOBS[_LOOKUP]["steps"] if step.get("id") == "lookup"]
     values = {
         "github.event.repository.default_branch": "dev",
@@ -297,7 +275,7 @@ def test_a_pull_request_into_another_branch_than_dev_looks_for_no_record(
     [
         ("push", "", 1, "false", "success", True),
         ("pull_request", "dev", 1, "false", "success", True),
-        # A pull request into v2 looks for no record, so the lookup's output is empty.
+        # A pull request into v2 looks for no record, so the output is empty.
         ("pull_request", "v2", 1, "", "success", True),
         ("pull_request", "v2", 2, "", "success", False),
         ("pull_request", "v2", 1, "", "failure", False),

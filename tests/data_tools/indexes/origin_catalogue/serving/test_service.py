@@ -1,5 +1,3 @@
-"""Tests catalogue loading at construction, rechecks, retained snapshots, and singleton wiring."""
-
 from __future__ import annotations
 
 import gc
@@ -185,7 +183,6 @@ def test_refresh_serves_a_due_build_on_return_and_joins_a_load_that_outlasts_it(
     with ThreadPoolExecutor(1) as pool:
         joined = pool.submit(service.refresh, timeout=10)
         try:
-            # Still waiting while the load is held.
             with pytest.raises(TimeoutError):
                 joined.result(0.2)
         finally:
@@ -259,8 +256,7 @@ def test_a_due_snapshot_leaves_the_recheck_to_refresh_until_its_hold_ends(
 
 
 class _CycledBuild:
-    """A loaded build in a reference cycle, as a view or cache it holds may form. A
-    `CatalogueSnapshot` has slots and no weak reference, so this stands in for it."""
+    """A `CatalogueSnapshot` has slots and no weak reference, so this stands in for it."""
 
     def __init__(self, snapshot: CatalogueSnapshot) -> None:
         self.build_id = snapshot.build_id
@@ -283,8 +279,6 @@ def _cycled_service(tmp_path: Path, now: list[float]) -> tuple[CatalogueService,
 def test_a_recheck_swap_collects_a_frozen_cycle_holding_the_replaced_build(
     tmp_path: Path,
 ) -> None:
-    """Under a frozen heap (`dfo_data_tools.platform.runtime.heap.freeze_heap`), a reference cycle that holds
-    the replaced build is collected by the recheck that swaps it, and the heap is frozen."""
     now = [0.0]
     service, uri = _cycled_service(tmp_path, now)
     replaced = weakref.ref(service.snapshot())
@@ -304,15 +298,14 @@ def test_a_recheck_swap_collects_a_frozen_cycle_holding_the_replaced_build(
 
 
 class _CachedEntry:
-    """A cache entry in a reference cycle, as a member group or page may form."""
-
     def __init__(self) -> None:
         self.cycle = self
 
 
 def test_a_recheck_swap_collects_a_frozen_cache_its_swap_callback_drops(tmp_path: Path) -> None:
-    """The refreeze runs after the `on_swap` callbacks, so a cyclic cache entry a callback
-    drops is collected rather than frozen again."""
+    """The refreeze must run after the `on_swap` callbacks, or a dropped cyclic entry is frozen
+    again.
+    """
     now = [0.0]
     uri = _uri(tmp_path)
     publish_sample(uri)
@@ -336,8 +329,7 @@ def test_a_recheck_swap_collects_a_frozen_cache_its_swap_callback_drops(tmp_path
 def test_a_swap_through_snapshot_current_leaves_the_collection_to_the_next_recheck(
     tmp_path: Path,
 ) -> None:
-    """`snapshot_current` runs on a request path, so its swap skips the full collection,
-    and the next recheck, whose pointer has not moved, runs it."""
+    """`snapshot_current` runs on a request path, so its swap skips the full collection."""
     now = [0.0]
     service, uri = _cycled_service(tmp_path, now)
     replaced = weakref.ref(service.snapshot())

@@ -1,5 +1,3 @@
-"""The lifespan publishes and clears `SearchDeps`, then releases acquired resources in order."""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,12 +20,11 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Registrations close first, then skills index, place-options pool, graph
-# client, SDMX client, materialise SDMX client, resolvekit, generation.
+# Registrations close first, then skills index, graph client,
+# SDMX client, materialise SDMX client, resolvekit, generation.
 _RELEASE_ORDER = [
     "registrations",
     "skills_index",
-    "place_options_pool",
     "graph",
     "sdmx",
     "materialise_sdmx",
@@ -104,16 +101,6 @@ def _record_releases(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], FakeGe
             pass
 
     monkeypatch.setattr(app_module, "LiveGraphClient", _LiveGraph)
-
-    class _Pool:
-        @classmethod
-        def build(cls, *, max_workers: int, options_cache: object = None):
-            return cls()
-
-        def shutdown(self) -> None:
-            events.append("place_options_pool")
-
-    monkeypatch.setattr(app_module, "PlaceOptionsPool", _Pool)
 
     async def _acquire_index(*, graph, catalogue, release, wait_for_first_build):
         return object()

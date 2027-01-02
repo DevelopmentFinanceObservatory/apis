@@ -1,5 +1,3 @@
-"""Pins `antichain_minimal_ids` ordering, domination, and grouped reduction."""
-
 from __future__ import annotations
 
 import random
@@ -56,17 +54,12 @@ def test_order_is_preserved_and_a_dominated_id_is_dropped_not_reordered():
         ["Male", "MaleAdult", "Female"],
         readings={},
     )
-    # "Male" dominates "MaleAdult" ({gender} ⊂ {gender, age}, "age" reading
-    # aggregate by default); "Female" shares no subset relation with either
-    # and is unaffected. The dropped id sat in the middle of `order`, and
-    # the two survivors come back in their own original order, not sorted
-    # or reversed.
+    # "Male" dominates "MaleAdult". The survivors keep their order in `order`.
     assert kept == ("Male", "Female")
 
 
 def test_a_key_set_for_an_id_absent_from_order_is_never_consulted():
-    # "Extra" carries a key set that would dominate "Total" if it were
-    # allowed to participate, but it is not named in `order`.
+    # "Extra" would dominate "Total", but `order` does not name it.
     kept = antichain_minimal_ids(
         {"Total": frozenset({"purpose"}), "Extra": frozenset()},
         ["Total"],
@@ -75,18 +68,12 @@ def test_a_key_set_for_an_id_absent_from_order_is_never_consulted():
     assert kept == ("Total",)
 
 
-# ---------------------------------------------------------------------------
-# Grouping by key set must match a direct all-pairs reduction.
-# ---------------------------------------------------------------------------
-
-
 def _reference_antichain_minimal_ids(
     keys_by_id: dict[str, frozenset[str]],
     order: list[str],
     *,
     readings: dict[str, AbsentReading],
 ) -> tuple[str, ...]:
-    """All-pairs reference that drops an id when another known key set dominates it."""
     ids_with_keys = frozenset(keys_by_id)
     return tuple(
         item_id
@@ -109,7 +96,7 @@ def _random_key_set_family(rng: random.Random) -> tuple[dict[str, frozenset[str]
     order = [f"id{i}" for i in range(rng.randint(1, 12))]
     keys_by_id = {}
     for item_id in order:
-        # Some ids carry no key set at all, exercising the always-kept path.
+        # Some ids have no key set and are always kept.
         if rng.random() < 0.8:
             keys_by_id[item_id] = rng.choice(distinct_key_sets)
     return keys_by_id, order
@@ -134,11 +121,7 @@ def test_grouped_reduction_matches_the_all_pairs_reference_over_random_families(
         assert grouped == reference
 
 
-# ---------------------------------------------------------------------------
-# Timing guard: a CRS-shaped family (thousands of ids, a few dozen distinct
-# key sets) reduces in well under a second, since the grouped reduction is
-# k^2 over distinct key sets rather than over ids.
-# ---------------------------------------------------------------------------
+# The grouped reduction is k^2 over distinct key sets, not over ids.
 
 
 def test_a_crs_shaped_family_reduces_in_well_under_a_second():

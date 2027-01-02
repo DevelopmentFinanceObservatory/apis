@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Self
+from typing import Self
 
-from fastapi import Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
@@ -12,12 +11,6 @@ from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_di
 from dfo_apis.presentation.shares.slots import NamedFrame, SlotData
 from dfo_apis.presentation.shares.visible import share_document
 from dfo_apis.presentation.store.shares import Freshness, Renderings, ShareRecord
-from dfo_apis.presentation.wire.openapi_examples import (
-    COMPONENT_ID,
-    CONTENT_VERSION,
-    REVISION,
-    SPEC_ID,
-)
 from dfo_apis.presentation.wire.path_params import (
     require_component_id,
     require_content_version,
@@ -36,12 +29,11 @@ _CHECKED_AT_HEADER = "x-dfo-checked-at"
 _SLOT_DATA_EXPOSED = f"ETag, {_FRESHNESS_HEADER}, {_CHECKED_AT_HEADER}"
 
 
-# A takedown withholds any slot's reply, so a cache asks again with its ETag before each use.
+# A takedown withholds any slot's reply, so a cache revalidates before each use.
 _CACHE_CONTROL = "no-cache"
 
 
 def renderings(share: ShareRecord, *, revision_store: RevisionStore) -> Renderings:
-    """The rendering each data card revision `share` shows recorded."""
     keys = (
         (slot.card.component_id, slot.card.revision)
         for slot in share.slots
@@ -69,7 +61,7 @@ def locations(share: ShareRecord, *, site: str) -> dict[str, object]:
 
 
 def write_response(share: ShareRecord, *, site: str | None, token: str | None = None) -> Response:
-    """Project a create or snapshot reply, with browser URLs only for the public door."""
+    """Browser URLs only for the public door."""
     if site is not None:
         document = locations(share, site=site)
     elif token is not None:
@@ -92,8 +84,7 @@ def read_document(share: ShareRecord, *, site: str) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class SlotState:
-    """What a slot serves: the frame (`None` for a note's card), its freshness, and when a live
-    slot's check ran (`None` for a snapshot or a note)."""
+    """`frame` is `None` for a note, `checked_at` for a snapshot or note."""
 
     frame: FrameRef | None
     freshness: Freshness
@@ -105,7 +96,6 @@ class SlotState:
 
 
 def slot_headers(*, state: SlotState, etag: str) -> dict[str, str]:
-    """A slot reply's headers."""
     headers = {
         "ETag": etag,
         _FRESHNESS_HEADER: state.freshness,
@@ -123,8 +113,6 @@ def slot_response(
     etag: str,
     if_none_match: str | None,
 ) -> Response:
-    """A slot read's reply: its freshness, caching and strong ETag, 304 when `If-None-Match`
-    names that ETag."""
     headers = slot_headers(state=SlotState.of(data), etag=etag)
     if etag_matches(if_none_match, etag):
         return Response(status_code=304, headers=headers)
@@ -133,47 +121,8 @@ def slot_response(
     return Response(content=data.body, media_type=data.media_type, headers=headers)
 
 
-_FRAME_QUERY_DESCRIPTION = (
-    "with spec_id and content_version both set, serve the slot on that frame, one the share's "
-    "history lists for the slot's card, as the history's frame states it"
-)
-
-
-type SpecIdQuery = Annotated[
-    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=SPEC_ID)
-]
-
-
-type ContentVersionQuery = Annotated[
-    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=CONTENT_VERSION)
-]
-
-
-type CardIdQuery = Annotated[
-    str | None,
-    Query(
-        description="with revision, spec_id and content_version, serve the frame only while "
-        "the slot holds this card, as the slot's card read states its component_id",
-        openapi_examples=COMPONENT_ID,
-    ),
-]
-
-
-type RevisionQuery = Annotated[
-    int | None,
-    Query(
-        ge=1,
-        description="with component_id, spec_id and content_version, serve the frame only "
-        "while the slot holds this card revision, as the slot's card read states its revision",
-        openapi_examples=REVISION,
-    ),
-]
-
-
 @dataclass(frozen=True)
 class _NamedRead:
-    """What a slot read names: a frame, and the card it was given the frame for, when named."""
-
     frame: FrameRef
     card: tuple[str, int] | None
 
@@ -190,14 +139,9 @@ def named_read(
     component_id: str | None,
     revision: int | None,
 ) -> _NamedRead | None:
-    """The frame a slot read's `spec_id` and `content_version` name, with the card its
-    `component_id` and `revision` name, or `None` when it names none.
-
-    Raises:
-        RequestValidationError: One of `spec_id` and `content_version` is given without the
-            other, one of `component_id` and `revision` without the other, or a card without a
-            frame.
-        PathParamInvalid: An id is not well formed.
+    """Raises:
+    RequestValidationError: Half a pair of names is given, or a card without a frame.
+    PathParamInvalid: An id is not well formed.
     """
     if (component_id is None) != (revision is None):
         missing = "component_id" if component_id is None else "revision"
@@ -218,5 +162,4 @@ def named_read(
 
 
 def named_state(named: NamedFrame) -> SlotState:
-    """What a read naming a frame the slot served serves."""
-    return SlotState(frame=named.frame, freshness=named.freshness, checked_at=None)
+    return SlotState(frame=named.frame, freshness=named.freshness, checked_at=named.checked_at)

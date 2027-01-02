@@ -1,0 +1,133 @@
+"""Composes the label of a `unit` cell. A build does so once and stores it; units that a version
+does not store are composed as they are read.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from dfo_frame_grammar.grammar import (
+    ComposedUnit,
+    StatVarPart,
+    UnitCell,
+    UnitPart,
+    UnitRequest,
+)
+from dfo_spec_kit.units import Percent, Rate, RelativeChange, parse_unit
+
+from dfo_apis.datasets.frames.groupby import bare_dcid
+from dfo_apis.datasets.render.unit_labels import composed_prices_label, unit_label
+from dfo_apis.datasets.serving.builds.native_units import (
+    PER,
+    PERSON,
+    RATIO,
+    NativeBasis,
+    declared_label,
+    is_ratio,
+    native_parts,
+    restated,
+    sides_of,
+)
+from dfo_data_tools.description.records.card_facts import UnitWords
+from dfo_data_tools.description.text.steps_text import mid_sentence, singular_label
+from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
+from dfo_data_tools.materialise.output.projection import PriceBasis
+
+
+def native_label(cell: object, basis: NativeBasis | None, name: str | None) -> str | None:
+    label = _undivided_label(cell, basis, name)
+    if label is None or PER in label:
+        return label
+    return f"{label}{divided_by(cell, basis)}"
+
+
+def divided_by(cell: object, basis: NativeBasis | None) -> str:
+    """What follows the label of a unit whose values are divided. A rate or a relative change
+    already states what it is of.
+    """
+    if basis is None or basis.per is None or cell is None:
+        return ""
+    unit = parse_unit(cell) if isinstance(cell, str) else None
+    if isinstance(unit, Percent):
+        return "" if basis.per == PERSON else f" of {basis.per}"
+    if basis.per != PERSON or isinstance(unit, Rate | RelativeChange):
+        return ""
+    return f"{PER}{PERSON}"
+
+
+def _undivided_label(cell: object, basis: NativeBasis | None, name: str | None) -> str | None:
+    parts = native_parts(cell, basis)
+    if parts is None:
+        return None
+    return declared_label(parts) or unit_label(parts, name)
+
+
+def unit_words(
+    cell: UnitCell | None,
+    basis: NativeBasis | None,
+    name_of: Callable[[str], str | None],
+    *,
+    quotient_prices: PriceBasis | None,
+) -> UnitWords | None:
+    """The words for a `unit` cell, `None` for a composed unit with no quotient words, whose cell
+    states both sides.
+    """
+    if isinstance(cell, ComposedUnit):
+        if (words := quotient_words(cell, basis, name_of)) is not None:
+            return words
+        label = composed_prices_label(cell, native_prices=quotient_prices)
+    else:
+        label = native_label(cell, basis, name_of(cell) if isinstance(cell, str) else None)
+    return UnitWords(label) if label else None
+
+
+def quotient_words(
+    cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
+) -> UnitWords | None:
+    """The words of a quotient of which `basis` says more than its cell does, `None` for any other."""
+    if is_ratio(cell, basis):
+        return UnitWords(RATIO, ratio=True)
+    sides = sides_of(cell)
+    if not any(restated(side, basis) for side in sides):
+        of_money = [_side_prices(side, basis) for side in sides]
+        if not any(of_money) or all(of_money):
+            return None
+    return quotient_sides(cell, basis, name_of)
+
+
+def quotient_sides(
+    cell: ComposedUnit, basis: NativeBasis | None, name_of: Callable[[str], str | None]
+) -> UnitWords:
+    sides = sides_of(cell)
+
+    def words(side: UnitPart) -> str:
+        if isinstance(side, StatVarPart):
+            ref = bare_dcid(side.stat_var)
+            return PERSON if is_per_head_denominator(ref) else name_of(ref) or ref
+        if isinstance(side, UnitRequest):
+            return native_label(side, basis, None) or side.currency
+        ref = bare_dcid(side)
+        name = name_of(ref)
+        return native_label(ref, basis, name) or name or ref
+
+    numerator, denominator = map(words, sides)
+    denominator = singular_label(denominator)
+    if _side_prices(sides[1], basis) is None:
+        denominator = mid_sentence(denominator)
+    return UnitWords(f"{numerator}{PER}{denominator}", sides=(numerator, denominator))
+
+
+def _side_prices(side: UnitPart, basis: NativeBasis | None) -> str | None:
+    if isinstance(side, StatVarPart):
+        return None
+    parts = native_parts(bare_dcid(side) if isinstance(side, str) else side, basis)
+    return None if parts is None or parts.currency is None else parts.price_basis
+
+
+__all__ = [
+    "divided_by",
+    "native_label",
+    "quotient_sides",
+    "quotient_words",
+    "unit_words",
+]

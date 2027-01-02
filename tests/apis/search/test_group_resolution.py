@@ -1,9 +1,3 @@
-"""Groups resolve to their members through the place-set path, under the bound on the places
-a Spec binds (`max_child_places`).
-
-Most tests inject resolutions; `TestG7RealResolverSettlement` uses the shared resolver and real G7 members.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -12,20 +6,14 @@ import json
 import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 
-from dfo_apis.search.models.parts.asked import (
-    AskedReading,
-)
-from dfo_apis.search.models.request import (
-    RawTextInput,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.spec.resolved_facts import (
     ResolvedFacet,
 )
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.config import settings
@@ -35,8 +23,9 @@ from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Gr
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.core import resolve_async
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -78,7 +67,7 @@ _GDP_NODE = {
     },
 }
 
-# The graph names a provenance on every facet it serves; `select_facet` refuses one without.
+# `select_facet` refuses a facet without provenance.
 _SOURCE = "dc/base/PlaceFixture"
 
 
@@ -87,15 +76,11 @@ def _country(dcid: str, name: str) -> Entity:
 
 
 def _registry_members(group: str) -> list[str]:
-    """The members the membership registry lists for `group` under its default projection,
-    sorted: what a group whose role binds the group's total serves (`EntityGroup.members`)."""
     held = shared_membership_policy().places(group)
     return sorted(held)
 
 
 class _FixedBindLLM:
-    """Elects the sole shape without a recorded LLM response."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=None), None
@@ -133,8 +118,6 @@ def _run(
 
 
 class TestGroupExpansion:
-    """A Group expands like a continent, under the bound on the places a Spec binds."""
-
     _MEMBERS = (
         _country("country/T1", "Testland One"),
         _country("country/T2", "Testland Two"),
@@ -186,7 +169,6 @@ class TestGroupExpansion:
         assert countries_dim.count == 2
 
     def test_group_over_a_lowered_place_bound_answers_entity_set_too_large(self, search_settings):
-        """A Group's members count against the bound on the places a Spec binds, here 2."""
         search_settings(max_child_places=2)
         obs = {
             f"{_GDP_SV}|country/T1": [
@@ -203,15 +185,12 @@ class TestGroupExpansion:
             pre_resolved={"G7": Group(members=self._MEMBERS, entity=None)},
             graph=self._graph(obs),
         )
-        # Three members exceed the bound of 2, so resolution refuses instead of truncating.
         assert result.status == "no_data"
         assert result.no_data_reason == "entity_set_too_large"
         assert result.specs == ()
 
 
 class TestGroupTooLarge:
-    """Groups above `max_child_places` return entity_set_too_large, with no truncated answer."""
-
     def test_oversized_group_answers_entity_set_too_large(self):
         members = tuple(
             _country(f"country/T{i}", f"Testland {i}")
@@ -232,13 +211,10 @@ class TestGroupTooLarge:
         )
         assert result.status == "no_data"
         assert result.no_data_reason == "entity_set_too_large"
-        # The group resolved. Only its membership is too large.
         assert result.unresolved_entity_names == ()
 
 
 class TestGroupRoleBearingExpansion:
-    """Every member binds on its role axis; ambiguity is checked per group name."""
-
     _MEMBERS = (
         _country("country/T1", "Testland One"),
         _country("country/T2", "Testland Two"),
@@ -251,9 +227,6 @@ class TestGroupRoleBearingExpansion:
         children: dict | None = None,
         countries: tuple[str, ...] = (),
     ) -> FakeGraph:
-        """`group_label` is the graph's label for the group's own node, which the graph
-        holds only when it is set. `children` are a region's member places by type, and
-        `countries` the country nodes the graph holds."""
         sv_arcs = {
             "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
             "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -265,9 +238,8 @@ class TestGroupRoleBearingExpansion:
         return FakeGraph(
             nodes={
                 _GDP_SV: {"label": "Test flow", "arcs": sv_arcs},
-                # Admission.admits reads rangeIncludes off the role
-                # property's own node -- both axes admit Country here, since
-                # every group member this test resolves is Country-kind.
+                # Admission reads `rangeIncludes` off the role property's node; both axes must admit
+                # Country here.
                 "financingProvider": {"arcs": {"rangeIncludes": {"nodes": [{"dcid": "Country"}]}}},
                 "financingRecipient": {"arcs": {"rangeIncludes": {"nodes": [{"dcid": "Country"}]}}},
                 **({"TestlandUnion": {"label": group_label}} if group_label is not None else {}),
@@ -291,7 +263,6 @@ class TestGroupRoleBearingExpansion:
         )
 
     def test_axis_less_solitary_group_refuses_role_not_resolved(self):
-        """A group name without an origin or destination role returns role_not_resolved."""
         sdmx = FakeSdmxClient(
             observations={
                 _GDP_SV: {
@@ -326,11 +297,6 @@ class TestGroupRoleBearingExpansion:
     def test_group_as_origin_binds_every_member_alongside_a_named_destination(
         self, monkeypatch, group_node, graph_label, label
     ):
-        """The where-slot binds Kenya; each origin member belongs in resolved entities, and the
-        origin role's group is served on `resolved.entity_groups`, with its node and the node's
-        graph type when the graph holds one. The label is the graph's for that node, else the
-        query's name for the group.
-        Its departure asks for it as the query named it."""
         _auto_coverage_index_1 = patch_coverage(
             monkeypatch,
             [
@@ -403,11 +369,6 @@ class TestGroupRoleBearingExpansion:
     def test_a_group_binds_the_total_its_dataset_publishes(
         self, monkeypatch, name, group, party, total_label, published, members
     ):
-        """The code index declares GroupOfSeven the total of the resolver's G7, and
-        DACCountriesTotal that of the DAC (`CodeIndex.totals_by_group`). Where the elected
-        series publishes it as a donor, the origin binds that one row and keeps the group,
-        naming the total under the code index's label for it, with no `group_read_as_members`
-        departure. Otherwise the origin binds the members under the group's name."""
         origins = ["country/T1", "country/T2"] if members else [party]
         total = None if members else party
         rows = [
@@ -447,16 +408,9 @@ class TestGroupRoleBearingExpansion:
             )
         }
         assert spec.resolved.group_totals == ({"origin": party} if members else {})
-        # The question's words are kept under the total's label, which names the group's
-        # total whether the answer binds it or the members.
         assert result.entity_words.get(total_label) == name
-        assert result.entity_readings[total_label] == AskedReading(
-            reading="total", ref=group, total=party, group_id=group
-        )
         codes = [fact.code for fact in spec_departure_facts(spec, operations=())]
         assert ("group_read_as_members" in codes) is members
-        # The group's text states what it bound: the total, or the members it reads as led
-        # by the group's own ref, the total, by which a client matches the set it named.
         bound = (party, "country/T1", "country/T2") if members else (party,)
         assert result.entity_refs == {name: bound, "Kenya": ("country/KEN",)}
 
@@ -476,10 +430,6 @@ class TestGroupRoleBearingExpansion:
     def test_a_dac_region_binds_its_total_or_keeps_it_beside_the_members(
         self, monkeypatch, published, destinations, total, kept
     ):
-        """The code index declares DACAsia the total of resolvekit's "Asia (DAC)", a group with
-        no node of its own. Where the elected series publishes it as a recipient, the
-        destination binds that row. Otherwise it binds the members and keeps the total aside
-        (`ResolvedSpec.group_totals`), for the departure naming what the members leave out."""
         rows = [
             (_GDP_SV, "f1", "country/KEN", "country/T1", [2020]),
             (_GDP_SV, "f1", "country/KEN", "country/T2", [2020]),
@@ -519,8 +469,6 @@ class TestGroupRoleBearingExpansion:
         }
         assert spec.resolved.group_totals == kept
         if kept:
-            # Served from the CRS, the members' departure names the regional amounts the kept
-            # total counts beside them.
             crs = ResolvedFacet(
                 basis="fallback", ref="provenance/OECDCreditorReportingSystem", label="CRS"
             )
@@ -536,9 +484,6 @@ class TestGroupRoleBearingExpansion:
             assert "Asia, unallocated by country (DAC)" in fact.excluded
 
     def test_africa_dac_binds_the_total_its_dataset_publishes(self, monkeypatch):
-        """The shared resolver gives "Africa (DAC)" the id of the graph place `africa`
-        (`group_ids.json`), whose members are the DAC region's, so the code index's total
-        for that place, DACAfrica, holds it, and the destination binds that row."""
         graph = self._graph()
         (africa,) = asyncio.run(make_resolver(graph).resolve(["Africa (DAC)"]))
         assert isinstance(africa, Group)
@@ -583,10 +528,6 @@ class TestGroupRoleBearingExpansion:
     def test_a_members_read_of_a_nodeless_group_survives_a_resubmit(
         self, monkeypatch, name, group_role, other, total
     ):
-        """A first answer reads a group the graph holds no node for as its members, on a
-        dataset that does not publish the group's total. The served Spec, serialised and
-        posted back, resubmits to the same `spec_id` with the same group, the total kept
-        aside, and the same departures."""
         (group,) = asyncio.run(make_resolver(self._graph()).resolve([name]))
         assert isinstance(group, Group)
         assert group.entity is None
@@ -625,13 +566,14 @@ class TestGroupRoleBearingExpansion:
         assert served.resolved.group_totals == {group_role: total}
 
         wire = json.loads(served.model_dump_json(exclude_none=True))
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
-            inp=ResubmitIdentityPayload.model_validate(
-                {
-                    "identity": wire["definition"]["identity"],
-                    "entity_groups": wire["resolved"]["entity_groups"],
-                }
+            inp=DefinitionPayload(
+                identity=BaseIdentity.model_validate(wire["definition"]["identity"]),
+                entity_groups={
+                    role: EntityGroup.model_validate(posted)
+                    for role, posted in wire["resolved"]["entity_groups"].items()
+                },
             ),
             graph=graph,
             sdmx=FakeSdmxClient(observations={}),
@@ -651,8 +593,6 @@ class TestGroupRoleBearingExpansion:
     def test_a_region_on_a_role_that_admits_only_its_members_binds_them(
         self, monkeypatch, declare_regions
     ):
-        """The recipient role admits countries and refuses a continent. The series holds
-        rows to the continent's node and to one member, and the Spec binds the members."""
         region = Entity(
             dcid="testonia", name="Testonia", kind="continent", graph_types=("Continent",)
         )
@@ -705,8 +645,6 @@ def _gdp_graph(obs: dict) -> FakeGraph:
 
 
 class TestTwoGroupsNamedInOneQuery:
-    """Each resolved group name contributes its members to the place set."""
-
     _G7_MEMBERS = (
         _country("country/T1", "Testland One"),
         _country("country/T2", "Testland Two"),
@@ -754,8 +692,6 @@ class TestTwoGroupsNamedInOneQuery:
 
 
 class TestGroupNamedBesideAnAmbiguousEntity:
-    """The answer carries the dcid each resolved name pins, and a group pins none."""
-
     _MEMBERS = (
         _country("country/T1", "Testland One"),
         _country("country/T2", "Testland Two"),
@@ -766,8 +702,6 @@ class TestGroupNamedBesideAnAmbiguousEntity:
 
     @pytest.mark.parametrize("node", [None, _NODE], ids=["no-node", "with-node"])
     def test_a_group_is_pinned_to_neither_a_member_nor_its_node(self, node):
-        """Pinning the group to a member's dcid, or to its node, would resubmit one place
-        for the several the query named."""
         result = _run(
             entities=["Testland Union", "Kenya", "Congo"],
             pre_resolved={
@@ -788,8 +722,6 @@ class TestGroupNamedBesideAnAmbiguousEntity:
 
 
 class TestGroupWithEmptyMembers:
-    """An injected empty group resolves as entity_not_resolved instead of raising IndexError."""
-
     def test_empty_members_no_entity_reads_as_unresolved_not_a_crash(self):
         result = _run(
             entities=["Empty"],
@@ -802,8 +734,6 @@ class TestGroupWithEmptyMembers:
 
 
 class TestDuplicateMemberDcidWithinAGroup:
-    """Injected duplicate member dcids bind once; deduplication happens in `_phase_place_bindings`."""
-
     _MEMBERS_WITH_A_DUPLICATE = (
         _country("country/T1", "Testland One"),
         _country("country/T1", "Testland One"),
@@ -840,9 +770,6 @@ class TestDuplicateMemberDcidWithinAGroup:
 
 
 class TestGroupCapBoundary:
-    """A group at the 256-member bound settles. One member above it returns
-    entity_set_too_large."""
-
     @staticmethod
     def _members(n: int) -> tuple[Entity, ...]:
         return tuple(_country(f"country/T{i}", f"Testland {i}") for i in range(n))
@@ -899,10 +826,6 @@ class TestGroupCapBoundary:
     def test_mixed_entity_refusals_elect_one_reason_and_name_every_entity(
         self, entities, reason, ambiguous, unresolved
     ):
-        """`NO_DATA_RESOLUTION_ORDER` elects the reason over the ones the names mint, and
-        the refusal names an ambiguous name with its candidates and every name that resolved
-        to no single node as unresolved. A group past the cap resolved, so it is never among
-        the unresolved."""
         group = Group(members=self._members(settings().max_child_places + 1), entity=None)
         result = _run(
             entities=entities,
@@ -919,8 +842,6 @@ class TestGroupCapBoundary:
 
 
 class TestG7RealResolverSettlement:
-    """Resolves G7 through the shared resolver and binds its seven real member countries in dcid order."""
-
     _G7_DCIDS = (
         "country/CAN",
         "country/DEU",
@@ -968,10 +889,7 @@ class TestG7RealResolverSettlement:
 
 
 class TestG7AidQueryEndToEnd:
-    """The raw-text path resolves G7 without an entity refusal.
-
-    This query has no resolved variable, so it does not test group settlement; that is covered above.
-    """
+    """This query has no resolved variable, so it does not test group settlement."""
 
     def test_g7_aid_query(self):
         req = ResolveRequest(
@@ -986,8 +904,6 @@ class TestG7AidQueryEndToEnd:
                 sdmx=FakeSdmxClient(),
             )
         )
-        # See the class docstring for what this assertion does and does not
-        # prove.
         assert result.parts, result
         part = result.parts[0]
         assert part.status == "no_data", part

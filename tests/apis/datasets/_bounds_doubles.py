@@ -1,5 +1,3 @@
-"""Recorded graph and SDMX responses for request admission tests."""
-
 from __future__ import annotations
 
 import httpx
@@ -42,7 +40,6 @@ _SCOPE = {
 
 
 def _csv_row(*, stat_var: str, year: str) -> str:
-    """Writes the bare dcid to `variableMeasured`, matching SDMX queries and response values."""
     return (
         f"dataflow,DC:DF_OBS(1.0.0),I,{stat_var.removeprefix('dcid:')},{_RECIPIENT},USD,"
         f"GrantEquivalent,NotApplicable,OECD_DAC2A,{year},1000,,facet1\r\n"
@@ -63,7 +60,6 @@ def _graph_for(stat_vars: list[str]) -> FakeMintGraphReader:
         }
         for stat_var in stat_vars
     }
-    # The graph facet probe keys on the bare dcid, same as `arcs` above.
     facets = {(stat_var.removeprefix("dcid:"), _RECIPIENT): [_FACET] for stat_var in stat_vars}
     return FakeMintGraphReader(
         arcs=arcs, facets=facets, labels={"OECD_DAC2A": "OECD DAC2a", _RECIPIENT: "Kenya"}
@@ -73,14 +69,8 @@ def _graph_for(stat_vars: list[str]) -> FakeMintGraphReader:
 def _sdmx_transport(
     bodies_by_stat_var: dict[str, str], requests: list[httpx.Request]
 ) -> httpx.MockTransport:
-    """`bodies_by_stat_var` is keyed on the bare dcid. `sdmx.data` sends
-    `c[variableMeasured]` bare, so that is what a real request's own query
-    value matches against. `c[variableMeasured]` may name more than one
-    stat_var at once (`dfo_data_tools.materialise.run.generation.generate_chunk`'s combined
-    SDMX request for a group whose members share an identical entity
-    scope, `_SCOPE` below). Each requested stat_var's own data rows are
-    concatenated under one header, splitting the combined query value back
-    into its individual stat_vars first.
+    """Keyed on the bare dcid, as `sdmx.data` sends `c[variableMeasured]`. One request may name
+    several, so their rows are joined under one header.
     """
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -101,7 +91,6 @@ def _sdmx_transport(
 
 
 def _aggregate_ceiling_request(*, stat_var: str, recipient: str) -> MaterialisationRequest:
-    """Builds a pinned request bound to `recipient`."""
     return MaterialisationRequest(
         stat_var=stat_var,
         role_bindings={"recipient": [recipient]},
@@ -124,10 +113,6 @@ def _mint_body(*, statvars: list[str]) -> dict:
 
 
 def _coverage_index(members: list[tuple[str, str]]) -> CoverageIndex:
-    """Builds a one-facet-per-member index matching `_FACET` for each StatVar and recipient.
-
-    One in-range year supplies each candidate and confirms the bound facet refs.
-    """
     bare = [(stat_var.removeprefix("dcid:"), recipient) for stat_var, recipient in members]
     return build_coverage_index(
         [(stat_var, "facet1", ABSENT_ENTITY, recipient, [2020]) for stat_var, recipient in bare],

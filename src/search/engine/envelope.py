@@ -1,6 +1,5 @@
-"""Pure response-envelope assembly, with no LLM or graph calls.
-
-The module has no dependency on the pipeline, so core and conjoin can import it.
+"""Response-envelope assembly, with no LLM or graph calls and no pipeline dependency, so core and
+conjoin can import it.
 """
 
 from __future__ import annotations
@@ -27,32 +26,19 @@ from dfo_apis.search.models.spec.spec import (
 )
 from dfo_apis.search.models.terms.vocab import (
     EntryPath,
-    PipelineStepName,
 )
 from dfo_apis.search.render.parts.envelope import compose_envelope_sentence
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.events import (
     DoneEvent,
-    DoneTelemetry,
     Event,
-    EventSink,
     ResponseEvent,
-    StepEvent,
 )
 
 
 def now_ms() -> int:
-    """Current monotonic time in milliseconds."""
     return int(time.monotonic() * 1000)
-
-
-async def _emit_step(
-    emit: EventSink | None, variable_index: int, step: PipelineStepName, *, ms: int
-) -> None:
-    """Emit a `step` event for a step that ran, when streaming."""
-    if emit is not None:
-        await emit(StepEvent(variable_index=variable_index, step=step, ran=True, ms=ms))
 
 
 def make_query_echo(
@@ -61,7 +47,6 @@ def make_query_echo(
     *,
     entry_path: EntryPath = "raw_text",
 ) -> QueryEcho:
-    """Build a query echo with its entry path and normalised query text."""
     return QueryEcho(
         entry_path=entry_path,
         raw_query=query,
@@ -78,7 +63,6 @@ def make_diagnostics(
     *,
     llm_usage: dict[str, int] | None = None,
 ) -> Diagnostics:
-    """Build diagnostics with request timing, warnings, and optional token usage."""
     return Diagnostics(
         engine_build=engine_build,
         trace_id=get_trace_id(),
@@ -91,9 +75,9 @@ def make_diagnostics(
 def with_step_timing[R: Resolution | CatalogueAnswer | DeclinedAnswer](
     response: R, step: str, ms: int
 ) -> R:
-    """`response` with `ms` booked under `step` in the envelope's `timing_ms.by_step`, for
-    a step that ran outside the handler that built the response. A response without
-    timing passes through."""
+    """`response` with `ms` booked under `step` in `timing_ms.by_step`, for a step run outside the
+    handler that built it.
+    """
     timing = response.diagnostics.timing_ms
     if timing is None:
         return response
@@ -105,8 +89,8 @@ def with_step_timing[R: Resolution | CatalogueAnswer | DeclinedAnswer](
 
 
 def iter_response_specs(parts: list[Part]) -> Iterator[Spec]:
-    """Yield every response Spec and its equivalent readings, including candidates
-    and all matched Specs on no-data parts. Called after region collapse.
+    """Every response Spec and its equivalent readings, including candidates and all matched Specs
+    on no-data parts. Call after region collapse.
     """
     for part in parts:
         if part.status == "definite":
@@ -131,9 +115,8 @@ def _spec_and_twins(spec: Spec) -> Iterator[Spec]:
 def _skills_map(
     parts: list[Part], *, include_skills: bool, index: SkillsIndex | None
 ) -> dict[str, Skill] | None:
-    """Return `None` when skills were not requested, `{}` when none are attached,
-    or the index entries for all skill ids on response Specs. Missing ids violate
-    the shared `SkillsIndex` snapshot invariant and raise `KeyError`.
+    """None when skills were not requested, else the index entries for the Specs' skill ids. A
+    missing id breaks the shared `SkillsIndex` snapshot invariant and raises `KeyError`.
     """
     if not include_skills:
         return None
@@ -174,13 +157,9 @@ def _skills_index_incomplete_msg() -> str:
 def skills_index_incomplete_warning(
     *, skills: Mapping[str, Skill] | None, skills_index: SkillsIndex | None
 ) -> Warning | None:
-    """Warn when the response's skill matches come from an index that may omit published
-    skills.
+    """Warn when skill matches come from an index that may omit published skills.
 
-    `skills` is the response's skills map (`_skills_map`). Return ``None`` when skills were
-    not requested, none matched, or the snapshot's ``may_omit_published_skills`` flag is
-    false. A request made before the index's first build gets ``skills_index_unavailable``
-    from its handler instead.
+    A request made before the index's first build gets `skills_index_unavailable` instead.
     """
     if skills and skills_index is not None and skills_index.may_omit_published_skills:
         return Warning(
@@ -201,11 +180,8 @@ def make_response(
 ) -> Resolution:
     """Build a resolution and its composed sentence pair.
 
-    This is the sole engine constructor, keeping the sentence and plan in sync.
-    `include_skills` preserves the request option when parts have no Specs.
-    `dfo_data_tools.indexes.skills_index` shares the generation used by part builders. Skill matches read from
-    an index that may omit published skills add ``skills_index_incomplete`` to `diag`'s
-    warnings, once for the response.
+    This is the sole engine constructor, which keeps sentence and plan in sync. `include_skills`
+    preserves the request option when parts have no Specs.
     """
     composed = compose_envelope_sentence(parts)
     rendered_sentence, sentence_plan = composed if composed is not None else (None, None)
@@ -224,21 +200,9 @@ def make_response(
 
 
 def _terminal_events(
-    response: ResolveResponse,
-    *,
-    start_ms: int,
-    timed_out: bool = False,
-    degraded_leg: bool,
-    llm_usage: dict | None = None,
+    response: ResolveResponse, *, timed_out: bool = False, degraded_leg: bool
 ) -> tuple[Event, Event]:
-    """Build terminal response and done events for early-exit paths."""
     return (
         ResponseEvent(response=response),
-        DoneEvent(
-            elapsed_ms=now_ms() - start_ms,
-            timed_out=timed_out,
-            degraded_leg=degraded_leg,
-            trace_id=get_trace_id(),
-            telemetry=DoneTelemetry(llm_usage=llm_usage),
-        ),
+        DoneEvent(timed_out=timed_out, degraded_leg=degraded_leg),
     )

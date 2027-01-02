@@ -1,7 +1,3 @@
-"""`op_spec_hash` and toolkit `content_version` minting: determinism, domain
-separation, duplicate refusal, and the recompute path a replayer uses.
-"""
-
 from __future__ import annotations
 
 import json
@@ -78,12 +74,7 @@ def test_op_spec_hash_moves_when_the_op_spec_changes() -> None:
 
 
 def test_nfd_category_match_matches_the_same_rows_as_its_nfc_form() -> None:
-    """`Frame.build` NFC-normalises every cell it stores, and
-    `CategoryMatchPredicate.values` normalises to NFC at construction too --
-    so an NFD-spelled predicate matches the identical rows its NFC form
-    does, rather than minting two different results against an NFC-stored
-    cell.
-    """
+    """`Frame.build` and `CategoryMatchPredicate.values` both normalise to NFC."""
     nfd = "café"
     nfc = "café"
     frame = Frame.build(
@@ -141,11 +132,9 @@ def test_share_of_and_quotient_of_over_the_same_parameters_mint_different_hashes
 def test_op_spec_hash_is_independent_of_denominator_by_key_order(
     model: type[ShareOfOpSpec | QuotientOfOpSpec],
 ) -> None:
-    """Two calls differing only in `denominator_by`'s key insertion
-    order mint one `op_spec_hash` and (via `calls.call_verb`, which sorts a binding's keys) execute over one order -- JCS sorts an
-    object's members regardless of Python dict insertion order, so this
-    does not require any explicit registration in `identity._normalise_parameters`,
-    unlike an array-shaped field."""
+    """No `identity._normalise_parameters` entry is needed: JCS sorts object members, and
+    `calls.call_verb` sorts a binding's keys.
+    """
     a = op_spec_hash_for(
         _two_sided_op_spec(
             model,
@@ -254,8 +243,6 @@ def test_recompute_toolkit_content_version_matches_mint() -> None:
 
 
 class TestOpSpecHashVectors:
-    """The `ops1` golden vector suite: ~12 positive and negative cases."""
-
     _vectors = json.loads((_FIXTURES / "vectors" / "op_spec_hash_vectors.json").read_text())[
         "vectors"
     ]
@@ -286,8 +273,7 @@ _ROLLING_POSITIVE = {v["name"]: v for v in _ROLLING_VECTORS if v["classification
 def test_a_vector_parses_alike_as_a_request_and_as_an_executable_op_spec(
     vector: dict[str, object],
 ) -> None:
-    """The request and executable families differ only in what a window bound or a
-    threshold may contain, so a vector with no relative year dumps alike through both."""
+    """The request and executable families differ only in window bounds and thresholds."""
     try:
         executable = OpSpecAdapter.validate_python(vector["op_spec"])
     except ValidationError:
@@ -300,8 +286,6 @@ def test_a_vector_parses_alike_as_a_request_and_as_an_executable_op_spec(
 
 
 class TestRollingOpSpecHashVectors:
-    """The `ops1` vectors for the rolling overlay, each beside its fixed twin."""
-
     @pytest.mark.parametrize("vector", _ROLLING_VECTORS, ids=lambda v: v["name"])
     def test_vector(self, vector: dict[str, object]) -> None:
         if vector["classification"] == "positive":
@@ -375,7 +359,6 @@ class TestRollingOpSpecHashVectors:
 
 
 def _normal_form_of(op_spec: dict[str, object]) -> dict[str, object]:
-    """The recipe normal form of one verb call over a dataset root."""
     canonical = json.loads(canonicalize_op_spec(OpSpecAdapter.validate_python(op_spec)))
     tree = {"op_spec": canonical, "inputs": {"frame_ref": {"root": 0}}}
     return normal_form(tree, [{"dataset": {"spec_id": "spec_" + "a" * 32}, "options": {}}])
@@ -468,8 +451,6 @@ def test_partition_by_is_sorted_before_minting() -> None:
 
 
 class TestToolkitContentVersionVectors:
-    """The `opcv1` golden vector suite."""
-
     _vectors = json.loads(
         (_FIXTURES / "vectors" / "toolkit_content_version_vectors.json").read_text()
     )["vectors"]

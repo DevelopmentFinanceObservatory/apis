@@ -1,8 +1,4 @@
-"""Open Postgres connections as the IAM runtime role or password migrator role.
-
-Connections use the Cloud SQL Connector over PSC or plain TCP. Only
-Environment variables are read lazily through `ConnectionSettings.from_env()`.
-"""
+"""Open Postgres connections, through the Cloud SQL Connector or plain TCP."""
 
 from __future__ import annotations
 
@@ -30,13 +26,12 @@ from dfo_apis.stores.database.errors import (
 )
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
-# The fields of a Postgres error that name something: the SQLSTATE, schema, table, column and
-# constraint.
+# Error fields that name things and quote no values.
 _ERROR_NAMES = ("C", "s", "t", "c", "n")
 
 
 class _Connector(Protocol):
-    """Connector interface kept local to avoid importing its optional dependency at module load."""
+    """Kept local so the optional connector is not imported at module load."""
 
     def connect(
         self, instance_connection_string: str, driver: str, **kwargs: object
@@ -44,33 +39,26 @@ class _Connector(Protocol):
 
 
 def default_is_broken(exc: BaseException) -> bool:
-    """Treat transport, OS, and store-connection errors as broken.
-
-    Other errors preserve the connection, `DeadlinePassed` among them: it is raised between
-    statements, and is an `OSError` only as every `TimeoutError` is.
+    """`DeadlinePassed` keeps the connection: it is raised between statements, though it is an
+    `OSError`.
     """
     if isinstance(exc, DeadlinePassed):
         return False
     return isinstance(exc, (pg8000.exceptions.InterfaceError, OSError, DatasetStoreConnectionError))
 
 
-# The SQLSTATEs a later try can clear: a lost connection (08), a transaction rolled back for
-# serialisation or a deadlock (40), exhausted resources (53), a cancelled statement (57014), a
-# server shutting down or starting (57P), a lock not granted in time (55P03), a server that is
-# read-only while it fails over (25006), a transaction ended for idling (25P03) and a disk or
-# file fault (58).
+# Lost connection, serialisation or deadlock, exhausted resources, cancellation, shutdown, lock
+# timeout, read-only during failover, idle-transaction end and disk fault.
 _TRANSIENT_SQLSTATES = ("08", "25006", "25P03", "40", "53", "55P03", "57014", "57P", "58")
 
-# What pg8000 says on a connection that is lost. It raises `InterfaceError` for a misuse of the
-# driver too, and gives neither an SQLSTATE.
+# pg8000 raises `InterfaceError` with no SQLSTATE both for these and for misuse.
 _LOST_CONNECTION = ("network error", "connection is closed")
 
 
 def store_is_unavailable(exc: BaseException) -> bool:
-    """Whether `exc`, raised by a call on the store, says the store could not answer and a later
-    try can: no free connection, a lost one, or an SQLSTATE of `_TRANSIENT_SQLSTATES`. A failed
-    dial counts by the SQLSTATE the server refused it with, so a wrong password or database does
-    not. A read that failed so has checked nothing."""
+    """Whether the store could not answer and a later try can. A wrong password or database is not
+    that.
+    """
     if isinstance(exc, DatasetStoreConnectionError):
         sqlstate = extract_sqlstate(exc.__cause__) if exc.__cause__ is not None else None
         return sqlstate is None or sqlstate.startswith(_TRANSIENT_SQLSTATES)
@@ -85,11 +73,9 @@ def store_is_unavailable(exc: BaseException) -> bool:
 
 
 def build_connector():
-    """Build the process's PSC connector.
+    """Build the PSC connector, once per process and never at import: it starts a thread.
 
-    Lazy token refresh avoids a stale token after Cloud Run freeze/thaw. PSC is the only
-    reachable path to dfo-dev-platform-postgres. Construction starts a background thread, so
-    build it once per process, never at import.
+    Lazy refresh avoids a stale token after a Cloud Run freeze.
     """
     from google.cloud.sql.connector import Connector, IPTypes
 
@@ -104,11 +90,7 @@ def _connect_via_connector(
     timeout: float,
     kwargs: dict[str, object],
 ) -> DBAPIConnection:
-    """Bound the connector dial, which provides no socket timeout.
-
-    A timed-out dial continues on its daemon thread. Any connection returned
-    later is closed.
-    """
+    """Bounds the connector dial, which has no socket timeout."""
     cv = threading.Condition()
     ready = False
     abandoned = False
@@ -152,12 +134,8 @@ def _connect_via_connector(
 
 
 def _drop_credentials(exc: BaseException) -> None:
-    """Drop the credentials a failed dial's error carries, in place, down its chain.
-
-    The connector calls the Cloud SQL Admin API with the service account's bearer token. A
-    refused call raises aiohttp's `ClientResponseError`, whose `repr` prints the request's
-    headers. A token exchange that answers a malformed body raises google-auth's `RefreshError`
-    with that body as its second argument.
+    """Strip credentials from a failed dial's error chain: aiohttp prints request headers, and
+    google-auth's `RefreshError` includes the token response body.
     """
     from aiohttp import ClientResponseError, RequestInfo
     from google.auth.exceptions import GoogleAuthError
@@ -181,11 +159,8 @@ def _drop_credentials(exc: BaseException) -> None:
 
 
 def bound_socket_io(conn: DBAPIConnection, *, timeout: float) -> None:
-    """Bound each read and write on `conn` by `timeout`. pg8000 ignores its own `timeout` on
-    supplied sockets, so set private `_usock` directly.
-
-    This API is test-pinned. Missing `_usock` raises a connection error to
-    keep query I/O bounded.
+    """Bound each read and write. pg8000 ignores `timeout` on supplied sockets, so this sets the
+    private `_usock`.
     """
     usock = getattr(conn, "_usock", None)
     if usock is None or not hasattr(usock, "settimeout"):
@@ -196,12 +171,8 @@ def bound_socket_io(conn: DBAPIConnection, *, timeout: float) -> None:
 
 
 def _keep_error_names_only(conn: DBAPIConnection) -> None:
-    """Drop what a Postgres error quotes as the driver reads it off the connection.
-
-    The message, the detail and the statement can hold a row's values. An error raised from
-    `conn` keeps its class, and its `args[0]` holds the fields of `_ERROR_NAMES` alone, so no
-    log line, span, traceback or stored text built from it can state a value. The driver's table
-    of message handlers is test-pinned. A connection without it raises a connection error.
+    """Keep only the naming fields of Postgres errors, since message, detail and statement can hold
+    row values. Patches a private pg8000 handler table.
     """
     handlers = getattr(conn, "message_types", None)
     if not isinstance(handlers, dict) or pg8000.core.ERROR_RESPONSE not in handlers:
@@ -222,24 +193,16 @@ def _keep_error_names_only(conn: DBAPIConnection) -> None:
 
 
 def _message(code: bytes, body: bytes) -> bytes:
-    """One message to the server: its code, its length with the length's own four bytes, and
-    `body`."""
     return code + struct.pack("!i", len(body) + 4) + body
 
 
 def _statement_messages(
     statement: str, params: Sequence[str | None], oids: Sequence[int], *, encoding: str
 ) -> bytes:
-    """The messages that run `statement` once: parse, describe, bind, execute and one sync.
-
-    `params` are the texts of the values, `None` for a null, and `oids` their types, -1 where
-    the server chooses. Raises before any byte exists to send when a text has no form in
-    `encoding`.
-    """
+    """Raises before any byte is sent when a text cannot be encoded."""
     core = pg8000.core
     parse = [core.NULL_BYTE, statement.encode(encoding), core.NULL_BYTE]
     parse.append(struct.pack(f"!H{len(oids)}i", len(oids), *(max(oid, 0) for oid in oids)))
-    # An unnamed portal and statement, with every parameter and every result column as text.
     bind = [core.NULL_BYTE, core.NULL_BYTE, struct.pack("!HH", 0, len(params))]
     for param in params:
         if param is None:
@@ -260,17 +223,10 @@ def _statement_messages(
 
 
 def _run_statements_in_one_round_trip(conn: DBAPIConnection) -> None:
-    """Replace `execute_unnamed` on `conn`, which runs each statement with parameters, each
-    commit and each rollback, with one that waits for the server once.
+    """Make each statement, commit and rollback wait for the server once instead of three times.
 
-    The driver's own method waits after the parse, the describe and the execute. Here the statement
-    and its parameters are encoded first and sent in one write, so a statement that cannot be
-    encoded sends nothing. After an error the server skips to the sync, so the replies of one
-    statement always end at one ready message. A `stream`, which a COPY takes, goes to the
-    driver's own method.
-
-    The method and the attributes read here are private to the driver and test-pinned. A
-    connection without the method raises a connection error.
+    Everything is encoded before one write, and after an error the server skips to the sync. COPY
+    streams keep the driver's method. The patched attributes are private to pg8000.
     """
     drivers_own = getattr(conn, "execute_unnamed", None)
     if drivers_own is None:
@@ -321,13 +277,8 @@ def connect(
     timeout: float = CONNECT_TIMEOUT_SECONDS,
     store: str = "the database",
 ) -> DBAPIConnection:
-    """Open one pg8000 connection via Cloud SQL Connector or plain TCP.
-
-    The connector path uses IAM when enabled. Plain TCP requires a password.
-    Transport and authentication failures become `DatasetStoreConnectionError`, which names
-    `store` and no host, database or user. An error the
-    server sends on the open connection states names and no values (`_keep_error_names_only`),
-    and each statement takes one round trip (`_run_statements_in_one_round_trip`).
+    """Open one connection. Failures raise `DatasetStoreConnectionError`, which names no host,
+    database or user.
     """
     try:
         if connector is not None and instance_connection_name:
@@ -374,7 +325,6 @@ def connect(
 
 
 def _validation_error_message(exc: ValidationError, *, env_prefix: str) -> str:
-    """Format validation errors with the prefixed environment-variable name."""
     lines = [
         f"invalid env var {env_prefix}{'.'.join(str(part) for part in error['loc']).upper()}: "
         f"{error['msg']}"
@@ -384,7 +334,7 @@ def _validation_error_message(exc: ValidationError, *, env_prefix: str) -> str:
 
 
 def required_env(name: str) -> str:
-    """The environment variable `name`. Raises `DatasetStoreConfigError` naming it when unset."""
+    """Raises `DatasetStoreConfigError` naming the variable when unset."""
     if (value := os.environ.get(name)) is None:
         raise DatasetStoreConfigError(f"missing required env var {name}")
     return value
@@ -407,8 +357,6 @@ class BaseConnectionSettings(BaseSettings):
 
     config_error: ClassVar[type[Exception]] = DatasetStoreConfigError
     store_name: ClassVar[str] = "the datasets store"
-    """What a failed connection calls the store."""
-
     instance_connection_name: str | None = None
     host: str = "127.0.0.1"
     port: int = Field(default=5432, ge=1)
@@ -433,12 +381,8 @@ class BaseConnectionSettings(BaseSettings):
         optional_password_var: str | None = None,
         enable_iam_auth: bool = False,
     ) -> Self:
-        """Raise `config_error` with the environment variable and constraint for invalid settings.
-
-        Port and pool size must be integers, pool size at least 1, and
-        connect timeout finite and positive. Plain TCP reads the optional
-        password when set. Unset optional passwords are allowed. A set instance connection name
-        ignores the optional password, so a plain-TCP password never reaches the connector's IAM login.
+        """Raises `config_error` naming the variable. An instance connection name drops the
+        password, so a TCP password never reaches IAM login.
         """
         try:
             user = os.environ[user_var]
@@ -466,11 +410,6 @@ class BaseConnectionSettings(BaseSettings):
         return settings
 
     def connect_callable(self, *, connector: object | None) -> Callable[..., DBAPIConnection]:
-        """A callable suitable for `ConnectionPool(connect=...)` or
-        `migrate.apply_pending(connect=...)`. It takes no argument, or the `timeout` of a dial
-        shorter than `connect_timeout`.
-        """
-
         def _connect(*, timeout: float | None = None) -> DBAPIConnection:
             return connect(
                 connector=connector,
@@ -492,12 +431,9 @@ class ConnectionSettings(BaseConnectionSettings):
     """`BaseConnectionSettings` under the `DATASET_STORE_` prefix.
 
     `pool_size` defaults to 10. It is smaller than the threads that can
-    borrow: one `datasets_api` instance runs a read executor
-    (`DatasetsBuildSettings.read_max_concurrency`, default 8), a work
-    executor (`work_max_concurrency`, 6), an analysis executor
-    (`analysis_max_concurrency`, 2) and an analysis key executor
-    (`analysis_key_max_concurrency`, 4), 20 threads, beside the
-    presentation surface's reads. The default holds because a borrow lasts
+    borrow: one instance runs its class executors
+    (`datasets.admission.classes.build_class_executors`) beside the threads
+    its routes read on. The default is enough because a borrow lasts
     one read or one write transaction and a borrower that finds the pool
     empty waits: `ConnectionPool.borrow` waits up to 30 seconds for a
     connection, then raises `PoolTimeoutError`, which doors answer as a
@@ -509,8 +445,7 @@ class ConnectionSettings(BaseConnectionSettings):
     and it refuses a `pool_size` below those holders' connections and two
     more. Postgres allows
     about 15 connections per tenant (`dfo_apis.stores.database.pool`), so a larger
-    default would crowd other pools and instances. See `dfo_apis.datasets.serving.reads.serve`'s
-    module docstring for the write path's borrow arithmetic.
+    default would crowd other pools and instances.
     """
 
     model_config = SettingsConfigDict(env_prefix="DATASET_STORE_", frozen=True)

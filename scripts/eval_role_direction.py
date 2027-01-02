@@ -50,10 +50,6 @@ class ScoreResult(TypedDict):
 
 
 def load_cases(path: Path = CASES_YAML) -> list[dict]:
-    """Load cases and require unique ids.
-
-    `score()` reports malformed record shapes.
-    """
     cases = yaml.safe_load(path.read_text()) or []
     ids = [c["id"] for c in cases]
     dupes = sorted({i for i in ids if ids.count(i) > 1})
@@ -63,12 +59,8 @@ def load_cases(path: Path = CASES_YAML) -> list[dict]:
 
 
 def score(cases: list[dict], scanner: Scanner) -> ScoreResult:
-    """Score every entity and return aggregate rates plus per-entity verdicts.
-
-    Accuracy maps `None` to `unspecified`. False-confident rate is the share of expected-
-    unspecified entities given a directional answer. Confidently-wrong rate is the share of
-    directional entities assigned the opposite axis. `unspecified` predictions count toward
-    accuracy only.
+    """Accuracy maps `None` to `unspecified`. False-confident rate is the share of expected
+    `unspecified` entities given a direction.
     """
     verdicts: list[Verdict] = []
     total = correct = 0
@@ -138,8 +130,7 @@ def _load_scanner(dotted: str) -> Scanner:
     module_name, _, func_name = dotted.partition(":")
     if not func_name:
         sys.exit(f"--scanner must be 'module:function', got {dotted!r}")
-    # Direct execution adds `scripts/` to `sys.path`.
-    # Add the repository root for package scanner imports.
+    # Direct execution puts only `scripts/` on `sys.path`.
     repo_str = str(REPO)
     if repo_str not in sys.path:
         sys.path.insert(0, repo_str)

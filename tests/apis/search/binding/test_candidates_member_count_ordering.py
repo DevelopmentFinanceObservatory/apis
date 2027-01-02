@@ -1,7 +1,5 @@
-"""Candidate `member_count` reports the resolved population and sorts candidates broadest first.
-
-The fixture contrasts an index-sourced FinancialObligation/amount shape with two members and a
-non-indexed shape with one. Both recall one member, so recall counts cannot produce this ordering.
+"""`member_count` reports the resolved population and sorts candidates broadest first. Both shapes
+recall one member, so recall counts cannot produce this order.
 """
 
 from __future__ import annotations
@@ -36,7 +34,6 @@ _QUERY = (
 )
 _KEN_DCID = "country/KEN"
 
-# Elected FinancialFlow/grantEquivalent shape.
 _POP_TYPE_0 = "FinancialFlow"
 _MEAS_PROP_0 = "grantEquivalent"
 _STAT_TYPE_0 = "measuredValue"
@@ -51,11 +48,9 @@ _EXTRA_SV0 = (
     "CRSCooperationModalityB01_CRSPurposeCode12110_Nominal"
 )
 _PROP_PURPOSE = "crsPurpose"
-# The purpose the reply drafts, which the alternate binds as a question electing it does,
-# so its members hold it too.
+# The purpose the reply drafts, which the members of the alternate hold too.
 _EXTRA_PURPOSE = "CRSPurposeCode12110"
 
-# Index-sourced FinancialObligation/amount alternate.
 POP_TYPE_1 = "FinancialObligation"
 MEAS_PROP_1 = "amount"
 STAT_TYPE_1 = "measuredValue"
@@ -77,7 +72,6 @@ SHAPE1_BOUND_PROPS = (
     "financialObligationType",
 )
 
-# Fabricated five-tuple absent from the fixture index.
 _POP_TYPE_2 = "TestBarePopulation"
 _MEAS_PROP_2 = "testBareMeasure"
 _STAT_TYPE_2 = "measuredValue"
@@ -110,8 +104,8 @@ def sv_node(
             "measuredProperty": {"nodes": [{"dcid": meas_prop}]},
             "statType": {"nodes": [{"dcid": stat_type}]},
             "measurementQualifier": {"nodes": [{"dcid": meas_qual}]},
-            # The member lists every key of its index row, as the graph serves it, so the
-            # index decides its family; only `constraint_props` carry a value arc.
+            # The member lists every key of its index row, so the index decides its family; only
+            # `constraint_props` have a value arc.
             "constraintProperties": {"nodes": [{"dcid": p} for p in row.constraint_properties]},
             **{p: {"nodes": [{"dcid": row.constraint_properties[p]}]} for p in constraint_props},
         },
@@ -121,7 +115,6 @@ def sv_node(
 def _synthetic_sv_node(
     dcid: str, *, label: str, pop_type: str, meas_prop: str, stat_type: str, meas_qual: str
 ) -> dict:
-    """Build an unconstrained node for a five-tuple absent from the fixture index."""
     return {
         "label": label,
         "type": "StatisticalVariable",
@@ -160,9 +153,7 @@ _NODES = {
         constraint_props=list(SHAPE1_BOUND_PROPS),
     ),
     EXTRA_SV1: {"label": "test index-only sibling 1", "type": "StatisticalVariable"},
-    # standard_bindings_from_arcs' own "value" bindings need each bound
-    # value dcid to resolve too (build_slot falls back to unbound
-    # otherwise) -- one node per _SHAPE1_BOUND_PROPS value, all real.
+    # Each bound value dcid must resolve too, or `build_slot` falls back to unbound.
     **{
         v: {"label": v}
         for p, v in _recalled1_row.constraint_properties.items()
@@ -194,13 +185,6 @@ _OBS = {
 
 
 class _ChooseShape0AlsoPlausibleShapes12LLM:
-    """Elects shape 0 (FinancialFlow/grantEquivalent), binding crsPurpose to
-    _EXTRA_SV0's own real value, and names shapes 1 (FinancialObligation/
-    amount) and 2 (the fabricated non-indexed shape) as also_plausible --
-    genuine alternates, materialised through
-    region.candidates._materialise_alt_shapes/standard_bindings_from_arcs
-    rather than through this bind call at all."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -248,10 +232,6 @@ def _spec_for(specs, sv_dcid: str):
 
 
 def test_broad_candidate_reports_its_real_population_in_menu_order():
-    """The index-sourced population reports its real member count, every CRS obligation
-    commitment at the purpose the reply drafts, whose other slots it leaves open as a
-    question electing it does, and keeps its menu place ahead of the one-member non-indexed
-    shape. IATI's commitments on the same five-tuple are another dataset's family."""
     result = _run(binder=ReplyBinder())
     assert result.status == "candidates"
     specs = result.specs
@@ -283,7 +263,6 @@ def test_broad_candidate_reports_its_real_population_in_menu_order():
 
 
 def test_non_indexed_candidate_reports_the_same_count_as_before():
-    """A non-indexed, unconstrained shape keeps its single recalled member."""
     result = _run()
     assert result.status == "candidates"
     bare_spec = _spec_for(result.specs, _BARE_SV2)

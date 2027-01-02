@@ -1,5 +1,3 @@
-"""Tests for recorded facet data, graph merging, and recorder protocol signatures."""
-
 from __future__ import annotations
 
 import inspect
@@ -26,7 +24,6 @@ from tests.fixtures.record import (
 
 
 def test_facet_to_dict_round_trips_through_facet_from_dict():
-    """Serialising and reloading a Facet preserves dates, values, and summary fields."""
     facet = Facet(
         earliest_date="2020",
         latest_date="2022",
@@ -56,7 +53,6 @@ def test_facet_to_dict_round_trips_with_no_optional_fields():
 
 
 def test_recording_sdmx_availability_passes_deadline_and_keys_canonical_variables(monkeypatch):
-    """Record the caller deadline and canonicalize duplicate, unordered StatVars in the key."""
     _no_sleep(monkeypatch)
 
     class _LiveSdmx:
@@ -93,8 +89,6 @@ def test_recording_sdmx_availability_passes_deadline_and_keys_canonical_variable
 
 
 class _FakeUnderlyingGraph:
-    """Graph double keyed by (stat_var, entity)."""
-
     def __init__(self, has_data: set[tuple[str, str]]):
         self._has_data = has_data
         self.calls: list[tuple[str, str]] = []
@@ -136,14 +130,12 @@ def _recording_graph(fake: _FakeUnderlyingGraph) -> _RecordingGraph:
 
 
 def _no_sleep(monkeypatch) -> list[float]:
-    """Record sleep durations while suppressing delays."""
     calls: list[float] = []
     monkeypatch.setattr(record.time, "sleep", lambda s: calls.append(s))
     return calls
 
 
 def test_observation_facets_batch_issues_one_underlying_call_for_any_size(monkeypatch):
-    """Any StatVar/entity batch makes one underlying call and one sleep."""
     sleeps = _no_sleep(monkeypatch)
     fake = _FakeUnderlyingGraph({("v1", "e1")})
     graph = _recording_graph(fake)
@@ -181,7 +173,6 @@ def test_observation_facets_batch_empty_entities_returns_empty_without_calling(m
 
 
 def test_observation_facets_batch_records_each_pair_as_graph_obs_dict(monkeypatch):
-    """Graph observations store summary fields without dates or values."""
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingGraph({("v1", "e1")})
     graph = _recording_graph(fake)
@@ -198,7 +189,6 @@ def test_observation_facets_batch_records_each_pair_as_graph_obs_dict(monkeypatc
 
 
 def test_observation_facets_batch_does_not_overwrite_existing_key(monkeypatch):
-    """Batch recording preserves an existing curated key."""
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingGraph({("v1", "e1")})
     curated = [{"earliestDate": "hand-curated", "latestDate": "hand-curated", "obsCount": 99}]
@@ -210,7 +200,6 @@ def test_observation_facets_batch_does_not_overwrite_existing_key(monkeypatch):
 
 
 def test_facet_to_graph_obs_dict_emits_dates_and_values_when_the_facet_carries_them():
-    """Date-aware calls record the Facet's dates and values."""
     facet = Facet(
         earliest_date="2020",
         latest_date="2022",
@@ -226,7 +215,6 @@ def test_facet_to_graph_obs_dict_emits_dates_and_values_when_the_facet_carries_t
 
 
 def test_facet_to_graph_obs_dict_omits_dates_and_values_when_the_facet_has_none():
-    """Summary-only facets omit dates and values."""
     facet = Facet(earliest_date="2020", latest_date="2020", obs_count=1)
 
     entry = _facet_to_graph_obs_dict(facet)
@@ -236,7 +224,6 @@ def test_facet_to_graph_obs_dict_omits_dates_and_values_when_the_facet_has_none(
 
 
 def test_facet_to_graph_obs_dict_emits_facet_id_when_present():
-    """Recorded facetId supports matching the same facet on later reads."""
     facet = Facet(earliest_date="2020", latest_date="2020", obs_count=1, facet_id="f1")
 
     entry = _facet_to_graph_obs_dict(facet)
@@ -253,8 +240,6 @@ def test_facet_to_graph_obs_dict_omits_facet_id_when_absent():
 
 
 class _OneShotGraph:
-    """Return fixed facets regardless of request arguments."""
-
     def __init__(self, facets: list[Facet]):
         self._facets = facets
 
@@ -263,10 +248,6 @@ class _OneShotGraph:
 
 
 def test_date_less_stored_entry_is_upgraded_in_place_by_a_later_date_bearing_call(monkeypatch):
-    """A later date-aware call adds dates and values when identity and summary fields match.
-
-    Existing provenance and summary fields stay unchanged.
-    """
     _no_sleep(monkeypatch)
     stored = {
         "earliestDate": "2020",
@@ -414,10 +395,6 @@ def test_legacy_entry_refusal_preserves_the_whole_stored_entry(
 
 
 def test_two_identity_tied_stored_entries_with_one_incoming_facet_neither_upgraded(monkeypatch):
-    """Two legacy entries share identity and summary, but only one facet is available.
-
-    The stored-side tie prevents either entry from claiming its dates.
-    """
     _no_sleep(monkeypatch)
     stored = [
         {
@@ -457,7 +434,6 @@ def test_two_identity_tied_stored_entries_with_one_incoming_facet_neither_upgrad
 
 
 def test_facet_id_match_replaces_stale_summary_fields_wholesale(monkeypatch):
-    """A facetId match replaces the stored entry, refreshing stale summary fields."""
     _no_sleep(monkeypatch)
     stored = {
         "earliestDate": "2020",
@@ -492,7 +468,6 @@ def test_facet_id_match_replaces_stale_summary_fields_wholesale(monkeypatch):
 
 
 def test_upgrade_applies_and_omits_unit_when_only_the_incoming_facet_carries_it(monkeypatch):
-    """A missing stored unit permits matching, but upgrades add only dates and values."""
     _no_sleep(monkeypatch)
     stored = {
         "earliestDate": "2020",
@@ -524,7 +499,6 @@ def test_upgrade_applies_and_omits_unit_when_only_the_incoming_facet_carries_it(
 
 
 def test_upgrade_handles_mismatched_list_lengths_without_raising(monkeypatch):
-    """Identity selects partners. Unpaired entries stay unchanged."""
     _no_sleep(monkeypatch)
     stored_pairable = {
         "earliestDate": "2020",
@@ -561,7 +535,6 @@ def test_upgrade_handles_mismatched_list_lengths_without_raising(monkeypatch):
 
 
 def test_same_identity_facets_returned_in_reverse_order_pair_correctly_by_facet_id(monkeypatch):
-    """Facet ids preserve pairings when two same-provenance facets return in reverse order."""
     _no_sleep(monkeypatch)
     stored = [
         {
@@ -617,7 +590,6 @@ def test_same_identity_facets_returned_in_reverse_order_pair_correctly_by_facet_
 
 
 def test_legacy_entry_upgrades_when_exactly_one_of_several_incoming_facets_matches(monkeypatch):
-    """One identity match upgrades the entry despite other mismatching facets."""
     _no_sleep(monkeypatch)
     stored = {
         "earliestDate": "2020",
@@ -655,7 +627,6 @@ def test_legacy_entry_upgrades_when_exactly_one_of_several_incoming_facets_match
 
 
 def test_facet_id_claim_leaves_nothing_for_a_same_identity_legacy_sibling(monkeypatch):
-    """The facetId entry claims the sole incoming facet, leaving the legacy sibling unchanged."""
     _no_sleep(monkeypatch)
     stored = [
         {
@@ -698,7 +669,6 @@ def test_facet_id_claim_leaves_nothing_for_a_same_identity_legacy_sibling(monkey
 
 
 def test_two_stored_entries_sharing_a_facet_id_neither_claims_it(monkeypatch):
-    """Duplicate stored facetIds leave both entries unchanged."""
     _no_sleep(monkeypatch)
     stored = [
         {
@@ -743,7 +713,6 @@ def test_two_stored_entries_sharing_a_facet_id_neither_claims_it(monkeypatch):
 def test_identity_tied_entries_with_distinct_summaries_only_the_matching_one_upgrades(
     monkeypatch,
 ):
-    """Only the entry whose summary matches the incoming facet is upgraded."""
     _no_sleep(monkeypatch)
     stored = [
         {
@@ -784,7 +753,6 @@ def test_identity_tied_entries_with_distinct_summaries_only_the_matching_one_upg
 
 
 def test_refused_upgrade_prints_the_key_and_reason_to_stderr(monkeypatch, capsys):
-    """Refused upgrades print the key and reason to stderr."""
     _no_sleep(monkeypatch)
     stored = {
         "earliestDate": "2020",
@@ -825,8 +793,6 @@ def test_observation_facets_batch_passes_max_bytes_through(monkeypatch):
 
 
 class _FakeUnderlyingNodeArcsThenMany:
-    """Return rich arcs, then flattened typeOf/name values for one dcid."""
-
     def __init__(self, arcs: dict, *, label: str, type_of: str):
         self._arcs = arcs
         self._label = label
@@ -860,7 +826,6 @@ class _FakeUnderlyingNodeArcsThenMany:
 
 
 def test_node_arcs_many_preserves_arcs_recorded_by_node_arcs(monkeypatch):
-    """A typeOf/name read preserves arcs recorded by node_arcs."""
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingNodeArcsThenMany(
         {"rangeIncludes": {"nodes": [{"dcid": "Country"}]}},
@@ -881,10 +846,8 @@ def test_node_arcs_many_preserves_arcs_recorded_by_node_arcs(monkeypatch):
 def test_regression_role_declaring_schema_node_keeps_range_includes_after_both_paths_run(
     monkeypatch,
 ):
-    """The rangeIncludes arc survives both node_arcs and node_arcs_many reads.
-
-    node_arcs_many once replaced the whole entry with a bare label and type, so schema nodes
-    such as financingProvider lost their arcs and test collection failed with KeyError: 'arcs'.
+    """`node_arcs_many` once replaced a schema node's entry with a bare label and type, losing arcs
+    and failing collection with KeyError: 'arcs'.
     """
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingNodeArcsThenMany(
@@ -907,8 +870,6 @@ def test_regression_role_declaring_schema_node_keeps_range_includes_after_both_p
 
 
 class _FakeUnderlyingNodeArcsSequence:
-    """Return one queued partial arc set per node_arcs call."""
-
     def __init__(self, slices: Sequence[dict], *, label: str = "Label", type_of: str = "Type"):
         self._slices = list(slices)
         self._label = label
@@ -925,7 +886,6 @@ class _FakeUnderlyingNodeArcsSequence:
 
 
 def test_node_arcs_unions_non_overlapping_property_sets_across_calls(monkeypatch):
-    """Partial node_arcs reads preserve the union of observed properties."""
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingNodeArcsSequence(
         [
@@ -945,7 +905,6 @@ def test_node_arcs_unions_non_overlapping_property_sets_across_calls(monkeypatch
 
 
 def test_node_arcs_keeps_a_property_absent_from_a_later_read(monkeypatch):
-    """A later empty read preserves the earlier rangeIncludes property."""
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingNodeArcsSequence(
         [
@@ -962,7 +921,6 @@ def test_node_arcs_keeps_a_property_absent_from_a_later_read(monkeypatch):
 
 
 def test_node_arcs_unions_a_property_s_own_values_across_calls(monkeypatch):
-    """Values for one property are unioned across partial reads."""
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingNodeArcsSequence(
         [
@@ -981,7 +939,6 @@ def test_node_arcs_unions_a_property_s_own_values_across_calls(monkeypatch):
 
 
 def test_node_arcs_batch_unions_arcs_instead_of_replacing_them(monkeypatch):
-    """Batch reads add arcs to existing entries."""
     _no_sleep(monkeypatch)
     nodes = {
         "dcid1": {
@@ -1002,8 +959,6 @@ def test_node_arcs_batch_unions_arcs_instead_of_replacing_them(monkeypatch):
 
 
 class _FakeUnderlyingNodeGraph:
-    """Node-arcs batch double keyed by dcid."""
-
     def __init__(self, arcs_by_dcid: dict[str, dict | None]):
         self._arcs_by_dcid = arcs_by_dcid
         self.batch_calls: list[list[str]] = []
@@ -1019,7 +974,6 @@ class _FakeUnderlyingNodeGraph:
 
 
 def test_node_observation_properties_batch_records_underlying_node_arcs(monkeypatch):
-    """Record full node arcs and derive observationProperties from the stored node."""
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingNodeGraph(
         {
@@ -1050,7 +1004,6 @@ def test_node_observation_properties_batch_records_underlying_node_arcs(monkeypa
 
 
 def test_node_observation_properties_batch_skips_already_recorded_nodes(monkeypatch):
-    """Recorded arcs serve the tuple without another read or sleep."""
     calls = _no_sleep(monkeypatch)
     fake = _FakeUnderlyingNodeGraph({})
     nodes = {
@@ -1072,7 +1025,6 @@ def test_node_observation_properties_batch_skips_already_recorded_nodes(monkeypa
 def test_node_observation_properties_batch_fetches_arcs_for_node_recorded_without_arcs(
     monkeypatch,
 ):
-    """A label-only node fetches arcs before deriving its tuple."""
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingNodeGraph(
         {"sv/LABELED": {"observationProperties": {"nodes": [{"dcid": "financingRecipient"}]}}}
@@ -1129,7 +1081,6 @@ def test_entities_with_data_empty_entity_dcids_returns_empty_without_calling(mon
 
 
 def test_entities_with_data_is_union_across_variables(monkeypatch):
-    """An entity qualifies when any variable has data."""
     _no_sleep(monkeypatch)
     fake = _FakeUnderlyingGraph({("v1", "e1"), ("v2", "e1"), ("v1", "e2")})
     graph = _recording_graph(fake)
@@ -1141,8 +1092,6 @@ def test_entities_with_data_is_union_across_variables(monkeypatch):
 
 
 class _FakeUnderlyingSdmx:
-    """Return the same role-series result on every call."""
-
     def __init__(self, series_result=None):
         self._series_result = series_result if series_result is not None else {}
 
@@ -1169,7 +1118,6 @@ def _recording_sdmx(fake, obs=None, availability=None) -> _RecordingSdmx:
 
 
 def test_role_tuple_key_produces_the_string_parse_role_tuple_inverts():
-    """Role tuple keys sort segments by role name for parsing."""
     role_tuple = (("recipient", "dcidB"), ("provider", "dcidA"))
 
     key = _role_tuple_key("v1", role_tuple)
@@ -1235,7 +1183,7 @@ def test_role_series_replaces_entry_when_new_facet_has_longer_history(monkeypatc
 
 
 def test_role_series_leaves_entry_alone_when_new_facet_has_shorter_history(monkeypatch):
-    """A shorter windowed read preserves the fuller stored history."""
+    """A shorter windowed read must not replace the fuller history."""
     _no_sleep(monkeypatch)
     role_tuple = (("provider", "p1"), ("recipient", "r1"))
     key = _role_tuple_key("v1", role_tuple)
@@ -1264,7 +1212,7 @@ def test_role_series_leaves_entry_alone_when_new_facet_has_shorter_history(monke
 
 
 def test_role_series_merges_equal_length_disjoint_histories_by_date(monkeypatch):
-    """Equal-length windows with different dates are merged by date."""
+    """Equal-length windows with different dates merge by date."""
     _no_sleep(monkeypatch)
     role_tuple = (("provider", "p1"), ("recipient", "r1"))
     key = _role_tuple_key("v1", role_tuple)
@@ -1330,7 +1278,6 @@ def test_role_series_appends_a_different_facet_id_under_the_same_key(monkeypatch
 
 
 def test_role_series_skips_a_facet_with_no_facet_id(monkeypatch):
-    """Only facets with facet_id are stored."""
     _no_sleep(monkeypatch)
     role_tuple = (("provider", "p1"), ("recipient", "r1"))
     key = _role_tuple_key("v1", role_tuple)
@@ -1346,10 +1293,7 @@ def test_role_series_skips_a_facet_with_no_facet_id(monkeypatch):
 
 
 def test_role_series_replaces_an_earlier_stub(monkeypatch):
-    """A matching facetId lets role_series replace a one-point stub with full history.
-
-    Older recordings left "stub": true placeholders in sdmx_obs.json.
-    """
+    """Older recordings left one-point `"stub": true` placeholders in `sdmx_obs.json`."""
     _no_sleep(monkeypatch)
     role_tuple = (("provider", "p1"), ("recipient", "r1"))
     key = _role_tuple_key("v1", role_tuple)
@@ -1379,7 +1323,6 @@ def test_role_series_replaces_an_earlier_stub(monkeypatch):
 
 
 def test_recorded_role_series_round_trips_through_fake_sdmx_client(monkeypatch):
-    """A recorded facet round-trips through FakeSdmxClient with its history and metadata."""
     _no_sleep(monkeypatch)
     role_tuple = (("provider", "p1"), ("recipient", "r1"))
     facet = Facet(
@@ -1422,7 +1365,6 @@ def test_recorded_role_series_round_trips_through_fake_sdmx_client(monkeypatch):
 
 
 def _param_shape(method) -> dict[str, tuple[str, bool]]:
-    """Return parameter kinds and default flags, excluding self and annotations."""
     params = list(inspect.signature(method).parameters.values())
     if params and params[0].name == "self":
         params = params[1:]
@@ -1432,10 +1374,6 @@ def _param_shape(method) -> dict[str, tuple[str, bool]]:
 def _signature_mismatches(
     method_name: str, protocol_method, proxy_method, proxy_name: str
 ) -> list[str]:
-    """Report parameter differences that can make protocol calls fail against the proxy.
-
-    Missing protocol parameters and kind mismatches fail. Defaulted proxy extras and varargs fit.
-    """
     protocol_params = _param_shape(protocol_method)
     proxy_params = _param_shape(proxy_method)
     mismatches = []
@@ -1471,8 +1409,6 @@ def _signature_mismatches(
 
 
 def test_signature_mismatches_reports_missing_defaulted_protocol_parameter():
-    """Callers may pass defaulted protocol parameters, so proxies must accept them."""
-
     class _Protocol:
         def method(self, *, a: int, b: int = 0) -> None: ...
 
@@ -1490,10 +1426,6 @@ def test_signature_mismatches_reports_missing_defaulted_protocol_parameter():
     ids=["graph", "sdmx"],
 )
 def test_recording_proxy_implements_full_protocol(protocol, proxy):
-    """Each recording proxy implements its protocol with call-compatible signatures.
-
-    The check compares parameter names, kinds, and defaults, but ignores annotations and values.
-    """
     expected = {name for name in dir(protocol) if not name.startswith("_")}
     actual = {name for name in dir(proxy) if not name.startswith("_")}
     missing = sorted(expected - actual)
@@ -1517,10 +1449,6 @@ def test_recording_proxy_implements_full_protocol(protocol, proxy):
         + "; ".join(mismatches)
     )
 
-
-# ---------------------------------------------------------------------------
-# the request the recorder posts: build_request(case)
-# ---------------------------------------------------------------------------
 
 _ROLE_BEARING_SHAPE = {
     "kind": "statvar_schema",
@@ -1561,8 +1489,6 @@ def test_build_request_carries_posted_origin_refs():
 
 
 def test_build_request_carries_canonical_origin_dcids_and_facets():
-    """The recorder must replay every semantic input on a refined case,
-    including the plural origin spelling and explicit facet bindings."""
     case = _case(
         "aid disbursed from France and Germany",
         origin_dcids=["country/FRA", "country/DEU"],
@@ -1571,7 +1497,7 @@ def test_build_request_carries_canonical_origin_dcids_and_facets():
 
     identity = _identity(case)
 
-    # (#572) build_spec_identity sorts origin dcids as DEU, FRA.
+    # #572: `build_spec_identity` sorts origin dcids.
     assert identity["entities"]["origin"] == ["country/DEU", "country/FRA"]
     assert identity["facets"]["unit"]["ref"] == "USD"
 
@@ -1615,8 +1541,6 @@ def test_build_request_builds_raw_text_input_for_a_raw_text_case():
 
 
 def test_node_arc_targets_many_records_what_the_replay_graph_answers(monkeypatch):
-    """A recorded name read replays as the live one answered: the node's name and type, its
-    parent arc, and the parent's name and type beside it."""
     _no_sleep(monkeypatch)
     live = FakeGraph(
         nodes={
@@ -1645,8 +1569,7 @@ def test_node_arc_targets_many_records_what_the_replay_graph_answers(monkeypatch
 def test_a_case_whose_every_attempt_fails_stops_the_run_before_any_fixture_is_written(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ):
-    """A recording that cannot resolve a case exits non-zero, names the case and its last
-    error, and writes no fixture file, so a broken recorder cannot pass for a clean one."""
+    """So a broken recorder cannot pass for a clean one."""
     import dfo_apis.search.retrieval.clients.graph_client as graph_client
     import dfo_apis.search.retrieval.clients.sdmx as sdmx
     import dfo_apis.search.runtime.clients.llm as llm

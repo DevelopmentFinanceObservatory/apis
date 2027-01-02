@@ -1,0 +1,1060 @@
+{
+ "AnalysisTooLarge": {
+  "body": {
+   "action": "fix",
+   "code": "too_many_rows",
+   "detail": "the analysis holds 9 nodes, over the ceiling of 8",
+   "status": 422,
+   "title": "Too many rows",
+   "type": "https://developmentfinance.org/codes/too_many_rows"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "ArtifactInventoryError": {
+  "body": {
+   "action": "retry",
+   "code": "service_unavailable",
+   "detail": "reading the artifact inventory failed; retry",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Service unavailable",
+   "type": "https://developmentfinance.org/codes/service_unavailable"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door artifact inventory lookup failed: failed to access inventory for artifact digest 'sha256:d'"
+  ],
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "ArtifactInventoryError-write": {
+  "body": {
+   "action": "retry",
+   "code": "service_unavailable",
+   "detail": "writing an artifact to storage failed; retry",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Service unavailable",
+   "type": "https://developmentfinance.org/codes/service_unavailable"
+  },
+  "log": [
+   "ERROR",
+   false,
+   "artifact_inventory_write_failed digest=sha256:d tier=working bucket=b object_name=o"
+  ],
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "ArtifactRecordConflictError": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "digest 'sha256:d' tier 'working' already has a stored bucket 'a' object 'o' size 1; the incoming bucket 'b' object 'o' size 2 does not match it",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "WARNING",
+   false,
+   "Datasets artifact write hit a record conflict for subject None, content_version None, digest sha256:d, tier working: the uploaded object has no inventory row pointing at it and needs manual reconciliation"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "ArtifactSigningError": {
+  "body": {
+   "action": "retry",
+   "code": "service_unavailable",
+   "detail": "signing an artifact's download url failed; retry",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Service unavailable",
+   "type": "https://developmentfinance.org/codes/service_unavailable"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door caught an unattributed signing failure: failed to sign a GET url for artifact object 'o' in bucket 'b' (digest 'sha256:d')"
+  ],
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "ArtifactWriteError": {
+  "body": {
+   "action": "retry",
+   "code": "service_unavailable",
+   "detail": "writing an artifact to storage failed; retry",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Service unavailable",
+   "type": "https://developmentfinance.org/codes/service_unavailable"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door artifact store write failed: failed to write artifact object 'o' (digest 'sha256:d')"
+  ],
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "CapacityOverCeiling": {
+  "body": {
+   "action": "fix",
+   "code": "too_many_rows",
+   "detail": "too many bytes",
+   "status": 422,
+   "title": "Too many rows",
+   "type": "https://developmentfinance.org/codes/too_many_rows"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "CollectionProbeCeilingExceededError": {
+  "body": {
+   "action": "fix",
+   "code": "scope_too_broad",
+   "detail": "pairs",
+   "status": 422,
+   "title": "Scope too broad",
+   "type": "https://developmentfinance.org/codes/scope_too_broad"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "CompositeUnservable": {
+  "body": {
+   "action": "fix",
+   "code": "request_invalid",
+   "detail": "no such slot",
+   "status": 400,
+   "title": "Request invalid",
+   "type": "https://developmentfinance.org/codes/request_invalid"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "CompositeWindowUnsupported": {
+  "body": {
+   "action": "fix",
+   "code": "request_invalid",
+   "detail": "composite 'c' serves a range of years or every year; a latest window could elect a different year for each of its components",
+   "status": 400,
+   "title": "Request invalid",
+   "type": "https://developmentfinance.org/codes/request_invalid"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "CurrencyRoleUndeclared": {
+  "body": {
+   "action": "fix",
+   "code": "request_invalid",
+   "detail": "stat_var 'A' does not declare role 'donor', named by a unit request's role-shaped currency",
+   "status": 400,
+   "title": "Request invalid",
+   "type": "https://developmentfinance.org/codes/request_invalid"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "DatasetDisagreementError": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "two datasets",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Refusal internal_error: two datasets"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "DefaultFacetUndefinedError": {
+  "body": {
+   "action": "fix",
+   "code": "default_facet_undefined",
+   "detail": "no default",
+   "status": 422,
+   "title": "Default facet undefined",
+   "type": "https://developmentfinance.org/codes/default_facet_undefined"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "DefinitionMemberNotResolvable": {
+  "body": {
+   "action": "fix",
+   "code": "member_not_resolvable",
+   "detail": "member(s) did not resolve to exactly one registered shape: ('A',)",
+   "status": 422,
+   "title": "Member not resolvable",
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "DefinitionMemberNotResolvable-retryable": {
+  "body": {
+   "action": "fix",
+   "code": "member_not_resolvable",
+   "detail": "member(s) did not resolve to exactly one registered shape: ('A',)",
+   "status": 422,
+   "title": "Member not resolvable",
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "DefinitionNotReproducible": {
+  "body": {
+   "action": "fix",
+   "code": "role_signature_incompatible",
+   "detail": "No such role.",
+   "status": 422,
+   "title": "Role signature incompatible",
+   "type": "https://developmentfinance.org/codes/role_signature_incompatible"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "DestinationUnclassifiedError": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "1 destination(s) of p sit on no known side of its flows, so no side's rows can be kept: ['X']",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Refusal internal_error: 1 destination(s) of p sit on no known side of its flows, so no side's rows can be kept: ['X']"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "ExcludedByRegistry": {
+  "body": {
+   "action": "stop",
+   "code": "excluded_by_registry",
+   "detail": "The origin registry does not admit the data A has at the requested places. It is held under: p.",
+   "status": 422,
+   "title": "Excluded by registry",
+   "type": "https://developmentfinance.org/codes/excluded_by_registry"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "FacetBindingUnsupportedError": {
+  "body": {
+   "action": "fix",
+   "code": "facet_binding_unsupported",
+   "detail": "no such binding",
+   "status": 422,
+   "title": "Facet binding unsupported",
+   "type": "https://developmentfinance.org/codes/facet_binding_unsupported"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "FacetNotAvailableError": {
+  "body": {
+   "action": "fix",
+   "code": "facet_not_available",
+   "detail": "no such facet",
+   "status": 422,
+   "title": "Facet not available",
+   "type": "https://developmentfinance.org/codes/facet_not_available"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "FiguresKnownWrong": {
+  "body": {
+   "action": "stop",
+   "code": "excluded_by_registry",
+   "detail": "The data has figures of A (A) for  that differ from the source's own. Every figure asked for is one of them, so none is served.",
+   "status": 422,
+   "title": "Excluded by registry",
+   "type": "https://developmentfinance.org/codes/excluded_by_registry"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "FoldPastCeiling": {
+  "body": {
+   "action": "fix",
+   "code": "too_many_rows",
+   "detail": "too many to fold",
+   "status": 422,
+   "title": "Too many rows",
+   "type": "https://developmentfinance.org/codes/too_many_rows"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "Frame1PastDecodeBound": {
+  "body": {
+   "action": "fix",
+   "code": "too_many_rows",
+   "detail": "too long",
+   "status": 422,
+   "title": "Too many rows",
+   "type": "https://developmentfinance.org/codes/too_many_rows"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "FrameError": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "the frame this request builds does not conform to the frame grammar: an unknown column",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door built a frame the grammar refuses: an unknown column"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "GraphDeadlineExceededError": {
+  "body": {
+   "action": "retry",
+   "code": "deadline_exceeded",
+   "detail": "the request's deadline expired during the graph facet probe; retry",
+   "retry_after": 1,
+   "status": 504,
+   "title": "Deadline exceeded",
+   "type": "https://developmentfinance.org/codes/deadline_exceeded"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": true,
+  "stored_action": "retry"
+ },
+ "GraphReadError": {
+  "body": {
+   "action": "retry",
+   "code": "upstream_error",
+   "detail": "the graph read this mint needed failed upstream; retry",
+   "retry_after": 1,
+   "status": 502,
+   "title": "Upstream error",
+   "type": "https://developmentfinance.org/codes/upstream_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door graph read failed: reset"
+  ],
+  "retryable": true,
+  "source_down": true,
+  "stored_action": "retry"
+ },
+ "IdentityCollision": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "The build failed.",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Refusal identity_collision: identity collision at 'spec_1': byte-different content already held at this id"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "IdentityError": {
+  "body": {
+   "action": "fix",
+   "code": "request_invalid",
+   "detail": "no such axis",
+   "status": 400,
+   "title": "Request invalid",
+   "type": "https://developmentfinance.org/codes/request_invalid"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "IdentityQuarantined": {
+  "body": {
+   "action": "stop",
+   "code": "identity_quarantined",
+   "detail": "spec id 'spec_1' is collision-quarantined; registration is refused until the quarantine is resolved",
+   "status": 409,
+   "title": "Identity quarantined",
+   "type": "https://developmentfinance.org/codes/identity_quarantined"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Refusal identity_quarantined: spec id 'spec_1' is collision-quarantined; registration is refused until the quarantine is resolved"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "MemberNotResolvable": {
+  "body": {
+   "action": "fix",
+   "code": "member_not_resolvable",
+   "detail": "member(s) did not resolve to exactly one registered shape: ('A',); more members disagreed than are named here",
+   "status": 422,
+   "title": "Member not resolvable",
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "MemberNotResolvable-retryable": {
+  "body": {
+   "action": "fix",
+   "code": "member_not_resolvable",
+   "detail": "member(s) did not resolve to exactly one registered shape: ('A',)",
+   "status": 422,
+   "title": "Member not resolvable",
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "MemberReadDeadline": {
+  "body": {
+   "action": "retry",
+   "code": "deadline_exceeded",
+   "detail": "the member walk of FiveTuple(population_type=None, measured_property=None, stat_type=None, measurement_qualifier=None, measurement_denominator=None, denominator_unresolved=False) ran past its deadline after 0 candidates of a 1-candidate window; the member count past it is unknown, not zero; retry",
+   "retry_after": 1,
+   "status": 504,
+   "title": "Deadline exceeded",
+   "type": "https://developmentfinance.org/codes/deadline_exceeded"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": true,
+  "stored_action": "retry"
+ },
+ "MembersNotHeldError": {
+  "body": {
+   "action": "fix",
+   "code": "member_not_resolvable",
+   "detail": "2 StatVar(s) in a rejected SDMX fetch have no node in the knowledge graph: ['A', 'B']. Other StatVars this definition names may also be absent.",
+   "status": 422,
+   "title": "Member not resolvable",
+   "type": "https://developmentfinance.org/codes/member_not_resolvable"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Refusal members_not_held: 2 StatVar(s) in a rejected SDMX fetch have no node in the knowledge graph: ['A', 'B']. Other StatVars this definition names may also be absent."
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "MintBackgroundDeclined": {
+  "body": {
+   "action": "retry",
+   "code": "service_unavailable",
+   "detail": "a background mint is admitted only without waiting and only while it leaves capacity for other callers, and it could not be right now; nothing was queued",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Service unavailable",
+   "type": "https://developmentfinance.org/codes/service_unavailable"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "MintBackpressure": {
+  "body": {
+   "action": "retry",
+   "code": "service_unavailable",
+   "detail": "the mint door is at its concurrent-materialisation capacity right now; retry",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Service unavailable",
+   "type": "https://developmentfinance.org/codes/service_unavailable"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "MixedGrainError": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "The build was refused.",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door served rows of two grains: the rows served for ['A'] mix year and month periods, first '2019', '2019-01'; a frame holds periods at one grain"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "NonCurrencyUnitError": {
+  "body": {
+   "action": "fix",
+   "code": "facet_binding_unsupported",
+   "detail": "not a currency",
+   "status": 422,
+   "title": "Facet binding unsupported",
+   "type": "https://developmentfinance.org/codes/facet_binding_unsupported"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "OverCeilingError": {
+  "body": {
+   "action": "fix",
+   "code": "too_many_rows",
+   "detail": "Too many rows.",
+   "status": 422,
+   "title": "Too many rows",
+   "type": "https://developmentfinance.org/codes/too_many_rows"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "OverCeilingError-pointer": {
+  "body": {
+   "action": "fix",
+   "code": "too_many_rows",
+   "detail": "too many",
+   "pointer": "/set/window",
+   "status": 422,
+   "title": "Too many rows",
+   "type": "https://developmentfinance.org/codes/too_many_rows"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "ParquetSizeBoundError": {
+  "body": {
+   "action": "fix",
+   "code": "too_many_rows",
+   "detail": "past its 10-byte bound",
+   "status": 422,
+   "title": "Too many rows",
+   "type": "https://developmentfinance.org/codes/too_many_rows"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "PinnedPeriodGoneError": {
+  "body": {
+   "action": "retry",
+   "code": "upstream_version_changed",
+   "detail": "gone",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Upstream version changed",
+   "type": "https://developmentfinance.org/codes/upstream_version_changed"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "RateCoverageGapError": {
+  "body": {
+   "action": "stop",
+   "cause": "rate_missing",
+   "code": "rate_coverage_gap",
+   "detail": "gap",
+   "status": 422,
+   "title": "Rate coverage gap",
+   "type": "https://developmentfinance.org/codes/rate_coverage_gap"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "RateTableInvalidError": {
+  "body": {
+   "action": "fix",
+   "code": "request_invalid",
+   "detail": "no USD anchor",
+   "status": 400,
+   "title": "Request invalid",
+   "type": "https://developmentfinance.org/codes/request_invalid"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "RecipeNotDeclaredError": {
+  "body": {
+   "action": "stop",
+   "cause": "recipe_undeclared",
+   "code": "recipe_not_declared",
+   "detail": "none",
+   "status": 422,
+   "title": "Recipe not declared",
+   "type": "https://developmentfinance.org/codes/recipe_not_declared"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "RoleAxisConflictError": {
+  "body": {
+   "action": "stop",
+   "cause": "role_undeclared",
+   "code": "recipe_not_declared",
+   "detail": "two",
+   "status": 422,
+   "title": "Recipe not declared",
+   "type": "https://developmentfinance.org/codes/recipe_not_declared"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "RoleAxisNotDeclaredError": {
+  "body": {
+   "action": "stop",
+   "cause": "role_undeclared",
+   "code": "recipe_not_declared",
+   "detail": "none",
+   "status": 422,
+   "title": "Recipe not declared",
+   "type": "https://developmentfinance.org/codes/recipe_not_declared"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "RoleSignatureIncompatible": {
+  "body": {
+   "action": "fix",
+   "code": "role_signature_incompatible",
+   "detail": "spec 'spec_1' enumerates members disagreeing on declared_roles: {'A': ('x',), 'B': ('y',)}",
+   "status": 422,
+   "title": "Role signature incompatible",
+   "type": "https://developmentfinance.org/codes/role_signature_incompatible"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "RollupNotSummableError": {
+  "body": {
+   "action": "fix",
+   "code": "rollup_not_summable",
+   "detail": "not summable",
+   "pointer": "/options/groupby",
+   "status": 422,
+   "title": "Rollup not summable",
+   "type": "https://developmentfinance.org/codes/rollup_not_summable"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SdmxCapExceededError": {
+  "body": {
+   "action": "fix",
+   "code": "too_many_rows",
+   "detail": "the SDMX read was aborted after 11 rows, past its cap of 10 rows",
+   "status": 422,
+   "title": "Too many rows",
+   "type": "https://developmentfinance.org/codes/too_many_rows"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SdmxContainmentFilterError": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "SDMX request failed with status 400: no",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door composed an SDMX query the mixer refused as malformed: SDMX request failed with status 400: no"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SdmxHttpError": {
+  "body": {
+   "action": "retry",
+   "code": "upstream_error",
+   "detail": "the SDMX read this mint needed failed upstream; retry",
+   "retry_after": 1,
+   "status": 502,
+   "title": "Upstream error",
+   "type": "https://developmentfinance.org/codes/upstream_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door SDMX read failed: SDMX request failed with status 502: bad"
+  ],
+  "retryable": true,
+  "source_down": true,
+  "stored_action": "retry"
+ },
+ "SdmxIncompatibleVariablesError": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "SDMX request failed with status 400: no",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door composed an SDMX query the mixer refused as malformed: SDMX request failed with status 400: no"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SdmxMissingFilterError": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "SDMX request failed with status 400: missing",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door composed an SDMX query the mixer refused as malformed: SDMX request failed with status 400: missing"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SdmxQueryError": {
+  "body": {
+   "action": "fix",
+   "code": "request_invalid",
+   "detail": "no values",
+   "status": 400,
+   "title": "Request invalid",
+   "type": "https://developmentfinance.org/codes/request_invalid"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SdmxResponseError": {
+  "body": {
+   "action": "retry",
+   "code": "upstream_error",
+   "detail": "the SDMX read this mint needed failed upstream; retry",
+   "retry_after": 1,
+   "status": 502,
+   "title": "Upstream error",
+   "type": "https://developmentfinance.org/codes/upstream_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door SDMX read failed: bad"
+  ],
+  "retryable": true,
+  "source_down": true,
+  "stored_action": "retry"
+ },
+ "SdmxRoleCeilingError": {
+  "body": {
+   "action": "fix",
+   "code": "request_invalid",
+   "detail": "SDMX request failed with status 400: four roles",
+   "status": 400,
+   "title": "Request invalid",
+   "type": "https://developmentfinance.org/codes/request_invalid"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SdmxTransportError": {
+  "body": {
+   "action": "retry",
+   "code": "upstream_error",
+   "detail": "the SDMX read this mint needed failed upstream; retry",
+   "retry_after": 1,
+   "status": 502,
+   "title": "Upstream error",
+   "type": "https://developmentfinance.org/codes/upstream_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door SDMX read failed: reset"
+  ],
+  "retryable": true,
+  "source_down": true,
+  "stored_action": "retry"
+ },
+ "SdmxUnsupportedFilterError": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "SDMX request failed with status 400: no",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door composed an SDMX query the mixer refused as malformed: SDMX request failed with status 400: no"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SpecNotExportable": {
+  "body": {
+   "action": "stop",
+   "code": "population_empty",
+   "detail": "No StatVar.",
+   "status": 422,
+   "title": "Population empty",
+   "type": "https://developmentfinance.org/codes/population_empty"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SpecNotFound": {
+  "body": {
+   "action": "fix",
+   "code": "dataset_unknown",
+   "detail": "'spec_1' is not registered",
+   "next": [
+    {
+     "body_schema": "DatasetCreateRequest",
+     "href": "/v2/datasets",
+     "method": "POST"
+    }
+   ],
+   "status": 404,
+   "title": "Dataset unknown",
+   "type": "https://developmentfinance.org/codes/dataset_unknown"
+  },
+  "log": null,
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ },
+ "SpecRegistryUnavailable": {
+  "body": {
+   "action": "retry",
+   "code": "service_unavailable",
+   "detail": "the registry write pool had no connection free right now; retry",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Service unavailable",
+   "type": "https://developmentfinance.org/codes/service_unavailable"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "UnSystemUnavailable": {
+  "body": {
+   "action": "retry",
+   "code": "upstream_error",
+   "detail": "the UN System Data Commons could not serve observations of A at country/KEN; retry",
+   "retry_after": 1,
+   "status": 502,
+   "title": "Upstream error",
+   "type": "https://developmentfinance.org/codes/upstream_error"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": true,
+  "stored_action": "retry"
+ },
+ "UpstreamResponseError": {
+  "body": {
+   "action": "retry",
+   "code": "upstream_error",
+   "detail": "the upstream response for this mint was inconsistent with the request; retry",
+   "retry_after": 1,
+   "status": 502,
+   "title": "Upstream error",
+   "type": "https://developmentfinance.org/codes/upstream_error"
+  },
+  "log": [
+   "ERROR",
+   true,
+   "Datasets door read an upstream response inconsistent with its request: another variable"
+  ],
+  "retryable": true,
+  "source_down": true,
+  "stored_action": "retry"
+ },
+ "UpstreamVersionChangedError": {
+  "body": {
+   "action": "retry",
+   "code": "upstream_version_changed",
+   "detail": "moved",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Upstream version changed",
+   "type": "https://developmentfinance.org/codes/upstream_version_changed"
+  },
+  "log": null,
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "VariableBreadthUnreadError": {
+  "body": {
+   "action": "retry",
+   "code": "service_unavailable",
+   "detail": "facets ['f'] tie at one place and their whole-variable breadth could not be read; retry",
+   "retry_after": 1,
+   "status": 503,
+   "title": "Service unavailable",
+   "type": "https://developmentfinance.org/codes/service_unavailable"
+  },
+  "log": [
+   "WARNING",
+   false,
+   "Datasets mint refused a single-place tie it could not break: facets ['f'] tie at one place and their whole-variable breadth could not be read; retry"
+  ],
+  "retryable": true,
+  "source_down": false,
+  "stored_action": "retry"
+ },
+ "VariableBreadthUnreadError-defect": {
+  "body": {
+   "action": "retry",
+   "code": "internal_error",
+   "detail": "facets ['f'] tie at one place and their whole-variable breadth could not be built",
+   "retry_after": 1,
+   "status": 500,
+   "title": "Internal error",
+   "type": "https://developmentfinance.org/codes/internal_error"
+  },
+  "log": [
+   "ERROR",
+   false,
+   "Datasets mint refused a single-place tie on a defective breadth: facets ['f'] tie at one place and their whole-variable breadth could not be built"
+  ],
+  "retryable": false,
+  "source_down": false,
+  "stored_action": "fix"
+ }
+}

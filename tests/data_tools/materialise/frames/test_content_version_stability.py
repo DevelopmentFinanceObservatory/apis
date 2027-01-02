@@ -1,9 +1,5 @@
-"""Pins a content-version token for a fixed frame.
-
-The test runs against whatever `dfo-spec-kit-frame-grammar` revision `pyproject.toml` pins.
-The token hashes the canonical frame alone, so it moves only when the frame's bytes or the
-grammar's preimage family change. A pin bump that moves the digest is an identity rotation to
-trace, not a literal to update.
+"""The token hashes the canonical frame alone. A grammar pin bump that moves the digest is an
+identity rotation to trace, not a literal to update.
 """
 
 from __future__ import annotations

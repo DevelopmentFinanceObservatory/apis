@@ -1,5 +1,3 @@
-"""The apis part of an identity snapshot, collected from migrated Postgres databases."""
-
 from __future__ import annotations
 
 import contextlib
@@ -9,7 +7,6 @@ import os
 import shutil
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -19,7 +16,6 @@ import pytest
 from dfo_spec_kit import identity
 
 from dfo_apis.datasets.frames.frame_name import frame_version_for
-from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.maintenance import identity_snapshot
 from dfo_apis.maintenance.identity_parts import (
     CREATED_BY,
@@ -50,8 +46,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import Version, insert_dataset, insert_version
 from dfo_apis.stores.database.version_facts import ManifestFacts, manifest_facts_document
-from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.datasets._composite_doubles import (
     _PROVIDER,
@@ -63,7 +58,7 @@ from tests.apis.datasets._composite_doubles import (
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._inventory_doubles import _InventoryRecordingArtifactStore
-from tests.apis.maintenance.recorded_versions import mint_record, recording_dependencies
+from tests.apis.datasets._v1_runs import definition_deps, mint_version
 from tests.apis.presentation.components.test_component_write_crash_live import (
     presentation,  # noqa: F401 (fixture)
 )
@@ -167,7 +162,6 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
                 None,
                 {
                     "other": f"source_{_ONLY_IN_TEXT}",
-                    # A line names the first pair, and the id of the second with other versions.
                     "links": f"/{_OLD}/{_CV} /{_OLD}/{_LINKED} {_ALONE} {_CV_V2} "
                     f"/{_V2}/{_CV_V2} /{_OLD}/{_CV_V2}",
                     "pair": {"spec_id": _OPS, "content_version": _FRAME},
@@ -200,7 +194,6 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
             "rendering, created_at) VALUES (%s, %s, %s, %s, now())",
             (_OLD, _FRAME, _CV, {"groupby": _GROUPBY}),
         )
-        # The stored frame of a derived version records no option, and has the version's pair.
         tx.execute(
             "INSERT INTO datasets.rendering_name (spec_id, frame_version, content_version, "
             "rendering, created_at) VALUES (%s, %s, %s, '{}', now())",
@@ -262,7 +255,6 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
 
 
 def _fill_v2(store: LiveDatasetStore) -> None:
-    """Rows of the tables that a database serving version 1 alone does not have."""
     with store.transaction() as tx:
         for spec_id, version in ((_ANSWERED, "spec1"), ("spec_" + "6" * 32, 2)):
             tx.execute(
@@ -317,7 +309,6 @@ def _fill_presentation(store: LiveDatasetStore) -> None:
             "VALUES ('c1', 1, %s, %s, 'v', 1, %s)",
             (
                 {"frame_ref": _PAIR, "title": _PRIVATE},
-                # A quoted member inside a string is text, and is no reference.
                 {"sources": [{"deep": _PAIR}], "note": json.dumps(_PAIR)},
                 rendering,
             ),
@@ -404,7 +395,6 @@ def test_the_part_lists_every_reference_and_no_private_text(
         ("frame_spec_id", _OLD, _CV, "unknown"): 1,
         ("frame_spec_id", _OLD, _CV, "groupby"): 1,
     }
-    # A root's frame and dataset have the options of the read, and not of a later request.
     assert all(
         line.options == {"groupby": _GROUPBY}
         for line in part.references
@@ -417,7 +407,6 @@ def test_the_part_lists_every_reference_and_no_private_text(
     assert part.trailer.counts["presentation_share.payload"] == 2
     assert part.trailer.counts.keys() == set(SOURCES["apis"])
     assert part.identity_v2 == {_V2, "spec_" + "6" * 32}
-    # The derived version's file has no `rendering_name` row for the name `ai` gives its frame.
     assert frame_version_for(
         content_version=_DERIVED,
         columns=[],
@@ -431,7 +420,6 @@ def test_the_part_lists_every_reference_and_no_private_text(
     unextracted = {
         column: ids.unextracted for column, ids in part.trailer.text_ids.items() if ids.unextracted
     }
-    # A definition row's payload stops the assembler, and a cached answer's does not.
     assert unextracted == {
         "datasets.memo.payload": (_IN_DEFINITION,),
         "datasets.version_record.immutable_body": (_ONLY_IN_TEXT,),
@@ -441,7 +429,6 @@ def test_the_part_lists_every_reference_and_no_private_text(
         "datasets.memo.payload": (_ONLY_CACHED,),
         "datasets.memo.datasets": (_ONLY_CACHED,),
     }
-    # A line names the version of the second under another id.
     record, answer = "datasets.version_record.immutable_body", "datasets.analysis_answer.body"
     assert part.trailer.version_columns == {
         _ALONE: (record,),
@@ -459,8 +446,6 @@ def test_the_part_lists_every_reference_and_no_private_text(
 
 
 class _Mints:
-    """A bucket of one mint record per root."""
-
     def __init__(self, roots: Iterable[Mapping[str, object]]) -> None:
         self._records = {f"mints/v5/{at}.json": root for at, root in enumerate(roots)}
 
@@ -477,8 +462,6 @@ def test_a_read_states_its_options_only_over_those_of_a_known_version(
 ):
     columns, grouped = {"columns": ["party_kind"]}, {"groupby": _GROUPBY}
     summed = {"groupby": {**_GROUPBY, "levels": None}}
-    # What each version's files record (a raw version has none, and None is no record of the
-    # version), the root's members, and the options its pairs then have.
     cases = {
         "raw": ([], {"options": columns}, columns),
         "judged": ([], {"options": columns, "rendering_shared": False}, columns),
@@ -489,7 +472,6 @@ def test_a_read_states_its_options_only_over_those_of_a_known_version(
             {"options": columns},
             columns | {"without_party_totals": True},
         ),
-        # A version two mintings gave. The second file records no cut.
         "two_files": (
             [{"without_party_totals": True, "groupby": _BY_RECIPIENT}, grouped],
             {"options": columns},
@@ -526,7 +508,6 @@ def test_a_read_states_its_options_only_over_those_of_a_known_version(
                     row,
                 )
             if files is not None:
-                # A later read of the version for its kinds links a file of `columns` alone.
                 for key, rendering in enumerate((*files, columns)):
                     tx.execute(
                         "INSERT INTO datasets.version_artifact (subject_id, content_version, "
@@ -556,7 +537,6 @@ def test_a_read_states_its_options_only_over_those_of_a_known_version(
         release="rel-1",
         datasets=datasets,
         presentation=presentation,
-        # A mint record has no mark.
         objects=_Mints(root for name, root in roots.items() if name != "shared"),
     )
 
@@ -593,7 +573,6 @@ def test_a_read_states_its_options_only_over_those_of_a_known_version(
         "cut": columns | {"without_party_totals": True},
         "two_files": cases["two_files"][2],
     }
-    # A file that states a grouping has its own options alone.
     regrouped = frame_version_for(
         content_version=_DERIVED,
         columns=[],
@@ -654,7 +633,6 @@ def test_a_database_of_version_1_alone_states_the_tables_it_lacks_and_reads_the_
     _fill_datasets(datasets)
     _fill_presentation(presentation)
 
-    # The runtime roles cannot read the record of applied migrations.
     with pytest.raises(CollectionRefused, match="presentation_store_schema_migrations"):
         _collected(datasets, presentation)
 
@@ -720,7 +698,6 @@ def test_the_listed_tables_are_those_each_migration_creates_and_drops(
         connection = connect_to(database)()
         connection.run(f"DROP SCHEMA {schema} CASCADE")
         connection.commit()
-        # A directory with no file makes the schema and its record of migrations alone.
         _migrate(database, schema, tmp_path)
         had: set[str] | None = None
         for file in (None, *discover_migrations(directory)):
@@ -764,7 +741,6 @@ def test_every_table_missing_from_a_migrated_store_stops_the_run_by_name(
         ("presentation", cards, PRESENTATION_SOURCES),
     ):
         tables = [t for t in (*EXPECTED_TABLES, record[schema]) if t.startswith(f"{schema}.")]
-        # The table dropped, the rows deleted from the record, and the refusal.
         lost = "every migrated store has", "their migration is recorded"
         cases = [
             (table, "false", rf"{lost[table != record[schema]]}: \['{table}'\]") for table in tables
@@ -826,14 +802,12 @@ def test_a_version_of_a_v1_dataset_that_only_the_v2_tables_hold_is_a_reference(
             tx.execute(
                 "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
                 "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), %s, '{}')",
-                # The text puts the version after an id that is not its own.
                 (version, dataset, facts_of(links=f"/{_V2}/{held} /{_OLD}/{_CV_V2}")),
             )
     pinned, live = "comp_" + "0" * 26, "comp_" + "1" * 26
     with presentation.transaction() as tx:
         for component, version, drawing, history in (
             (pinned, held, held, []),
-            # The dataset's row of the drawn version is gone, and so is that of an earlier one.
             (live, None, drawn, [{"version": stray}]),
         ):
             source = {"dataset": _OLD} | ({"version": version} if version else {})
@@ -866,7 +840,6 @@ def test_a_version_of_a_v1_dataset_that_only_the_v2_tables_hold_is_a_reference(
         ("v2_component", _OLD, held, "unknown"): 2,
         ("v2_component", _OLD, drawn, "unknown"): 2,
     }
-    # A version of a version 1 dataset stops the assembler where nothing names it as stored.
     assert part.trailer.version_columns == {
         stray: ("presentation.v2_component.history",),
         f"{_V2}@{held}": ("datasets.v2_version.facts",),
@@ -886,32 +859,23 @@ def test_the_component_digests_of_a_composite_are_left_out_and_any_other_key_sto
     datasets,
     presentation,  # noqa: F811
 ):
-    """The mint operation and the v2 version writer store the rows. A composite's trace states the
-    digest of each component's frame, which no store holds."""
+    """A composite's trace states the digest of each component's frame, which no store has."""
     populated = _populated()
-    deps = recording_dependencies(
-        store=datasets,
-        artifacts=_InventoryRecordingArtifactStore(inventory=LiveArtifactInventory(store=datasets)),
+    deps = definition_deps(
         graph=FakeMintGraphReader(labels={_PROVIDER: "France", _RECIPIENT: "Kenya"}),
-        transport=_sdmx_transport(populated),
+        sdmx=SdmxClient(
+            base_url="https://datacommons.one.org/core/api", transport=_sdmx_transport(populated)
+        ),
+        artifact_store=_InventoryRecordingArtifactStore(
+            inventory=LiveArtifactInventory(store=datasets)
+        ),
         coverage=_coverage(populated),
     )
-    identity = _identity()
-    spec_id = recompute_identity(identity).spec_id
-    minted = mint_record(
-        replace(deps, head_store=LiveHeadStore(store=datasets)),
-        spec_id=spec_id,
-        sidecar={"schema_version": 1, "spec_id": spec_id, "identity": identity},
-        options={"bundle": False},
-    )
-    version = minted["content_version"]
-    components = [entry["content_version"] for entry in minted["trace"]["components"]]
-    assert len({version, *components}) == 3
-    stored = LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW).read_version(
-        subject_id=spec_id, content_version=version
-    )
-    assert stored is not None
+    stored = mint_version(_identity(), deps=deps, store=datasets).version
+    spec_id, version = stored.subject_id, stored.content_version
     assert isinstance(stored.facts, ManifestFacts)
+    components = [entry["content_version"] for entry in stored.facts.trace["components"]]
+    assert len({version, *components}) == 3
     now = datetime.now(UTC)
     with datasets.transaction() as tx:
         tx.execute(
@@ -951,8 +915,6 @@ def test_the_component_digests_of_a_composite_are_left_out_and_any_other_key_sto
     others = (part_text("ai"), part_text("website"))
     joined(text, *others)
 
-    # A key beside the digest, a digest under the known key elsewhere, and a longer value at the
-    # known key.
     strays = {
         "{components,0,base_version}": "cv_" + "5" * 32,
         "{content_version}": "cv_" + "6" * 32,
@@ -996,7 +958,6 @@ def test_every_declared_column_exists_and_anything_undeclared_stops_the_run(
     if os.environ.get("DATASET_STORE_RUNTIME_DB_USER"):
         treated = trailer.columns["datasets.dataset_store_schema_migrations.version"].treatment
         assert treated == "ungranted"
-        # With a grant, the column is searched as any other.
         _alter("GRANT SELECT ON datasets.dataset_store_schema_migrations TO PUBLIC")
         assert not {name for name in _ungranted(collect()) if name.startswith("datasets.")}
     assert _ungranted(trailer) <= UNGRANTED["apis"]
@@ -1010,7 +971,6 @@ def test_every_declared_column_exists_and_anything_undeclared_stops_the_run(
     )
     assert collect().unlisted == ("datasets.snapcol_kept",)
     _alter(
-        # A table whose every column has a type that holds no id is named too.
         "CREATE TABLE public.snapcol_archive (n integer)",
     )
     with pytest.raises(CollectionRefused, match=r"\['public\.snapcol_archive'\]"):
@@ -1052,7 +1012,6 @@ def test_a_schema_the_role_cannot_use_stops_the_run_by_name(
     datasets,
     presentation,  # noqa: F811
 ):
-    # The role keeps its grants on the tables.
     with presentation.transaction() as tx:
         row = tx.fetch_one("SELECT current_user::text AS role")
         assert row is not None

@@ -70,7 +70,7 @@ from dfo_apis.stores.specs.v2 import (
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 _NEVER_PLACED = frozenset({"identity_quarantine", "collection_registry"})
-"""The sources whose references are held whatever they name."""
+"""Held whatever they name."""
 
 
 class GroupedVersions(BaseModel):
@@ -89,8 +89,7 @@ class Snapshot(BaseModel):
     references: list[Reference] = Field(min_length=1)
     grouped_versions: GroupedVersions | None = None
     absent: dict[str, str] | None = None
-    """Each source the inventory counts as 0 because its table does not exist, with the reason, or
-    `None` for a snapshot that does not state them."""
+    """Each absent table's source with the reason, `None` when unstated."""
 
     @model_validator(mode="after")
     def check_keys(self) -> Self:
@@ -118,7 +117,7 @@ class Snapshot(BaseModel):
 
 
 def canonical(doc: dict, working: Taxonomy, aliases: dict[str, str]) -> bytes:
-    """Keep the original pilot interface for engine-shaped fixtures."""
+    """The pilot interface for engine-shaped fixtures."""
     return identity.canonicalize(
         canonical_projection(
             doc, rules=IdentityRules(baseline=working, working=working, aliases=aliases)
@@ -128,25 +127,16 @@ def canonical(doc: dict, working: Taxonomy, aliases: dict[str, str]) -> bytes:
 
 @dataclass(frozen=True)
 class Trials:
-    """The rules a stored id must keep its bytes under, whatever a later release adds or renames.
-    Building rules reads every family, so one set serves all references of a snapshot
-    (`Trials.of`): each change is made to every family or name at once, and an import reads those
-    of its own shape alone."""
+    """The rules a stored id must keep its bytes under, whatever a later release adds or renames."""
 
     current: IdentityRules
-    """The snapshot's own rules."""
     changed: tuple[IdentityRules, ...]
-    """`current`, then a later release where every family has one more property, and one with
-    another family for every five-tuple."""
+    """`current`, then two hypothetical later releases."""
     renamed: IdentityRules
-    """The cutover rules with a later name for each name in `later`."""
     later: Mapping[str, str]
-    """The later name of each shape value of the cutover families and of each role a definition of
-    the snapshot leaves open."""
 
     @classmethod
     def of(cls, snapshot: Snapshot) -> Self:
-        """Build the rules of `snapshot`."""
         frozen, aliases = snapshot.taxonomy, snapshot.aliases
         current = IdentityRules(
             baseline=frozen, working=snapshot.working_taxonomy or frozen, aliases=aliases
@@ -196,7 +186,6 @@ class Trials:
 
 
 def rehearse(ref: Reference, snapshot: Snapshot) -> bytes:
-    """Return the pilot's engine projection for callers inspecting slot placement."""
     wire = json.loads(rehearse_public(ref, Trials.of(snapshot)))
     if "inputs" in wire:
         return identity.canonicalize(wire)
@@ -248,9 +237,7 @@ def rehearse_public(ref: Reference, trials: Trials) -> bytes:
 def unlisted_imports(
     snapshot: Snapshot, *, listed: Collection[str]
 ) -> dict[str, list[tuple[Reference, bytes]]]:
-    """The plain import of each `spec_` id that has a definition and is not in `listed`, by the id
-    it imports to. No reference of such an id was imported bare, and it can share a target with an
-    id that was."""
+    """The plain imports not in `listed`, which can share a target with an id imported bare."""
     unlisted = {
         ref.spec_id: ref
         for ref in snapshot.references
@@ -273,8 +260,6 @@ def unlisted_imports(
 
 
 def grouped(snapshot: Snapshot) -> dict:
-    """The snapshot's grouped references and the distinct versions they name, in all and by
-    source. The versions are `None` for a snapshot that does not count them."""
     counts = Counter(
         ref.source for ref in snapshot.references if ref.options.get("groupby") is not None
     )
@@ -293,8 +278,6 @@ def grouped(snapshot: Snapshot) -> dict:
 
 
 def grouped_line(counts: dict) -> str:
-    """The line the run prints of `grouped`."""
-
     def words(stated: dict) -> str:
         versions = "an uncounted number of" if stated["versions"] is None else stated["versions"]
         return f"{stated['references']} grouped references to {versions} distinct versions"
@@ -306,7 +289,7 @@ def grouped_line(counts: dict) -> str:
 
 
 def _asked(ref: Reference) -> str:
-    """All of `ref` that `rehearse_public` reads. A snapshot names one table in many places."""
+    """All of `ref` that `rehearse_public` reads."""
     refused = ref.source in _NEVER_PLACED
     return json.dumps([ref.spec_id, ref.definition, ref.options, refused], sort_keys=True)
 
@@ -355,8 +338,8 @@ def pilot(snapshot: Snapshot, ops_outcomes: dict[str, dict] | None = None) -> di
                 continue
         for ref, data in group:
             if ref.options.get("groupby") is not None:
-                # The legacy renderer retains implicit grain columns. Check the
-                # candidate output against the actual rendering, even for one id.
+                # The legacy renderer keeps implicit grain columns, so check against the actual
+                # rendering.
                 if (
                     ref.derived_id != candidate_id
                     or not ref.rows_sha256

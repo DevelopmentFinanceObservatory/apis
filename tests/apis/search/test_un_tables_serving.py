@@ -1,6 +1,6 @@
-"""Search reads a UN candidate's facts from the catalogue's UN tables: derivation sends the UN
-deployment nothing, a shape holds the variables recall found, and admission follows the
-tables."""
+"""Search reads a UN candidate's facts from the catalogue's UN tables, sending the UN deployment
+nothing.
+"""
 
 from __future__ import annotations
 
@@ -82,9 +82,7 @@ _NOT_IN_THE_BUILD = "undata/who/NOT_IN_THE_BUILD"
 
 
 def _catalogue():
-    """The UN tables hold a WHO series of two variables, the headline and its by-sex variant,
-    and a topic reaching both, and exclude `_AID` as superseded by the CRS. `_BASE_SDG` holds
-    data only under a base provenance the registry excludes."""
+    """`_AID` is superseded by the CRS; `_BASE_SDG` has data only under an excluded provenance."""
     return restrictive_catalogue(
         provenances=[
             provenance_row(_CRS, DFO),
@@ -111,7 +109,6 @@ def _catalogue():
 
 @pytest.fixture
 def sent(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
-    """Every HTTP request the process sends, each answered as an empty graph read."""
     requests: list[httpx.Request] = []
 
     def send(self: httpx.Client, request: httpx.Request, **_kwargs: object) -> httpx.Response:
@@ -148,7 +145,6 @@ def test_deriving_un_candidates_sends_the_un_deployment_nothing(
 def test_a_series_members_arcs_come_from_the_tables_with_no_un_request(
     sent: list[httpx.Request], client: LiveGraphClient, bind_catalogue
 ) -> None:
-    """The member walk reads a series' members and their arcs; the tables answer both."""
     catalogue = _catalogue()
     bind_catalogue(catalogue)
 
@@ -166,10 +162,9 @@ def test_a_series_members_arcs_come_from_the_tables_with_no_un_request(
 def test_a_un_shape_holds_the_variables_recall_found(
     sent: list[httpx.Request], client: LiveGraphClient, bind_catalogue
 ) -> None:
-    """Recall returns the headline alone. The shape's members are what recall found, and
-    its slot taxonomy is the whole series' the tables hold, its by-sex member's included.
-    The shape stands for that series, so binding the by-sex value its taxonomy offers
-    answers from the by-sex member the tables hold, exactly, with no graph read."""
+    """The shape stands for the whole series, so its taxonomy offers values of members recall did
+    not find.
+    """
     bind_catalogue(_catalogue())
 
     (shape,) = derive_shapes(confirmed_svs=[_HEADLINE], graph=client, sv_scores={_HEADLINE: 0.8})
@@ -217,8 +212,6 @@ def _member_node(name: str, constraints: dict[str, str]) -> dict:
 
 
 class _BindFemaleLLM:
-    """Elects the first shape and binds its sex slot to female."""
-
     async def generate_structured(self, *, prompt, system, schema):
         female = SlotBindingDraft(
             axis="how", property_dcid=SEX, kind="value", value_dcids=["undata/SEX-F"]
@@ -229,11 +222,9 @@ class _BindFemaleLLM:
 def test_a_question_naming_no_place_answers_a_held_member_at_its_default_scope(
     bind_catalogue,
 ) -> None:
-    """Recall finds the headline alone and no place is named. Binding the by-sex value the
-    taxonomy offers answers from the by-sex member the tables hold, over the default scope
-    its own presence read gives, where the headline has no data. The tables hold the series
-    whole, so its membership is settled with no walk, and the answer states the member count
-    and digest the mint's walk of the series would state."""
+    """Binding by sex answers from the by-sex member over its default scope, where the headline has
+    no data, with no walk.
+    """
     bind_catalogue(_catalogue())
     query = "female under-five mortality"
     graph = FakeGraph(
@@ -282,8 +273,6 @@ MALE = "undata/who/MORT_U5_RATE.SEX--M"
 
 
 class _BindNothingLLM:
-    """Elects the first shape and binds none of its slots."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -307,9 +296,7 @@ def two_breakdowns_graph(
     with_data: frozenset[str],
     members: Mapping[str, tuple[str, str, str]] = TWO_BREAKDOWNS,
 ) -> FakeGraph:
-    """Bind tables holding a WHO series of `members`, by default a highest-quintile member
-    and two by-sex members, each asserting one slot, so none is its total, and return the
-    graph in which each member in `with_data` holds five points at Kenya."""
+    """No member is the total: each asserts one slot."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
@@ -356,8 +343,6 @@ def resolve_two_breakdowns(
     query: str = "under-five mortality by wealth quintile",
     date_request: DateRequest | None = None,
 ):
-    """Resolve `query` in Kenya over `graph` (`_two_breakdowns_graph`) for the years of
-    `date_request`, naming no breakdown the binder opens."""
     return asyncio.run(
         resolve_variable(
             query,
@@ -381,11 +366,9 @@ def resolve_two_breakdowns(
 def test_a_series_with_no_total_and_two_breakdowns_offers_each_as_a_candidate(
     bind_catalogue,
 ) -> None:
-    """The WHO series has no total, and the question names no breakdown. Each breakdown is
-    a candidate whose identity carries its own slot alone, so a mint of its definition
-    serves exactly the members it states: the two by-sex series and their 10 rows in Kenya
-    first, as the breakdown with more members holding data there, then the quintile and
-    its 5 rows, offered on the `breakdown` basis."""
+    """Each candidate's identity has its slot alone, so a mint of its definition serves exactly its
+    members.
+    """
     result = resolve_two_breakdowns(
         two_breakdowns_graph(bind_catalogue, with_data=frozenset(TWO_BREAKDOWNS))
     )
@@ -415,9 +398,6 @@ _URBAN_MEMBER = "undata/who/MORT_U5_RATE.RESIDENCE_AREA--U"
 def test_a_cap_below_the_breakdown_count_truncates_the_candidates(
     bind_catalogue, monkeypatch: pytest.MonkeyPatch, max_candidates: int, truncated: bool
 ) -> None:
-    """The series breaks down three ways, by sex, by wealth quintile and by residence area.
-    With `max_candidates` below that, the part offers the two breakdowns with most members
-    holding data and says it cut one."""
     monkeypatch.setattr(settings(), "max_candidates", max_candidates)
     members = {
         **TWO_BREAKDOWNS,
@@ -434,10 +414,7 @@ def test_a_cap_below_the_breakdown_count_truncates_the_candidates(
 
 
 def _resolve_urban_in_2020(bind_catalogue, *, extra: bool, urban_recalled: bool):
-    """Resolve "under-five mortality" in Kenya for 2020 over a series breaking down three
-    ways, or seven with four more one-member breakdowns where `extra`, whose urban member
-    alone holds data in 2020, recalled where `urban_recalled` and else held only in the
-    family by the catalogue's tables."""
+    """`extra` adds four more breakdowns; only the urban member has 2020 data."""
     extras = {
         f"undata/who/MORT_U5_RATE.EXTRA--{i}": (
             f"Under-five mortality rate [Extra{i}=Group]",
@@ -473,11 +450,9 @@ def _resolve_urban_in_2020(bind_catalogue, *, extra: bool, urban_recalled: bool)
 def test_the_cap_keeps_the_breakdown_holding_data_in_the_years_asked_for(
     bind_catalogue, monkeypatch: pytest.MonkeyPatch, max_candidates: int, urban_recalled: bool
 ) -> None:
-    """The series breaks down three ways, or seven with four more one-member breakdowns,
-    and only the urban member holds data in Kenya in 2020. With `max_candidates` below the
-    breakdown count, the cut keeps the residence-area breakdown, the one holding data in the
-    year the question asks for, whatever the cap, and whether recall returned the urban
-    member or the catalogue's tables alone hold it in the family."""
+    """The cut keeps the breakdown with data in the year asked for, whether recall or only the
+    tables have its member.
+    """
     monkeypatch.setattr(settings(), "max_candidates", max_candidates)
 
     result = _resolve_urban_in_2020(
@@ -489,8 +464,6 @@ def test_the_cap_keeps_the_breakdown_holding_data_in_the_years_asked_for(
 
 
 class _FailingFacets:
-    """A graph whose facet read fails."""
-
     def observation_facets_batch(self, *args, **kwargs):
         raise TimeoutError("the read timed out")
 
@@ -512,9 +485,7 @@ def test_the_breakdown_read_runs_only_where_the_cap_cuts_and_fails_open(
     read: list[list[str]],
     urban_kept: bool,
 ) -> None:
-    """The urban member, held only in the family, is read only when `max_candidates` cuts
-    a breakdown. A failed read is noted as lost and the cut ranks on what recall returned,
-    so the urban breakdown, holding no recalled member, is cut."""
+    """A failed read is noted as lost and the cut ranks on what recall returned."""
     monkeypatch.setattr(settings(), "max_candidates", max_candidates)
     reads: list[list[str]] = []
 
@@ -539,9 +510,6 @@ def test_the_breakdown_read_runs_only_where_the_cap_cuts_and_fails_open(
 
 
 class _RecordingFacets:
-    """A graph recording the StatVars and places each facet read asks for, holding no
-    data."""
-
     def __init__(self) -> None:
         self.requests: list[tuple[list[str], list[str]]] = []
 
@@ -551,10 +519,7 @@ class _RecordingFacets:
 
 
 def test_the_breakdown_read_is_chunked_and_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A family of 3,200 members recall did not return, across eight breakdowns, at 300
-    named places, 960,000 pairs, cut to two breakdowns. The read asks for at most
-    `region_max_members` members, taking from every breakdown, in requests of at most
-    `FACET_PROBE_MAX_PAIRS_PER_POST` pairs each."""
+    """3,200 unrecalled members at 300 places is 960,000 pairs; the read is capped and chunked."""
     monkeypatch.setattr(settings(), "max_candidates", 2)
     members = {frozenset({f"prop{b}"}): tuple(f"sv{b}_{i}" for i in range(400)) for b in range(8)}
     places = frozenset(f"country/P{i}" for i in range(300))
@@ -586,9 +551,6 @@ def test_the_breakdown_read_is_chunked_and_bounded(monkeypatch: pytest.MonkeyPat
 
 
 def test_one_breakdown_left_with_data_answers_by_it_with_a_departure(bind_catalogue) -> None:
-    """Of the series' two breakdowns only the by-sex members hold data in Kenya, so the
-    quintile candidate drops and the by-sex one answers alone, definite, warning that the
-    family has no total with the `closest_match` departure."""
     result = resolve_two_breakdowns(
         two_breakdowns_graph(bind_catalogue, with_data=frozenset({FEMALE, MALE}))
     )
@@ -627,9 +589,6 @@ _UNQUALIFIED = "under-five mortality"
 def _members_graph(
     bind_catalogue, members: Mapping[str, dict[str, str]], *, query: str
 ) -> FakeGraph:
-    """Bind tables holding a WHO series of `members`, each mapped to its slot values, and
-    return the graph in which every member holds five points at Kenya and recall answers
-    `query` with every member."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
@@ -673,11 +632,7 @@ def _members_graph(
 def test_a_breakdown_nested_in_another_answers_alone_by_the_larger_one(
     bind_catalogue,
 ) -> None:
-    """The WHO series has no total, and breaks down by age and by age and sex, every member
-    holding data in Kenya. A copy by age would serve the by-age members the copy by age and
-    sex serves as the sex totals, so the part answers definite by age and sex alone, its
-    sex slot inapplicable, serving the by-age members of the six, warning that the family
-    has no total with the `closest_match` departure."""
+    """A copy by age would serve only what the copy by age and sex serves as sex totals."""
     members = _BY_AGE | _BY_AGE_AND_SEX
     graph = _members_graph(bind_catalogue, members, query=_WEALTH_QUERY)
 
@@ -696,12 +651,7 @@ def test_a_breakdown_nested_in_another_answers_alone_by_the_larger_one(
 
 
 def test_two_breakdowns_serving_the_same_series_answer_as_one(bind_catalogue) -> None:
-    """The WHO series has no total and breaks down by age, by age and sex, and by age and
-    wealth quintile, every member holding data in Kenya. The copies by age and sex and by
-    age and wealth each serve the by-age members, the totals over their extra slot, so they
-    are one reading of the same series: the part answers definite by the first, serving the
-    by-age members, warning that the family has no total with the `closest_match`
-    departure."""
+    """The two copies each serve the by-age members, so they are one reading."""
     members = _BY_AGE | _BY_AGE_AND_SEX | _BY_AGE_AND_WEALTH
 
     result = resolve_two_breakdowns(
@@ -718,8 +668,6 @@ def test_two_breakdowns_serving_the_same_series_answer_as_one(bind_catalogue) ->
 
 
 class _ElectedFirst(dict):
-    """Grounded candidates by spec id whose first is the elected one."""
-
     elected_spec_id = "0"
 
 
@@ -752,11 +700,7 @@ class _ElectedFirst(dict):
 def test_a_breakdown_copy_serving_series_another_copy_serves_folds_into_it(
     monkeypatch: pytest.MonkeyPatch, readings, kept
 ) -> None:
-    """A breakdown copy (the elected reading beside `breakdown` rivals) answers no series
-    another copy does not, when its served series are the other's or a subset of them, so it
-    folds into it, the first-ranked among equals. Readings that are no breakdown copies, a
-    level and a per-capita reading of one StatVar serving the same series under two unit
-    requests, stay apart."""
+    """Only `breakdown` copies fold; readings under different unit requests stay apart."""
     served = {str(i): series for i, (_basis, series) in enumerate(readings)}
     monkeypatch.setattr(
         candidate_collapse,
@@ -777,8 +721,6 @@ def test_a_breakdown_copy_serving_series_another_copy_serves_folds_into_it(
 
 
 def test_two_breakdowns_serving_different_series_stay_two_readings(bind_catalogue) -> None:
-    """The WHO series breaks down by age and sex and by age and wealth quintile, with no
-    by-age member, so each copy serves its own members and the part offers both."""
     result = resolve_two_breakdowns(
         _members_graph(bind_catalogue, _BY_AGE_AND_SEX | _BY_AGE_AND_WEALTH, query=_UNQUALIFIED),
         query=_UNQUALIFIED,
@@ -791,9 +733,7 @@ def test_two_breakdowns_serving_different_series_stay_two_readings(bind_catalogu
     }
 
 
-# The WHO series read two ways: by sex alone, and estimated, by sex and by the highest
-# wealth quintile, with no total either way. Each member maps to its name, its one slot,
-# that slot's value and whether it is estimated.
+# No total either way. Each member maps to name, slot, value and whether estimated.
 _ESTIMATED = "fixtureEstimated"
 _READ_TWO_WAYS = {
     "undata/who/MORT_U5_RATE.SEX--F": ("Under-five mortality rate [Sex=Female]", SEX, "F", False),
@@ -823,9 +763,6 @@ _WITH_DATA_TWO_WAYS = ("undata/who/MORT_U5_EST.SEX--F", "undata/who/MORT_U5_EST.
 
 
 def _read_two_ways(bind_catalogue, *, recalled: Sequence[str] = tuple(_READ_TWO_WAYS)):
-    """Bind tables holding the WHO series read two ways (`_READ_TWO_WAYS`), with data at
-    Kenya for the estimated by-sex members, and return a run of "under-five mortality" in
-    Kenya whose recall returns `recalled`."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
@@ -897,11 +834,6 @@ def _read_two_ways(bind_catalogue, *, recalled: Sequence[str] = tuple(_READ_TWO_
 def test_a_stand_in_with_no_total_states_the_breakdown_it_answers_by(
     bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ "under-five mortality" in Kenya elects the by-sex reading, which has no data there,
-    and its estimated sibling stands in. The sibling's family has no total and two
-    breakdowns, and only its by-sex members hold data, so it answers by sex and states
-    `family_total_absent`, as the same question electing it does
-    (`assert_stand_in_replays`)."""
     answer = assert_stand_in_replays(monkeypatch, _read_two_ways(bind_catalogue))
 
     assert {sv.ref.ref for sv in answer.resolved.members} == set(_WITH_DATA_TWO_WAYS)
@@ -911,10 +843,9 @@ def test_a_stand_in_with_no_total_states_the_breakdown_it_answers_by(
 def test_an_alternate_plans_breakdown_read_runs_off_the_event_loop(
     bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With `max_candidates` at 1 the estimated sibling's two breakdowns are cut to one,
-    and recall missed its wealth-quintile member, so the sibling's plan reads that member's
-    coverage (`_breakdown_unread`). The read runs off the event loop, made before the
-    status rule's synchronous judgement reads the plan (`ready_alternate_plans`)."""
+    """The plan's coverage read must run off the event loop, before the synchronous judgement reads
+    it (`ready_alternate_plans`).
+    """
     monkeypatch.setattr(settings(), "max_candidates", 1)
     reads: list[tuple[list[str], bool]] = []
 
@@ -943,7 +874,6 @@ def test_an_alternate_plans_breakdown_read_runs_off_the_event_loop(
 
 
 def _estimated(variable: UnVariable, *, estimated: bool) -> UnVariable:
-    """`variable`, measured as an estimate when `estimated`."""
     if not estimated:
         return variable
     qualifier = UnArc(property="measurementQualifier", dcid=_ESTIMATED, name="Estimated")
@@ -957,9 +887,6 @@ _BY_SEX = {
 
 
 def _resolve_one_breakdown(bind_catalogue):
-    """Bind tables holding a WHO series of two by-sex members and no total, each holding
-    five points at Kenya, and resolve "under-five mortality" there, naming no breakdown.
-    Return the result and the graph."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
@@ -1011,10 +938,6 @@ def _resolve_one_breakdown(bind_catalogue):
 def test_a_series_with_no_total_and_one_breakdown_answers_by_it_with_a_departure(
     bind_catalogue,
 ) -> None:
-    """The WHO series holds two by-sex members and no total, and the question names no
-    breakdown. Its one breakdown answers definite, the identity carrying the sex slot alone,
-    and the part discloses that the family has no total and the answer shows it by sex,
-    with the `closest_match` departure."""
     result, _graph = _resolve_one_breakdown(bind_catalogue)
 
     assert result.status == "definite"
@@ -1055,8 +978,8 @@ def test_a_lone_breakdown_warning_names_its_unbound_slots(
     from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
     from dfo_apis.search.retrieval.materialise.standard_members import Narrow
     from search.engine.region.materialise_step import (
+        definition_family_total_absent_departure,
         lone_breakdown_absent,
-        resubmit_family_total_absent_departure,
     )
 
     slots = tuple(
@@ -1082,7 +1005,7 @@ def test_a_lone_breakdown_warning_names_its_unbound_slots(
     fact = lone_breakdown_absent(decision, shape=shape, bindings=bindings, served=[FEMALE])
 
     assert fact is not None
-    warning, _departure = resubmit_family_total_absent_departure(
+    warning, _departure = definition_family_total_absent_departure(
         fact, spec=None, label_of=lambda dcids: list(dcids)
     )
     assert (warning.code, warning.message) == ("family_total_absent", message)
@@ -1111,12 +1034,6 @@ def hold_wealth_series(
     aged_sex: bool = False,
     query: str = "under-five mortality by wealth quintile",
 ) -> FakeGraph:
-    """Bind tables holding a WHO series whole: five wealth members, each asserting one
-    quintile and, with `urban`, the urban residence area too, and two by-sex members, each
-    asserting one sex and, with `urban_sex`, the urban residence area too and, with
-    `aged_sex`, the age under five, each member holding five points at Kenya. Return the
-    graph whose recall for `query` scores the highest quintile alone, our resolve's or,
-    with `un_pass`, the UN resolve's, ours recalling nothing."""
     residence = {RESIDENCE: URBAN} if urban else {}
     sex_residence = ({RESIDENCE: URBAN} if urban_sex else {}) | (
         {_AGE: _UNDER_FIVE} if aged_sex else {}
@@ -1218,10 +1135,7 @@ def resolve_by_wealth_quintile(graph: FakeGraph, query: str = _WEALTH_QUERY):
 def test_a_breakdown_on_a_series_with_no_total_serves_its_members_alone(
     bind_catalogue, un_pass: bool
 ) -> None:
-    """ "By wealth quintile" opens the wealth slot of a series with no total, so its identity
-    carries that slot alone and the by-sex members fall outside it. The answer serves the
-    five quintiles, and the mint's walk of the identity, settled from the tables, states
-    the same five: 25 rows in Kenya. The UN pass settles its bindings as ours does."""
+    """ "By wealth quintile" leaves the by-sex members outside the identity; 25 rows in Kenya."""
     result = resolve_by_wealth_quintile(hold_wealth_series(bind_catalogue, un_pass=un_pass))
 
     assert result.status == "definite"
@@ -1236,7 +1150,6 @@ def test_a_breakdown_on_a_series_with_no_total_serves_its_members_alone(
 
 
 def _breakdown_notice(result) -> tuple[list[str], list[str]]:
-    """The `family_total_absent` messages and the departure codes `result` states."""
     return (
         [w.message for w in result.warnings if w.code == "family_total_absent"],
         [departure.code for departure in result.departure_facts.values()],
@@ -1247,20 +1160,17 @@ def _breakdown_notice(result) -> tuple[list[str], list[str]]:
 def test_a_resubmit_of_a_breakdown_identity_keeps_its_spec_id(
     bind_catalogue, un_pass: bool
 ) -> None:
-    """The identity the breakdown answer mints carries the wealth slot alone. A resubmit of
-    it reads its slots as posted, so it serves the same five quintiles under the same
-    spec_id. The slot it leaves open counts as named, as the first answer's phrase named
-    it, so neither states that the family has no total."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
-    from search.engine.region.resubmit import resolve_spec_resubmit
+    """The open slot counts as named, so neither answer states that the family has no total."""
+    from search.engine.region.definition_read import resolve_definition
+    from search.engine.region.definition_request import DefinitionPayload
 
     graph = hold_wealth_series(bind_catalogue, un_pass=un_pass)
     result = resolve_by_wealth_quintile(graph)
     (answer,) = result.specs
 
-    resubmitted = resolve_spec_resubmit(
+    resubmitted = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=answer.definition.identity),
+        inp=DefinitionPayload(identity=answer.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -1278,12 +1188,7 @@ def test_a_resubmit_of_a_breakdown_identity_keeps_its_spec_id(
 def test_a_breakdown_no_member_holds_alone_answers_by_the_breakdown_holding_it(
     bind_catalogue, quintiles_hold_data: bool
 ) -> None:
-    """Every quintile member of the series also asserts the urban residence area, so "by
-    wealth quintile" opens a slot no member asserts alone and no identity serves the
-    quintiles by themselves. The one breakdown holding the wealth slot, the quintiles by
-    residence area, answers definite, narrower than asked, with the `closest_match`
-    departure. The by-sex series leave out the breakdown the question named, so none is
-    offered, and with no quintile holding data in Kenya the part answers no data."""
+    """Every quintile member also asserts urban, so no identity serves the quintiles alone."""
     graph = hold_wealth_series(bind_catalogue, un_pass=False, urban=True)
     if not quintiles_hold_data:
         for sv in QUINTILES:
@@ -1310,15 +1215,11 @@ def test_a_breakdown_no_member_holds_alone_answers_by_the_breakdown_holding_it(
 def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakdown(
     bind_catalogue, answer: str
 ) -> None:
-    """A resubmit of a definite lone-breakdown answer's identity, or of the by-sex candidate
-    a series with two breakdowns offers, reads its slots as posted, so it answers definite
-    over the same series under the same spec_id. The sex slot the identity leaves open
-    counts as named, so the resubmit states the warnings and departures "under-five
-    mortality by sex" states over the same series: no `family_total_absent` warning and no
-    `closest_match` departure, though the lone-breakdown first answer, which named none,
-    states both."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
-    from search.engine.region.resubmit import resolve_spec_resubmit
+    """The lone-breakdown first answer named no breakdown, so it warns; the resubmit counts the open
+    sex slot as named and does not.
+    """
+    from search.engine.region.definition_read import resolve_definition
+    from search.engine.region.definition_request import DefinitionPayload
 
     if answer == "lone_breakdown":
         result, graph = _resolve_one_breakdown(bind_catalogue)
@@ -1333,9 +1234,9 @@ def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakd
         assert result.status == "candidates"
         first = result.specs[0]
 
-    resubmitted = resolve_spec_resubmit(
+    resubmitted = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=first.definition.identity),
+        inp=DefinitionPayload(identity=first.definition.identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -1359,9 +1260,9 @@ def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakd
 
 
 def test_a_narrowed_part_whose_walk_settles_another_query_raises(bind_catalogue) -> None:
-    """A narrowed part's walk must settle its identity's query. A walk keyed by the query
-    that still carries the sex slot settled another family than a mint of the identity
-    serves, so assembling the answer raises; a walk of the identity's own query passes."""
+    """A walk keyed by a query still carrying the sex slot settled another family than a mint
+    serves.
+    """
     from types import SimpleNamespace
 
     from dfo_apis.search.families.values.measure_election import (
@@ -1410,8 +1311,7 @@ _EMP_QUERY = "teacher count"
 
 
 class _BindTeachingLLM:
-    """Elects the first shape and binds its occupation slot to the three teaching codes, in
-    an order other than the sorted one an identity states."""
+    """The codes are deliberately not in the sorted order an identity states."""
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
@@ -1426,12 +1326,7 @@ class _BindTeachingLLM:
 
 
 def resolve_teachers_in_nauru(bind_catalogue):
-    """Bind tables holding an ILO employment series whole, with a total, one member per
-    teaching occupation, each holding three points at Nauru, and members by sex and by age,
-    and resolve "teacher count" in Nauru, the UN pass recalling every member but the total
-    and binding the occupation slot to the three teaching codes. No member is the total of
-    a set binding, and each teaching member asserts the occupation alone, so the identity
-    carries that slot alone."""
+    """No member totals a set binding, and each teaching member asserts occupation alone."""
     names = {_EMP_OCCUPATION: "Occupation", SEX: "Sex", _EMP_AGE: "Age"}
     bind_catalogue(
         restrictive_catalogue(
@@ -1499,7 +1394,6 @@ def resolve_teachers_in_nauru(bind_catalogue):
 
 
 def _settle_queued_presence_reads() -> None:
-    """Wait for every availability read the presence read queued to settle."""
     while flights := [flight for flight in place_scope.flights.values() if not flight.done()]:
         wait(flights, timeout=10)
 
@@ -1507,11 +1401,9 @@ def _settle_queued_presence_reads() -> None:
 def test_a_held_family_s_served_members_settle_on_a_cold_request_past_the_cold_read_cap(
     bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A series with no total serves both by-sex members to a question naming no place, and
-    recall scores both, the female one first, so neither sex binds. The answer consults both
-    members' scopes, so with room for one cold probe read the first request still reads and
-    waits for both, outside the cap, and answers settled and undegraded. A second request
-    reads both scopes from the memo, starting no availability read, and answers the same."""
+    """The answer consults both members' scopes, so a cold request waits for both outside the
+    one-read cap.
+    """
     monkeypatch.setattr(default_presence, "MAX_COLD_READS_PER_REQUEST", 1)
     bind_catalogue(
         restrictive_catalogue(
@@ -1593,10 +1485,8 @@ def test_a_held_family_s_served_members_settle_on_a_cold_request_past_the_cold_r
 @pytest.mark.parametrize(
     ("urban_sex", "aged_sex", "slots", "notice"),
     [
-        # Every member asserts the urban residence area, so it binds as the slot's sole
-        # value and no breakdown is left to disclose.
+        # Every member asserts urban, so it binds as sole value and nothing is disclosed.
         (True, False, [RESIDENCE, SEX, WEALTH], ([], [])),
-        # Only the by-sex members recall did not find assert the age.
         (
             False,
             True,
@@ -1619,13 +1509,9 @@ def test_breakdowns_no_member_holds_together_answer_by_every_member_with_a_depar
     slots: list[str],
     notice: tuple[list[str], list[str]],
 ) -> None:
-    """Every quintile member of the series also asserts the urban residence area, and none
-    asserts both a sex and a wealth quintile, so "by sex and by wealth quintile" opens two
-    slots no breakdown holds together. The family keeps every slot and serves all seven
-    members, and the answer discloses each breakdown the question did not name that a
-    served member asserts, read over the whole family though recall found one quintile
-    alone, with the `closest_match` departure. Where every member asserts the urban
-    residence area, the slot binds that sole value and the answer discloses nothing."""
+    """No member asserts both sex and wealth, so the family keeps every slot, and disclosures are
+    read over the whole family.
+    """
     query = "under-five mortality by sex and by wealth quintile"
     graph = hold_wealth_series(
         bind_catalogue,

@@ -1,10 +1,4 @@
-"""How a part was counted: its scope choices, their options and the identity they compile to.
-
-`PartScope` is `ResolvedSpec.scope_choices`. Its `entries` are the explicit and included
-entries a client posts back, beside `base.identity`, on a dataset_resubmit identity entry to
-switch an option. The server recompiles from them. The rest of the record is the server's
-output only.
-"""
+"""A part's scope choices, their options and the identity they compile to."""
 
 from __future__ import annotations
 
@@ -13,7 +7,6 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from dfo_apis.search.models.terms.base import StrictModel, UndatedText
-from dfo_apis.search.models.terms.dataset_ref import DatasetRef
 from dfo_apis.search.models.terms.definition import SpecDefinition
 from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import (
@@ -29,10 +22,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 
 OptionId = Annotated[str, Field(pattern=SCOPE_OPTION_ID_PATTERN, max_length=128)]
-"""An option id (`vocab.SCOPE_OPTION_ID_PATTERN`)."""
-
 YearSpan = tuple[int, int]
-"""A closed span of years, first and last."""
 
 
 class TextOrigin(StrictModel):
@@ -88,12 +78,10 @@ class Entry(StrictModel):
 
     @property
     def read_from_text(self) -> bool:
-        """Whether the request's words stated the entry, so its origin is text."""
         return isinstance(self.origin, TextOrigin)
 
     @property
     def switched(self) -> bool:
-        """Whether the entry was switched on a scope choice, so its origin is a choice."""
         return isinstance(self.origin, ChoiceOrigin)
 
 
@@ -241,7 +229,7 @@ class ScopeChoice(StrictModel):
 
 class DroppedEntry(StrictModel):
     """An entry left out because it cannot apply to this part: a carried entry, or an entry
-    the request's words stated, read on a fresh search or from a posted question record."""
+    the request's words stated."""
 
     entry: Entry = Field(description="the entry left out")
     code: Literal["carried_choice_not_applied", "stated_choice_not_applied"] = Field(
@@ -292,7 +280,7 @@ class Component(StrictModel):
 class CompiledScope(StrictModel):
     """The identity the active options compile to."""
 
-    spec_id: DatasetRef = Field(description="the spec_id of `identity`")
+    spec_id: str = Field(description="the spec_id of `identity`")
     identity: WireIdentity = Field(description="the compiled identity")
     components: list[Component] = Field(
         min_length=1, description="one for a plain Spec, one per series of a composite"
@@ -316,7 +304,7 @@ class DerivedSide(StrictModel):
     """One figure of a derived pair: its spec_id, the option it holds on the derived axis
     and on the provider axis, and the parties each flow side names."""
 
-    spec_id: DatasetRef = Field(description="the figure's spec_id")
+    spec_id: str = Field(description="the figure's spec_id")
     option_id: OptionId = Field(description="the option the figure holds on the derived axis")
     provider: OptionId | None = Field(
         default=None,
@@ -380,20 +368,17 @@ class PartScope(StrictModel):
     """Every scope choice of one part, the entries that settled them and the identity they
     compile to."""
 
-    id: DatasetRef = Field(description="the scope's id: the spec_id of `base`")
+    id: str = Field(description="the scope's id: the spec_id of `base`")
     base: SpecDefinition = Field(
         description="the identity the part resolved; its bindings carry the constraints"
     )
     rule_version: str = Field(description="the hash of the declaration tables compiled against")
-    entries: list[Entry] = Field(
-        description="the explicit and carried entries applied, the input a switch posts back"
-    )
+    entries: list[Entry] = Field(description="the explicit and carried entries applied")
     dropped_entries: list[DroppedEntry] = Field(
         default_factory=list,
         description=(
             "the entries left out, each with its code and cause: carried entries the part "
-            "cannot take, and the stated entries it cannot serve, read on a fresh search or "
-            "from the question record a dataset_resubmit posts (AskedQuestion.stated_scope)"
+            "cannot take, and the stated entries it cannot serve"
         ),
     )
     choices: list[ScopeChoice] = Field(description="one per axis the part settles")

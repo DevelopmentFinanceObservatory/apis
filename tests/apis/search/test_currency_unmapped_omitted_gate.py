@@ -1,6 +1,6 @@
-"""The bound-unit gate adds `currency_unmapped_omitted` to a definite answer whose
-conversion omits entities no currency names, on a fresh request and a resubmit alike, from the
-coverage grounding recorded (`convertibility.convertible_answer`)."""
+"""The bound-unit gate adds `currency_unmapped_omitted` when a conversion omits entities no currency
+names, on fresh requests and resubmits.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -21,11 +20,12 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.region import phase_answer, promote_finalize
+from search.engine.region import definition_finalize, phase_answer
 from search.engine.region.convertibility import UnitCoverage
+from search.engine.region.definition_request import DefinitionPayload
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.observations.dispatch import PreviewRead
-from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import ResolveState
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_unit_coverage import (
@@ -52,7 +52,7 @@ _OMITTED = UnitCoverage(
     omitted=frozenset(("sv", "financingRecipient", e) for e in ("africaRegion", "southOfSahara"))
 )
 
-# The gate reads the recorded coverage, so none of these is read.
+# The gate reads the recorded coverage, so this is never read.
 _GRAPH = cast(EngineGraphClient, object())
 _MATERIALISE_GRAPH = cast(GraphReader, object())
 _MATERIALISE_SDMX = cast(MaterialiseSdmxClient, object())
@@ -79,11 +79,8 @@ def fresh_state(*, materialise_graph: GraphReader = _MATERIALISE_GRAPH) -> Resol
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=materialise_graph,
         materialise_sdmx=_MATERIALISE_SDMX,
@@ -104,9 +101,8 @@ def _fresh() -> tuple[object, list]:
         flat_probe_entities=[],
         role_axis_facts=[],
         preview=cast(PreviewRead, None),
-        # The gate reads only `obs_entities` of the setup.
+        # The gate reads only `obs_entities`.
         entity_task=cast(asyncio.Task, None),
-        slot_options_raw=[],
         facet_probe=cast(FacetProbe, None),
         t0=0,
         facet_bindings=None,
@@ -116,27 +112,25 @@ def _fresh() -> tuple[object, list]:
 
 
 def _resubmit() -> tuple[object, list]:
-    state = _PromoteState(
+    state = _DefinitionState(
         identity_version="spec1",
-        inp=cast(ResubmitIdentityPayload, None),
+        inp=cast(DefinitionPayload, None),
         graph=_GRAPH,
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         materialise_graph=_MATERIALISE_GRAPH,
         materialise_sdmx=_MATERIALISE_SDMX,
         coverage=empty_coverage_snapshot(),
     )
     state.unit_coverage = _OMITTED
-    return promote_finalize._bound_unit_refusal(state, _mat_result()), state.warnings
+    return definition_finalize._bound_unit_refusal(state, _mat_result()), state.warnings
 
 
 @pytest.mark.parametrize(
     ("module", "gate"),
-    [(phase_answer, _fresh), (promote_finalize, _resubmit)],
+    [(phase_answer, _fresh), (definition_finalize, _resubmit)],
     ids=["fresh", "resubmit"],
 )
 def test_a_passing_gate_that_omits_entities_warns_once(monkeypatch, module, gate):
@@ -150,10 +144,9 @@ def test_a_passing_gate_that_omits_entities_warns_once(monkeypatch, module, gate
 
 
 def test_a_bulk_latest_gate_reads_the_plan_its_read_serves(monkeypatch, search_settings):
-    """Two flows read in bulk under `latest`: the first gives Kenya 2020 and a region 2021,
-    the second Kenya 2020. The region's rows are omitted before the latest year is taken, so
-    the gate reads 2020, where both flows serve Kenya, and the conversion runs, as Datasets
-    serves Kenya 2020 for each flow."""
+    """The region's rows are omitted before the latest year is taken, so the gate reads 2020, not
+    2021.
+    """
     search_settings(obs_preview_max_pairs=1)
     plan, mat = two_flow_bulk_plan(
         {SV: {KEN: (2020,), REGIONS[0]: (2021,)}, SECOND_FLOW: {KEN: (2020,)}}
@@ -164,7 +157,7 @@ def test_a_bulk_latest_gate_reads_the_plan_its_read_serves(monkeypatch, search_s
     monkeypatch.setattr(phase_answer, "_gate_carve_out", lambda *_args: False)
     monkeypatch.setattr(
         phase_answer,
-        "_answer_observation_entities",
+        "answer_observation_entities",
         lambda *_args: ({"financingRecipient": [KEN], "financingProvider": [DONOR]}, None),
     )
 

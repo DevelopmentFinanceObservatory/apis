@@ -2,7 +2,6 @@
   "format_version": 1,
   "name": "ref-without-party-totals-false-rejected",
   "description": "The rendering names without_party_totals only when it is true, so false is not a ref.",
-  "scenario": "fetch-spec-known-sentence",
   "ref": {
     "format_version": 1,
     "members": [

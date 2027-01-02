@@ -1,8 +1,5 @@
-"""Clearing an authored field restores its default.
-
-Scalar `title` and `scale` values are disclosed in `changed`; object fields `range` and `change`
-are withheld. The scale case uses `line_chart`, since `bar_chart` rejects `log` under
-`bar_zero_in_domain`.
+"""Clearing an authored field restores its default. The scale case uses `line_chart`, since
+`bar_chart` rejects `log` under `bar_zero_in_domain`.
 """
 
 from __future__ import annotations
@@ -10,26 +7,24 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
-from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.pipeline.write import write_revision
 from tests.data_tools.assembler._pipeline_support import (
     bar_chart_intent,
     malaria_intent,
     stat_card_intent,
 )
+from tests.stored_components import create_component
 
 
-def _write(
-    intent, *, frame_store, revision_store, release_registry, component_id=None, write_token=None
-):
-    return write_component(
-        intent=intent,
-        component_id=component_id,
-        composition_id=None,
-        write_token=write_token,
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=release_registry,
-    )
+def _write(intent, *, frame_store, revision_store, release_registry, component_id=None):
+    stores = {
+        "frame_store": frame_store,
+        "revision_store": revision_store,
+        "release_registry": release_registry,
+    }
+    if component_id is None:
+        return create_component(intent=intent, **stores)
+    return write_revision(intent=intent, component_id=component_id, **stores)
 
 
 def _changed_field(reply, name):
@@ -54,7 +49,6 @@ def test_revise_clears_authored_title_reverts_to_the_generated_default(
         revision_store=revision_store,
         release_registry=release_registry,
         component_id=created.component_id,
-        write_token=created.write_token,
     )
 
     changed_title = _changed_field(revised, "title")
@@ -93,7 +87,6 @@ def test_revise_clears_authored_scale_reverts_to_linear(
         revision_store=revision_store,
         release_registry=release_registry,
         component_id=created.component_id,
-        write_token=created.write_token,
     )
 
     changed_scale = _changed_field(revised, "scale")
@@ -139,7 +132,6 @@ def test_revise_clears_authored_range_reverts_to_unbounded(
         revision_store=revision_store,
         release_registry=release_registry,
         component_id=created.component_id,
-        write_token=created.write_token,
     )
 
     changed_range = _changed_field(revised, "range")
@@ -175,7 +167,6 @@ def test_revise_clears_authored_change_removes_it_from_the_stat_card(
         revision_store=revision_store,
         release_registry=release_registry,
         component_id=created.component_id,
-        write_token=created.write_token,
     )
 
     changed_change = _changed_field(revised, "change")

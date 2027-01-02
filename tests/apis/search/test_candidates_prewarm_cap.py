@@ -1,7 +1,5 @@
-"""Alternate-shape pre-warm caps index populations at `settings().region_max_members`.
-
-A recall pool unions to a few hundred dcids; an index-sourced population can reach thousands.
-The test counts the dcids in the pre-warm's facets call.
+"""The alternate-shape pre-warm caps index populations at `region_max_members`, since an
+index-sourced population can reach thousands.
 """
 
 from __future__ import annotations
@@ -43,8 +41,6 @@ _MEAS_DENOM = None
 
 
 class _SpyGraph(FakeGraph):
-    """Record each observation-facets request before delegating to `FakeGraph`."""
-
     def __init__(self) -> None:
         super().__init__(nodes={}, obs={}, detect={}, resolve={})
         self.calls: list[list[str]] = []
@@ -109,7 +105,6 @@ def test_the_prewarm_caps_an_index_sourced_populations_union_at_the_region_cap()
     )
 
     assert unsupported is None
-    # The empty fixture drops the shape after pre-warm. Only the pre-warm request is measured.
     assert results == []
     assert len(graph.calls) >= 1
     assert len(graph.calls[0]) == settings().region_max_members
@@ -117,8 +112,6 @@ def test_the_prewarm_caps_an_index_sourced_populations_union_at_the_region_cap()
 
 
 class _EntitySpyGraph(FakeGraph):
-    """Record each observation-facets request's StatVars and entities."""
-
     def __init__(self) -> None:
         super().__init__(nodes={}, obs={}, detect={}, resolve={})
         self.calls: list[tuple[list[str], list[str]]] = []
@@ -145,10 +138,7 @@ def _one_member_shape(sv: str) -> ShapeDraft:
 
 
 def test_the_prewarm_batches_shapes_by_probe_places_and_every_default_scope_together():
-    """Shapes probed at the same bound places share one prewarm. Every default-scoped shape
-    joins one prewarm of its members at their own scopes, here one read over their union,
-    which costs fewer POSTs than one per scope. Batches follow first-shape order, and each
-    default-scoped shape is probed over the scope of its own StatVars."""
+    """One union read of every default scope costs fewer POSTs than one per scope."""
     ken, gha, tza = "country/KEN", "country/GHA", "country/TZA"
     roles = subject_place_roles()
     places = [
@@ -193,7 +183,6 @@ def test_the_prewarm_batches_shapes_by_probe_places_and_every_default_scope_toge
         (["sv_1", "sv_4"], [ken, tza, gha]),
         (["sv_3"], [gha]),
     ]
-    # Each default-scoped shape is then probed over the scope its own presence gives.
     assert [call for call in graph.calls[3:] if call[0] in (["sv_1"], ["sv_4"])] == [
         (["sv_1"], [ken, tza]),
         (["sv_4"], [gha]),
@@ -201,9 +190,6 @@ def test_the_prewarm_batches_shapes_by_probe_places_and_every_default_scope_toge
 
 
 def test_the_prewarm_reads_the_pairs_the_probe_reads():
-    """A default-scoped shape of two members: one has data at Earth alone, the other in
-    Kenya. The prewarm and the probe choose the same read plan over the same scopes, so the
-    read the prewarm warms finds every pair the probe asks for."""
     ken, earth = "country/KEN", "Earth"
     shape = dataclasses.replace(
         _one_member_shape("sv_worldwide"), sv_arc_facts={"sv_worldwide": {}, "sv_kenya": {}}
@@ -251,8 +237,6 @@ def test_the_prewarm_reads_the_pairs_the_probe_reads():
     ],
 )
 def test_the_prewarm_reads_only_alternates_the_standard_path_resolves(declared_roles, prewarmed):
-    """A role-bearing alternate resolves from coverage (`graph_confirm_resolve`) and reads no
-    warmed facet, so the prewarm leaves it out; a subject-only alternate is warmed."""
     ken = "country/KEN"
     shape = dataclasses.replace(_one_member_shape("sv_alt"), declared_roles=declared_roles)
     graph = _EntitySpyGraph()

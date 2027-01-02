@@ -24,10 +24,8 @@ __all__ = [
 
 
 class DescriptionReader(Protocol):
-    """Reads versions' description records (`dfo_apis.datasets.versions.storage.description_store`)."""
-
     def read_description(self, *, id: str, content_version: str) -> DescriptionRecord | None:
-        """Return the version's record, or `None` when it has none.
+        """`None` when the version has no record.
 
         Raises:
             DatasetsStoreUnavailable: The store could not be read.
@@ -37,8 +35,7 @@ class DescriptionReader(Protocol):
     def read_descriptions(
         self, *, versions: Sequence[tuple[str, str]]
     ) -> dict[tuple[str, str], DescriptionRecord]:
-        """Return the records `versions` have, by `(id, content_version)`, in one read,
-        leaving out a version that has none.
+        """One read, leaving out versions with no record.
 
         Raises:
             DatasetsStoreUnavailable: The store could not be read.
@@ -48,10 +45,9 @@ class DescriptionReader(Protocol):
 
 @dataclass(kw_only=True)
 class FrameStoreDeps:
-    """What a `LiveFrameStore` reads and writes, as its constructor is given them. The store
-    holds one and passes it to every function of the frames package that reads one, which
-    reads a field when it runs, so a reader swapped after construction reaches every read and
-    the indexes resolve at each use (`code_index`, `measure_index`)."""
+    """Fields are read when a function runs, so a reader swapped after construction reaches every
+    read.
+    """
 
     snapshots: SnapshotReader
     artifacts: ArtifactStore
@@ -64,9 +60,7 @@ class FrameStoreDeps:
     given_code_index: CodeIndex | None
     given_measure_index: MeasureIndex | None
     now: Clock
-    # What a pin of a v2 version keeps through, and a load of one reads through, under
-    # `DFO_V2_KEEPING` (`dfo_apis.presentation.frames.pins`, `locate`). `None` pins and loads
-    # every version on the v1 path.
+    # `None` pins and loads every version on the v1 path.
     keeping: KeepingDeps | None = None
 
     @property

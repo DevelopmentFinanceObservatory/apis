@@ -1,10 +1,5 @@
-"""A facet pin on a role-bearing spec with every role bound is judged by `pin_admitted`.
-
-The debtor-only flow below binds its one role to Kenya, so no role axis is discovered. Two
-StatVars answer: both carry a recorded series with no method, and only the first carries an
-`Estimated` projection. A resubmit that pins a value only one StatVar carries is refused, a
-pin both carry is served, and the facet options a pinned spec offers are the values a pin
-beside that pin serves.
+"""A facet pin on a role-bearing spec with every role bound is judged by `pin_admitted`. Two
+StatVars have a recorded series with no method, and only the first an `Estimated` projection.
 """
 
 from __future__ import annotations
@@ -13,9 +8,6 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
@@ -24,8 +16,9 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
@@ -50,7 +43,6 @@ _IDS = "source/IDS"
 _OTHER = "source/Other"
 _QUERY = "debt service"
 
-# Facet id -> (StatVar, provenance, method, unit, years).
 _FACETS = {
     "p-rec": (_SV_PROJECTED, _IDS, None, "USD", [2020, 2021]),
     "p-est": (_SV_PROJECTED, _IDS, "Estimated", "USD", [2025, 2026]),
@@ -153,12 +145,12 @@ def _fresh():
 def _resubmit(facets: dict, *, include_option_coverage: bool = False, window: dict | None = None):
     fresh = _fresh()
     identity = fresh.definition.identity.model_dump(mode="python")
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {**identity, "facets": facets, **({"requested_window": window} if window else {})}
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=echo,
         graph=_graph(),
@@ -209,19 +201,19 @@ def test_a_pin_every_statvar_carries_is_served(facets):
 def test_the_pin_check_reads_windowed_candidates_only_for_a_method_or_unit_pin(
     monkeypatch, facets, reads
 ):
-    """The bound-pin check reads each member's lifetime candidates, and their candidates in
-    the answer's years only where a method or unit pin is judged on them, so a source pin
-    alone, as on every source-menu click, reads the coverage index once."""
-    import search.engine.region.promote_ground as promote_ground
+    """Lifetime candidates are read always, windowed ones only for a method or unit pin, so a source
+    pin alone reads the coverage index once.
+    """
+    import search.engine.region.definition_materialise as definition_materialise
 
-    read = promote_ground.role_bearing_facet_candidates_of
+    read = definition_materialise.role_bearing_facet_candidates_of
     first_years: list[int | None] = []
 
     def counted(**kwargs):
         first_years.append(kwargs.get("first_year"))
         return read(**kwargs)
 
-    monkeypatch.setattr(promote_ground, "role_bearing_facet_candidates_of", counted)
+    monkeypatch.setattr(definition_materialise, "role_bearing_facet_candidates_of", counted)
     result = _resubmit(facets, window={"kind": "range", "start_year": 2020, "end_year": 2021})
 
     assert result.status == "definite", result.no_data_reason
@@ -229,9 +221,6 @@ def test_the_pin_check_reads_windowed_candidates_only_for_a_method_or_unit_pin(
 
 
 def test_a_null_method_pin_constrains_the_provenance_pin_beside_it():
-    """The other provenance serves only Survey facets, so beside a pin on the facets with no
-    method it has nothing to serve. The refusal points at the provenance the client must
-    change, names both axes, and offers provenances rather than methods."""
     with pytest.raises(EngineInputError) as exc_info:
         _resubmit(
             {
@@ -256,10 +245,6 @@ def _offered(result) -> dict[str, list[str | None]]:
 
 
 def test_options_on_a_pinned_spec_are_admitted_beside_its_pin():
-    """With provenance pinned to IDS, the method choices are the IDS facets every StatVar
-    carries: the recorded series alone, so the method axis is omitted. Survey appears only
-    under the other provenance, and Estimated only on one StatVar. The provenance axis lists
-    both sources, each pinnable in place of IDS."""
     result = _resubmit({"provenance": IdentityBindingValue(ref=_IDS)}, include_option_coverage=True)
 
     assert result.status == "definite", result.no_data_reason
@@ -267,8 +252,6 @@ def test_options_on_a_pinned_spec_are_admitted_beside_its_pin():
 
 
 def test_options_on_a_method_pin_follow_that_pin():
-    """With the method pinned to Survey, only the other provenance serves it on both
-    StatVars, and the method axis lists the values pinnable in its place."""
     result = _resubmit(
         {"measurementMethod": IdentityBindingValue(ref="Survey")}, include_option_coverage=True
     )

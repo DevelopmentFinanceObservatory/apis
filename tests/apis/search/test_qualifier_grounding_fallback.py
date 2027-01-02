@@ -1,12 +1,4 @@
-"""A purpose the question names is pinned on every reading whose slots hold the purpose.
-
-A reading none of whose members holds the named purpose is not admissible
-(`admissibility.judge_pinned_parts`): with no other reading the part refuses
-`qualifier_not_bound` before bind, naming the purpose and flagging nothing, and beside a
-reading that holds it, that reading answers with the purpose bound. A measure sibling
-answering for a data-less elected shape is judged by its own materialisation. The
-`education` qualifier is the fixture code index's own.
-"""
+"""A purpose the question names is pinned on every reading whose slots include the purpose."""
 
 from __future__ import annotations
 
@@ -16,8 +8,10 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.reading.frame import Frame, with_recall
 from dfo_apis.search.runtime.clients.parser_contract import Target
-from search.engine.events import Event, FrameEvent, ResponseEvent
+from search.engine.events import Event, ResponseEvent
+from search.engine.region import phase_rank_bind
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events
@@ -40,8 +34,9 @@ _VARIABLE = "education widgets"
 
 @pytest.fixture
 def _log_coverage(search_settings):
-    """The word "widgets" beside education is one no coverage reader covers, so the log mode
-    keeps these grounding cases answering."""
+    """ "widgets" beside education is a word no coverage reader covers, so log mode keeps these cases
+    answering.
+    """
     search_settings(qualifier_coverage="log")
 
 
@@ -64,10 +59,6 @@ def _arcs(sv: str, measured_property: str, purpose: str) -> dict:
 
 
 class _LLM:
-    """Extract the variable at Kenya and elect the first shape with nothing drafted, so the
-    `education` qualifier alone binds the purpose. `also_plausible` offers the rest. With
-    `nearest`, a bind over an empty menu asks and names the first NOT ELECTABLE reading."""
-
     def __init__(self, also_plausible: list[int] | None, *, nearest: bool = False) -> None:
         self._also_plausible = also_plausible
         self._nearest = nearest
@@ -92,9 +83,6 @@ def _events(
     nearest: bool = False,
     binder: Binder | None = None,
 ) -> list[Event]:
-    """The events of resolving the variable over `members`, each a StatVar's measured
-    property and purpose, recalled in order and each holding data at Kenya unless named in
-    `without_data`."""
     graph = FakeGraph(
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
@@ -136,15 +124,12 @@ def _events(
 
 
 def _resolve(members: dict[str, tuple[str, str]], **kwargs) -> Resolution:
-    """The response of resolving the variable over `members` (`_events`)."""
     (response,) = [e.response for e in _events(members, **kwargs) if isinstance(e, ResponseEvent)]
     assert isinstance(response, Resolution)
     return response
 
 
 def _purpose(spec: Spec) -> tuple[list[tuple[str, str | None]], str, str]:
-    """The trace's qualifier dispositions and slots, the purpose slot's binding kind and
-    the identity's purpose binding state."""
     (slot,) = (s for s in spec.resolved.slots if s.key.property is not None)
     (identity_slot,) = spec.definition.identity.slots
     return (
@@ -154,17 +139,20 @@ def _purpose(spec: Spec) -> tuple[list[tuple[str, str | None]], str, str]:
     )
 
 
-def test_a_reading_holding_no_member_of_the_named_purpose_refuses_before_bind():
-    """The frame sent beside the refusal carries the code the refused reading's
-    vocabulary matched in "education", the education sector."""
-    events = _events({_AMOUNT: ("amount", _HEALTH)})
-    (response,) = [e.response for e in events if isinstance(e, ResponseEvent)]
-    (frame,) = [e.frame for e in events if isinstance(e, FrameEvent)]
+def test_a_reading_holding_no_member_of_the_named_purpose_refuses_before_bind(monkeypatch):
+    frames: list[Frame] = []
+
+    def recalled(*args, **kwargs) -> Frame:
+        frames.append(with_recall(*args, **kwargs))
+        return frames[-1]
+
+    monkeypatch.setattr(phase_rank_bind, "with_recall", recalled)
+    response = _resolve({_AMOUNT: ("amount", _HEALTH)})
+    (frame,) = frames
 
     assert [(c.vocabulary, c.codes) for c in frame.measure.codes.value] == [
         (("crsPurpose",), ("CRSPurposeCode110",))
     ]
-    assert isinstance(response, Resolution)
     (part,) = response.parts
     assert isinstance(part, NoDataPart)
     assert part.no_data.reason == "qualifier_not_bound"
@@ -177,10 +165,6 @@ def test_a_reading_holding_no_member_of_the_named_purpose_refuses_before_bind():
 
 
 def test_a_refused_reading_bind_names_as_nearest_is_flagged_and_refused_on_its_trace():
-    """Bind declines the empty menu and names the amount, refused on the purpose it holds
-    no member of, as nearest (`_declined_refusal`). The refusal names the terms the flagged
-    amount's trace leaves unmet, the purpose on its slot alone under log coverage, and
-    none of them departs beside it."""
     response = _resolve({_AMOUNT: ("amount", _HEALTH)}, nearest=True)
 
     (part,) = response.parts
@@ -204,8 +188,6 @@ def test_a_definite_answer_whose_purpose_filter_held_keeps_the_bound_qualifier()
 
 
 def test_the_reading_holding_the_named_purpose_answers_beside_one_that_holds_none():
-    """The amount holds no education member, so it leaves the menu and the count, the one
-    admissible reading, answers with the purpose bound."""
     response = _resolve({_AMOUNT: ("amount", _HEALTH), _COUNT: ("count", _EDUCATION)})
 
     (part,) = response.parts
@@ -216,10 +198,7 @@ def test_the_reading_holding_the_named_purpose_answers_beside_one_that_holds_non
 
 
 def test_a_measure_sibling_whose_purpose_filter_held_rides_on_the_refusal():
-    """The elected amount shape holds no data. Its count sibling is no equivalent or
-    price-basis sibling of it (status rule 1), so the part refuses, and the count, which
-    bind nominated, rides on the refusal as its alternate match with the purpose filter
-    held."""
+    """The count sibling is no equivalent or price-basis sibling of the amount (status rule 1)."""
     response = _resolve(
         {_AMOUNT: ("amount", _EDUCATION), _COUNT: ("count", _EDUCATION)},
         also_plausible=[1],

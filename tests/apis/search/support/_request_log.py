@@ -1,21 +1,9 @@
 """Record the graph and SDMX requests a test makes and compare them with a stored list.
 
-`checked_requests`, behind the `request_log` fixture, wraps the public methods of the offline
-graph and SDMX doubles (`FakeGraph`, `FakeSdmxClient` and the materialise `FakeGraphReader`) for
-one test and records each outermost call with its bound arguments, in call order. Collections
-inside the arguments are sorted, because several callers build their dcid lists from sets and
-string hashing varies their order between processes. At teardown it compares the calls with the
-list stored under the test's node id in `tests/fixtures/requests/<test module>.json`, in order
-unless the test is marked `unordered_requests`, and a test with no stored list fails. A test
-marked `unordered_runs(*names)` keeps the order but compares each run of consecutive calls
-named in `names` in any order. With
-`SEARCH_RECORD_REQUESTS=1` it stores the list instead. Recording refuses to run under xdist,
-so one process writes each file.
-
-A resubmit starts its related-measures reads on a thread of its own and returns without
-joining it when it answers no data (`related_read.submit_related_read`). Teardown joins the
-threads of that pool the test started before it reads the list, so those reads are recorded
-whatever the load on the machine, and none lands in a later test's list.
+Collection arguments are sorted, since callers build dcid lists from sets and string hashing varies
+between processes. With `SEARCH_RECORD_REQUESTS=1` the list is stored, which is refused under xdist
+so one process writes each file. Teardown joins the related-read threads first: a resubmit answering
+no data returns without joining them.
 """
 
 from __future__ import annotations
@@ -43,16 +31,13 @@ from tests.fixtures import FakeGraph
 _RECORD_ENV = "SEARCH_RECORD_REQUESTS"
 _REQUESTS_DIR = Path(__file__).parents[3] / "fixtures" / "requests"
 _RECORDED_CLASSES: tuple[type, ...] = (FakeGraph, FakeSdmxClient, FakeGraphReader)
-# Methods that make no request. `FakeGraph.member_arcs` is a test-side builder no engine code
-# calls: it builds the member walk's reader (`_harness.member_walk_reader`).
-# `FakeGraph.observation_read_groups` plans a facet read; the read itself is recorded.
+# Methods that make no request: `member_arcs` is a test-side builder, and `observation_read_groups`
+# plans a facet read whose read is recorded.
 UNRECORDED_METHODS = frozenset({"member_arcs", "observation_read_groups"})
-# Each related read ends by its deadline, at most `SEARCH_RELATED_MEASURES_TIMEOUT_S` (1 s).
 _RELATED_JOIN_TIMEOUT_S = 10.0
 
 
 def plain(value: object) -> Any:
-    """A JSON value for a request argument, with every collection in sorted order."""
     if value is None or isinstance(value, bool | int | float | str):
         return value
     if isinstance(value, enum.Enum):
@@ -76,8 +61,6 @@ def _key_text(item: tuple[object, object]) -> str:
 
 
 class RequestLog:
-    """The outermost calls made on the recorded doubles, in call order."""
-
     def __init__(self) -> None:
         self.calls: list[list[Any]] = []
         self._lock = threading.Lock()
@@ -91,9 +74,8 @@ class RequestLog:
             depth = getattr(self._depth, "value", 0)
             if depth == 0:
                 bound = signature.bind(double, *args, **kwargs).arguments
-                # A deadline is a `time.monotonic()` instant, so only whether one is set is kept:
-                # the read's own, or the ambient one the clients narrow it with
-                # (`bounded_deadline`), as a fail-open scope binds it.
+                # A deadline is a `time.monotonic()` instant, so only whether one is set (the read's
+                # or the ambient one) is kept.
                 arguments = {
                     key: ("set" if bounded_deadline(value) is not None else None)
                     if key == "deadline"
@@ -112,7 +94,6 @@ class RequestLog:
 
 
 def _dump(stored: Mapping[str, list[Any]]) -> str:
-    """The stored lists by node id, sorted, one compact call per line."""
     tests = [
         f"  {json.dumps(node_id)}: [\n"
         + ",\n".join(f"    {json.dumps(call, separators=(',', ':'))}" for call in calls)
@@ -140,15 +121,11 @@ def _set_difference(expected: list[Any], actual: list[Any]) -> str:
 def checked_requests(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:
-    """Fail the test unless it makes the graph and SDMX requests stored for it.
+    """Fail the test unless it makes the graph and SDMX requests stored for it, in order.
 
-    The calls must match in order. A test marked `unordered_requests` resolves parts
-    concurrently, so their interleaving and how often concurrent parts repeat a read vary
-    between runs; its distinct calls must match. A test marked `unordered_runs(*names)` makes
-    calls of those names at once, so each run of them is compared sorted and the rest in
-    order. A test marked `unrecorded_requests` races a
-    cancellation against its reads, so which reads run depends on timing, and it is not
-    checked.
+    `unordered_requests` compares distinct calls, since concurrent parts interleave and repeat reads
+    differently between runs. `unordered_runs(*names)` sorts each run of those calls.
+    `unrecorded_requests` is not checked, since it races a cancellation against its reads.
     """
     if request.node.get_closest_marker("unrecorded_requests") is not None:
         yield
@@ -194,7 +171,6 @@ def checked_requests(
 
 
 def _sorted_runs(calls: list[Any], names: frozenset[str]) -> list[Any]:
-    """`calls` with each run of consecutive calls named in `names` sorted."""
     result: list[Any] = []
     run: list[Any] = []
     for call in [*calls, None]:
@@ -209,7 +185,6 @@ def _sorted_runs(calls: list[Any], names: frozenset[str]) -> list[Any]:
 
 
 def _join_related_reads(before: set[threading.Thread]) -> None:
-    """Wait for the related-measures threads started since `before` to end."""
     for thread in set(threading.enumerate()) - before:
         if thread.name.startswith(RELATED_THREAD_PREFIX):
             thread.join(_RELATED_JOIN_TIMEOUT_S)

@@ -1,5 +1,3 @@
-"""Tests the reads the arc tables are built from: Spanner through BigQuery, and our mixer."""
-
 from __future__ import annotations
 
 import gc
@@ -130,7 +128,7 @@ def test_dfo_arcs_tell_entities_literals_and_base_graph_targets_apart() -> None:
             },
         }
     }
-    # Observed with no Spanner node: its node, and so its arcs, are base Data Commons'.
+    # Observed with no Spanner node: its node and arcs are base Data Commons'.
     assert read.without_node == {POPULATION}
     assert read.variables == {ODA}
     assert read.base_targets == {"measuredValue", POPULATION}
@@ -186,7 +184,7 @@ def test_dfo_arcs_come_from_one_query_reading_edge_once_and_root_partitionable()
 
     (sql,) = bq.queries
     inner = re.findall(rf'EXTERNAL_QUERY\("{_CONNECTION}", "([^"]*)"\)', sql)
-    # One external query per table: `Edge` is exported once, not once per read.
+    # `Edge` is exported once, not once per read.
     assert sorted(re.search(r"\bFROM (\w+)", text).group(1) for text in inner) == ["Edge", "Node"]
     for text in inner:
         assert not re.search(r"\b(DISTINCT|LIMIT|ORDER BY|JOIN|GROUP BY)\b", text), text
@@ -249,7 +247,6 @@ def test_a_node_a_read_naming_several_leaves_out_is_read_again_alone() -> None:
         "Organization": {"typeOf": [target("Class")]},
     }
     un = FakeUn(nodes)
-    # Each is left out of the read naming it beside other nodes, once.
     un.omitting = {"dc/base/A": 1, "financingProvider": 1}
 
     arcs = _base_and_schema_reads(un)
@@ -285,8 +282,6 @@ def _labelled_reads(un: FakeUn) -> Any:
 
 
 def _labelled_nodes() -> dict[str, Any]:
-    """A variable whose arcs name a node of two names by its first and a nameless node by
-    its dcid, as our mixer's `->*` read names them."""
     return {
         "dc/base/A": {
             "name": [{"value": "A"}],
@@ -300,10 +295,7 @@ def _labelled_nodes() -> dict[str, Any]:
 
 @pytest.mark.parametrize("hazard", ["omitting", "emptying"])
 def test_each_node_an_arc_names_takes_the_label_node_label_gives_it(hazard: str) -> None:
-    """The label is the `label_or_self_name` of the `name` values, or none, and the arc
-    keeps the name `->*` gives. A node a name read naming several leaves out or answers
-    with no name is read again alone, as the `->*` and `->typeOf` reads read it, so
-    `Years0`, which has no name, is read alone before it is held nameless."""
+    """A node a batch leaves out or answers nameless is read again alone."""
     un = FakeUn(_labelled_nodes())
     setattr(un, hazard, {"Alcohol": 1})
 
@@ -318,8 +310,7 @@ def test_each_node_an_arc_names_takes_the_label_node_label_gives_it(hazard: str)
 
 
 def test_a_node_our_mixer_names_only_in_a_batch_is_named_when_read_alone() -> None:
-    """Our mixer leaves the name of some named nodes out of a read naming one dcid;
-    `iter_node_labels` and `iter_node_arcs` read one node in one request that names it."""
+    """Our mixer leaves the name of some named nodes out of a read naming one dcid."""
     requests: list[dict] = []
     graph = lone_name_client({"country/JPN": "Japan"}, requests)
 
@@ -372,8 +363,9 @@ def test_carried_base_variables_are_not_read_and_keep_their_rows() -> None:
 
 
 def test_an_observed_variable_spanner_declares_no_node_for_reads_as_a_base_node() -> None:
-    """`Count_Person`'s observations are DFO's and its node is base Data Commons', so its
-    arcs come from the mixer into the `base` table though no base list names it."""
+    """`Count_Person`'s observations are DFO's and its node is base Data Commons', though no base
+    list names it.
+    """
     bq = _spanner([_edge(ODA, "typeOf", "StatisticalVariable")])
     un = FakeUn({POPULATION: _variable(1)})
 
@@ -414,7 +406,6 @@ def test_the_schema_closes_over_denominators_role_ranges_and_superclasses() -> N
                 UnArc(property="measurementDenominator", dcid="Count_Household"),
                 UnArc(property="measurementDenominator", dcid=POPULATION),
                 UnArc(property="observationProperties", dcid="financingProvider"),
-                # A variable's own range is not a schema dependency.
                 UnArc(property="rangeIncludes", dcid="Number"),
             ),
             (),
@@ -455,7 +446,6 @@ def test_the_stage_lets_each_base_read_go_once_its_rows_are_held() -> None:
         builder.add("base", variable, arcs)
         del arcs
         if index == 50:
-            # The first read is let go while the third is being held.
             gc.collect()
             assert all(ref() is None for ref in answered[0])
 
@@ -467,9 +457,7 @@ def test_the_stage_lets_each_base_read_go_once_its_rows_are_held() -> None:
 DROPPED = "Amount_FinancialFlow_Gross_Disbursement_CRSPurposeCode43010"
 """A subject of our index whose `Edge` rows an import dropped, as dev's CRS re-import did."""
 BASE_HELD = "Count_Person_Urban"
-"""A subject of our index Spanner declares no variable for and base Data Commons holds."""
 INDEXED = "Count_MortalityEvent_Malaria"
-"""A base variable the base index names that the build does not list."""
 
 
 @pytest.mark.parametrize(
@@ -482,11 +470,7 @@ INDEXED = "Count_MortalityEvent_Malaria"
 def test_every_resolver_index_node_is_held_or_held_absent_and_routes_with_no_read(
     unedged: frozenset[str], lone_reads: list[list[str]]
 ) -> None:
-    """Our index's subjects and the base index's nodes all read from the tables: a subject
-    the graph dropped is held empty in the `dfo` table and reads absent, and one base Data
-    Commons holds is read as a base node, as is each base index node the build does not
-    list. Neither routes to a live read. A subject the batch answers untyped is read again
-    alone, unless Spanner holds no `Edge` row of it, which agrees with the batch."""
+    """An untyped batch answer is read again alone unless Spanner has no `Edge` row of the subject."""
     bq = _spanner([_edge(ODA, "typeOf", "StatisticalVariable")])
     un = FakeUn(
         {
@@ -535,8 +519,7 @@ def test_a_mixer_presence_read_names_500_nodes_and_reads_a_left_out_node_alone()
 def test_a_node_a_presence_read_naming_several_answers_untyped_is_held_only_once_read_alone() -> (
     None
 ):
-    """A batch can empty a node depending on which others share it. The node it answers
-    with no type is read again alone, and only that read's empty answer counts as absent."""
+    """A batch can empty a node depending on which others share it."""
     un = FakeUn({BASE_HELD: {"typeOf": [target("StatisticalVariable")]}})
     un.emptying = {BASE_HELD: 1}
 
@@ -557,8 +540,6 @@ def test_a_node_a_presence_read_naming_it_alone_leaves_out_fails_the_read() -> N
 
 
 def test_our_index_subjects_come_from_one_root_partitionable_query() -> None:
-    """Spanner answers whether it holds an `Edge` row of each subject by key, so the read
-    exports no `Edge` row."""
     bq = FakeBigQuery(
         {
             "NodeEmbedding": [
@@ -602,8 +583,6 @@ def _debt(creditor: str) -> dict[str, list[dict[str, Any]]]:
 
 @pytest.mark.parametrize("side", ["ours", "base"])
 def test_a_withheld_resolver_subject_is_in_no_table_and_no_family(side: str) -> None:
-    """Admission refuses a withheld variable DFO holds no observations of, from our index
-    or the base one alike, so no table holds it and its creditor joins no family."""
     un = FakeUn({_ADMITTED_DEBT: _debt("WorldBank"), _WITHHELD_DEBT: _debt("ExcludedBank")})
     subjects = frozenset({_WITHHELD_DEBT})
 

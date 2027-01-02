@@ -1,10 +1,6 @@
-"""Curated clusters of statistical variables that encode the same indicator across vocabularies.
+"""Curated clusters of statistical variables that encode one indicator across vocabularies.
 
-The graph has no reliable link for these twins, and a five-tuple cannot identify
-members whose measured-property node lacks a dcid. The JSON schema is tooling-only
-because ``jsonschema`` is a dev/eval dependency. The package-data registry is
-validated by its loader at import. Missing or malformed data raises an error.
-This leaf module reads no data beyond its package resource.
+The graph has no reliable link for these twins. A missing or bad registry fails at import.
 """
 
 from __future__ import annotations
@@ -28,16 +24,11 @@ _ALLOWED_ENTRY_KEYS = {"members", "note", "preferred", "currency"}
 
 @dataclass(frozen=True)
 class EquivalentCluster:
-    """A registered set of statistical variables encoding the same indicator.
+    """Statistical variables encoding the same indicator.
 
-    `preferred` is an authority choice between members that cover a question equally: the
-    member an answer serves first when it is shown to contain data in every requested year the
-    elected twin is present, at every place (`candidate_collapse._preferred_twin`). A question
-    that names no dates compares twins by place only, so the preferred member serves
-    whenever it has data at the question's places, whatever its history. Where it covers
-    less, the elected twin answers and lists it. `None` leaves the elected twin first. Membership alone states semantic equivalence. `currency` is the ISO 4217
-    code the members are equivalent in, so a member is a twin only through its facets
-    in that currency. It is `None` when the indicator has no currency.
+    `preferred` is served first only when it covers the question as well as the elected twin, and
+    `None` leaves the elected one first. Members are equivalent only in `currency` (`None` when the
+    indicator has none).
     """
 
     members: frozenset[str]
@@ -47,7 +38,7 @@ class EquivalentCluster:
 
 
 class EquivalentSeriesRegistryError(Exception):
-    """A missing or invalid registry raises on import. There is no empty fallback."""
+    """Raised on import. There is no empty fallback."""
 
 
 def _fail(*, source: str, problem: str) -> NoReturn:
@@ -145,9 +136,7 @@ def _parse_document(*, source: str, text: str) -> tuple[EquivalentCluster, ...]:
         )
 
     format_version = document.get("format_version")
-    # isinstance(True, int) is True in Python, so an explicit bool check is
-    # needed to reject `format_version: true` -- it would otherwise pass the
-    # `!= 1` comparison below by comparing equal to the int 1.
+    # `True == 1`, so booleans are rejected explicitly.
     if isinstance(format_version, bool) or format_version != _EXPECTED_FORMAT_VERSION:
         _fail(
             source=source,
@@ -166,11 +155,6 @@ def _parse_document(*, source: str, text: str) -> tuple[EquivalentCluster, ...]:
 
 
 def load_clusters(*, directory: Traversable | None = None) -> tuple[EquivalentCluster, ...]:
-    """Load the registry from ``directory`` or this package's resources.
-
-    The resource reader supports installed wheels and zip files. Tests can
-    supply a temporary directory to check invalid or missing data.
-    """
     resource = (directory if directory is not None else resources.files(PACKAGE)) / DATA_FILENAME
     source = str(resource)
     try:
@@ -181,8 +165,7 @@ def load_clusters(*, directory: Traversable | None = None) -> tuple[EquivalentCl
 
 
 _CLUSTERS: tuple[EquivalentCluster, ...] = load_clusters()
-# The cluster of every registered `StatVar`. A `StatVar` belongs to at most one, and a member
-# set intersected with the keys has only registered statistical variables.
+# A `StatVar` belongs to at most one cluster.
 CLUSTER_BY_MEMBER: Mapping[str, EquivalentCluster] = MappingProxyType(
     {member: cluster for cluster in _CLUSTERS for member in cluster.members}
 )
@@ -191,12 +174,7 @@ CLUSTER_BY_MEMBER: Mapping[str, EquivalentCluster] = MappingProxyType(
 def shared_cluster(
     elected_dcids: Iterable[str], candidate_dcids: Iterable[str]
 ) -> EquivalentCluster | None:
-    """Return the first cluster containing both dcid sets, or ``None``.
-
-    Both sets must be non-empty, distinct, and fully contained in one cluster.
-    Extra dcids disqualify a side. If multiple clusters qualify, registration
-    order decides.
-    """
+    """The first registered cluster containing both non-empty, distinct sets, or `None`."""
     elected = set(elected_dcids)
     candidate = set(candidate_dcids)
     for cluster in _CLUSTERS:

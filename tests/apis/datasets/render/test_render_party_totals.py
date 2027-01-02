@@ -1,12 +1,8 @@
-"""`render_and_store` with `options.without_party_totals`: the version a cut renders under,
-alone and under a groupby, and the rendering it is recorded as."""
-
 from __future__ import annotations
 
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import (
@@ -15,9 +11,7 @@ from dfo_apis.datasets.render.render_and_store import (
 )
 from dfo_apis.datasets.render.renditions import (
     artifact_rendering,
-    rendering_options,
 )
-from dfo_apis.datasets.serving.operations.store import compute_operation_id
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -34,7 +28,7 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 
 _SPEC_ID = "spec_party_totals"
 _KENYA = "country/KEN"
@@ -74,8 +68,6 @@ def _statvar(dcid: str, *, purpose: str) -> StatVarRow:
 
 
 _BOTH_SIDES: tuple[tuple[str, RoleAxis], ...] = (("p1", "origin"), ("p1", "destination"))
-"""A publication on both flow axes, so a fixture party reads its kind on either."""
-
 _PARTIES = {
     party.dcid: party
     for party in (
@@ -132,7 +124,6 @@ def _frame(recipients: tuple[str, ...], *, period: str = "2022") -> Frame:
 
 
 def _periods_frame(recipients: dict[str, tuple[str, ...]]) -> Frame:
-    """A frame holding each period's `recipients`, in period order."""
     return Frame.build(
         role_keys=("recipient",),
         rows=[
@@ -169,7 +160,6 @@ def _render(
         spec={"spec_id": _SPEC_ID, "identity": _IDENTITY},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version=mint_version(frame),
         artifact_store=artifact_store,
         entity_columns=("recipient",),
@@ -179,7 +169,6 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=groupby_fold_max_rows,
         frame_rows=frame_rows,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered, artifact_store.fetch(rendered.artifact.url).decode("utf-8")
@@ -214,9 +203,6 @@ def test_a_cut_that_leaves_nothing_out_renders_under_the_frame_s_own_version():
 
 
 def test_a_cut_keeps_the_whole_totals_of_a_period_holding_only_totals():
-    """A period with members loses every total, and a totals-only period keeps its whole
-    total, which the trace names with each StatVar's series it stayed in and the period it
-    stayed there."""
     frame = _periods_frame(
         {
             "2021": (_KENYA, _DEVELOPING, _ALL_RECIPIENTS),
@@ -254,7 +240,6 @@ def test_a_cut_keeps_the_whole_totals_of_a_period_holding_only_totals():
 
 
 def test_a_cut_that_keeps_every_total_renders_under_the_frame_s_own_version():
-    """A totals-only period whose one total is whole keeps it, so the cut leaves nothing out."""
     frame = _periods_frame({"2021": (_KENYA,), "2022": (_ALL_RECIPIENTS,)})
 
     rendered, body = _render(frame, _CUT)
@@ -264,8 +249,6 @@ def test_a_cut_that_keeps_every_total_renders_under_the_frame_s_own_version():
 
 
 def test_a_groupby_with_a_cut_sums_the_kept_members_under_one_version():
-    """The collapse of the cut frame is the collapse of a frame that never held the totals,
-    and the one version it mints names the totals the cut left out."""
     cut_and_summed, body = _render(
         _WITH_TOTAL,
         MintOptions(format="csv", bundle=False, groupby=_SUMMED, without_party_totals=True),
@@ -289,9 +272,6 @@ def test_a_groupby_with_a_cut_sums_the_kept_members_under_one_version():
 
 
 def test_a_cut_frame_past_the_fold_ceiling_refuses_before_any_fold(monkeypatch):
-    """A groupby of a cut frame counts the rows the cut keeps before it folds, so a kept frame
-    past the ceiling refuses over_ceiling with its own count and no fold runs."""
-
     def unreached(*_args, **_kwargs):
         raise AssertionError("the fold ran")
 
@@ -310,16 +290,12 @@ def test_a_cut_frame_past_the_fold_ceiling_refuses_before_any_fold(monkeypatch):
 
 
 def test_a_rendering_records_the_option_only_when_it_is_set():
-    """A rendering without the option records no `without_party_totals` field, so its key is
-    that of the same options with no such field, and either reads back as the options it was
-    rendered under."""
+    """So its rendering key equals that of the same options with no such field."""
     plain = MintOptions(format="parquet", bundle=False)
     cut = MintOptions(format="parquet", bundle=False, without_party_totals=True)
 
     assert "without_party_totals" not in artifact_rendering(plain, site=SITE)
     assert artifact_rendering(cut, site=SITE)["without_party_totals"] is True
-    assert rendering_options(artifact_rendering(cut, site=SITE), site=SITE) == cut
-    assert rendering_options(artifact_rendering(plain, site=SITE), site=SITE) == plain
 
 
 @pytest.mark.parametrize(
@@ -345,8 +321,6 @@ def test_a_rendering_records_the_option_only_when_it_is_set():
 def test_party_totals_keys_the_rendering_its_without_party_totals_inverse_keys(
     spellings: list[dict], expected: dict
 ):
-    """Every key hashed from a rendering is that of the `without_party_totals` spelling, and
-    no rendering names `party_totals`."""
     base = {"format": "parquet", "bundle": False}
     reference = artifact_rendering(MintOptions.model_validate({**base, **expected}), site=SITE)
 
@@ -355,12 +329,3 @@ def test_party_totals_keys_the_rendering_its_without_party_totals_inverse_keys(
         assert rendering == reference
         assert "party_totals" not in rendering
         assert rendering_key(rendering) == rendering_key(reference)
-        assert compute_operation_id(
-            request_identity={"spec_id": _SPEC_ID},
-            origin_catalogue_build_id="build",
-            options=rendering,
-        ) == compute_operation_id(
-            request_identity={"spec_id": _SPEC_ID},
-            origin_catalogue_build_id="build",
-            options=reference,
-        )

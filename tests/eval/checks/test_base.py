@@ -1,8 +1,4 @@
-"""Tests for the wire schema, path reads, verdict combination and the check registry."""
-
 from __future__ import annotations
-
-import copy
 
 import pytest
 
@@ -22,7 +18,7 @@ from search.eval.checks import (
 )
 from search.eval.checks.base import all_of, answer_result, any_of, infra_error
 from search.eval.gate import Observation, Outcome, judge
-from tests.eval.checks.conftest import make_case, panel, response_schema
+from tests.eval.checks.conftest import answer_contract, make_case, panel, panel_context
 
 P, F, U, NA = (Result(v) for v in (Verdict.PASS, Verdict.FAIL, Verdict.UNVERIFIABLE, Verdict.NA))
 UNREACHED = Result(Verdict.UNREACHED)
@@ -31,40 +27,35 @@ UNREACHED = Result(Verdict.UNREACHED)
 @pytest.mark.parametrize(
     ("path", "declared"),
     [
-        ("kind", True),
         ("status", True),
-        ("diagnostics.warnings[].code", True),
-        ("parts[].no_data.reason", True),
-        ("parts[].spec.definition.identity.requested_window.start_year", True),
-        # A facets key is any axis name.
-        ("parts[].spec.resolved.facets.provenance.data_commons.id", True),
-        ("parts[].spec.definition.identity.facets.unit.request.currency", True),
-        # Unsupported.definition is a free-form object.
-        ("parts[].unsupported.definition.identity.slots[].binding.state", True),
-        ("parts[].spec.definition.identity.requested_period", False),
-        ("parts[].no_data.reasons", False),
-        ("scope.place.ref", True),
+        ("warnings[].code", True),
+        ("parts[].refusal.code", True),
+        ("parts[].steps[].period", True),
+        ("parts[].candidates[].dataset.id", True),
+        # A free-form object declares no key.
+        ("parts[].warnings[].params", True),
+        ("parts[].warnings[].params.organisations", False),
+        ("parts[].refusal.codes", False),
+        ("parts[].spec", False),
+        ("route.mode", True),
     ],
 )
 def test_wire_schema_declares_paths(path, declared):
-    schema = WireSchema.from_document({"response": response_schema()})
+    schema = WireSchema.from_openapi(answer_contract())
     assert schema.has(path) is declared
 
 
 def test_read_path_reads_an_omitted_field_as_none(ctx: ScoreContext):
     response = panel("crs-032")
     part = response["parts"][0]
-    assert read_path(part, "spec.definition.identity.facets", ctx, at="parts[]") is None
-    assert (
-        read_path(part, "spec.definition.identity.requested_window.kind", ctx, at="parts[]")
-        == "all"
-    )
+    assert read_path(part, "refusal.code", ctx, at="parts[]") is None
+    assert read_path(part, "coverage.kind", ctx, at="parts[]") == "exact"
 
 
 def test_read_path_raises_unverifiable_for_a_path_outside_the_schema(ctx: ScoreContext):
     with pytest.raises(Unverifiable) as raised:
-        read_path({}, "no_data.reasons", ctx, at="parts[]")
-    assert raised.value.path == "parts[].no_data.reasons"
+        read_path({}, "refusal.codes", ctx, at="parts[]")
+    assert raised.value.path == "parts[].refusal.codes"
 
 
 @pytest.mark.parametrize(
@@ -220,22 +211,23 @@ def test_score_reports_every_registered_check_in_check_name_order(ctx: ScoreCont
 
 
 def test_a_renamed_field_scores_unverifiable_and_leaves_other_checks_alone():
-    """Base renamed `requested_window`: the window cannot be verified there, though the
-    body still carries the old key, and the entities check still passes."""
-    renamed = copy.deepcopy(response_schema())
-    identity = renamed["$defs"]["BaseIdentity"]["properties"]
-    identity["requested_period"] = identity.pop("requested_window")
-    ctx = ScoreContext(schema=WireSchema.from_document({"response": renamed}), side="base")
+    """The schema renames `warnings`, so the code is unverifiable there though the body has the old
+    key.
+    """
+    renamed = answer_contract()
+    for status in ("Definite", "Candidates", "NoData", "Unsupported"):
+        part = renamed["components"]["schemas"][f"Part{status}"]["properties"]
+        part["notices"] = part.pop("warnings")
+    ctx = panel_context(schema=WireSchema.from_openapi(renamed), side="base")
     case = make_case(
         {
-            "window": {"kind": "all"},
+            "definite": {"warnings": ["slot_defaulted"]},
             "entities": [
                 {"dcid": "country/DEU", "role": "origin"},
                 {"dcid": "country/BRA", "role": "destination"},
             ],
-            "definite": {},
         }
     )
     results = score_results(case, panel("crs-032"), ctx)
-    assert results["request"].verdict == Verdict.UNVERIFIABLE
+    assert results["warnings"].verdict == Verdict.UNVERIFIABLE
     assert results["entities"].verdict == Verdict.PASS

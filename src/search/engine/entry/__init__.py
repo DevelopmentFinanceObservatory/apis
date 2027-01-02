@@ -1,6 +1,3 @@
-"""ResolveInput entry paths live in `raw_text`, `parsed`, and `dataset_resubmit`.
-`params` has their shared prologue values. Core dispatches each module, and
-entry modules import shared params and engine services.
-"""
+"""The entry paths: `raw_text`, `parsed` and `dataset_resubmit`, with shared values in `params`."""
 
 from __future__ import annotations

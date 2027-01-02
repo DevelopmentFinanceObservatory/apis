@@ -1,9 +1,3 @@
-"""Grounding uses the resolved member facts when the winner comes from the index.
-
-The fixture recalls one real CRS StatVar, then resolves an index-only sibling for `to Kenya`. It
-checks the winner's bound `crsPurpose` value and keeps its asserted, unbound properties applicable.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -52,8 +46,6 @@ PROP_PURPOSE = "crsPurpose"
 _RECALLED_PURPOSE = "CRSPurposeCode11110"
 EXTRA_PURPOSE = "CRSPurposeCode51010"
 
-# The winner asserts all four axes. Three remain unbound; the measure election forces
-# financialFlowType=Disbursement.
 _PROP_MODALITY = "crsCooperationModality"
 _PROP_FINANCE = "crsTypeOfFinance"
 _PROP_FLOW = "crsTypeOfFlow"
@@ -61,14 +53,11 @@ _PROP_FLOW_TYPE = "financialFlowType"
 _UNBOUND_PROPS = (_PROP_MODALITY, _PROP_FINANCE, _PROP_FLOW)
 _FORCED_FLOW_TYPE_VALUE = "Disbursement"
 
-# Every fixture CRS row declares both roles. "To Kenya" binds the recipient;
-# coverage rows still include the unbound provider role.
 _ROLE_RECIPIENT = "financingRecipient"
 _ROLE_PROVIDER = "financingProvider"
 
 
 def _facet(*, obs_count: int = 3, facet_id: str = "f1") -> Facet:
-    """A role-keyed facet with the date and id required for LATEST confirmation."""
     return Facet(
         earliest_date="2020",
         latest_date="2020",
@@ -80,7 +69,6 @@ def _facet(*, obs_count: int = 3, facet_id: str = "f1") -> Facet:
 
 
 def test_fixture_matches_the_real_index():
-    """Validate fixture dcids, five-tuple, declared axes, and role arcs against the fixture index."""
     index = get_index()
     target = (POP_TYPE, MEAS_PROP, STAT_TYPE, MEAS_QUAL, None)
 
@@ -107,10 +95,7 @@ def test_fixture_matches_the_real_index():
     for row in (recalled_row, extra_row):
         assert row.constraint_properties[_PROP_FLOW_TYPE] == _FORCED_FLOW_TYPE_VALUE
 
-    # _sv_arcs_from_real_row's own observationProperties arc must carry
-    # _RECALLED_SV's real declared roles -- the fake node this module hands
-    # derive_shapes must declare the same role signature as the real row it
-    # claims to reproduce, or the shape it derives elects against the wrong
+    # The fake node must declare the real row's roles, or the derived shape elects against the wrong
     # identity.
     synthetic_arcs = _sv_arcs_from_real_row(RECALLED_SV)
     synthetic_roles = tuple(n["dcid"] for n in synthetic_arcs["observationProperties"]["nodes"])
@@ -141,30 +126,20 @@ _NODES = {
         "type": "StatisticalVariable",
         "arcs": _sv_arcs_from_real_row(RECALLED_SV),
     },
-    # Grounding looks up index-only winners by name, then reads their declared roles.
-    # The synthetic node copies the real row's observationProperties arc.
     EXTRA_SV: {
         "label": "test index-only sibling",
         "type": "StatisticalVariable",
         "arcs": _sv_arcs_from_real_row(EXTRA_SV),
     },
-    # The bound purpose value needs a node so `build_slot` can resolve it.
     EXTRA_PURPOSE: {"label": "CRS purpose 51010"},
 }
 
 _DETECT = {_QUERY: {"svs": [RECALLED_SV], "cosine_scores": [0.9]}}
 
-# Only _EXTRA_SV carries observations, keyed under the role-bearing shape's
-# own destination role. The crsPurpose binding already excludes _RECALLED_SV
-# -- the only member the recall pool ever confirmed -- from surviving_svs
-# before this role-keyed probe ever runs, so the member-probe can only
-# succeed by reaching the index-sourced _EXTRA_SV.
 _OBS = {EXTRA_SV: {((_ROLE_RECIPIENT, KEN_DCID),): [_facet()]}}
 
 
 class _BindPurposeToExtraLLM:
-    """Binds `crsPurpose` to the index-only member and leaves other constraint slots open."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
@@ -209,11 +184,6 @@ def _run(monkeypatch):
 
 
 def test_index_only_winner_renders_its_bound_slot_value_on_the_wire(monkeypatch):
-    """The regression itself: _EXTRA_SV is resolved (it is the one member
-    with observations), and it genuinely asserts crsPurpose=_EXTRA_PURPOSE --
-    the exact value the query bound. Its StatVar.slot_values must carry that
-    assertion, asserted on the rendered value, not merely on the call
-    returning without raising."""
     result = _run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
@@ -227,10 +197,6 @@ def test_index_only_winner_renders_its_bound_slot_value_on_the_wire(monkeypatch)
 
 
 def test_index_only_winner_is_not_reported_inapplicable_for_properties_it_asserts(monkeypatch):
-    """_EXTRA_SV asserts all four of the other constraint axes too (real CRS
-    rows always do), three of them left unbound by the query. None may be
-    reported inapplicable: that would claim no resolved StatVar declares a
-    property that _EXTRA_SV -- the very StatVar resolved -- genuinely asserts."""
     result = _run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
@@ -243,7 +209,6 @@ def test_index_only_winner_is_not_reported_inapplicable_for_properties_it_assert
         )
         assert slot.binding.kind == "unbound"
 
-    # The measure election forces financialFlowType to the value every row carries.
     assert _PROP_FLOW_TYPE not in spec.resolved.inapplicable_slots
     flow_type_slot = next(
         s

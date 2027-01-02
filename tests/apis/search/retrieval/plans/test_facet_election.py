@@ -1,9 +1,6 @@
-"""The bulk scope and bulk role previews rank with `dfo_data_tools.materialise.facets.selection.rank_pool`.
-
-Outside the origin catalogue's overlap set the order is the one each bulk path used before:
-series covered, then observations, then recency, then provenance, method, unit and facet id.
-Inside it, DFO's facet leads when it covers at least as many series as the best base facet,
-as it does for a single member; a broader base facet leads a narrower DFO one (#1271).
+"""Outside the origin catalogue's overlap set the order is series covered, observations, recency,
+then ids. Inside it, DFO's facet leads only when it covers at least as many series as the best
+base facet (#1271).
 """
 
 from __future__ import annotations
@@ -51,7 +48,6 @@ _PLACES = ["country/KEN", "country/NOR", "country/FRA"]
 
 @pytest.fixture
 def overlap(bind_catalogue: Callable[[Catalogue], None]) -> None:
-    """`_SV` is held by DFO and by an admitted base provenance."""
     bind_catalogue(
         restrictive_catalogue(
             provenances=[
@@ -80,8 +76,6 @@ def _scope_order(facets_by_place: dict[str, list[Facet]]) -> list[str]:
 
 
 def test_scope_ranking_leads_with_places_then_observations_then_recency():
-    """`wide` covers three places with the fewest observations; `deep` and `late` cover two,
-    tied on observations, and `late` reaches further."""
     order = _scope_order(
         {
             _PLACES[0]: [
@@ -129,9 +123,7 @@ def test_scope_ranking_puts_dfo_first_only_when_it_covers_as_many_places(
 
 
 def test_scope_election_merges_each_place_once(monkeypatch: pytest.MonkeyPatch):
-    """Electing across 40 places and two StatVars passes each probed point to a merge at most
-    twice, once at its place and once across places, so the cost follows the points probed.
-    The merged facet sums the counts and holds every point in place order."""
+    """The cost follows the points probed: each passes to a merge at most twice."""
     places = [f"country/{i:03d}" for i in range(40)]
     dates = ("2019", "2020", "2021")
 
@@ -146,7 +138,6 @@ def test_scope_election_merges_each_place_once(monkeypatch: pytest.MonkeyPatch):
             values=tuple(float(y) for y in years),
         )
 
-    # Two StatVars hold `wide` at every place; `deep` holds more points at half of them.
     probe = {
         place: [dated("wide"), dated("wide")]
         + ([dated("deep", years=("2017", "2018", *dates))] if i % 2 else [])
@@ -306,9 +297,6 @@ def _member_candidate(facet_id: str, *, recipients: int, method: str = "M") -> R
 def test_role_ranking_of_several_members_ranks_the_group_most_of_them_hold(
     index: dict, index_sourced: bool, expected: list[str]
 ):
-    """Several StatVars rank only the facets of the key held by the most of them, the
-    group a mint elects (`dfo_data_tools.materialise.facets.group_facets.rank_group`): the facet id, or under an
-    index-sourced family the provenance and unit. Among those the pairs lead."""
     merged = merge_role_candidates(index, list(index))
     ranked = rank_role_candidates(
         merged, stat_vars=list(index), window=None, index_sourced=index_sourced
@@ -355,8 +343,6 @@ def test_role_ranking_puts_dfo_first_only_when_it_covers_as_many_pairs(
     assert order == expected
 
 
-# A recorded series at two places and the `Estimated` series continuing it at two others,
-# under one provenance, beside another source's series at three of the four places.
 _JOIN_PLACES = ["country/KEN", "country/GHA", "country/TGO", "country/NGA"]
 _JOIN_WINDOW = RequestedWindow(kind="range", start_year=2015, end_year=2028)
 _JOIN = {
@@ -371,8 +357,7 @@ def _join_provenance(facet_id: str) -> str:
 
 
 def test_scope_ranking_counts_a_joined_candidate_at_every_place_any_of_its_facets_holds():
-    """Under a 2015 to 2028 window `rec` and the estimates continuing it rank as one
-    candidate. Each holds two places and `other` three, but joined they serve all four."""
+    """`rec` and its estimates each have two places and `other` three, but joined they serve four."""
     by_place = {
         place: [
             Facet(
@@ -404,8 +389,7 @@ def test_scope_ranking_counts_a_joined_candidate_at_every_place_any_of_its_facet
 def test_a_role_bulk_read_continues_its_series_only_at_its_cadence(
     estimates_period: str, continuing: tuple[str, ...]
 ):
-    """Coverage states each facet's `observationPeriod`. Monthly estimates neither continue
-    the annual `rec` nor join it in the ranking, as a mint of the same request reads them."""
+    """Monthly estimates neither continue the annual `rec` nor join it in the ranking, as at a mint."""
     candidates = [
         role_candidate(
             facet_id=facet_id,
@@ -427,8 +411,6 @@ def test_a_role_bulk_read_continues_its_series_only_at_its_cadence(
 
 @dataclass(frozen=True)
 class _CountingPairs(ListedRolePairs):
-    """Listed pairs recording `facet_id` at each read of their tuples."""
-
     facet_id: str = ""
     reads: list[str] = field(default_factory=list)
 
@@ -449,9 +431,6 @@ class _CountingPairs(ListedRolePairs):
 def test_role_ranking_reads_pairs_only_to_count_a_joined_candidate(
     window: RequestedWindow | None, order: list[str], reads: list[str]
 ):
-    """Joined, `rec` and its estimates hold all four debtors against `other`'s three, so
-    they lead; counting that reads each of their pairs once, however often the ranking asks.
-    A ranking that forms no join reads no pairs."""
     read: list[str] = []
     candidates = []
     for facet_id, (method, _earliest, latest, places) in _JOIN.items():

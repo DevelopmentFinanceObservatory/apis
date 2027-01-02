@@ -1,13 +1,7 @@
 """Compose a description from a record's facts and evidence and a vocabulary's words.
 
-`describe_version` describes a dataset version or a computed version, according to the record's id. `describe_card` describes a card revision drawn from the record's version, from the
-selection facts of what the card draws. `describe_source_card` describes a source card
-revision from the documents of the sources it lists. All are pure and return JSON-ready wire data in the
-kit's `description.schema.json` shape: five blocks (`about`, `sources`, `freshness`, `steps`,
-`cite`), then `caveats`, `gaps` and `built_from`. A card's description also includes `lead`, the
-sentence stating its latest reported figure. A description with more gaps than the kit's
-cap (`MAX_GAPS`) is returned whole and logged as a warning, once per version per process for
-`describe_version`; the mint refuses it.
+Pure functions returning the kit's `description.schema.json` shape. A description over `MAX_GAPS` is
+returned whole and logged, and the mint refuses it.
 """
 
 from __future__ import annotations
@@ -59,49 +53,33 @@ from dfo_data_tools.platform.vocabulary.roles import PLACE_NOUN, axis_for_role
 logger = logging.getLogger(__name__)
 
 MAX_GAPS: int = description_schema()["properties"]["gaps"]["maxItems"]
-"""The most paths a description's `gaps` holds, the kit's `description.schema.json` cap. A
-description holding more fails the schema, and the mint refuses it."""
+"""The schema's cap on `gaps`."""
 
 OVER_CAP_WARNED: set[tuple[str, str]] = set()
-"""The versions, by id and content version, whose description `describe_version` has logged
-at WARNING for holding more than `MAX_GAPS` gaps in this process."""
+"""Versions already warned of for exceeding `MAX_GAPS`, so each warns once per process."""
 
 _OVER_CAP_WARNED_MAX = 4096
-"""The most versions `_OVER_CAP_WARNED` holds. Past it the set starts again empty, so a
-version can warn again."""
+"""Past this many the set starts again empty."""
 
 _OVER_CAP_LOCK = Lock()
 
 SELECT_OP = "select"
-"""The kit's operation for what a card draws from its version."""
-
 SELECT_POLICY = "card_selection"
-"""The one policy of `SELECT_OP` in the kit's operation list."""
-
 _RETRIEVE = "retrieve"
 _JOIN = "join"
 _QUOTIENT = "quotient"
 _QUOTIENT_SIDES = ("numerator", "denominator")
 _CONVERT = "convert"
 _COUNTS_NOTHING = frozenset({_RETRIEVE, "sum_variables"})
-"""The operations whose step states no `kept`, since they count nothing."""
+"""These steps state no `kept`, since they count nothing."""
 
 _NON_ENTITY_COLUMNS = frozenset(
     {STAT_VAR_COLUMN, REPORTING_ORGANISATION_COLUMN, *FACET_IDENTITY_COLUMNS}
 )
-"""The columns of a drawn series whose values name no entity."""
-
 CHANGE_OP = "change"
-"""The kit's operation for a stat card's change between its two basis periods."""
-
 CHANGE_POLICY = "change_between_basis_periods"
-"""The one policy of `CHANGE_OP` in the kit's operation list."""
-
 SOURCE_STEP_OP = "source_step"
-"""The kit's operation for one step a source's pipeline applied."""
-
 SOURCE_STEP_POLICY = "source_pipeline_as_recorded"
-"""The one policy of `SOURCE_STEP_OP` in the kit's operation list."""
 
 
 def describe_version(
@@ -113,21 +91,8 @@ def describe_version(
 ) -> dict[str, Any]:
     """The description of a dataset version (`spec_`) or a computed version (`ops_`).
 
-    A computed version credits the sources its inputs' records credit
-    (`blocks.version_credits`). Its `sources` list those that fit beside its inputs
-    (`blocks.computed_sources`) ahead of the inputs, and its citation line names them.
-    Without them, its citation line names its inputs.
-
-    Args:
-        record: the version's facts and evidence.
-        vocabulary: today's words.
-        inputs: for a computed version, the records of the versions it was computed from
-            that are available. Ignored for a dataset version.
-        marked: the version's stored `incomplete_after`, `None` when it stores none, which
-            `freshness.partial_periods` states (`blocks.partial_periods`).
-
-    Returns:
-        The description as JSON-ready wire data.
+    `inputs` are the available records of a computed version's inputs. `marked` is the stored
+    `incomplete_after`, `None` when the version stores none.
     """
     words = Words.for_record(record, vocabulary, inputs=inputs)
     if record.computed is not None:
@@ -194,52 +159,10 @@ def describe_card(
 ) -> dict[str, Any]:
     """The description of a card revision drawn from `record`'s version.
 
-    Its `lead` states the latest reported figure of the observation group it draws on the frame it is
-    composed for (`dfo_data_tools.description.text.lead_text.lead_sentence`). It is `null` when the card has no
-    figure, or is drawn from a dataset version and has no measure a label names, and `null`
-    with a gap at `lead` when a computed card's values are other than stored values of its
-    one stored input (`_computed_lead`), when the version it retrieves has no measure label,
-    when its drawn rows cover several variables, when its steps cannot be read, or when the
-    rules cannot word the value it reports (units that differ, a name or facet no label
-    names, a sentence over `LEAD_MAX_LENGTH`).
-
-    A card drawn from a computed version credits the sources of the inputs the observation group it
-    draws were computed from (`blocks.drawn_credits`), each traced from its variable back
-    through the steps that wrote it. Its `sources` list them ahead of those inputs, and its
-    citation line names them.
-
-    Args:
-        record: the facts and evidence of the version the card draws from.
-        selection: what the card draws.
-        vocabulary: today's words.
-        component_id: the card's id.
-        revision: the card's revision.
-        retrieved: the date of the version's data, which the citation gives, `None` where it is
-            not known.
-        frame: the frame a live render drew on. Given, the description includes
-            `rendering: "live"` and the frame.
-        steps: the card's steps, such as a stat card's change (`change_step`), served
-            after its selection. At most `MAX_CARD_STEPS` less the selection.
-        caveats: facts about the card's selection, such as the observation group a rolling card leaves
-            out, worded as the version's caveats are and served ahead of them.
-        warnings: the version's warnings that its record does not state, each a caveat with
-            its `kind` and `text`, served first.
-        inputs: for a computed version, the records of the versions it was computed from
-            that are available. Ignored for a dataset version.
-        marked: the version's `incomplete_after` entries a row the card draws reaches
-            (`dfo_data_tools.assembler.mint.provenance.drawn_partial_entries`), `None` when the version
-            stores no record, which `freshness.partial_periods` states
-            (`blocks.partial_periods`).
-        card: what a card of `/v2` knows of its version, whose description links the routes of
-            `/v2` and has its steps in the sentences of `/v2` (`describe_steps`). The rows name
-            its unit, and the steps of a calculation that the figures came through name it alike
-            (`_unit_through`). Each caveat has a severity. What the steps of a calculation do not
-            count has a gap (`_uncounted`).
-        stated: `selection` in the units that the drawing states, which the `lead` reads. Without
-            it the lead reads `selection`.
-
-    Returns:
-        The description as JSON-ready wire data.
+    `lead` is `null` with no gap when there is no figure to state, and `null` with a gap when the
+    figure cannot be worded. `frame` marks a live render. `warnings` are those the record does not
+    state. `card` is set for a `/v2` card, and `stated` is the selection in the drawing's units,
+    which the `lead` reads.
 
     Raises:
         ValueError: `steps` and the selection are more than `MAX_CARD_STEPS`.
@@ -327,27 +250,9 @@ def describe_source_card(
     frame: VersionRef | None = None,
     marked: Sequence[Mapping[str, object]] | None = None,
 ) -> dict[str, Any]:
-    """The description of a source card revision, composed from its sources' documents.
+    """The description of a source card revision, from its sources' documents.
 
-    Its title and `about` name the sources, clipped to `TEXT_MAX_LENGTH`. `sources`
-    has each one's full name, document fields and the observation group the version has from it,
-    `freshness` when each was downloaded and its next release, `steps` and `caveats` are
-    empty, and `cite` names the card and the sources.
-
-    Args:
-        record: the facts and evidence of the version the card lists the sources of.
-        vocabulary: today's words.
-        sources: the dcids of the sources the card lists, in its order.
-        component_id: the card's id.
-        revision: the card's revision.
-        retrieved: the date of the version's data, which the citation gives, `None` where it is
-            not known.
-        frame: the frame a live render drew on. Given, the description includes
-            `rendering: "live"` and the frame.
-        marked: as `describe_card`'s, over the whole frame, which a source card draws on.
-
-    Returns:
-        The description as JSON-ready wire data.
+    `steps` and `caveats` are empty.
     """
     words = Words.for_record(record, vocabulary)
     evidence = blocks.recorded_sources(record, sources)
@@ -378,8 +283,6 @@ def describe_source_card(
 
 
 def change_step(*, derivation: str, basis: Sequence[str]) -> Step:
-    """A stat card's change as the step after its selection: its `derivation` between the two
-    `basis` periods."""
     return Step(
         id=CHANGE_OP,
         op=CHANGE_OP,
@@ -392,10 +295,7 @@ def change_step(*, derivation: str, basis: Sequence[str]) -> Step:
 def _log_over_cap(
     description: Mapping[str, Any], *, record: DescriptionRecord, once: bool = False
 ) -> None:
-    """Log a warning when `description` has more than `MAX_GAPS` gaps, naming what it
-    describes, the version of `record`, the count and how many are `label` paths, each also
-    a field of the record (`description_gaps`, `description_label_gaps`, `gaps_cap`). With
-    `once`, a version this process already warned of logs at DEBUG."""
+    """With `once`, a version already warned of logs at DEBUG."""
     gaps = cast("Sequence[str]", description["gaps"])
     if len(gaps) <= MAX_GAPS:
         return
@@ -429,7 +329,6 @@ def _log_over_cap(
 
 
 def _rendered(description: dict[str, Any], frame: VersionRef | None) -> dict[str, Any]:
-    """`description`, marked `rendering: "live"` with the frame a live render drew on."""
     if frame is not None:
         description["rendering"] = "live"
         description["frame"] = {"id": frame.id, "content_version": frame.content_version}
@@ -464,9 +363,9 @@ def _dataset_blocks(record: DescriptionRecord, words: Words) -> tuple[Wire, list
 
 
 def _card_measure(record: DescriptionRecord, words: Words) -> Wire:
-    """A card's `measure` and `fixed`: its version's measure, whatever subset the card draws,
-    and the values the version's definition fixes except those the measure names
-    (`blocks.named_by_measure`). A card drawn from a computed version includes neither."""
+    """The version's measure, whatever subset the card draws, and the other values it fixes. A
+    computed version's card includes neither.
+    """
     variables = record.variables
     if variables is None:
         return {}
@@ -480,10 +379,7 @@ def _card_measure(record: DescriptionRecord, words: Words) -> Wire:
 def _computed_lead(
     record: DescriptionRecord, inputs: Sequence[DescriptionRecord], words: Words
 ) -> ComputedLead | None:
-    """What a computed version's card leads with: the label of the measure of the stored input
-    its first step retrieves when its steps keep that input's stored values (`stored_chain`),
-    `None` when that input has no measure label or they compute other values, and whether
-    they cut rows. `None` for a card drawn from a dataset version."""
+    """What a computed version's card leads with, `None` for a dataset version's card."""
     if record.computed is None:
         return None
     steps = record.steps
@@ -545,9 +441,9 @@ def _computed_name(record: DescriptionRecord, words: Words) -> str | None:
 
 
 def _computed_unit(record: DescriptionRecord, words: Words) -> Wire | None:
-    """The unit shared by every observation group, read from the version's frame. The last step produces
-    the frame, so a unit it states must be that unit: one that differs leaves the unit a gap.
-    An earlier step's unit is its output's, and says nothing of the frame's."""
+    """The frame's one unit. Only the last step produces the frame, so a unit it states that differs
+    leaves a gap.
+    """
     steps = record.steps or []
     stated = steps[-1].unit if steps else MISSING
     held = record.series.by_source_unit
@@ -562,7 +458,6 @@ def _computed_unit(record: DescriptionRecord, words: Words) -> Wire | None:
 
 
 def _unit_identity(unit: Unit | VariableSide) -> object:
-    """What a unit is, without the words for it: two units are one when these are equal."""
     if unit is None:
         return None
     if isinstance(unit, ComposedUnit):
@@ -571,18 +466,13 @@ def _unit_identity(unit: Unit | VariableSide) -> object:
 
 
 def version_title(record: DescriptionRecord, vocabulary: Vocabulary) -> str | None:
-    """The title `describe_version` gives `record` in `vocabulary`'s words, else the title
-    composed at mint, else `None`. A computed version's description identifies each input by this."""
+    """The version's title in today's words, else the one composed at mint."""
     title, composed = _version_title(record, Words.for_record(record, vocabulary))
     return title if composed else record.evidence.title
 
 
 def _version_title(record: DescriptionRecord, words: Words) -> tuple[str, bool]:
-    """The version's title in today's words, and whether today's words composed it. A dataset
-    version's names its measure, each party and code the definition fixes, and each code it
-    narrows a dimension to; a computed version's is the name its steps derive, clipped to a
-    served text's 512 characters. Without those words, the title composed at mint stands,
-    with a gap."""
+    """The title and whether today's words composed it. The mint title stands with a gap."""
     composed = (
         _computed_name(record, words)
         if record.computed is not None
@@ -595,15 +485,9 @@ def _version_title(record: DescriptionRecord, words: Words) -> tuple[str, bool]:
 
 
 def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
-    """The measure, then each code the definition fixes or narrows a dimension to, in its
-    order, worded as Search's heading words a how value. A definition no measure label or
-    noun covers that resolved one variable leads with that variable's label ("Total
-    population"), and leaves out each code that this label says. A party follows its role's preposition ("to Nigeria") and the place a
-    variable is about follows "in"; a code follows its property's connective, by its short
-    name where the code index gives one ("for health", "as standard grants"); a code whose
-    property modifies the noun directly goes before the measure. The codes of a set join as a
-    list ("for health and education"), and those of a role as `party_list` names them ("to the 54
-    countries in Africa")."""
+    """The measure, then each code the definition fixes or narrows to, worded as Search words a
+    heading.
+    """
     variables = record.variables
     if variables is None:
         return None
@@ -672,13 +556,10 @@ def _dataset_title(record: DescriptionRecord, words: Words) -> str | None:
 
 
 def _says(text: str, name: str) -> bool:
-    """Whether `text` has `name` in it as whole words, in any case."""
     return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text, re.IGNORECASE) is not None
 
 
 def _selection_step(record: DescriptionRecord, selection: SelectionFacts, *, label: str) -> Step:
-    """The card's selection as a step: the coordinates and window it draws from its version,
-    and how many observation groups it keeps."""
     coordinates: dict[str, set[str]] = {}
     for series in selection.series:
         for coordinate in series.coordinates:
@@ -699,9 +580,6 @@ def _selection_step(record: DescriptionRecord, selection: SelectionFacts, *, lab
 
 @dataclass(frozen=True, slots=True)
 class _Numbered:
-    """A version's steps and a card's under the ids a description serves them by, and
-    the map from each list's ids to those."""
-
     version: list[Step]
     card: list[Step]
     version_ids: Mapping[str, str]
@@ -709,13 +587,12 @@ class _Numbered:
 
 
 def _numbered(record: DescriptionRecord, *, card: Sequence[Step] = ()) -> _Numbered:
-    """The version's steps, then the card's, numbered `s1`, `s2` in that order. Each list
-    uses step ids, so a card's `select` and a version step of that id serve
-    apart, and the version's steps serve under the same ids in its description and in each
-    card's. The source pipelines' steps are numbered `p1`, `p2` apart from these.
+    """The version's steps then the card's, numbered `s1`, `s2`; source pipeline steps are `p1`,
+    `p2`.
 
-    Beside a card's steps the version's steps state no `reporters_combined`: the member sits
-    on the last step served, which is the card's (`_with_drawn_combined`)."""
+    The version's steps keep the same ids in its description and in each card's. Beside a card's
+    steps they state no `reporters_combined`, which sits on the last step served.
+    """
     own = record.known_steps
     if card:
         own = [
@@ -730,9 +607,6 @@ def _numbered(record: DescriptionRecord, *, card: Sequence[Step] = ()) -> _Numbe
 
 
 def _renumbered(steps: Sequence[Step], *, first: int) -> tuple[list[Step], dict[str, str]]:
-    """`steps` under the ids `s<first>`, `s<first + 1>` and on, each input that names a step
-    renamed to match, and the map from each step's id to its new one. Each input names
-    an earlier step, as the publish door and the mint ensure."""
     ids: dict[str, str] = {}
     renumbered = []
     for n, step in enumerate(steps, start=first):
@@ -757,16 +631,11 @@ def _served_steps(
     card: CardFacts | None = None,
     unit: Wire | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Each step as served, with its sentence: the source pipelines' steps, then the
-    version's, then the card's, under the ids `_numbered` gives them. `None` when none are
-    available, which `describe_steps` names as a gap.
+    """Each step as served, with its sentence, `None` when none are available.
 
-    A source whose pipeline steps the mint did not read leaves `steps.source_pipeline` as a
-    gap. So do pipeline steps that would leave a card drawn from the version, with its
-    `MAX_CARD_STEPS`, more than the kit's `MAX_SERVED_STEPS`: then no pipeline step is
-    served, in the version's description or any card's, and the version's and card's steps
-    are served whole. A version whose steps are unknown, beside steps that are served,
-    leaves `steps.version` as a gap. `card` and its `unit` are as `describe_card` has them."""
+    Source pipeline steps that would push a card past `MAX_SERVED_STEPS` are all left out, with a
+    gap, in the version's description and every card's.
+    """
     pipeline = _source_steps(record)
     if len(pipeline) + len(numbered.version) + MAX_CARD_STEPS > MAX_SERVED_STEPS:
         pipeline = []
@@ -798,14 +667,11 @@ def _served_steps(
 
 
 def _unit_through(steps: Sequence[Step], unit: Wire, *, said: UnitWords | None) -> dict[str, Wire]:
-    """The served unit, by the step's id, of each of `steps` that a card's figures in `unit` came
-    through, where the rows have words for it (`said`).
+    """The card's unit words for each step its figures came through.
 
-    Two measures can be in one unit by its ref and in two by their names, such as aid in US dollars
-    and an income in purchasing-power ones. So the words go back from the last step through steps
-    of one input, and to each side of a quotient in the words of that side. They stop at a
-    conversion and at any other step of several inputs. A join, and what reads it, can have both
-    measures, so those keep their own words, and so does a step that two names reach."""
+    Two measures can share a unit ref and differ by name, so the words follow one-input steps and
+    both sides of a quotient, and stop at a conversion or any other step of several inputs.
+    """
     composed = "numerator" in unit
     if said is None or not steps or (composed and not said.ratio and said.sides is None):
         return {}
@@ -834,8 +700,7 @@ def _unit_through(steps: Sequence[Step], unit: Wire, *, said: UnitWords | None) 
 
 
 def _is_in(step: Step, named: Wire, *, ratio: bool) -> bool:
-    """Whether `step` states the served unit `named`. A `ratio` has its numerator's unit on both
-    sides, whatever the step has under it."""
+    """A ratio's unit must be the numerator's on both sides."""
     unit = step.unit
     if unit is MISSING or unit is None:
         return False
@@ -849,13 +714,11 @@ def _is_in(step: Step, named: Wire, *, ratio: bool) -> bool:
 
 
 def _wire_identity(unit: Wire) -> object:
-    """`_unit_identity` of a served unit of one side."""
     return tuple(sorted(item for item in unit.items() if item[0] not in ("label", "at_mint")))
 
 
 def _uncounted(steps: Sequence[Step], words: Words) -> None:
-    """Name what `steps` do not know as gaps. One made from a definition alone has no counts and no
-    unit, and the dataset that it reads does not say how many variables it summed."""
+    """Name what `steps` do not know as gaps."""
     by_id = {step.id: step for step in steps}
     for step in steps:
         if step.op in _COUNTS_NOTHING or step.kept is not MISSING:
@@ -869,8 +732,6 @@ def _uncounted(steps: Sequence[Step], words: Words) -> None:
 
 
 def _source_steps(record: DescriptionRecord) -> list[Step]:
-    """One step per step a source's pipeline applied, as the mint read it from the source's
-    document, numbered `p1`, `p2` across the sources in their order."""
     recorded = [
         (source.ref, step)
         for source in record.evidence.sources
@@ -888,8 +749,7 @@ def _source_steps(record: DescriptionRecord) -> list[Step]:
 
 
 def _opening(warnings: Sequence[Wire], facts: CardFacts | None) -> list[Wire]:
-    """The caveats of a card that no fact of its record gives: the `warnings`, and with `facts`
-    those of the figures' unit ahead of them, each warning in the words and severity `facts` has."""
+    """The caveats no fact of the record gives, unit faults first."""
     if facts is None:
         return list(warnings)
     opening = [dict(fault) for fault in facts.unit_faults]
@@ -913,11 +773,7 @@ def _caveats(
     opening: Sequence[Wire] = (),
     facts: CardFacts | None = None,
 ) -> list[Wire]:
-    """The caveats of `opening`, those of a card's selection, then the version's, worded over the
-    version's steps and the card's, each naming its step by the id `_numbered` serves it under.
-    Given what a card draws, each version caveat is narrowed to it (`_drawn_caveat`). The card draws the
-    version whole when, for every role the version counts entities in, it draws as many
-    distinct entities as the version has."""
+    """`opening`, the card's selection caveats, then the version's, narrowed to what a card draws."""
     if record.caveats is None:
         words.gap("caveats")
     version = record.caveats or []
@@ -969,8 +825,6 @@ def _caveats(
 
 
 def _targeted(facts: Sequence[CaveatFact], ids: Mapping[str, str]) -> list[CaveatFact]:
-    """`facts`, each naming its step by the id `ids` maps it to. A record's caveat names one
-    of its steps, and a card's caveat one of the card's."""
     return [
         fact if fact.step is None else fact.model_copy(update={"step": ids[fact.step]})
         for fact in facts
@@ -985,18 +839,13 @@ def _drawn_caveat(
     whole: bool,
     reporters: int | None,
 ) -> CaveatFact | None:
-    """A version caveat as it applies to a card that draws `variables` and `entities`: the
-    observation group and entities it names that the card draws, and no `count`, which counts across the
-    whole version. `None` when it names observation group or entities and the card draws none of them.
+    """A version caveat as it applies to a card, `None` when it draws none of what it names.
 
-    A card that draws every entity the version has in each of its roles (`whole`) keeps a
-    coverage gap's entities and count as the version serves them. Those places have no data,
-    so no card draws them, and the gap is about the whole of a role such a card draws. Such a
-    gap names at most one observation group, and is left out when the card does not draw it.
-
-    A `reporters_combined` caveat counts the `reporters` the card's drawn rows name
-    (`SelectionFacts.reporting_organisations`), and is left out when they are fewer than two.
-    Drawn rows with no reporter column, `reporters` `None`, keep the version's count."""
+    `count` is dropped, being version-wide. A `whole` card keeps a coverage gap's entities and
+    count, since those places have no data for any card to draw. `reporters_combined` counts the
+    reporters drawn, is left out under two, and keeps the version's count when `reporters` is
+    `None`.
+    """
     if fact.kind == "reporters_combined":
         if fact.count is None:
             return fact
@@ -1012,9 +861,6 @@ def _drawn_caveat(
 
 
 def _drawn_combined(count: int, *, reporters: int | None) -> int | None:
-    """A version's `reporters_combined` `count` for a card whose drawn rows name
-    `reporters` (`SelectionFacts.reporting_organisations`): that many, `None` under two, and the
-    version's count when `reporters` is `None`, rows that cannot say."""
     if reporters is None:
         return count
     return reporters if reporters >= 2 else None
@@ -1023,10 +869,9 @@ def _drawn_combined(count: int, *, reporters: int | None) -> int | None:
 def _with_drawn_combined(
     record: DescriptionRecord, card: Sequence[Step], *, selection: SelectionFacts
 ) -> list[Step]:
-    """A card's steps, the last stating the `reporters_combined` count of the version's steps as
-    the card draws it (`_drawn_combined`), the count its caveat states. The kit allows the
-    member on the last step served alone, and a card serves its steps after the version's.
-    The card's steps as given when no version step states the count."""
+    """The card's steps, the last stating the drawn `reporters_combined` count, since the kit allows
+    that member on the last served step alone.
+    """
     stated = next(
         (
             step.reporters_combined

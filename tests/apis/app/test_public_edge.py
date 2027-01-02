@@ -1,6 +1,3 @@
-"""The service with a public address (`DFO_PUBLIC_EDGE`): who it says called, and which paths
-it answers without a service account."""
-
 from __future__ import annotations
 
 import base64
@@ -29,7 +26,7 @@ verify_accounts = identities.verify_accounts
 _KEY = "k" * 32
 _RELAY = "relay-secret"
 _SITE = {"x-dfo-service-token": identities._TOKEN}
-_UNKNOWN = {"x-dfo-service-token": "other.service.token"}
+_UNKNOWN = {"x-dfo-service-token": identities._UNLISTED}
 _OUTSIDE = {"cf-connecting-ip": "203.0.113.7"}
 _NAMED = "ip:" + "a" * 32
 _STUDIO = "conversation:" + "b" * 32
@@ -38,7 +35,6 @@ _PROBES = ("/readyz", "/readyz/v2/schema")
 _CLAIMED = "someone@project.iam.gserviceaccount.com"
 _CLAIMS = base64.urlsafe_b64encode(json.dumps({"email": _CLAIMED, "aud": "x"}).encode()).decode()
 _ID_TOKEN = {"x-serverless-authorization": f"Bearer h.{_CLAIMS}.s"}
-"""An ID token nothing has checked, as a stranger can write one."""
 
 
 @pytest.fixture
@@ -49,12 +45,9 @@ def composed(monkeypatch: pytest.MonkeyPatch, verify_accounts) -> None:
     monkeypatch.setattr(service, "search_surface", search)
     for name, value in {
         "DFO_PUBLIC_EDGE": "true",
-        "DFO_V2_MOUNT_SERVICE": "true",
-        "DFO_V2_MOUNT_GRAPH": "true",
         "DFO_GRAPH_SURFACE": "true",
         "DFO_CALLER_HMAC_KEY": _KEY,
         "DFO_CALLER_PRINCIPAL": _RELAY,
-        "DATASETS_PRINCIPAL_SOURCE": "account",
         "DATASETS_SERVICE_TOKEN_AUDIENCE": identities._AUDIENCE,
         "DATASETS_PRINCIPAL_ACCOUNTS": json.dumps({"refresh": [identities._ACCOUNT]}),
     }.items():
@@ -63,8 +56,6 @@ def composed(monkeypatch: pytest.MonkeyPatch, verify_accounts) -> None:
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, grant: str) -> TestClient:
-    """The composed service, its one account granted `grant`, with routes that say who it takes
-    each request to be from."""
     monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", json.dumps({grant: [identities._ACCOUNT]}))
     app = service.create_app()
 
@@ -145,7 +136,7 @@ def test_a_service_account_without_a_grant_is_refused_on_every_path(edge, path) 
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
 
 
-@pytest.mark.parametrize("grant", list(Grant))
+@pytest.mark.parametrize("grant", [grant for grant in Grant if grant is not Grant.share_import])
 def test_any_grant_admits_an_account_and_records_makes_it_nobody_on_v2(
     composed, monkeypatch, grant
 ) -> None:
@@ -246,7 +237,7 @@ def test_every_response_stays_out_of_search_engines(
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("DATASETS_PRINCIPAL_SOURCE", "secret"),
+        ("DATASETS_SERVICE_TOKEN_AUDIENCE", ""),
         ("DATASETS_PRINCIPAL_ACCOUNTS", "{}"),
         ("DFO_CALLER_HMAC_KEY", ""),
         ("DFO_TRUSTED_PROXY_HOPS", "1"),

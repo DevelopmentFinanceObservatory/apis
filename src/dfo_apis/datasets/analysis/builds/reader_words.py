@@ -1,8 +1,5 @@
-"""The sentences of a calculation's warnings, for a reader who has not seen its definition.
-
-A warning's `params` name the step and the input it is about, for the author of the definition. Its
-`detail` names neither. It gives the places and donors by name, at most `NAMED` of them and the
-count of the rest, and an input by what it measures (`Sides`).
+"""The sentences of a calculation's warnings, for a reader who has not seen its definition, so they
+name neither steps nor inputs: an input is called by what it measures.
 """
 
 from __future__ import annotations
@@ -18,35 +15,29 @@ from dfo_data_tools.description.text.steps_text import (
     core_contributions_text,
     without_figures_text,
 )
-from dfo_data_tools.materialise.vocabulary.named_members import NAMED, listed, members_text
+from dfo_data_tools.materialise.vocabulary.named_members import (
+    NAMED,
+    UNNAMED,
+    listed,
+    members_text,
+)
 
 _NAMED_SPANS = 3
-"""The most spans of years a sentence names."""
-
 _NAMED_CHIEF = 3
-"""The most members a sentence names of those that alter a change."""
-
 DATA = "the data"
-"""What a sentence calls an input whose measure has no name, or that needs none."""
-
 _COLUMNS = {"provider": "donor"}
-"""What a sentence calls a column whose word in a definition is not the reader's."""
-
 _ORDINALS = ("first", "second", "third", "fourth", "fifth")
 
 
 def period_word(periods: Iterable[str]) -> str:
-    """What a sentence calls one of `periods`: a year, a month or a day, or a period where they are
-    not all of one kind."""
     grains = distinct_time_grains(periods)
     return "period" if len(grains) > 1 else next(iter(grains), "year")
 
 
 def kept_input(steps: Sequence[Mapping[str, Any]], name: str) -> str | None:
-    """The input of `steps` whose measure the input or step `name` still has, for every member with
-    data: `name` itself where it is an input, or the one an `aggregate` over it reads. `None` over
-    any other step: a growth or a share is another measure, a rank and a filter can leave out a
-    member that has data, and a step of two sides has neither's."""
+    """The input whose measure `name` still has, for every member with data. `None` over any step
+    but an `aggregate`, since others change the measure or can leave out a member.
+    """
     found = next((step for step in steps if step["as"] == name), None)
     if found is None:
         return name
@@ -55,22 +46,18 @@ def kept_input(steps: Sequence[Mapping[str, Any]], name: str) -> str | None:
 
 @dataclass(frozen=True)
 class Sides:
-    """What a reader calls the inputs of a calculation of `steps`, each by one name in every
-    sentence: its measure where no other input has that one, else its place in the last step of two
-    sides. `measures` has the name of what each input measures, `None` where it has none or
-    several. `period` is what one period of the figures is called (`period_word`)."""
+    """What a reader calls each input, by one name in every sentence: its measure where no other
+    input has it, else its place in the last step of two sides.
+    """
 
     steps: Sequence[Mapping[str, Any]]
     measures: Mapping[str, str | None]
     period: str = "year"
 
     def called(self, name: str) -> str:
-        """The input or step `name`. A step has the name of an input only where it keeps that
-        input's measure (`kept_input`), and is called by its place otherwise."""
         return self._measure(name) or self._place(name)
 
     def pair(self, step: str, name: str) -> tuple[str, str]:
-        """The side `name` of the step `step`, and the other one."""
         found = next(each for each in self.steps if each["as"] == step)
         if "of" not in found:
             return self.called(name), DATA
@@ -85,14 +72,12 @@ class Sides:
         return named if name == found["input"] else (named[1], named[0])
 
     def all_of(self, names: Collection[str]) -> tuple[str, bool]:
-        """The inputs `names` in words, and whether the words are singular."""
         sides = list(dict.fromkeys(self.called(name) for name in names))
         if DATA in sides:
             return DATA, True
         return listed(sides), len(sides) == 1
 
     def has_measure(self, name: str) -> bool:
-        """Whether the input `name` is called by its measure."""
         return self._measure(name) is not None
 
     def _measure(self, name: str) -> str | None:
@@ -103,7 +88,6 @@ class Sides:
         return f'"{measure}"'
 
     def _place(self, name: str) -> str:
-        """The side of the last step of two sides that `name` is, or is a part of."""
         if not (paired := self._two_sided()):
             return DATA
         last = paired[-1]
@@ -116,7 +100,6 @@ class Sides:
         return on[0] if len(below & self.measures.keys()) == 1 else f"part of {on[0]}"
 
     def _earlier(self, step: Mapping[str, Any]) -> str:
-        """The two-sided `step`, which is not the last: the first ratio where there are several."""
         ratio = step["op"] == "share"
         noun = "ratio" if ratio else "comparison"
         alike = [each["as"] for each in self._two_sided()[:-1] if (each["op"] == "share") is ratio]
@@ -129,7 +112,6 @@ class Sides:
         return [step for step in self.steps if "of" in step]
 
     def _below(self, name: str) -> set[str]:
-        """`name` and every step and input it reads."""
         found = next((step for step in self.steps if step["as"] == name), {})
         return {name}.union(
             *(self._below(found[side]) for side in ("input", "of") if side in found)
@@ -137,7 +119,6 @@ class Sides:
 
 
 def _places(step: Mapping[str, Any]) -> tuple[str, str]:
-    """What the `input` and the `of` of the two-sided `step` are called."""
     if step["op"] == "share":
         return "the numerator", "the denominator"
     if step["op"] == "compare" and step.get("operation") != "sum":
@@ -151,8 +132,7 @@ def sentence(text: str) -> str:
 
 
 def totals_cut_text(params: Mapping[str, Any], *, sides: Sides) -> str:
-    """What the read of an input left out of its group totals. A code or a year that only a group
-    reports is then in no amount, and neither is it in a growth or a share of their total."""
+    """A code or year that only a group reports is then in no amount."""
     text = (
         f"{sentence(sides.called(params['input']))} lists group totals, such as {members_text(params)}. "
         f"They are left out, because {GROUP_TOTAL_REASON}. "
@@ -166,8 +146,6 @@ def totals_cut_text(params: Mapping[str, Any], *, sides: Sides) -> str:
 
 
 def leave_out_text(params: Mapping[str, Any], *, period: str, before: bool = False) -> str:
-    """Who a sum leaves out, or was left out `before` the step, and what of them its figures still
-    hold or lack. `period` is what one of its periods is called."""
     left_out = "Left out before this step" if before else "Left out of this sum"
     text = f"{left_out}: {members_text(params)}."
     if contributors := params.get("core_contributors"):
@@ -176,7 +154,8 @@ def leave_out_text(params: Mapping[str, Any], *, period: str, before: bool = Fal
         text += f" {core_contributions_text(named)}"
     if absent := params.get("members_without_figures"):
         named = members_text({"members": absent})
-        text += f" {without_figures_text(named, count=len(absent))}"
+        named_any = any(member["label"] != UNNAMED for member in absent[:NAMED])
+        text += f" {without_figures_text(named, count=len(absent), named=named_any)}"
     if short := params.get("periods_without_figures"):
         text += (
             f" In {_counted(len(short), period)} {'this step' if before else 'the sum'} covers, a "
@@ -186,7 +165,6 @@ def leave_out_text(params: Mapping[str, Any], *, period: str, before: bool = Fal
 
 
 def parties_text(params: Mapping[str, Any]) -> str:
-    """The rows of party totals, or of amounts of no single party, that a step left out."""
     rows, names = params["rows"], members_text(params)
     are = "is" if rows == 1 else "are"
     if params["kind"] == "total":
@@ -203,10 +181,9 @@ def parties_text(params: Mapping[str, Any]) -> str:
 def keys_text(
     params: Mapping[str, Any], *, sides: Sides, of_named: Sequence[tuple[str, int, int]] = ()
 ) -> str:
-    """The members, or some of their rows, that a step left out, and why. `of_named` counts the
-    series left out by the member a reader names, with how many each has. The text states it in
-    place of the series where they are more than `NAMED`, or all that the members have. Where some
-    member keeps a series, it counts those of each, and it is of them that it gives the reason."""
+    """`of_named` counts series left out by the member a reader names, stated in place of the series
+    when they are more than `NAMED` or all that the members have.
+    """
     mine, other = sides.pair(params["step"], params["input"])
     rows, count = params.get("rows"), params.get("count", 0)
     names, series = members_text(params) if count else "", 0
@@ -243,7 +220,6 @@ def keys_text(
 
 
 def _of_series(lost: int, held: int) -> str:
-    """How many of the `held` series of a member are left out, in words."""
     if lost < held:
         return f"{lost:,} of {held:,} series"
     return "its only series" if held == 1 else f"all {held:,} series"
@@ -290,14 +266,12 @@ def _why(
 
 
 def made_of_years(steps: Sequence[Mapping[str, Any]], name: str) -> str:
-    """What a sentence calls the figure that the step `name` of `steps` makes of several years."""
     operation = next((each.get("operation") for each in steps if each["as"] == name), None)
     return {"min": "lowest value", "sum": "total"}.get(operation or "", "average")
 
 
 def years_text(params: Mapping[str, Any], *, sides: Sides, again: bool = False) -> str:
-    """A value made of several years, some of which have no figure, or count as zero. Where an
-    earlier sentence says that they count as zero (`again`), it names the members alone."""
+    """With `again`, an earlier sentence already says the years count as zero."""
     asked, present, side = params["years"], params["years_present"], sides.called(params["input"])
     of = "" if side == DATA else f" of {side}"
     if (year := params.get("zero_year")) is not None:
@@ -334,10 +308,7 @@ def change_altered_text(
     compared: int,
     more: bool,
 ) -> str:
-    """Changes of a total that members with a figure in one of its two years alone alter. `role` is
-    the column of those members. A change stated alone is that of `group`, for `entities`, and the
-    text then gives it without them. Otherwise the text counts the changes, of the `compared` ones,
-    at least so many where there can be `more`."""
+    """A change stated alone is that of `group`. With `more`, the count is a lower bound."""
     noun = _COLUMNS.get(role, role)
     start, end = params["from"], params["to"]
     if group is None:
@@ -377,7 +348,6 @@ def _rate(start: float, end: float) -> str:
 def cells_text(
     params: Mapping[str, Any], *, sides: Sides, columns: Sequence[str], years: bool
 ) -> str:
-    """A step whose rows have few of the combinations of `columns`, and of its years if `years`."""
     present, side = params["present"], sides.called(params["input"])
     words = [_COLUMNS.get(word, word.replace("_", " ")) for word in columns]
     text = (
@@ -389,8 +359,7 @@ def cells_text(
 
 
 def measures_text(params: Mapping[str, Any], *, data: str, changes: bool) -> str:
-    """The figures that rest on two measures of `data`, each of which serves its own years.
-    `changes` says that every one is a change from one year to another."""
+    """`changes` says every figure is a change from one year to another."""
     measures = params["measures"]
     of = "" if data == DATA else f" of {data}"
     both = "the two" if len({measure["label"] for measure in measures}) == 2 else "them"
@@ -408,7 +377,6 @@ def measures_text(params: Mapping[str, Any], *, data: str, changes: bool) -> str
 
 
 def _when(measure: Mapping[str, Any]) -> list[str]:
-    """The years that `measure` serves, in words."""
     first, last = measure.get("from"), measure.get("to")
     if first is None:
         return [] if last is None else [f"up to {last}"]

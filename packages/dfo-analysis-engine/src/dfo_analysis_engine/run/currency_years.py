@@ -1,8 +1,7 @@
-"""The years in which a step takes together amounts of places in a currency they did not all use yet.
+"""Years in which a step combines amounts of places in a currency they did not all use yet.
 
-A publisher can serve a place's amounts of every year in the currency it took later, those of the
-years before at one fixed rate. They are then in one unit with another place's, but do not compare
-with them.
+A publisher can serve earlier years in the later currency at one fixed rate: one unit, but not
+comparable.
 """
 
 from __future__ import annotations
@@ -22,8 +21,7 @@ from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 
 class EarlyYears(NamedTuple):
-    """The `years` before a place's currency whose amounts a step takes together with another place's,
-    and the last year before that currency, `until`."""
+    """`until` is the last year before that currency."""
 
     until: int
     years: frozenset[int]
@@ -32,8 +30,7 @@ class EarlyYears(NamedTuple):
 def place_years(
     frame: Frame, under: Collection[PlaceYear], *, read: Callable[[UnitCell | None], ComparedUnit]
 ) -> tuple[PlaceYear, ...]:
-    """What the rows of `frame` are of: its own places, or those of `under` in its years where it no
-    longer has a column of them. Empty where `read` gives none of its units a currency by place."""
+    """Takes the places of `under` where `frame` no longer has a column of them."""
     table = frame.table
     column = table.column(UNIT_COLUMN)
     units = map(read, dict.fromkeys(unit_cells(column, unit_codes(column))))
@@ -50,8 +47,6 @@ def place_years(
 def years_before(
     op_spec: OpSpecVariant, inputs: Mapping[str, Input], rows: Collection[PlaceYear]
 ) -> dict[str, EarlyYears]:
-    """The years before its currency of each place whose amounts of such a year `op_spec` takes together
-    with another place's (`places_together`). `rows` are those its `inputs` are of."""
     early: dict[str, EarlyYears] = {}
     for group in places_together(op_spec, inputs, rows).values():
         if len({row.place for row in group}) < 2:

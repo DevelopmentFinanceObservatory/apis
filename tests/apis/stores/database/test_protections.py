@@ -1,9 +1,7 @@
-"""Every use of a takedown, a withdrawal, or a deleted account is known to the rollback check: by a
-migration that shipped with it, or by a `HONOURS` line.
-
-The test compares, for each module, the names it uses that read a marker. It misses a second use
-of a name inside a module that has it, and any change inside the stores or the maintenance tasks
-(`_WRITERS`)."""
+"""Every use of a takedown, withdrawal or deleted account is known to the rollback check, by a
+migration that shipped with it or a `HONOURS` line. A second use of a name within one module is
+missed, as is any change inside `_WRITERS`.
+"""
 
 from __future__ import annotations
 
@@ -20,32 +18,17 @@ _MARKERS = re.compile(
     r"\b(datasets\.(withdrawal|version_revocation)"
     r"|presentation\.(component_withdrawal|component_subject))\b"
 )
-"""The tables whose rows say that something was taken down, withdrawn, or deleted."""
-
 _SHARED = "presentation/reads/withdrawn.py"
-"""Reads markers for the doors, so a door that uses it reads one too."""
-
 _WRITERS = ("maintenance/", "stores/", "datasets/versions/storage/", "presentation/store/")
-"""Operator tasks and the stores themselves. What reads through a store is what honours."""
-
 _STORES = _WRITERS[1:]
 
 _QUERY = "a query"
-"""Stands for a marker table named in a module's own query."""
-
 _COMMON = {"lift", "register", "write"}
-"""Store functions that read a marker and share their name with unrelated ones."""
-
 _BY_MIGRATION = {
     "datasets/analysis/builds/build.py": {"has_version"},
     "datasets/analysis/builds/version_descriptions.py": {"get_descriptions", "withdrawals_of"},
     "datasets/execution/verify.py": {"get_withdrawal", "withdrawals_of"},
-    "datasets/analysis/roots/recorded.py": {"read_version_state"},
-    "datasets/doors/minting/heads.py": {"read_stored_heads"},
-    "datasets/doors/stored/description.py": {"get_withdrawal"},
-    "datasets/doors/stored/versions.py": {"read_version_state"},
     "datasets/execution/v2_jobs.py": {"get_withdrawal", "has_version"},
-    "datasets/render/retention.py": {"read_version_state"},
     "datasets/serving/builds/admission.py": {
         "get_withdrawal",
         "readable_replacement",
@@ -53,7 +36,6 @@ _BY_MIGRATION = {
         "withdrawals_of",
     },
     "datasets/serving/builds/component_retention.py": {
-        "end_keeps",
         "get_withdrawal",
         "saved_frames",
         "withdrawals_of",
@@ -62,6 +44,7 @@ _BY_MIGRATION = {
     "datasets/serving/builds/frame_record.py": {"get_withdrawal"},
     "datasets/serving/builds/keeping.py": {
         "end_keep",
+        "end_keeps",
         "lock_version",
         "revoke_pinned_pairs",
         "unkept_versions",
@@ -73,26 +56,26 @@ _BY_MIGRATION = {
         "withdrawals_of",
     },
     "datasets/serving/builds/refused_reads.py": {"get_withdrawal"},
-    "datasets/serving/builds/share_holds.py": {"end_keeps"},
     "datasets/serving/builds/staleness.py": {"get_withdrawal"},
     "datasets/serving/builds/takedown.py": {
-        "api_versions",
+        "closed_by",
         "closed_with",
+        "free_unnamed",
         "get_withdrawal",
         "insert_purge",
         "insert_withdrawal",
+        "is_recorded",
+        "revoked_pairs",
         "revoked_unwithdrawn",
         "set_blocks",
         "takedown_ids",
-        "takedown_reason",
         "unpurged",
         "withdrawals_of",
+        "without_an_input",
     },
-    "datasets/serving/heads/render_ahead.py": {_QUERY},
     "datasets/serving/operations/amounts_check.py": {"lock_version"},
     "datasets/serving/operations/jobs.py": {"withdrawn_condition"},
-    "datasets/serving/reads/persisted_responses.py": {"read_version_state"},
-    "datasets/serving/reads/stored_reads.py": {"read_version_state"},
+    "datasets/serving/reads/stored_exports.py": {"version_refusal"},
     "presentation/components/accounts.py": {"a query", "fence_subject", "withdrawals_of"},
     "presentation/components/component_pass.py": {"get_withdrawal"},
     "presentation/components/mapping.py": {
@@ -110,8 +93,8 @@ _BY_MIGRATION = {
         "withdrawn_live_item",
         "subject_active",
     },
+    "presentation/frames/pins.py": {"claim_reference_unless_revoked"},
     "presentation/reads/retention.py": {"get_withdrawal"},
-    "presentation/doors/shares.py": {"delete_share"},
     "presentation/shares/operations.py": {"delete_share", "snapshot_share"},
     "presentation/shares/search_parts.py": {"get_withdrawal"},
     "presentation/shares/slot_pass.py": {"withdrawals_of"},
@@ -135,25 +118,16 @@ _BY_MIGRATION = {
         "withdrawals_of",
     },
 }
-"""The names that read a marker, by the module that uses them, which the check knows by the
-marker's migration (`V2_STATE`). Add one only when it ships with the migration that creates what it
-reads, or when it guards a write of its own module alone, which an image without the module does not
-make (`amounts_check.py`), or when an operator's command only prints it (`takedown_reason`), or
-when it decides only whether a new version may be built
-(`has_version`, `refused_reads.py`), whose rows the reads of its build and its publication check, or
-when an image without the read makes the same one in another module (`admission.py`,
-`staleness.py`, and `keeping.py`, in `publication.py` and `v2/versions.py`, `component_page.py`, in
-`components.py`, and `component_edits.py`, in `component_writes.py`). Any other new read of an older marker goes in
-`_BY_STATEMENT`, since an image can hold the migration and lack the read."""
+"""Names that read a marker, by module. Add one only when it ships with the migration that creates
+what it reads, guards only a write its module makes (`amounts_check.py`), runs only by operator
+command (`closed_by`), decides only whether a version may be built (`has_version`,
+`refused_reads.py`), or repeats a read an older image makes elsewhere. Any other new read of an
+older marker goes in `_BY_STATEMENT`, since an image can hold the migration and lack the read.
+"""
 
 _BY_STATEMENT = {
     "dataset_blocks_in_api": {
-        "datasets/analysis/published.py": {"record_version"},
-        "datasets/doors/stored/observations.py": {"record_version"},
-        "datasets/runtime/delivery.py": {"record_version"},
         "datasets/serving/builds/takedown.py": {"v2_pairs"},
-        "datasets/serving/reads/serve.py": {"record_version"},
-        "datasets/versions/manifests/manifest.py": {"record_version"},
     },
     "withdrawn_contents_in_every_unit": {
         "datasets/serving/builds/takedown.py": {"read_withdrawn_datasets"},
@@ -161,17 +135,10 @@ _BY_STATEMENT = {
     "withdrawn_rows_in_api": {
         "datasets/serving/builds/build.py": {"uncut_withdrawal"},
         "datasets/serving/builds/keeping.py": {"withdrawn_references"},
-        "datasets/serving/builds/takedown.py": {
-            "api_family",
-            "revoke_pairs",
-            "standing_versions",
-        },
-        "datasets/serving/reads/serve.py": {"write_version"},
+        "datasets/serving/builds/takedown.py": {"revoke_pairs"},
     },
-    "withdrawn_inputs_at_computed_addresses": {
-        "datasets/analysis/published.py": {"read_version_state"},
-        "datasets/doors/computed/export_files.py": {"read_version_state"},
-    },
+    # Applied inside the store modules (`snapshot.with_inputs_judged`).
+    "withdrawn_inputs_at_computed_addresses": {},
     "withdrawn_versions_in_components": {
         "presentation/reads/withdrawn.py": {"withdrawn_frame"},
     },
@@ -197,16 +164,13 @@ _BY_STATEMENT = {
         "presentation/shares/slots.py": {"slot_withdrawals"},
     },
 }
-"""The same for each protection a `HONOURS` line states. An image states it only when it has every
-one of these."""
-
 _CONTAINED = {"withdrawn_contents": "withdrawn_contents_in_every_unit"}
-"""A stated protection that no check asks for, by the stronger one that a check does. Its line stays,
-since a forward deploy is refused when the target drops a protection the serving image states."""
+"""Kept although no check asks for it: a forward deploy is refused when the target drops a
+protection the serving image states.
+"""
 
 
 def _strings(node: ast.AST) -> list[str]:
-    """The string literals under `node` but for docstrings and other bare strings."""
     bare = {id(each.value) for each in ast.walk(node) if isinstance(each, ast.Expr)}
     return [
         each.value
@@ -222,7 +186,6 @@ def _used(tree: ast.AST) -> set[str]:
 
 
 def _called(call: ast.Call) -> str | None:
-    """The function of its own module, or the method of its own object, that `call` calls."""
     match call.func:
         case ast.Name(id=name) | ast.Attribute(value=ast.Name(id="self"), attr=name):
             return name
@@ -230,9 +193,6 @@ def _called(call: ast.Call) -> str | None:
 
 
 def _marker_readers(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
-    """The modules outside `_WRITERS` that read a marker, each with the names it does so by: a
-    public function that names a marker table in a query, a store's public function that uses one
-    of those, a wrapper in the same store module, and `_QUERY`."""
     functions = [
         (path, node)
         for path, tree in trees.items()
@@ -286,7 +246,7 @@ def test_every_read_of_a_marker_is_known_to_the_rollback_check():
 
     assert "withdrawn_versions_in_shares" in stating["presentation/shares/visible.py"]
 
-    # The check's own queries name every table, so they prove no reader of one.
+    # The check's queries name every table, so they prove no reader.
     del trees["stores/database/migrate.py"]
     named = {
         found[0]

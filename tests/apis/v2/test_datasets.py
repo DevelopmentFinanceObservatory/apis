@@ -1,9 +1,3 @@
-"""Route 11's JSON page reads only the Parquet row groups that hold its rows
-(`dfo_apis.v2.datasets.page_table`), the named Parquet states the columns and names the CSV and
-the xlsx do, a component's rows have the same shape (`frame_rows.served_rows`), a page is within
-the instance's page reads (`PageReads`), and the page token and `Prefer: wait=` readers refuse
-malformed values as `request_invalid`."""
-
 from __future__ import annotations
 
 import base64
@@ -24,6 +18,7 @@ from dfo_apis.datasets.serving.builds.files import CsvEnrichment
 from dfo_apis.datasets.serving.builds.later_files import write_xlsx
 from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_amounts
+from dfo_apis.datasets.serving.builds.version_units import VersionUnits
 from dfo_apis.presentation.components.row_projection import page_rows, read_enrichment
 from dfo_apis.presentation.components.selection import read_rows
 from dfo_apis.stores.database.stored_facts import BuildFacts
@@ -127,8 +122,9 @@ def _stored(table: pa.Table, enrichment: CsvEnrichment) -> dict:
 
 @pytest.mark.parametrize("dollars", [True, False])
 def test_the_rows_of_declared_dollars_state_their_base_year(dollars) -> None:
-    """A cell with no unit is named only where its series is known to be in US dollars. No conversion
-    starts from constant prices, so a cell that states other ones has the declared label."""
+    """A cell with no unit is named only where its series is known to be in US dollars. No
+    conversion starts from constant prices.
+    """
     units = ["USDollar", None, {"currency": "USD", "prices": "constant", "base_year": 2023}]
     table = pa.table(
         {
@@ -145,7 +141,9 @@ def test_the_rows_of_declared_dollars_state_their_base_year(dollars) -> None:
         }
     )
     basis = NativeBasis("constant", 2015, "USD", unnamed=dollars)
-    enrichment = CsvEnrichment(fields={}, code_index=None, price_basis=lambda _stat_var: basis)
+    enrichment = CsvEnrichment(
+        fields={}, code_index=None, units=VersionUnits(basis_of=lambda _stat_var: basis)
+    )
 
     rows = pq.read_table(io.BytesIO(_stored(table, enrichment)["data"])).to_pylist()
 
@@ -158,9 +156,6 @@ def test_the_rows_of_declared_dollars_state_their_base_year(dollars) -> None:
 
 
 def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
-    """The named Parquet, the JSON page, the CSV and the xlsx of one version, over a native, a
-    converted and a composed unit, a variable no graph names and a label a spreadsheet would run
-    as a formula, which the CSV and the xlsx escape."""
     units = [
         "USDollar",
         {"currency": "USD", "prices": "constant", "base_year": 2023},
@@ -190,7 +185,9 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
             "p1": {"label": "OECD DAC2a"},
         },
         code_index=None,
-        price_basis=lambda stat_var: NativeBasis("current") if stat_var == "dcid:SV_A" else None,
+        units=VersionUnits(
+            basis_of=lambda variable: NativeBasis("current") if variable == "dcid:SV_A" else None
+        ),
     )
     stored = _stored(table, enrichment)
     named = pq.read_table(io.BytesIO(stored["data"]))
@@ -245,9 +242,6 @@ def test_every_format_of_a_version_has_the_same_columns_and_names() -> None:
 
 
 def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
-    """A component selects its rows from the Parquet as stored, with each unit a struct, and
-    serves them in the row shape route 11's JSON pages serve, each native unit with the price
-    basis the version's build gave it."""
     table = pa.table(
         {
             "stat_var": ["dcid:SV_A", "dcid:SV_B"],
@@ -297,7 +291,9 @@ def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
     assert served == page_rows(
         table,
         CsvEnrichment(
-            fields=fields, code_index=None, price_basis=lambda _stat_var: NativeBasis("current")
+            fields=fields,
+            code_index=None,
+            units=VersionUnits(basis_of=lambda _stat_var: NativeBasis("current")),
         ),
     )
     assert {row["unit_label"] for row in served} == {"Current US dollars"}
@@ -367,15 +363,12 @@ def test_a_component_label_read_past_its_deadline_answers_a_retryable_503() -> N
 
 
 class _Trickle(io.BytesIO):
-    """A file that gives fewer bytes than it is asked for before its end."""
-
     def read(self, size: int | None = -1, /) -> bytes:
         return super().read(size if size is None or size < 2 else size - 1)
 
 
 @pytest.mark.parametrize("block", [64, 1 << 20])
 def test_chosen_columns_have_the_stored_text(monkeypatch, block: int) -> None:
-    """Every byte is the stored file's, whatever a cell holds and wherever a block ends."""
     monkeypatch.setattr("dfo_apis.v2.selected_columns.BLOCK_BYTES", block)
     cells: list[str | None] = [
         "a,b",
@@ -441,8 +434,6 @@ def test_a_cell_full_of_line_ends_is_cut_in_one_pass() -> None:
 
 
 def test_only_what_repeats_another_column_can_be_left_out_of_a_csv() -> None:
-    """Over every column the writers make of a frame: one by class, whose class column no label
-    or code repeats, and a property whose own name ends as a code column's does."""
     header = files.csv_column_types(
         [
             *("stat_var", "recipient", "recipient_party_class", "stat_var_crsPurpose"),

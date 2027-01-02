@@ -1,11 +1,3 @@
-"""`materialise_group`: group-level facet selection, the facet serving the most members
-ranked by summed obs_count, members it leaves unserved named, honouring a graph-declared
-default policy agreed across members, the per-member bound-axis refusal,
-an axis absent from the chosen facet (null on `measurementMethod`, refused
-via `DefaultFacetUndefinedError` on `provenance`), and members that bind
-no entity minting every series coverage holds.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -61,9 +53,6 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 
 
 class _GroupFacet(NamedTuple):
-    """One coverage row's own facet identity, for `_coverage_for` below --
-    `stat_var` the bare form, matching a test's own `_BARE_A`/`_BARE_B`."""
-
     stat_var: str
     facet_id: str
     provenance: str | None
@@ -73,15 +62,11 @@ class _GroupFacet(NamedTuple):
 
 
 def _coverage_for(*entries: _GroupFacet, entity: str = ENTITY, year: int = 1973) -> CoverageIndex:
-    """Build coverage from `_GroupFacet` entries with `entity` as recipient.
-    Unlisted StatVars return empty candidate lists. Donor is an unbound
-    placeholder.
-    """
+    """Unlisted StatVars get empty candidate lists."""
     bare_stat_vars = {entry.stat_var for entry in entries}
     role_names = {bare: RoleNames(donor="donor", recipient="recipient") for bare in bare_stat_vars}
     facet_metadata = {
-        # Every DFO import states `P1Y`; a coverage facet stating no period is a cadence of
-        # its own (`dfo_data_tools.materialise.facets.facets.cadences_by_member`).
+        # Every DFO import states `P1Y`; a facet stating no period is a separate cadence.
         entry.facet_id: FacetMetadata(
             provenance_id=entry.provenance,
             measurement_method=entry.method,
@@ -104,8 +89,7 @@ def _coverage_for(*entries: _GroupFacet, entity: str = ENTITY, year: int = 1973)
 
 
 def test_group_selection_ranks_by_summed_obs_count_not_a_single_members_local_max():
-    # `facetShared` sums to 7 (3 + 4). `facetLocalMax` sums to 6 (5 + 1).
-    # `facetPrivateA` belongs only to A, so the group cannot select it.
+    # `facetShared` sums to 7 and `facetLocalMax` to 6. `facetPrivateA` is A's alone.
     facet_shared = Facet(
         facet_id="facetShared",
         provenance_id="PROV_SHARED",
@@ -218,23 +202,14 @@ def test_group_selection_ranks_by_summed_obs_count_not_a_single_members_local_ma
     assert facets_by_axis["provenance"]["ref"] == "PROV_SHARED"
     assert facets_by_axis["provenance"]["dispatch_facet_id"] == "facetShared"
     assert result.coverage.rows == 2
-    # Both members bind the same entity scope and window kind, and
-    # `member_concurrency=1` above (`plan_collection_chunks`'s own lane
-    # target is `ceil(2 / 1) == 2`. The default `4` would split them
-    # into singletons) puts them in one shared chunk. One combined
-    # One `stream_data_batches` call serves both members.
+    # `member_concurrency=1` puts both members in one chunk; the default would split them.
     assert deadlines == [deadline]
-    # Neither member requested a unit conversion, so `_finish_group`'s
-    # no-conversion branch fires: no group-level record, and both members'
-    # own entries stay `None`.
     assert result.conversion_record is None
     assert result.member_conversion_records == {STAT_VAR_A: None, STAT_VAR_B: None}
 
 
 def test_group_honours_graph_declared_policy_agreed_across_members():
-    # Both members declare `facetPolicy` (count 1). `facetBig` has 100.
-    # The policy selects provenance, while method and unit select `facetBig`.
-    # Both facets share those axes, so the selection remains jointly valid.
+    # The policy selects provenance, and `facetBig` leads method and unit; the two share those axes.
     facet_policy = Facet(
         facet_id="facetPolicy",
         provenance_id="PROV_POLICY",
@@ -442,8 +417,7 @@ def test_member_missing_bound_axis_refuses_with_its_own_alternatives_and_pointer
             coverage=coverage,
         )
 
-    # Candidates come from `coverage`, an in-memory lookup: refused during
-    # selection with no SDMX call at all.
+    # Refused during selection from coverage, with no SDMX call.
     assert requests == []
     issues = excinfo.value.issues
     assert issues is not None
@@ -528,17 +502,15 @@ def test_axis_absent_from_chosen_facet_is_none_in_trace_and_omitted_from_preimag
     assert facets_by_axis["measurementMethod"]["ref"] is None
     assert facets_by_axis["measurementMethod"]["basis"] == "deployment_fallback"
     assert facets_by_axis["measurementMethod"]["selection_reason"] == "absent_on_selected_facet"
-    # The successful mint confirms the null measurement-method axis is
-    # omitted from its preimage.
+    # The mint shows the null measurement-method axis is left out of its preimage.
     assert result.content_version.startswith("cv_")
     assert result.coverage.rows == 2
 
 
 def test_provenance_absent_from_chosen_facet_raises_default_facet_undefined():
-    # Citation assembly requires a concrete provenance ref, so a null
-    # provenance axis raises `DefaultFacetUndefinedError`.
+    # Citation assembly needs a provenance ref.
     graph = FakeGraphReader()
-    # The SDMX sentinel `NotApplicable` parses to `None` for provenance.
+    # The SDMX sentinel `NotApplicable` parses to `None`.
     bodies = {
         BARE_A: CSV_HEADER
         + csv_row(
@@ -582,13 +554,11 @@ def test_provenance_absent_from_chosen_facet_raises_default_facet_undefined():
             coverage=coverage,
         )
 
-    # Candidates come from `coverage`, an in-memory lookup: refused during
-    # selection with no SDMX call at all.
+    # Refused during selection from coverage, with no SDMX call.
     assert requests == []
 
 
 def _unbound_group_fixture():
-    """Members A and B share one facet identity in coverage, with one row each."""
     bodies = {
         bare: CSV_HEADER
         + csv_row(
@@ -612,7 +582,6 @@ def _unbound_group_fixture():
 
 
 def _entity_filters(request) -> dict[str, str]:
-    """A fetch's role filters, keyed by role."""
     return {
         key: value
         for key, value in request.url.params.items()
@@ -640,12 +609,11 @@ def test_one_member_with_no_bound_entity_mints_every_covered_series_beside_a_bou
 
     assert result.coverage.rows == 2
     by_member = {str(r.url.params["c[variableMeasured]"]): _entity_filters(r) for r in requests}
-    # A's fetch lists every entity coverage holds on one role axis. B's names its own binding.
+    # A's fetch lists every entity coverage has on one role axis; B's names its binding.
     assert by_member == {
         BARE_A: {"c[donor]": "country/DONOR"},
         BARE_B: {"c[recipient]": ENTITY},
     }
-    # Coverage answers the probe, so no graph facet read or place scope read happens.
     assert graph.calls["variable_facets_batch"] == 0
     assert graph.calls["observation_facets_batch_many"] == 0
     assert graph.calls["child_places_batch"] == 0
@@ -680,8 +648,6 @@ def test_two_members_with_no_bound_entity_share_one_exhaustive_fetch():
 
 
 def test_members_with_no_bound_entity_and_no_coverage_are_the_empty_result():
-    # Coverage holds no series for either member, so no probe returns a candidate and nothing
-    # is read.
     graph = FakeGraphReader()
     sdmx, requests = sdmx_client_for({})
     coverage = _coverage_for()
@@ -713,8 +679,7 @@ def test_members_with_no_bound_entity_and_no_coverage_are_the_empty_result():
 
 
 def test_role_bearing_members_with_no_bound_entity_mint_across_every_entity():
-    # "Every recipient": coverage supplies both members' candidates, and the
-    # fetch filters on every covered dcid of the smaller role axis.
+    # The fetch filters on every covered dcid of the smaller role axis.
     graph = FakeGraphReader()
     bodies = {
         bare: CSV_HEADER
@@ -757,7 +722,6 @@ def test_role_bearing_members_with_no_bound_entity_mint_across_every_entity():
 
 
 def test_group_selection_narrows_the_shared_pool_to_the_requested_window():
-    """The recorded facet wins on count unwindowed. A 2027 window reaches only the projection."""
     recorded = Facet(
         facet_id="facetRecorded",
         provenance_id="PROV_SHARED",
@@ -805,8 +769,8 @@ def test_group_selection_narrows_the_shared_pool_to_the_requested_window():
 @pytest.mark.parametrize(
     ("window", "continued_by", "dispatched"),
     [
-        # The window runs past the recorded series, so the group takes its estimates for
-        # the later years, as a member's election does.
+        # The window runs past the recorded series, so the group takes its estimates for the later
+        # years.
         pytest.param(
             RequestedWindow(kind="range", start_year=2016, end_year=2030),
             "Estimated",
@@ -858,8 +822,6 @@ def test_a_group_continues_its_series_with_the_same_sources_estimates(
         assert joint_dispatch_facet_ids(member_candidates, election, member=member) == dispatched
 
 
-# --- Unit-axis `state="request"` group selection --------------------------
-
 from dfo_data_tools.materialise.facets.candidates import UnitRequest  # noqa: E402
 from dfo_data_tools.materialise.rates.recipes import NonCurrencyUnitError  # noqa: E402
 
@@ -877,9 +839,7 @@ def _group_requests(*, facet_bindings: dict[str, FacetBinding]) -> list:
 
 
 def test_group_request_prefers_native_currency_candidate_over_a_higher_ranked_alternative():
-    # facetEUR sums to 2000 across the two members, far outranking
-    # facetUSD's 2, but the group's own currency preference for
-    # {USD, current} wins over the ranking, mirroring the member-level rule.
+    # The group's USD preference wins over the ranking, 2 observations against 2,000.
     facet_usd = Facet(
         facet_id="facetUSD",
         provenance_id="PROV1",
@@ -977,8 +937,7 @@ def test_group_request_declared_policy_agreed_across_members_wins_over_ranking()
 
 
 def test_group_request_narrows_provenance_and_measurement_method_to_the_currency_preferred_pool():
-    # facet_p2 sums to 2,000 observations vs facet_p1's 2. USD/current
-    # narrows all axes to facet_p1. An unbound unit ranks facet_p2.
+    # USD narrows every axis to facet_p1; an unbound unit ranks facet_p2.
     facet_p1 = Facet(
         facet_id="f1",
         provenance_id="P1",
@@ -1009,39 +968,29 @@ def test_group_request_narrows_provenance_and_measurement_method_to_the_currency
         requests_with_unbound_unit, candidates, graph=FakeGraphReader()
     ).election.selections
 
-    # An unbound unit ranks the full, disagreeing pool: facet_p2 (the
-    # higher-summed-obs_count facet) wins.
     assert selections_unbound["provenance"].ref == "P2"
     assert selections_unbound["measurementMethod"].ref == "M2"
     assert (
         selections_unbound["provenance"].selection_reason == "most_observations_over_disagreement"
     )
-    # The group's choice names both values in rank order, each with its merged count.
     assert [
         (value.ref, value.observations) for value in selections_unbound["provenance"].ranked_values
     ] == [("P2", 2000), ("P1", 2)]
 
-    # A currency-native unit request narrows the shared pool to the sole
-    # USD-carrying facet first, so these axes follow that narrower pool to
-    # facet_p1 instead.
     assert selections_request["provenance"].ref == "P1"
     assert selections_request["measurementMethod"].ref == "M1"
     assert selections_request["provenance"].selection_reason == "sole_candidate"
-    # Every member has the elected `facet_p1` in its candidate list.
     for member, member_candidates in enumerate(candidates):
         assert joint_dispatch_facet_ids(member_candidates, election_request, member=member) == (
             "f1",
         )
 
 
-# --- Group axis resolution's own axis rule, and dispatch-facet agreement --
-
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError  # noqa: E402
 
 
 def test_group_axis_resolution_rejects_a_request_binding_for_an_axis_other_than_unit():
-    # Request construction rejects this binding first, so the request-free election
-    # exercises group-level axis validation directly.
+    # Request construction rejects this binding first, so the election is called directly.
     candidate = Facet(
         facet_id="facet1",
         provenance_id="PROV1",
@@ -1066,8 +1015,6 @@ def test_group_axis_resolution_rejects_a_request_binding_for_an_axis_other_than_
 
 
 def test_group_unit_request_binding_dispatches_from_facetusd_not_top():
-    # facetEUR has more observations, but the USD/current preference selects
-    # facetUSD for dispatch.
     facet_usd = Facet(
         facet_id="facetUSD",
         provenance_id="PROV1",
@@ -1097,10 +1044,7 @@ def test_group_unit_request_binding_dispatches_from_facetusd_not_top():
 
 
 def test_group_shares_a_facet_even_when_each_members_own_currency_native_candidate_differs():
-    # Each member has a private USD facet plus shared EUR. Per-member USD
-    # narrowing before intersection would empty the candidate set. The group
-    # intersects shared facets first, then selects EUR and carries the USD
-    # request forward for conversion.
+    # Narrowing each member to USD before intersecting would empty the candidate set.
     member1_usd = Facet(
         facet_id="member1_USD",
         provenance_id="PROV1",
@@ -1147,8 +1091,7 @@ def test_group_shares_a_facet_even_when_each_members_own_currency_native_candida
 
 
 def test_group_shared_candidates_raise_when_a_member_with_candidates_matches_none_jointly():
-    # Both candidates are shared, but policies select P1 from f1 and EUR
-    # from f2. No candidate carries both values, so each member is refused.
+    # Policies select P1 from f1 and EUR from f2, and no candidate has both.
     facet_f1 = Facet(
         facet_id="f1",
         provenance_id="P1",
@@ -1200,8 +1143,8 @@ def test_group_shared_candidates_raise_when_a_member_with_candidates_matches_non
 
 
 def test_a_group_whose_members_hold_the_currency_under_their_own_facet_ids_serves_both():
-    # The members share no facet id. The first member's facet wins the tie, and the second
-    # member's own facet carries the same source, method and currency, so it serves too.
+    # No shared facet id: the second member's facet has the same source, method and currency, so it
+    # serves too.
     member1_usd = Facet(
         facet_id="member1_USD",
         provenance_id="PROV1",
@@ -1230,8 +1173,7 @@ def test_a_group_whose_members_hold_the_currency_under_their_own_facet_ids_serve
 
 
 def test_index_sourced_group_agrees_on_provenance_and_unit_despite_differing_facet_ids_and_methods():
-    # Index-sourced CRS members can have different facet ids and methods.
-    # They share provenance and unit, the axes required for group agreement.
+    # Index-sourced members need only agree on provenance and unit.
     facet_a = Facet(
         facet_id="facetA",
         provenance_id="PROV_CRS",
@@ -1263,17 +1205,14 @@ def test_index_sourced_group_agrees_on_provenance_and_unit_despite_differing_fac
     assert set(selections) == {"provenance", "unit"}
     assert selections["provenance"].ref == "PROV_CRS"
     assert selections["unit"].ref == "UNIT_USD"
-    # `facetA` outranks `facetB` on summed `obs_count` (5 vs. 3), so it wins
-    # the group's own representative pick.
+    # `facetA` outranks `facetB` on summed `obs_count` (5 against 3).
     assert selections["provenance"].dispatch_facet_id == "facetA"
-    # Each member dispatches from its own candidate, despite differing methods.
     assert joint_dispatch_facet_ids([facet_a], election, member=0) == ("facetA",)
     assert joint_dispatch_facet_ids([facet_b], election, member=1) == ("facetB",)
 
 
 def test_index_sourced_group_with_differing_unit_serves_the_broader_unit_and_names_the_other():
-    # The members disagree on unit, so no `(provenance, unit)` serves both: the broader
-    # facet serves its member and the other member is named unserved.
+    # The members disagree on unit, so no `(provenance, unit)` serves both.
     facet_a = Facet(
         facet_id="facetA",
         provenance_id="PROV_CRS",
@@ -1303,12 +1242,11 @@ def test_index_sourced_group_with_differing_unit_serves_the_broader_unit_and_nam
     assert group.dispatch_ids == (("facetA",), ())
     unserved = group.unserved
     assert unserved == (1,)
-    # A mint asks once for each member, and the election works the members out once.
+    # A mint asks once per member, and the election works the members out once.
     assert group.unserved is unserved
 
 
 def _facet_of(facet_id: str, *, obs_count: int, provenance: str = "PROV") -> Facet:
-    """A facet of one import, method and unit apart from its id and its size."""
     return Facet(
         facet_id=facet_id,
         provenance_id=provenance,
@@ -1323,8 +1261,6 @@ def _facet_of(facet_id: str, *, obs_count: int, provenance: str = "PROV") -> Fac
 @pytest.mark.parametrize(
     ("candidates", "bindings", "breadth", "dispatched", "unserved"),
     [
-        # Non-index members share provenance and unit but no facet id: the broader facet
-        # serves its member and the other is named.
         pytest.param(
             [[_facet_of("facetA", obs_count=5)], [_facet_of("facetB", obs_count=3)]],
             {},
@@ -1333,7 +1269,6 @@ def _facet_of(facet_id: str, *, obs_count: int, provenance: str = "PROV") -> Fac
             (1,),
             id="no-shared-facet-the-broader-serves",
         ),
-        # A facet every member holds wins over a broader facet one member holds alone.
         pytest.param(
             [
                 [_facet_of("facetA", obs_count=50), _facet_of("facetShared", obs_count=3)],
@@ -1345,8 +1280,6 @@ def _facet_of(facet_id: str, *, obs_count: int, provenance: str = "PROV") -> Fac
             (),
             id="a-shared-facet-serves-every-member",
         ),
-        # Among facets serving as many members, the larger summed breadth wins over the
-        # larger count.
         pytest.param(
             [
                 [_facet_of("facetA", obs_count=9)],
@@ -1360,7 +1293,6 @@ def _facet_of(facet_id: str, *, obs_count: int, provenance: str = "PROV") -> Fac
             (0, 1),
             id="a-tie-on-members-goes-to-summed-breadth",
         ),
-        # A member holding no candidate serves nothing and is not named.
         pytest.param(
             [[_facet_of("facetA", obs_count=5)], []],
             {},
@@ -1369,8 +1301,6 @@ def _facet_of(facet_id: str, *, obs_count: int, provenance: str = "PROV") -> Fac
             (),
             id="an-unpopulated-member-is-not-named",
         ),
-        # A member holding each bound ref, but on no one candidate, serves nothing and is
-        # named.
         pytest.param(
             [
                 [_facet_of("facetA", obs_count=5)],
@@ -1406,16 +1336,8 @@ def test_a_group_elects_the_facet_serving_the_most_members(
     assert group.unserved == unserved
 
 
-# --- A member whose bound entities publish nothing reaches zero rows without refusing the group ---
-
-
 def test_group_shared_candidates_ignores_a_member_with_an_empty_pool():
-    # Member B's bound entities publish no observation for its StatVar, so
-    # its probed pool is empty. Its `{provenance: PROV_SHARED, unit:
-    # UNIT_SHARED}` binding has nothing to match against, and an empty pool
-    # contributes no id set to the group's intersection. Member A carries
-    # `facetShared`, which serves the whole group, so the group selects it
-    # and B reaches zero rows.
+    # An empty pool adds no id set to the group's intersection.
     shared = Facet(
         facet_id="facetShared",
         provenance_id="PROV_SHARED",
@@ -1452,8 +1374,7 @@ def test_group_shared_candidates_ignores_a_member_with_an_empty_pool():
 
 
 def test_index_sourced_group_materialises_both_members_rows_despite_differing_measurement_method():
-    # The methods differ. Shared selection must preserve both rows.
-    # Dropping either row would reduce coverage from 2 to 1.
+    # The methods differ; dropping either row would reduce coverage from 2 to 1.
     graph = FakeGraphReader(
         facets={
             (BARE_A, ENTITY): [
@@ -1530,10 +1451,7 @@ def test_index_sourced_group_materialises_both_members_rows_despite_differing_me
 
 
 def test_group_materialise_with_one_empty_and_one_populated_member_serves_the_populated_one():
-    # The end-to-end shape. Both members bind the same entity and the same
-    # facet refs, but B's LATEST probe returns no row naming `_STAT_VAR_B`,
-    # so B discovers no facet while A discovers `facetShared`. The group
-    # materialises one row from A and reports B at zero.
+    # B's `LATEST` probe returns no row naming its StatVar.
     request_a = group_request(
         stat_var=STAT_VAR_A,
         facet_bindings={
@@ -1563,7 +1481,6 @@ def test_group_materialise_with_one_empty_and_one_populated_member_serves_the_po
         BARE_B: CSV_HEADER,
     }
     sdmx, requests = sdmx_client_for(bodies)
-    # B has no `RoleNames` entry or coverage rows, so its candidate list is empty.
     coverage = _coverage_for(
         _GroupFacet(BARE_A, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED")
     )
@@ -1578,9 +1495,7 @@ def test_group_materialise_with_one_empty_and_one_populated_member_serves_the_po
         coverage=coverage,
     )
 
-    # Candidates come from `coverage`, an in-memory lookup, so only the
-    # one combined data fetch runs, no separate probe call. The empty
-    # member stays in the group's resolved population with a zero count.
+    # Only the combined data fetch runs. The empty member stays with a zero count.
     assert len(requests) == 1
     assert result.coverage.rows == 1
     entries_by_ref = {entry["ref"]: entry for entry in result.trace.resolved_stat_vars}
@@ -1591,9 +1506,7 @@ def test_group_materialise_with_one_empty_and_one_populated_member_serves_the_po
 
 
 def test_group_shared_candidates_raises_when_every_member_has_an_empty_pool():
-    # Neither member's bound entities publish an observation. There is no
-    # shared facet to find, the same refusal a lone member's empty probe
-    # reaches.
+    # No shared facet exists: the refusal a lone member's empty probe reaches.
     requests = _group_requests(facet_bindings={})
     candidates: list[list[Facet]] = [[], []]
 
@@ -1601,13 +1514,8 @@ def test_group_shared_candidates_raises_when_every_member_has_an_empty_pool():
         select_group_facets(requests, candidates, graph=FakeGraphReader())
 
 
-# Empty candidate sets determine fetch routing and policy agreement.
-
-
 def test_group_materialise_member_with_empty_probe_reports_zero_rows_despite_a_matching_fetch_row():
-    # B has no candidate, so its dispatch ids are empty. Its SDMX body
-    # carries the selected facet, but row routing drops it before survival
-    # checks and records zero observations for B.
+    # B's rows are in the body but dropped by routing, since B dispatches nothing.
     request_a = group_request(
         stat_var=STAT_VAR_A,
         facet_bindings={
@@ -1646,9 +1554,6 @@ def test_group_materialise_member_with_empty_probe_reports_zero_rows_despite_a_m
         ),
     }
     sdmx, _requests = sdmx_client_for(bodies)
-    # B has no candidate at all (no `RoleNames` entry for `_BARE_B`): B's
-    # own facet probe finds nothing, disagreeing with the real (non-LATEST)
-    # fetch above, which does carry a matching row for B.
     coverage = _coverage_for(
         _GroupFacet(BARE_A, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED")
     )
@@ -1663,7 +1568,6 @@ def test_group_materialise_member_with_empty_probe_reports_zero_rows_despite_a_m
         coverage=coverage,
     )
 
-    # One member holds a candidate, so the group is not the empty-probe result.
     assert not result.probe_empty
     assert result.coverage.rows == 1
     entries_by_ref = {entry["ref"]: entry for entry in result.trace.resolved_stat_vars}
@@ -1672,9 +1576,7 @@ def test_group_materialise_member_with_empty_probe_reports_zero_rows_despite_a_m
 
 
 def test_group_empty_member_does_not_break_the_populated_members_declared_policy_agreement():
-    # A and C share the `facetPolicy` default and `facetBig`, which has a
-    # higher count. B has no candidates or policy, so policy agreement uses
-    # A and C. Including B would select the higher-count `facetBig` default.
+    # B has no candidates or policy, so agreement uses A and C; including B would select `facetBig`.
     facet_policy = Facet(
         facet_id="facetPolicy",
         provenance_id="PROV_POLICY",
@@ -1703,7 +1605,6 @@ def test_group_empty_member_does_not_break_the_populated_members_declared_policy
         policies={
             (STAT_VAR_A, "provenance"): policy,
             (STAT_VAR_C, "provenance"): policy,
-            # _STAT_VAR_B declares nothing for "provenance".
         }
     )
     requests = [
@@ -1720,9 +1621,6 @@ def test_group_empty_member_does_not_break_the_populated_members_declared_policy
 
 
 def test_index_sourced_group_empty_member_does_not_break_the_populated_members_declared_policy_agreement():
-    # Index-sourced members agree on provenance and unit despite differing
-    # facet ids and methods. A and C share a provenance policy. B has no
-    # candidates or policy. The selected provenance remains `PROV_POLICY`.
     facet_a = Facet(
         facet_id="facetA",
         provenance_id="PROV_POLICY",
@@ -1770,11 +1668,9 @@ def test_index_sourced_group_empty_member_does_not_break_the_populated_members_d
 def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_reports_zero_rows(
     window_kind: str,
 ):
-    # The mock serves one body to the probe and the fetch, so call
-    # `generate_chunk` directly, under each window, with
-    # B's dispatch ids empty while its body contains the selected facet and a row
-    # naming no facet. A role-bearing member's rows pass the admission mask, so the
-    # chunk skips a member that dispatches nothing.
+    # The mock serves one body to probe and fetch, so `generate_chunk` is called directly. A
+    # role-bearing member's rows pass the admission mask, so the chunk must skip a member that
+    # dispatches nothing.
     request_a = group_request(
         stat_var=STAT_VAR_A,
         facet_bindings={
@@ -1824,8 +1720,7 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
             provenance="PROV_SHARED",
             facet_id="facetShared",
         )
-        # A malformed row naming no facet: coverage admission keeps every row, so only
-        # skipping the member keeps it out.
+        # Coverage admission keeps every row, so only skipping the member keeps this one out.
         + csv_row(
             stat_var=STAT_VAR_B,
             year="2016",
@@ -1846,8 +1741,7 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
             admission=CoverageAdmission(),
             conversion_plan=None,
         ),
-        # B's probe found no candidate, an empty dispatch set, even
-        # though its real body above carries a matching row.
+        # B's probe found no candidate, though its body above has a matching row.
         MemberFetchPlan(
             selections=selections,
             dispatch_ids=(),
@@ -1876,7 +1770,6 @@ _FULL_VALUE = "OECDClimateFinanceFullValue"
 
 
 def _climate_facet(facet_id: str, method: str, obs_count: int) -> Facet:
-    """A facet of a ONE Data Climate Finance StatVar under `method`."""
     return Facet(
         facet_id=facet_id,
         provenance_id=_ONE_CLIMATE,
@@ -1898,9 +1791,6 @@ def _climate_facet(facet_id: str, method: str, obs_count: int) -> Facet:
 def test_an_index_sourced_group_whose_members_declare_a_method_serves_one_method(
     declared: str, method: str, basis: str
 ):
-    """Members of an index-resolved family each hold their series under two methods. Declaring
-    one, the group serves it over the better-observed one; declaring a method no member holds,
-    the group serves the ranking's one method. Each member dispatches one facet either way."""
     policy = FacetDefaultPolicy(
         resolved_ref=declared,
         policy_node="defaultMeasurementMethod",
@@ -1956,10 +1846,7 @@ def test_an_index_sourced_group_whose_members_declare_a_method_serves_one_method
 def test_a_group_member_lacking_the_declared_method_is_unserved_in_the_mint_as_in_search(
     declared: str, member_b: list[Facet], served: list[list[str]]
 ):
-    """Member B of an index-resolved family holds the elected source and unit but not the
-    method the declaration resolves the group to, the declared one or, where no member holds
-    it, the ranking's. The mint serves member A and names B unserved, as Search's election of
-    the same candidates does, where it used to refuse the group."""
+    """The mint names B unserved, as Search's election does, rather than refusing the group."""
     policy = FacetDefaultPolicy(
         resolved_ref=declared,
         policy_node="defaultMeasurementMethod",

@@ -1,5 +1,3 @@
-"""The cautions a derived version passes on from its inputs (`passed_on.passed_on`)."""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
@@ -92,7 +90,6 @@ def _passed(
         ([_rank()], "The ranking covers"),
         ([_total()], "The total covers"),
         ([_growth()], "The result covers"),
-        # The rank and the total read every country before the filter keeps one.
         ([_rank(), {**_KENYA, "input": "top"}], "The result covers"),
         (
             [
@@ -103,7 +100,6 @@ def _passed(
             "The result covers",
         ),
         ([_KENYA, _total("kenya")], None),
-        # Each member's growth reads no other member.
         ([_growth(), {**_KENYA, "input": "change"}], None),
     ],
     ids=["rank", "sum", "growth", "rank-first", "share-of-all", "filter-first", "growth-first"],
@@ -123,7 +119,6 @@ def test_a_calculation_over_the_countries_with_data_says_so_unless_it_names_its_
 
 
 def test_a_caution_is_stated_once_with_the_inputs_that_carry_it_at_any_depth():
-    # What `b`, a calculation, passed on from an input of its own.
     [nested] = _passed({"a": [_COUNTRIES]}, _rank())
     added = {"as": "t", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
     all_three = {"as": "u", "op": "compare", "input": "t", "of": "c", "operation": "sum"}
@@ -194,7 +189,6 @@ def test_a_calculation_passes_on_the_wrong_figures_of_the_years_it_reads(wrong):
         (_LEFT_OUT, "country/KEN", False),
         (_DIFFER, "country/KEN", False),
         ({**_SOMALIA, "params": {**_SOMALIA["params"], "count": 7}}, "country/KEN", True),
-        # A stored ranking read every country, whatever is kept of it.
         ({**_COUNTRIES, "inputs": ["x"]}, "country/KEN", True),
     ],
     ids=["other", "named", "left-out", "differ", "cut-list", "passed-on"],
@@ -219,7 +213,6 @@ def test_a_filter_on_a_level_clears_the_caution_of_places_at_no_such_level(cauti
     kept = {**_KENYA, "where": {"column": "place", "place_level": level}}
 
     assert bool(_passed({"a": [caution]}, kept, _rank("kenya"))) == holds
-    # A rank before the filter read every place.
     assert _passed({"a": [caution]}, _rank(), {**kept, "input": "top"})
 
 
@@ -248,7 +241,7 @@ def _step_caution(code: str, *members: str, count: int | None = None, **params: 
         (_step_caution("date_coverage_partial", "country/UGA", years=5, years_present=5), False),
         # A year nobody has a figure in is missing for Kenya too.
         (_step_caution("date_coverage_partial", "country/UGA", years=5, years_present=4), True),
-        # It names no member, so the ones left can be among those that lack a figure.
+        # It names no member, so those left can be among the lacking.
         (
             {
                 "code": "combinations_missing",
@@ -266,9 +259,8 @@ def _step_caution(code: str, *members: str, count: int | None = None, **params: 
     [
         ({"as": "last", "op": "growth"}, True),
         ({"as": "last", "op": "share", "match": "keyed"}, True),
-        # The members of an earlier step need not be members of the rows.
+        # The members of an earlier step need not be those of the rows.
         ({"as": "later", "op": "growth"}, False),
-        # Kenya has its position, and its share of the total, among the members with a figure.
         ({"as": "last", "op": "rank"}, False),
         ({"as": "last", "op": "share", "match": "pooled"}, False),
     ],
@@ -322,7 +314,6 @@ _NIGER = {
         ([_rank()], [{"place": "country/NER"}], _growth("total"), True),
         # The finding can be about more changes than it lists.
         ([_KENYA], [], _growth("total"), True),
-        # A step over the growths reads every one of them.
         ([_KENYA], [{"place": "country/NER"}], _rank("change"), True),
     ],
     ids=["left-out", "one-kept", "no-filter", "more", "step-above"],
@@ -371,12 +362,10 @@ _GHANA = {**_KENYA, "where": {"column": "place", "in": ["country/GHA"]}}
     [
         (_GHANA, None, {"place"}, 1, False),
         (_KENYA, None, {"place"}, 1, True),
-        # The parties named are of a column the rows no longer have.
+        # The named parties are of a column the rows no longer have.
         (_GHANA, None, set(), 1, True),
-        # Some of the parties are not named.
         (_GHANA, None, {"place"}, 6, True),
         (_GHANA, _pair_of("a", "b"), {"place"}, 1, True),
-        # Ghana's position was taken among the others.
         (_GHANA, _rank(), {"place"}, 1, True),
         (_rank(), None, {"place"}, 1, True),
     ],
@@ -494,7 +483,6 @@ def test_a_calculation_passes_on_the_figures_not_final_of_the_years_it_reads(cau
     assert "2024, 2025" in some["detail"] and "2026" not in some["detail"]
     assert _passed({"a": [caution]}, _total(), years={2020, 2022}) == []
 
-    # A calculation over that one states the same, for the years it reads in turn.
     [again] = _passed({"a": [some]}, _rank(), years={2024})
 
     assert again["params"] == {name: [2024] for name in read}
@@ -525,7 +513,7 @@ def test_a_caution_of_projected_prices_that_states_no_years_is_passed_on():
 )
 def test_what_a_group_lacks_is_said_of_a_calculation_over_the_group_alone(steps, holds):
     lacks = members_left_out_cautions({"place": ["AfricaUnallocated"]}, label=lambda ref: ref)
-    # A caution that names a country does not make a filter on a level one that names it.
+    # Naming a country does not make a level filter name it.
     kenya = _step_caution("members_left_out", "country/KEN", kind="unmatched")
 
     passed = _passed({"a": [*lacks, kenya]}, *steps)

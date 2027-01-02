@@ -1,20 +1,4 @@
-"""Render the eval driver's JSON report as a Markdown summary or terminal text.
-
-``paired_markdown`` lists the findings to review first (regressions, failing new or changed
-cases, structural failures), then the checks it could not judge (infrastructure failures,
-and base-inconclusive checks, where a base pass was degraded), then the checks base passed
-on a wrong answer, then what the change did to the case set against base. The gate is
-advisory: a finding is for the reviewer to weigh and blocks no merge. ``single_text``
-prints, case by case, every check that did not pass on every sample. ``single_markdown``
-is its Markdown form for a job summary. All three read the
-report ``scripts/eval_paired.py`` writes. Both Markdown forms name the report's shard, and
-say so when the selection has no eligible case.
-
-``pr_comment_markdown`` is the sticky PR comment: every shard's report joined by
-``merge_reports``, a headline, the paired ``answer`` rate change from ``paired_delta``, and
-the cases that moved. ``python -m search.eval.summary pr-comment <dir>`` writes it from the
-downloaded shard artefacts.
-"""
+"""Render the eval driver's JSON report as Markdown or terminal text. The gate is advisory."""
 
 from __future__ import annotations
 
@@ -34,14 +18,11 @@ from search.eval.gate import CONTENT_CHECKS, NOT_JUDGED, Outcome
 
 logger = logging.getLogger(__name__)
 
-# A list longer than this folds into a <details> block.
 _FOLD_AFTER = 15
-# Table cells keep this many characters of a check's detail.
 _CELL_CHARS = 300
 
 _LETTER = {"pass": "P", "fail": "F", "unverifiable": "U", "unreached": "~", "n/a": "-"}
-# Head verdicts the gate reads as a pass: an unreached check's sample already fails
-# `disposition`.
+# An unreached check's sample already fails `disposition`.
 _CLEAN = frozenset({"pass", "unreached", "n/a"})
 _FAILED = frozenset({"new_case_failure", "structural_failure"})
 _PROBE = "base_probe"
@@ -50,7 +31,6 @@ type Report = Mapping[str, Any]
 
 
 def paired_markdown(report: Report) -> str:
-    """The gate summary: result, findings to review, infrastructure, case-set changes."""
     cases: Mapping[str, Any] = report["cases"]
     checks = list(_checks(cases))
     blocking = [(c, n, e) for c, n, e in checks if e["blocks"]]
@@ -131,11 +111,8 @@ def paired_markdown(report: Report) -> str:
 
 
 def single_text(report: Report) -> str:
-    """Every case with a check that did not pass on every sample, for a terminal.
-
-    Each check line shows its label, name, one letter per sample (P pass, F fail, U
-    unverifiable, ~ unreached, - n/a, . not run on that sample) and each distinct detail.
-    FAIL marks a check that passed on no sample and is not a known failure of its case.
+    """Letters: P pass, F fail, U unverifiable, ~ unreached, - n/a, . not run. FAIL marks a check
+    that passed on no sample and is no known failure.
     """
     cases: Mapping[str, Any] = report["cases"]
     out: list[str] = []
@@ -165,7 +142,6 @@ def single_text(report: Report) -> str:
 
 
 def single_markdown(report: Report) -> str:
-    """The one-sided run as Markdown: unmarked failures, then counts."""
     cases: Mapping[str, Any] = report["cases"]
     checks = list(_checks(cases))
     failing = [(c, n, e) for c, n, e in checks if e["verdict"] in _FAILED]
@@ -197,13 +173,11 @@ def single_markdown(report: Report) -> str:
 
 
 def _version_suffix(report: Report) -> str:
-    """The API version the run scored, where the report states one."""
     version = report.get("api_version")
     return f" of API v{version}" if version else ""
 
 
 def _unverifiable_both(cases: Mapping[str, Any]) -> list[str]:
-    """One item per case with a check neither side could verify, naming the checks."""
     return [
         f"`{c}` {', '.join(n for n, _ in found)}: {_cell(_detail(found[0][1]))}"
         for c, case in cases.items()
@@ -216,10 +190,9 @@ def _shard_suffix(report: Report) -> str:
 
 
 def _tier_note(report: Report) -> list[str]:
-    """The comment's line naming the case set when the run kept to one tier."""
     if report.get("tier") != "core":
         return []
-    # A case in a report written before cases had a tier counts as core, so not as changed.
+    # A case in a report written before tiers counts as core.
     changed = sum(
         1
         for case in report["cases"].values()
@@ -251,8 +224,7 @@ def _checks(cases: Mapping[str, Any]) -> Iterator[tuple[str, str, Mapping[str, A
 def _result_line(
     code: int, blocking: Sequence, infra: Sequence, inconclusive: Sequence, *, subject: str
 ) -> str:
-    """The summary's first line: findings to review (exit 1), not judged (exit 3) or clean
-    (exit 0), each naming the ``subject`` the run scored. Exit 0 and 1 block no merge. Exit 3 fails the `Eval gate` check."""
+    """Exit 0 and 1 block no merge. Exit 3 fails the `Eval gate` check."""
     if code == 1:
         return f"**To review:** {_count(len(blocking), 'finding')}{subject} (exit 1)."
     if code == 3:
@@ -270,7 +242,6 @@ def _count(n: int, noun: str) -> str:
 
 
 def _section(title: str, items: list[str], *, note: str = "") -> list[str]:
-    """A ``###`` list of ``items``, folded when long, with an optional lead ``note``."""
     if not items:
         return []
     bullets = [f"- {item}" for item in items]
@@ -287,9 +258,6 @@ def _rounds(entry: Mapping[str, Any]) -> Iterator[Mapping[str, Any] | None]:
 
 
 def _detail(entry: Mapping[str, Any]) -> str:
-    """The entry's detail when the driver wrote one, as for ``answer``, otherwise the
-    first detail of a sample that did not pass, head samples first, a failed or unverifiable
-    sample before an unreached or n/a one."""
     if detail := entry.get("detail"):
         return detail
     seen = [r for r in _rounds(entry) if r and r["verdict"] != "pass" and r["detail"]]
@@ -298,8 +266,6 @@ def _detail(entry: Mapping[str, Any]) -> str:
 
 
 def _base_content_detail(case: Mapping[str, Any]) -> str:
-    """The first base-side failure of a content check (``search.eval.gate.CONTENT_CHECKS``),
-    named by its check: ``measure: parts[0]: shape population_type: ...``."""
     for name in sorted(CONTENT_CHECKS & case["checks"].keys()):
         entry = case["checks"][name]
         for round_ in ("base", "confirm_base"):
@@ -349,7 +315,7 @@ def _samples_line(samples: Sequence[Mapping[str, Any]]) -> str:
 
 
 def _degraded(cases: Mapping[str, Any]) -> Iterator[str]:
-    """Each degraded sample, the ``base_probe`` round aside: the base round repeats it."""
+    """The `base_probe` round is left out, since the base round repeats it."""
     for case_id, case in cases.items():
         for round_, samples in case["samples"].items():
             if round_ == _PROBE:
@@ -360,7 +326,6 @@ def _degraded(cases: Mapping[str, Any]) -> Iterator[str]:
 
 
 def _infra_error(case: Mapping[str, Any]) -> str:
-    """Each round's infrastructure error, the ``base_probe`` round aside."""
     return "; ".join(f"{r}: {e}" for r, e in case["infra_errors"].items() if r != _PROBE)
 
 
@@ -369,21 +334,14 @@ def _cell(text: str) -> str:
     return flat if len(flat) <= _CELL_CHARS else flat[: _CELL_CHARS - 1] + "…"
 
 
-# ---------------------------------------------------------------------------------------
 # The PR comment
-# ---------------------------------------------------------------------------------------
 
 MARKER_PREFIX = "<!-- eval-gate-report"
-# GitHub rejects comment bodies over 65,536 characters; this leaves room to spare.
+# GitHub rejects comment bodies over 65,536 characters.
 COMMENT_CAP = 60_000
-# Two-sided 95% normal quantile for the paired-difference interval.
 _Z_95 = 1.96
-# The exact McNemar test's significance level: below it the rate change is measurable.
 _ALPHA = 0.05
-# Base probes failing on infrastructure for more than this share of cases present in base
-# leave the overall rate unjudged.
 _PROBE_FAILURE_SHARE = 0.10
-# p-values below this show as ``p < 0.001``.
 _P_FLOOR = 0.001
 _SHORT_SHA = 7
 _FULL_SHA = re.compile(r"[0-9a-f]{40}")
@@ -391,7 +349,6 @@ _UNKNOWN_SHA = "unknown"
 _MINUS = "\u2212"
 _INFO = "\u2139\ufe0f"  # the information emoji, escaped for ruff's RUF001
 
-# A shard's ``reason`` file: why it could not judge.
 HEAD_CRASH, INFRA, CRASH = "head_crash", "infra", "crash"
 _REASONS = frozenset({HEAD_CRASH, INFRA, CRASH})
 _REASON_TEXT = {
@@ -407,19 +364,12 @@ _STRUCTURAL = "structural"
 
 
 class ReportError(ValueError):
-    """Shard reports that cannot be read or joined into one."""
+    """Shard reports that cannot be read or joined."""
 
 
 @dataclass(frozen=True)
 class Delta:
-    """The paired change in ``answer`` pass rate, head's first sample against the base probe.
-
-    ``b`` cases pass only on base, ``c`` only on head and ``both`` on both, out of ``n``
-    comparable cases.
-    ``delta``, ``low`` and ``high`` are fractions; ``low``-``high`` is the 95% interval.
-    ``p`` is the exact two-sided McNemar p-value on ``b`` and ``c``. The change is
-    ``measurable`` when there is a discordant case and ``p`` is below 0.05.
-    """
+    """Paired change in `answer` pass rate: `b` passes only on base, `c` only on head."""
 
     b: int
     c: int
@@ -433,14 +383,8 @@ class Delta:
 
 
 def merge_reports(reports: Sequence[Report]) -> dict[str, Any]:
-    """Join shard reports into one: every case, the worst exit code, every case-set change.
-
-    The header (head and base URLs, ``head_sha``, samples) comes from the first report;
-    ``timeouts`` and ``probe_failures`` are summed and ``shard`` is None.
-
-    Raises:
-        ReportError: no reports, a case id in two shards, or shards with different
-            ``base_ref``.
+    """Raises:
+    ReportError: no reports, a case id in two shards, or differing `base_ref`.
     """
     if not reports:
         raise ReportError("no shard reports to merge")
@@ -490,12 +434,8 @@ def merge_reports(reports: Sequence[Report]) -> dict[str, Any]:
 
 
 def paired_delta(report: Report) -> Delta:
-    """The paired ``answer`` rate change over every case with a non-null ``rate_pair``.
-
-    delta = (c - b) / n and SE = sqrt(b + c - (c - b)^2 / n) / n, the standard error of a
-    paired difference in proportions. Whether the change is measurable follows the exact
-    McNemar test (``mcnemar_p``), not the interval, which is unreliable on few discordant
-    cases. With no comparable case every figure is 0 and p is 1.
+    """Measurability follows the exact McNemar test, since the interval is unreliable on few
+    discordant cases.
     """
     pairs = [p for case in report["cases"].values() if (p := case.get("rate_pair"))]
     b = sum(1 for p in pairs if p["base"] and not p["head"])
@@ -504,7 +444,6 @@ def paired_delta(report: Report) -> Delta:
     if n == 0:
         return Delta(b=0, c=0, n=0, both=0, delta=0.0, low=0.0, high=0.0, p=1.0, measurable=False)
     delta = (c - b) / n
-    # max() guards a rounding dip below 0 when every comparable case is discordant one way.
     se = math.sqrt(max(b + c - (c - b) ** 2 / n, 0.0)) / n
     low, high = delta - _Z_95 * se, delta + _Z_95 * se
     p = mcnemar_p(b, c)
@@ -522,11 +461,8 @@ def paired_delta(report: Report) -> Delta:
 
 
 def mcnemar_p(b: int, c: int) -> float:
-    """The exact two-sided McNemar p-value: min(1, 2·P(X ≤ min(b, c))), X ~ Binomial(b + c,
-    1/2). 1 when there is no discordant pair.
-
-    Raises:
-        ValueError: a negative count.
+    """Raises:
+    ValueError: a negative count.
     """
     if b < 0 or c < 0:
         raise ValueError(f"discordant counts must be non-negative, got b={b}, c={c}")
@@ -534,7 +470,7 @@ def mcnemar_p(b: int, c: int) -> float:
     if n == 0:
         return 1.0
     tail = sum(math.comb(n, i) for i in range(min(b, c) + 1))
-    # Integer arithmetic until the one division, so a large n does not underflow 0.5**n.
+    # Integer arithmetic until the one division, so a large n does not underflow.
     return min(1.0, 2 * tail / 2**n)
 
 
@@ -548,23 +484,7 @@ def pr_comment_markdown(
     head_sha: str | None = None,
     shard_not_judged: Mapping[int, int] | None = None,
 ) -> str:
-    """The sticky PR comment, capped at ``COMMENT_CAP`` characters.
-
-    Args:
-        report: The merged report (``merge_reports``), or None when no shard wrote one.
-        run_url: The workflow run, linked from the header.
-        shards: How many shards ran, for the artefact list in the footer.
-        reasons: Shard number to ``head_crash``, ``infra`` or ``crash``, for every shard
-            that could not judge, including those that wrote no report.
-        base_name: The base branch's name, shown beside its commit.
-        head_sha: The PR's head commit, shown in place of the report's ``head_sha``, which
-            on a pull request is the merge commit the eval checked out.
-        shard_not_judged: Shard number to its not-judged case count, for the shards in
-            ``reasons`` that wrote a report.
-
-    Returns:
-        Markdown whose first line is the ``<!-- eval-gate-report head=... -->`` marker.
-    """
+    """`head_sha` overrides the report's, which on a pull request is the merge commit."""
     footer = _footer(shards)
     delta = paired_delta(report) if report is not None else None
     view = _View(
@@ -589,9 +509,6 @@ def pr_comment_markdown(
 
 @dataclass(frozen=True)
 class _View:
-    """What the comment renders from: the CLI's arguments resolved, the rate change, and
-    why the overall rate is not judged ("" when it is)."""
-
     report: Report | None
     run_url: str
     shards: int
@@ -604,7 +521,6 @@ class _View:
 
 
 def _render(view: _View, *, fold: bool) -> str:
-    """Everything above the footer. ``fold`` drops the bodies of the collapsed lists."""
     report = view.report
     lines = [f"{MARKER_PREFIX} head={view.head_sha} -->"]
     lines += [f"## Search eval{_version_suffix(report or {})}: {_headline(view)}", ""]
@@ -625,7 +541,6 @@ def _render(view: _View, *, fold: bool) -> str:
         f"[workflow run]({view.run_url})",
         "",
         *_tier_note(report),
-        # A rate that is not judged does not get any table. The sentence below says why.
         *(() if view.rate_problem else _rate_table(delta, base=base_label, head=head_label)),
         _rate_line(
             delta,
@@ -634,18 +549,15 @@ def _render(view: _View, *, fold: bool) -> str:
         ),
         "",
     ]
-    # With nothing comparable the rate line already gives the reason.
     if view.rate_problem and delta.n:
         lines += [view.rate_problem, ""]
 
-    # The lists below read each check, not the case's movement, so a case that moved for
-    # one check still shows its other findings.
+    # The lists read each check, so a case that moved for one check still shows its other findings.
     every = [(c, n, e) for c, case in cases.items() for n, e in case["checks"].items()]
     newly_known = [
         f"`{c}` {', '.join(checks)} ({_issue(cases.get(c))}): the eval stops scoring these"
         for c, checks in report["case_set"]["newly_known_failure"].items()
     ]
-    # One item per case, as the headline counts them, naming each failing check.
     new_failing = [
         f"`{c}` {', '.join(n for n, _ in failing)}: PR {_side(failing[0][1], _HEAD_ROUNDS)} · "
         f"{_cell(_detail(failing[0][1]))}"
@@ -684,11 +596,7 @@ def _render(view: _View, *, fold: bool) -> str:
             ("✅ Fixed known failures", len(fixed), _MEANING["fixed"]),
             ("Unstable", len(by_movement["unstable"]), _MEANING["unstable"]),
             ("Not judged", len(not_judged), _MEANING["not_judged"]),
-            *(
-                [("Unverifiable on both sides", len(unverifiable), _MEANING["unverifiable_both"])]
-                if report.get("api_version") == 2
-                else []
-            ),
+            ("Unverifiable on both sides", len(unverifiable), _MEANING["unverifiable_both"]),
         )
     )
     lines += _regressions(cases, by_movement["regressed"])
@@ -739,9 +647,6 @@ def _render(view: _View, *, fold: bool) -> str:
 
 
 def _headline(view: _View) -> str:
-    """The first match of: head crash, no report, shards not judged, overall rate not
-    judged, only new cases, named findings or a measurable rate change, improvements, no
-    change. Not judged keeps the named findings it has."""
     report, reasons, delta = view.report, view.reasons, view.delta
     if HEAD_CRASH in reasons.values():
         return "❌ This PR's app failed to start or crashed"
@@ -763,9 +668,7 @@ def _headline(view: _View) -> str:
 
 
 def _findings(report: Report, delta: Delta, *, rate_judged: bool) -> tuple[bool, list[str]]:
-    """The headline's counts: regressions and new failures by movement, structural failures
-    by check, a measurable rate change when the rate is judged, improvements. True when
-    any of them calls for a look."""
+    """True when any finding calls for a look."""
     cases = report["cases"].values()
     moved = Counter(case["movement"] for case in cases)
     new_failing = moved["new_failing"]
@@ -787,18 +690,15 @@ def _findings(report: Report, delta: Delta, *, rate_judged: bool) -> tuple[bool,
 
 
 def _structural_failure(case: Mapping[str, Any]) -> bool:
-    """Whether the case's ``structural`` check failed."""
     entry = case["checks"].get(_STRUCTURAL)
     return entry is not None and entry["verdict"] == Outcome.STRUCTURAL_FAILURE
 
 
 def _held(report: Report) -> int:
-    """How many cases base also contains: those that are not new."""
     return sum(1 for case in report["cases"].values() if not case.get("new_case"))
 
 
 def _only_new(report: Report) -> str:
-    """The headline of a run whose every case is new: how many pass and fail."""
     moved = Counter(case["movement"] for case in report["cases"].values())
     failing = moved["new_failing"]
     unjudged = moved["not_judged"]
@@ -808,9 +708,6 @@ def _only_new(report: Report) -> str:
 
 
 def _rate_problem(report: Report, delta: Delta, reasons: Mapping[int, str]) -> str:
-    """Why the overall rate is not judged, or "": a shard could not judge, the base corpus
-    does not load, cases base contains but none comparable, or base probes failing on
-    infrastructure for more than a tenth of those cases."""
     if reasons:
         shards = sorted(reasons)
         named = (
@@ -843,8 +740,6 @@ def _rate_problem(report: Report, delta: Delta, reasons: Mapping[int, str]) -> s
 
 
 def _shard_problems(reasons: Mapping[int, str], not_judged: Mapping[int, int]) -> list[str]:
-    """The paragraph naming each shard that could not judge and why, with the count of
-    cases it left unjudged when it wrote a report."""
     if not reasons:
         return []
     parts = []
@@ -864,10 +759,6 @@ def _shard_problems(reasons: Mapping[int, str], not_judged: Mapping[int, int]) -
 
 
 def _rate_line(delta: Delta, *, problem: str, probe_failures: int) -> str:
-    """The change in ``answer`` pass rate shown in the table above it, with its interval,
-    p-value and verdict, and the count of failed base probes. The wording follows
-    ``delta.measurable``, or says the rate is not judged when there is a ``problem``, which
-    stands in for the rate when no case is comparable."""
     tail = (
         f" {_count(probe_failures, 'base probe')} failed on infrastructure."
         if probe_failures
@@ -887,13 +778,12 @@ def _rate_line(delta: Delta, *, problem: str, probe_failures: int) -> str:
         verdict = "this PR passes more cases" if delta.delta > 0 else "this PR passes fewer cases"
     return (
         f"Change: {_pp(delta.delta)} pp "
-        # A rate difference cannot leave [-100, +100] pp, though a small-n interval can.
+        # A small-n interval can leave [-100, +100] pp, which a rate difference cannot.
         f"(95% CI {_pp(max(delta.low, -1.0))} to {_pp(min(delta.high, 1.0))}, "
         f"{_p_text(delta.p)}): {verdict}." + tail
     )
 
 
-# What each row of the findings table means, in the reviewer's terms.
 _MEANING = {
     "regressed": "Passes on base, fails on every PR sample, and a repeat agrees",
     "new_failing": "A case this PR adds, changes or makes eligible fails",
@@ -910,8 +800,6 @@ _MEANING = {
 
 
 def _rate_table(delta: Delta, *, base: str, head: str) -> list[str]:
-    """Base against this PR on ``answer``, first sample on each side, over the comparable
-    cases. Nothing when no case is comparable."""
     if delta.n == 0:
         return []
     base_pass, head_pass = delta.both + delta.b, delta.both + delta.c
@@ -925,13 +813,11 @@ def _rate_table(delta: Delta, *, base: str, head: str) -> list[str]:
 
 
 def _of(part: int, whole: int) -> str:
-    """``497 of 611 (81.3%)``."""
     return f"{part} of {whole} ({part / whole * 100:.1f}%)"
 
 
 def _findings_table(rows: Sequence[tuple[str, int, str]]) -> list[str]:
-    """Every kind of finding with its count and what it means, zero counts included, so
-    the reviewer sees what the eval looked for."""
+    """Zero counts are included, so the reviewer sees what the eval looked for."""
     return [
         "| Finding | Count | What it means |",
         "| --- | ---: | --- |",
@@ -941,12 +827,10 @@ def _findings_table(rows: Sequence[tuple[str, int, str]]) -> list[str]:
 
 
 def _p_text(p: float) -> str:
-    """``p = 0.031``, or ``p < 0.001`` below that."""
     return "p < 0.001" if p < _P_FLOOR else f"p = {p:.3f}"
 
 
 def _regressions(cases: Mapping[str, Any], ids: Sequence[str]) -> list[str]:
-    """The regressions table: one row per regressed check, base and PR letters, a trace."""
     rows = [
         f"| `{c}` | {_cell(cases[c]['query'])} | {n}{_base_note(e)} | "
         f"{_base_side(e)} | {_side(e, _HEAD_ROUNDS)} | {_trace(cases[c], n)} |"
@@ -966,7 +850,6 @@ def _regressions(cases: Mapping[str, Any], ids: Sequence[str]) -> list[str]:
 
 
 def _fold(title: str, items: list[str], *, bodies: bool, note: str = "") -> list[str]:
-    """A collapsed list titled ``Title (count)note``. Without ``bodies`` only that shows."""
     if not items:
         return []
     heading = f"{title} ({len(items)}){note}"
@@ -984,8 +867,7 @@ def _fold(title: str, items: list[str], *, bodies: bool, note: str = "") -> list
 
 
 def _truncate(text: str, limit: int) -> str:
-    """Whole lines of ``text`` within ``limit`` characters, a pointer to the artefacts, and
-    any ``<details>`` the cut left open closed."""
+    """Cuts at whole lines and closes any `<details>` left open."""
     note = "\n_Cut here to fit GitHub's limit. The full lists are in the shard reports._\n"
     closing = "\n</details>\n"
     budget = limit - len(note) - len(closing)
@@ -1003,7 +885,6 @@ def _truncate(text: str, limit: int) -> str:
 
 
 def _footer(shards: int) -> str:
-    """The closing note: the eval is advisory, how to re-run it, where the reports are."""
     artifacts = "`eval-gate-1`" if shards == 1 else f"`eval-gate-1` to `eval-gate-{shards}`"
     return (
         "\n---\n"
@@ -1014,10 +895,8 @@ def _footer(shards: int) -> str:
 
 
 def _by_movement(cases: Mapping[str, Any]) -> dict[str, list[str]]:
-    """Case ids grouped by ``movement``, in report order.
-
-    Raises:
-        ReportError: a movement this module does not know.
+    """Raises:
+    ReportError: an unknown movement.
     """
     # Keep in sync with eval_paired.Movement.
     grouped: dict[str, list[str]] = {
@@ -1045,29 +924,23 @@ def _by_movement(cases: Mapping[str, Any]) -> dict[str, list[str]]:
 def _checks_with(
     case: Mapping[str, Any], outcomes: AbstractSet[Outcome]
 ) -> list[tuple[str, Mapping[str, Any]]]:
-    """The case's checks whose verdict is in ``outcomes``, with their entries."""
     return [(n, e) for n, e in case["checks"].items() if e["verdict"] in outcomes]
 
 
 def _side(entry: Mapping[str, Any], rounds: Sequence[str]) -> str:
-    """One letter per sample, rounds joined by `·`: ``F F F · F``."""
     return " · ".join(_letters(entry, r) for r in rounds if entry.get(r)) or "-"
 
 
 def _base_side(entry: Mapping[str, Any]) -> str:
-    """Base letters: the judged ``base`` round, or the probe when it did not run, then the
-    confirm round."""
     first = "base" if entry.get("base") else "base_probe"
     return _side(entry, (first, "confirm_base"))
 
 
 def _base_note(entry: Mapping[str, Any]) -> str:
-    """A marker for a regression that is base being unverifiable."""
     return " (base unverifiable)" if entry["verdict"] == Outcome.UNVERIFIABLE_AT_BASE else ""
 
 
 def _trace(case: Mapping[str, Any], check: str) -> str:
-    """The trace id of the first head-side sample that did not pass ``check``."""
     entry = case["checks"][check]
     for round_ in _HEAD_ROUNDS:
         samples = case["samples"].get(round_, ())
@@ -1078,35 +951,30 @@ def _trace(case: Mapping[str, Any], check: str) -> str:
 
 
 def _improved(case: Mapping[str, Any]) -> str:
-    """An improved case's question and ``answer`` letters on both sides."""
     entry = case["checks"].get(_ANSWER)
     sides = f": base {_base_side(entry)}, PR {_side(entry, _HEAD_ROUNDS)}" if entry else ""
     return f"({_cell(case['query'])}){sides}"
 
 
 def _unstable(case_id: str, case: Mapping[str, Any]) -> str:
-    """An unstable case's unstable checks, or its unconfirmed ``answer``, both sides."""
     rows = [
         (n, e)
         for n, e in case["checks"].items()
         if e["unstable"] or e["verdict"] == Outcome.UNSTABLE
     ]
     if not rows and (answer := case["checks"].get(_ANSWER)):
-        # An improvement the extension did not confirm.
         rows = [(_ANSWER, answer)]
     parts = [f"{n} PR {_side(e, _HEAD_ROUNDS)}, base {_base_side(e)}" for n, e in rows]
     return f"`{case_id}` " + "; ".join(parts)
 
 
 def _not_judged_detail(case: Mapping[str, Any], check: str, entry: Mapping[str, Any]) -> str:
-    """Why one check was not judged."""
     if entry["verdict"] == Outcome.BASE_INCONCLUSIVE:
         return "a base pass was degraded"
     return _cell(_detail(entry) or _infra_error(case) or "infrastructure failure")
 
 
 def _issue(case: Mapping[str, Any] | None) -> str:
-    """The known failure's issue as ``#N``, or a none is linked."""
     issue = case.get("known_failure_issue") if case else None
     return f"#{issue}" if issue else "no issue linked"
 
@@ -1117,24 +985,15 @@ def _pp(fraction: float) -> str:
 
 
 def _short(ref: str) -> str:
-    """A full SHA cut to seven characters. Any other ref as it is."""
     return ref[:_SHORT_SHA] if _FULL_SHA.fullmatch(ref) else ref
 
 
-# ---------------------------------------------------------------------------------------
 # CLI
-# ---------------------------------------------------------------------------------------
 
 
 def read_shards(directory: Path, shards: int) -> tuple[dict[int, dict[str, Any]], dict[int, str]]:
-    """Each shard's report by shard number, and the reason of every shard that could not
-    judge.
-
-    A shard dir ``eval-gate-<K>`` without ``report.json`` counts as ``crash`` unless its
-    ``reason`` names another cause. An unrecognised reason means ``crash``.
-
-    Raises:
-        ReportError: a ``report.json`` that is not valid JSON or not a report object.
+    """Raises:
+    ReportError: a `report.json` that is not valid JSON or not a report object.
     """
     reports: dict[int, dict[str, Any]] = {}
     reasons: dict[int, str] = {}
@@ -1157,10 +1016,8 @@ def read_shards(directory: Path, shards: int) -> tuple[dict[int, dict[str, Any]]
 
 
 def _load_report(path: Path) -> dict[str, Any]:
-    """One shard's report, checked for the fields the comment reads.
-
-    Raises:
-        ReportError: unreadable JSON or a report missing a field.
+    """Raises:
+    ReportError: unreadable JSON or a missing field.
     """
     try:
         report = json.loads(path.read_text())
@@ -1178,7 +1035,6 @@ def _load_report(path: Path) -> dict[str, Any]:
 
 
 def _pr_comment(args: argparse.Namespace) -> int:
-    """Write the comment from the shard dirs; 0 when written, 2 on malformed input."""
     if args.shards < 1:
         logger.error("--shards must be at least 1, got %d", args.shards)
         return 2
@@ -1208,10 +1064,7 @@ def _pr_comment(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Entry point: ``pr-comment`` writes the PR comment from the shard artefacts.
-
-    Returns 0 when the comment was written, 2 on malformed input.
-    """
+    """Returns 0 when the comment was written, 2 on malformed input."""
     parser = argparse.ArgumentParser(prog="python -m search.eval.summary")
     commands = parser.add_subparsers(dest="command", required=True)
     pr = commands.add_parser("pr-comment", help="write the PR comment from shard reports")

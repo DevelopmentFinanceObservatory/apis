@@ -1,6 +1,4 @@
-"""Pins the publisher: create-only parts and manifests, the pointer
-precondition, `hold`, and pruning that never deletes a part a kept manifest
-names. Each bucket test runs on `file://` and on the fake GCS client."""
+"""The publisher. Each bucket test runs on `file://` and the fake GCS client."""
 
 from __future__ import annotations
 
@@ -58,8 +56,6 @@ from tests.data_tools.release.support import build_test_release, sample_tables
 
 @dataclass
 class Bucket:
-    """A release root and a way to backdate an object under it."""
-
     root: str
     backdate: Callable[[str, float], None]
 
@@ -86,8 +82,6 @@ def bucket(request, tmp_path, monkeypatch) -> Bucket:
 def _release(
     staging: Path, *, revision: str, blocks: object = "blocks"
 ) -> tuple[list[StagedPart], Manifest]:
-    """A release whose `declarations` part every release shares and whose
-    `code_index_blocks` part is `blocks`'s."""
     staged = [
         write_blob_part(
             data, staging_dir=staging, name=name, source="test", produced_by_execution="exec"
@@ -134,7 +128,6 @@ def test_a_publish_uploads_only_missing_parts_and_moves_the_pointer(bucket, tmp_
     assert read_pointer(bucket.root) == Pointer(release_id=first.release_id)
     assert Manifest.from_json(read_uri_bytes(manifest_uri(bucket.root, first.release_id))) == first
 
-    # A redeploy with no import: same parts, new revision, nothing uploaded.
     staged, second = _release(tmp_path / "b", revision="rev-2", blocks="one")
     outcome = publish_release(
         bucket.root,
@@ -294,7 +287,6 @@ def test_the_hold_cli_sets_and_clears_the_hold(tmp_path, monkeypatch, capsys, by
     assert hold_main([*target, "set", "0" * 64]) == 1
     assert read_pointer(releases.as_uri()) == Pointer(manifest.release_id)
 
-    # A running build holds the lease, so pruning may be under way.
     lease = acquire_lease(releases.as_uri(), build_id="build", ttl_seconds=60)
     assert lease is not None
     capsys.readouterr()
@@ -324,7 +316,6 @@ def test_the_hold_cli_writes_nothing_once_its_lease_is_too_short_for_the_write(
     if command == "clear":
         hold_release(releases.as_uri(), second.release_id)
     before = read_pointer(releases.as_uri())
-    # The first reading starts the lease; every later one is `elapsed` on.
     readings = iter([0.0])
 
     def clock() -> float:
@@ -338,7 +329,6 @@ def test_the_hold_cli_writes_nothing_once_its_lease_is_too_short_for_the_write(
         assert "deadline" in capsys.readouterr().err
     else:
         assert read_pointer(releases.as_uri()) == Pointer(first.release_id, first.release_id)
-    # The lease is released either way, so the next build is not kept waiting.
     lease = acquire_lease(releases.as_uri(), build_id="build", ttl_seconds=60)
     assert lease is not None
     assert release_lease(releases.as_uri(), lease)
@@ -361,14 +351,12 @@ def test_pruning_keeps_the_newest_ten_and_the_held_release_and_their_parts(bucke
         bucket.backdate(f"manifests/{manifest.release_id}.json", written)
         for ref in manifest.parts:
             bucket.backdate(f"parts/{ref.file_name}", old)
-    # The newest ten are the young manifest and releases 4 to 12. Release 0
-    # stays because it is held, and 1 to 3 go with the parts only they name.
+    # The newest ten are the young manifest and releases 4 to 12; release 0 is held.
     hold_release(bucket.root, manifests[0].release_id)
     stray = part_uri(bucket.root, _release(tmp_path / "stray", revision="x", blocks="x")[0][1].ref)
     write_uri_bytes(stray, b"stray")
     bucket.backdate(stray.removeprefix(f"{bucket.root}/"), old)
-    # A release of the previous format, written after every old one of this
-    # format, stays with its parts and takes none of the ten places.
+    # A previous-format release, written later, keeps its parts and takes none of the ten places.
     foreign_staged, foreign_manifest = _release(tmp_path / "foreign", revision="f", blocks="f")
     foreign = {**json.loads(foreign_manifest.to_json()), "format": FORMAT - 1}
     foreign_paths = [f"manifests/{'f' * 64}.json"]
@@ -406,10 +394,7 @@ def test_pruning_keeps_the_newest_ten_and_the_held_release_and_their_parts(bucke
 def test_pruning_keeps_each_format_s_pointer_release_and_newest_ten(
     bucket, tmp_path, version, pruned
 ):
-    """An older format prunes as this one does, under its own pointer: the frozen
-    previous-format pointer's release and that format's newest ten stay with their parts, the
-    older ones go, and both pointers stay. A newer format's manifests, which a newer image
-    prunes, all stay."""
+    """Each format prunes under its pointer; a newer format's manifests are left to a newer image."""
     now = time.time()
     old = now - KEEP_SECONDS - 3600
     staged, current = _release(tmp_path / "current", revision="rev", blocks="current")
@@ -455,9 +440,9 @@ def test_pruning_keeps_each_format_s_pointer_release_and_newest_ten(
 def test_a_publish_at_a_new_format_leaves_the_older_format_s_pointer_and_release_in_place(
     bucket, tmp_path
 ):
-    """A job on a new format writes only under its own pointer: an older format's pointer, its
-    manifest and every part the manifest names stay as they were, so a rollback to the older
-    image still opens its release."""
+    """Older-format pointer, manifest and parts stay untouched, so a rollback still opens its
+    release.
+    """
     older = FORMAT - 1
     staged, manifest = _release(tmp_path / "older", revision="older", blocks="older")
     payload = json.dumps({**json.loads(manifest.to_json()), "format": older}).encode()

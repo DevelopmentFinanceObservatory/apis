@@ -1,17 +1,9 @@
-"""The codes the raw query names outside the words the part reads otherwise.
+"""Tell the codes the raw query names from words that belong to a place the part resolves.
 
-A code read from the raw query that names only some of the words of a place the part
-resolves is a word of the place's name: "unspecified" in "developing countries
-unspecified" is the place's, not CRS purpose 998. A code whose words run past the place
-keeps its reading, so "regional aid to least developed countries" is DAC2a aid type 299
-though "least developed countries" is a place. A code naming the whole place keeps its
-reading only where the place is not the part's provider: DAC1 aid type 2102 is a provider's
-contribution to the EU institutions, so "contributions to EU institutions" reads it and
-"budget support from EU institutions", which names them as the provider, does not. A name of
-`SECTOR_CHOICES` whose codes the part posts holds its words in the same way: "education" of
-"secondary education" is not CRS purpose 110. Every reader of the raw query's codes reads them
-through `outside_places`, the value support check through `inside_places`, and the no-vocabulary
-scan skips each place's span (`place_spans`).
+A code naming only some of a place's words is the place's ("unspecified" in "developing countries
+unspecified"). One running past the place keeps its reading. One naming the whole place keeps it
+unless the place is the provider: "contributions to EU institutions" reads DAC1 aid type 2102,
+"budget support from EU institutions" does not.
 """
 
 from __future__ import annotations
@@ -34,8 +26,7 @@ if TYPE_CHECKING:
 
 
 class PlaceSpan(NamedTuple):
-    """The character range of a span of the query naming a place, and whether a code naming
-    all of its words is the place's too (`whole`), as it is for the part's provider."""
+    """`whole` marks a provider's span, where a code naming all of its words is the place's too."""
 
     start: int
     end: int
@@ -46,8 +37,6 @@ type Spans = tuple[PlaceSpan, ...]
 
 
 def provider_texts(state: ResolveState) -> tuple[str, ...]:
-    """The texts naming the places the part directs to the origin end: each name, and the
-    request's words for it (`ResolveState.entity_words`)."""
     names = [place.name for place in state.frame.places if place.direction == "origin"]
     return (*names, *(state.entity_words[name] for name in names if name in state.entity_words))
 
@@ -55,8 +44,6 @@ def provider_texts(state: ResolveState) -> tuple[str, ...]:
 def place_spans(
     text: str | None, places: Iterable[str], *, providers: Collection[str] = ()
 ) -> Spans:
-    """Each span of `text` naming one of `places` (`token_occurrences`), marked a
-    provider's when `providers` has its place, none for no text."""
     if not text:
         return ()
     tokens = tokenize(text)
@@ -68,8 +55,7 @@ def place_spans(
 
 
 def inside_places(start: int | None, end: int | None, spans: Spans) -> bool:
-    """Whether the range `start` to `end` lies inside one of `spans` and covers less of it,
-    or covers all of a `whole` span. A range with no offsets lies inside none."""
+    """A range with no offsets lies inside no span."""
     if start is None or end is None:
         return False
     return any(
@@ -93,9 +79,6 @@ def _reading_outside(reading: VocabularyReading, spans: Spans) -> VocabularyRead
 
 
 def outside_places(reading: TextReading, spans: Spans) -> TextReading:
-    """`reading` of the raw query less each span, match and tie lying in one of `spans`,
-    the part's place names (`inside_places`), in every code system and in each
-    vocabulary."""
     if not spans:
         return reading
     return replace(
@@ -111,5 +94,4 @@ def outside_places(reading: TextReading, spans: Spans) -> TextReading:
 def readings_outside_places(
     readings: Sequence[QualifierReadings], spans: Spans
 ) -> tuple[QualifierReadings, ...]:
-    """`readings` of the raw query less each lying in one of `spans` (`inside_places`)."""
     return tuple(r for r in readings if _outside(r.code, spans))

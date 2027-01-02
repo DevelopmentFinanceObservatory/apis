@@ -1,31 +1,9 @@
 """The frame: what one part of a question asks, each field with who stated it.
 
-A frame is built in two passes. The door-time fields come from the request: the variable
-phrase, the places, the window, the unit request, the sources named or excluded, the
-operations and the open roles (`door_frame`). The post-recall fields
-need the recalled shapes' vocabularies, since a phrase's codes are read per vocabulary:
-the measure, the normalisation, the price basis read from the text, and what the frame
-could not settle (`Frame.unresolved`). `region.phase_rank_bind` completes them once the
-eligible shapes' vocabularies have read the text.
-
-The two text doors build one frame and differ in who states each field (`StatedBy`). On
-`raw_text`, extraction states the variable, places, directions, members, dates,
-operations, open roles and dropped phrases, and code readers state the unit phrase and the
-sources. On `parsed`, the caller states all of them. The `dataset_resubmit` door resolves a
-posted identity without recall or bind and builds no frame.
-
-A field the question leaves unstated includes its default with `stated_by="default"`: the
-window reads every year, the statType is `measuredValue` unless a measure word states
-another, the form is a level, the price basis is the dataset's declared default reading,
-and each constraint slot takes its declared default (`FrameMeasure.slot_defaults`).
-
-The frame is built from the `ResolveState` fields the stages read, and it is complete before
-bind. The bind prompt shows it to the model as fixed context (`bind._frame_lines`). The status
-rule reads its stat type and price basis to decide which axes the question closes
-(`phase_place_materialise._open_axes`), and a refusal that flags the reading bind named as
-nearest states its open roles (`phase_place_materialise._declined_open_roles`). The form and
-the denominator the quantity read's model states before bind (`ResolveState.stated_form`,
-`ResolveState.named_denominator`) enter the normalisation stated by `model`.
+Built in two passes, and complete before bind: `door_frame` takes the request's fields, and the
+fields that need the recalled shapes' vocabularies (a phrase's codes are read per vocabulary) follow
+after recall. A field the question leaves unstated takes a default, marked `stated_by="default"`. A
+described dataset resolves without recall or bind and builds no frame.
 """
 
 from __future__ import annotations
@@ -67,25 +45,18 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 
 if TYPE_CHECKING:
-    # The region package imports this module through `events`.
     from search.engine.region.place_set import PlaceSet
 
 type StatedBy = Literal["caller", "extraction", "reader", "default"]
-"""Who stated a frame field: the caller, the reader of a raw_text query, a code reader over
-the request's words, or the default the question left in place."""
+"""`reader` is a code reader over the request's words."""
 
 type Direction = Literal["origin", "destination", "both", "undirected"]
-"""The flow axis a place is named on. `both` is a place the door put on both axes, as a
-self-flow; `undirected` is a place named with no axis."""
+"""`both` is a self-flow; `undirected` is a place named with no axis."""
 
 type FrameReading = Literal["default", "members"]
-"""The reading asked of a place: its members each as their own place, or the default,
-which is the set's node where it has one and its members otherwise
-(`region.place_set.PlaceSet.dcids`)."""
+"""`default` is the set's node where it has one, else its members."""
 
 type FrameWindow = Literal["all", "latest"] | TimeWindow
-"""Every year the data holds, the latest year, or a window of years."""
-
 type UnresolvedKind = Literal["direction", "span", "group_reading"]
 
 _DEFAULT_STAT_TYPE = "measuredValue"
@@ -107,9 +78,7 @@ class Stated[T](_FrameModel):
 class FramePlace(_FrameModel):
     """One place the part names, keyed by the request's text for it."""
 
-    name: str = Field(
-        description="the request's text for the place; the dcid on the dataset_resubmit door"
-    )
+    name: str = Field(description="the request's text for the place")
     stated_by: StatedBy = Field(description="who named the place")
     direction: Direction = Field(description="the flow axis the place is named on")
     direction_stated: bool = Field(
@@ -208,8 +177,7 @@ class Frame(_FrameModel):
 
     `variable`, `places`, `window`, `unit`, `sources`, `operations`, `open_roles` and
     `price_basis` are door-time. `measure`, `normalisation` and `unresolved` are set after
-    recall (`with_recall`), and stay empty on the dataset_resubmit door, which runs no
-    reader. A place's `dcids` and resolved reading are set then too.
+    recall (`with_recall`). A place's `dcids` and resolved reading are set then too.
     """
 
     variable: Stated[str]
@@ -217,10 +185,7 @@ class Frame(_FrameModel):
     window: Stated[FrameWindow]
     unit: Stated[str | IdentityUnitRequest] | None = Field(
         default=None,
-        description=(
-            "the unit request: the phrase on the raw_text and parsed doors, the completed "
-            "request an identity carries on dataset_resubmit"
-        ),
+        description="the unit request, as the request's phrase",
     )
     sources: Stated[tuple[SourceMention, ...]] | None = Field(
         default=None, description="the sources the part names or excludes, when it names any"
@@ -240,8 +205,7 @@ class Frame(_FrameModel):
     unresolved: tuple[Unresolved, ...] = ()
 
     def directions(self, undirected_axis: RoleAxis | None = None) -> list[Direction]:
-        """Each place's direction, a place named without one read on `undirected_axis`
-        where one is given (`ResolveState.undirected_axis`)."""
+        """A place named without a direction reads on `undirected_axis` where given."""
         return [
             undirected_axis
             if place.direction == "undirected" and undirected_axis is not None
@@ -250,13 +214,9 @@ class Frame(_FrameModel):
         ]
 
     def asked_directions(self, undirected_axis: RoleAxis | None = None) -> list[Direction]:
-        """Each flow axis the part asks about: each place's direction (`directions`, a
-        place named without one read on `undirected_axis` where one is given), each axis
-        it asks member by member (`open_roles`) and each flow axis an operation runs over
-        (`operations`). "Top recipients of US aid", whether it lists every recipient or
-        ranks them, asks about the destination as "US aid to Kenya" does. The house
-        policies' context (`house_policy.context_of`) and the part's basis record
-        (`phase_election._part_basis`) read the part's kind of question from it alike."""
+        """Each flow axis the part asks about, from places, `open_roles` and operations, so that a
+        ranking asks about the destination as "US aid to Kenya" does.
+        """
         flows: list[Direction] = [
             op.over
             for op in self.operations.value
@@ -266,18 +226,14 @@ class Frame(_FrameModel):
 
     @property
     def window_defaulted(self) -> bool:
-        """Whether the question named no window, so the frame reads every year."""
         return self.window.stated_by == "default"
 
 
 def _language(door: EntryPath) -> StatedBy:
-    """Who states the fields a door reads from the question's words."""
     return "extraction" if door == "raw_text" else "caller"
 
 
 def _reader(door: EntryPath) -> StatedBy:
-    """Who states the fields code reads from the raw_text door's words, and the caller
-    elsewhere."""
     return "reader" if door == "raw_text" else "caller"
 
 
@@ -332,10 +288,7 @@ def door_frame(
 ) -> Frame:
     """The door-time frame of a part posted on the raw_text or parsed door.
 
-    `entities` are the part's place names, `entity_roles` the axes the door gave each,
-    `member_entities` the names asked for as their members, and `pins` the dcid the caller
-    pinned for a name. `scope` is the part's compiled source mentions. `open_axes` are the
-    axes the part asks every member of, its operations' among them.
+    `pins` maps a name to the caller's pinned dcid. `open_axes` includes the operations' axes.
     """
     language = _language(door)
     places = tuple(
@@ -370,8 +323,6 @@ def door_frame(
 
 
 def _stat_type(variable: str) -> Stated[str]:
-    """The statType the variable's words state, by the first pattern the code index declares
-    that matches them (`CodeIndex.stat_type_words`), else `measuredValue` by default."""
     text = variable.lower()
     for declaration in get_index().stat_type_words:
         if declaration.pattern.search(text):
@@ -386,11 +337,11 @@ def _normalisation(
     *,
     posted_by: StatedBy,
 ) -> FrameNormalisation:
-    """The forms the leg's quantity requirement names, else a level by default; and
-    `denominator`, the base the part's posted quantity names, by its graph name, else by the
-    words that name it. A form a wording pattern names is stated by the reader, and
-    `stated_form`, the posted form joined when none did (`quantity.with_stated_form`), and
-    the base by `posted_by`, who stated the part (`_language`)."""
+    """The forms the quantity requirement names, else a level.
+
+    A form a wording pattern names is stated by the reader; a posted form and base by whoever stated
+    the part.
+    """
     named = tuple(sorted(requirement.named))
     if not named:
         form = Stated[tuple[str, ...]](value=(_DEFAULT_FORM,), stated_by="default")
@@ -409,7 +360,6 @@ def _normalisation(
 
 
 def _price_basis(matches: Iterable[QualifierMatch]) -> Stated[str | None]:
-    """The one measurementQualifier the words match, else the declared default reading."""
     named = {match.code_dcid for match in matches if match.code_system == _PRICE_BASIS_PROPERTY}
     if len(named) == 1:
         return Stated[str | None](value=named.pop(), stated_by="reader")
@@ -424,9 +374,6 @@ def _unresolved(
     ties: Iterable[QualifierTie],
     readings: Iterable[QualifierReadings],
 ) -> tuple[Unresolved, ...]:
-    """A place named with no axis on a question a recalled shape gives roles, words
-    matching two or more codes or a code and a measure value, and a set containing a node
-    and members read by default."""
     unresolved: list[Unresolved] = []
     if role_bearing:
         unresolved.extend(
@@ -473,19 +420,7 @@ def with_recall(
     role_bearing: bool,
     slot_defaults: Iterable[SlotDefault],
 ) -> Frame:
-    """`frame` completed after recall.
-
-    Each resolved place takes its set's reading and places (`PlaceSet.dcids`).
-    `dropped_phrases` are the leg's dropped phrases, its operations' phrases among them,
-    which the frame leaves out. `matches`, `ties` and `readings` are the codes, tied codes
-    and two-reading spans the eligible shapes' vocabularies read in the words, by
-    vocabulary for `matches`. `requirement` is the leg's quantity requirement,
-    `stated_form` and `named_denominator` the form and base the quantity read stated
-    (`ResolveState.stated_form`, `ResolveState.named_denominator`), `measure_class` the
-    class a word names, `role_bearing` whether a role-bearing shape outranks the
-    subject-only ones (`ResolveState.role_bearing_outranks`), and `slot_defaults` the
-    declared defaults of the recalled shapes' slots.
-    """
+    """`frame` completed after recall, leaving out the dropped phrases."""
     places = tuple(
         place
         if (place_set := place_sets.get(place.name)) is None

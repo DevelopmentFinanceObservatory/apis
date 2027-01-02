@@ -1,12 +1,4 @@
-"""Drive the implementation against the packaged vector suite.
-
-The suite ships as package data at `dfo_provenance_docs/vectors/`, so it is
-present wherever the package is installed and a missing or emptied directory
-is a hard failure. The record format is defined in the README beside the
-vectors. `tools/validate_provenance_docs_vectors.py` checks the records
-against their schema without importing this package. This module runs the
-real functions.
-"""
+"""A missing or emptied vector directory is a hard failure."""
 
 from __future__ import annotations
 
@@ -66,7 +58,6 @@ def _schema() -> dict:
 
 
 def _to_json(value: object) -> object:
-    """Render a parsed value in the vector suite's JSON shape."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
             item.name: _to_json(getattr(value, item.name))
@@ -123,6 +114,5 @@ def test_schema_reason_vocabulary_matches_the_enum() -> None:
     ids=[v["id"] for v in _VECTORS if v["function"] != "decode_mcf_text"],
 )
 def test_parse_vector_input_is_the_pipelines_encoding(vector: dict) -> None:
-    """Every document vector stores exactly what the pipelines writer emits."""
     decoded = decode_mcf_text(vector["input"])
     assert escape_markdown(decoded)[1:-1] == vector["input"]

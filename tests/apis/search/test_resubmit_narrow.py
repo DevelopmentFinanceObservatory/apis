@@ -1,5 +1,3 @@
-"""Pins in-set narrowing, set reconstruction, mixed edits, and resubmit shape labels."""
-
 from __future__ import annotations
 
 import json
@@ -8,9 +6,6 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.grammar import (
     BindingValue,
@@ -22,7 +17,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.retrieval.graph_reads.related import NO_RELATED
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine.region import related_read
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (
@@ -60,11 +56,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _when_slot_value(start: int, end: int) -> Slot:
     return Slot(
         key=SlotKey(axis="when", property=None, label="time window"),
@@ -85,7 +76,6 @@ _PERSON_URBAN_FEMALE_SV = "Count_Person_Urban_Female"
 _PERSON_RURAL_FEMALE_SV = "Count_Person_Rural_Female"
 _ENTITY_DCID = "country/IND"
 
-# The posted where-slot supplies the entity used by resubmit promotion.
 _WHERE_SLOTS = where_slots_for([subject_entity(_ENTITY_DCID)])
 
 
@@ -100,8 +90,6 @@ def _edited_identity(slots: list[Slot]):
 
 
 class _CountingGraph(FakeGraph):
-    """Record arc-batch calls to distinguish pure narrowing from sibling confirmation."""
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.node_arcs_batch_calls: list[list[str]] = []
@@ -114,7 +102,6 @@ class _CountingGraph(FakeGraph):
 
 
 def _synthetic_gender_sv(gender_value: str, label: str) -> dict:
-    """Build a synthetic gender-constrained StatVar with the fixture's arc shape."""
     return {
         "label": label,
         "type": "StatisticalVariable",
@@ -159,7 +146,6 @@ def _synthetic_gender_sv(gender_value: str, label: str) -> dict:
 def _narrow_graph(
     *, include_nonbinary: bool = False, include_place: bool = False
 ) -> _CountingGraph:
-    """Build a graph with gender siblings and India observations for resubmit tests."""
     fixtures_dir = Path(__file__).parents[2] / "fixtures"
     nodes = json.loads((fixtures_dir / "graph_nodes.json").read_text())
     obs = json.loads((fixtures_dir / "graph_obs.json").read_text())
@@ -186,7 +172,6 @@ def _narrow_graph(
 
 
 def _family_reader(graph: FakeGraph):
-    """The mint's walk reader over the person counts `_narrow_graph` holds."""
     return axis_confirming_reader(
         _PERSON_FEMALE_SV,
         _PERSON_MALE_SV,
@@ -194,11 +179,6 @@ def _family_reader(graph: FakeGraph):
         _PERSON_RURAL_FEMALE_SV,
         graph=graph,
     )
-
-
-# ---------------------------------------------------------------------------
-# Pure in-set narrow
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.usefixtures(
@@ -212,19 +192,16 @@ def _family_reader(graph: FakeGraph):
 class TestPureNarrow:
     @pytest.fixture
     def _no_related_reads(self, monkeypatch):
-        """These tests count the StatVar arc reads a narrow makes. The related-measures reads
-        (`related.read_related`) read arcs of other StatVars beside them, so they are left
-        out."""
+        """`related.read_related` reads other arcs, which would spoil the read counts."""
         monkeypatch.setattr(related_read, "read_related", lambda **_kwargs: NO_RELATED)
 
     def test_narrow_to_single_in_set_value_resolves_requested_not_first_posted(self):
-        """A gender=Male identity elects Male and reads its arcs once."""
         edited_slot = _value_slot("how", "gender", "gender", "Male", "Male")
         graph = _narrow_graph()
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -234,18 +211,15 @@ class TestPureNarrow:
         )
         assert region.status == "definite"
         assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [_PERSON_MALE_SV]
-        # The elected member's arcs are read once; no sibling confirmation follows.
         assert graph.node_arcs_batch_calls == [[_PERSON_MALE_SV]]
 
     def test_narrow_to_two_of_three_in_set_values_resolves_exactly_those_two(self):
-        """A two-value gender set beside a third gender elects those two and keeps the set
-        binding."""
         binding_set_slot = _binding_set_slot("how", "gender", "gender", ["Female", "Male"])
         graph = _narrow_graph(include_nonbinary=True)
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([binding_set_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -273,13 +247,12 @@ class TestPureNarrow:
         ]
 
     def test_requested_equal_to_union_is_plain_promote_not_edit(self):
-        """An unchanged single-value binding keeps its posted SV without sibling lookup."""
         edited_slot = _value_slot("how", "gender", "gender", "Female", "Female")
         graph = _narrow_graph()
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -292,8 +265,7 @@ class TestPureNarrow:
         assert graph.node_arcs_batch_calls == [[_PERSON_FEMALE_SV]]
 
     def test_mixed_edit_with_any_out_of_set_value_elects_the_edited_family(self):
-        """An out-of-set edit elects the edited identity's family. The graph holds no urban
-        male count, so the edit answers `no_matching_slice`."""
+        """The graph has no urban male count."""
         gender_slot = _value_slot("how", "gender", "gender", "Male", "Male")
         place_slot = _value_slot(
             "how",
@@ -303,10 +275,10 @@ class TestPureNarrow:
             "Urban",
         )
         graph = _narrow_graph()
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([gender_slot, place_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -318,8 +290,6 @@ class TestPureNarrow:
         assert region.no_data_reason == "no_matching_slice"
 
     def test_cross_product_hole_two_in_set_props_no_sv_matches_both(self):
-        """In-set values no posted StatVar carries together elect the edited identity's
-        family, which holds no urban male count either, so the edit answers `no_data`."""
         gender_slot = _value_slot("how", "gender", "gender", "Male", "Male")
         place_slot = _value_slot(
             "how",
@@ -330,10 +300,10 @@ class TestPureNarrow:
         )
         graph = _narrow_graph(include_place=True)
 
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([gender_slot, place_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -345,22 +315,14 @@ class TestPureNarrow:
         assert region.no_data_reason == "no_matching_slice"
 
 
-# ---------------------------------------------------------------------------
-# Unchanged multi-value set survives resubmit (plurality reconstruction)
-# ---------------------------------------------------------------------------
-
-
 class TestUnchangedSetSurvives:
-    """Unchanged multi-member bindings stay sets when all resolved StatVars assert the property."""
-
     def test_unchanged_two_member_set_echo_resolves_both_svs(self):
-        """An unchanged two-member set keeps both StatVars and the set binding."""
         binding_set_slot = _binding_set_slot("how", "gender", "gender", ["Female", "Male"])
         graph = _narrow_graph()
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([binding_set_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -383,15 +345,14 @@ class TestUnchangedSetSurvives:
         }
 
     def test_unchanged_set_survives_alongside_when_slot_edit(self):
-        """An unrelated time-window edit preserves the unchanged gender set."""
         binding_set_slot = _binding_set_slot("how", "gender", "gender", ["Female", "Male"])
         graph = _narrow_graph()
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity(
                 [binding_set_slot, _when_slot_value(2005, 2015), *_WHERE_SLOTS]
             ),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -410,12 +371,11 @@ class TestUnchangedSetSurvives:
         assert gender_slot.binding.kind == "set"
 
     def test_mixed_presence_folded_total_unaffected(self):
-        """A posted-unbound slot stays unbound when one StatVar lacks that property."""
         graph = _narrow_graph()
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([_unbound_slot("how", "gender", "gender"), *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -436,13 +396,12 @@ class TestUnchangedSetSurvives:
         assert gender_slot.binding.kind == "unbound"
 
     def test_single_sv_promote_binding_stays_value_kind(self):
-        """A single StatVar retains a value binding."""
         edited_slot = _value_slot("how", "gender", "gender", "Female", "Female")
         graph = _narrow_graph()
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -459,20 +418,14 @@ class TestUnchangedSetSurvives:
         assert gender_slot.binding.kind == "value"
 
 
-# Issue #629 pins shape labels to the representative StatVar's name arc.
-
-
 class TestShapeLabel:
-    """Pin shape labels to the representative StatVar's name arc (#629)."""
-
     def test_unedited_resubmit_labels_from_rep_sv_name_arc(self):
-        """Resubmitting Female keeps the label from its `name` arc (#629)."""
         edited_slot = _value_slot("how", "gender", "gender", "Female", "Female")
         graph = _narrow_graph()
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -486,7 +439,6 @@ class TestShapeLabel:
         assert shape.label != shape.shape_id
 
     def test_representative_without_name_arc_falls_back_to_standard_label_not_raw_id(self):
-        """A member with no name uses `STANDARD_SHAPE_LABEL`, not the shape ID (#629)."""
         fixtures_dir = Path(__file__).parents[2] / "fixtures"
         nodes = json.loads((fixtures_dir / "graph_nodes.json").read_text())
         obs = json.loads((fixtures_dir / "graph_obs.json").read_text())
@@ -506,10 +458,10 @@ class TestShapeLabel:
         graph = _CountingGraph(nodes=nodes, obs=obs)
 
         edited_slot = _value_slot("how", "gender", "gender", "NonBinary", "NonBinary")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -525,7 +477,6 @@ class TestShapeLabel:
         assert shape.label != shape.shape_id
 
     def test_pinned_shape_names_its_upstream_source_beside_the_label(self, bind_catalogue):
-        """A pinned base variable's shape names its source apart from its label."""
         census = provenance_row("dc/base/IndiaCensus", BASE, source="dc/s/IndiaCensus")
         bind_catalogue(
             restrictive_catalogue(
@@ -533,10 +484,10 @@ class TestShapeLabel:
             )
         )
         edited_slot = _value_slot("how", "gender", "gender", "Female", "Female")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=_edited_identity([edited_slot, *_WHERE_SLOTS]),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_narrow_graph(),
@@ -551,11 +502,6 @@ class TestShapeLabel:
         assert shape.upstream is not None
         assert shape.upstream.source.ref == census.source.ref
         assert shape.upstream.data_commons.id == BASE.id
-
-
-# ---------------------------------------------------------------------------
-# A requested value narrows the elected members as the menu counted the option
-# ---------------------------------------------------------------------------
 
 
 def _modality_arcs(code: str) -> dict:
@@ -576,13 +522,12 @@ def _modality_arcs(code: str) -> dict:
     ],
 )
 def test_a_requested_value_keeps_the_members_carrying_it_or_a_descendant(edited, narrowed):
-    """Elected members carry budget support (A) itself, general budget support (A01, under
-    A), and project-type interventions (C01). A pick of A keeps both A members, as the menu
-    counted A over its descendants. A value no member carries narrows to nothing, and the
-    elected members stand."""
+    """A01 sits under A, so a pick of A keeps both A members, as the menu counts A over its
+    descendants.
+    """
     from types import SimpleNamespace
 
-    from search.engine.region.promote_survivors import _narrowed_members
+    from search.engine.region.definition_survivors import _narrowed_members
 
     arcs = {
         "sv_budget": _modality_arcs("CRSCooperationModalityA"),

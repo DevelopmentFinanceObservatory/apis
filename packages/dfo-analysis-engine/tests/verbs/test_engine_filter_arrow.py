@@ -1,6 +1,5 @@
-"""`run_filter` evaluates predicates as Arrow masks: each mask keeps exactly
-the rows Python's `operator` comparison or `in` membership keeps, at the
-float and string edges where the two could part.
+"""Each Arrow mask must keep exactly the rows Python's comparison or `in` keeps, at the float and
+string edges where they could differ.
 """
 
 from __future__ import annotations

@@ -1,29 +1,7 @@
-"""Resolves an intent's relative periods to period labels on the frame it is drawn on.
+"""Resolve an intent's relative periods to period labels on the frame it is drawn on.
 
-A relative period is `{anchor: "latest", offset: n}` in `window.start`, `window.end`, or an
-item of a stat card's `change.basis`. `resolve_rolling` finds the period "latest" names and
-returns the intent with every relative period replaced by its label, so window completion,
-binding, and the builders read labels alone. The stored intent keeps the relative form, and
-each write or render resolves it again on the frame it draws.
-
-"latest" is `ResolvedFrame.anchor.period` when the frame includes an anchor. Otherwise it is
-`dfo_frame_grammar.latest_anchor` over one population, the component's selected observation group, each
-with the periods of its rows without a status: the newest period present for at least half
-of the population. On a frame that keeps a selection in each period (`dfo_data_tools.assembler.intents.bind.selects_per_period`),
-where an observation group has no row in the periods it was not chosen in, "latest" is the newest
-period present for any selected observation group, and no observation group is named as left out at it. A select value
-the frame has no row for is dropped from a rolling selection and named, where a selection
-of fixed periods refuses it.
-
-A frame anchor's left-out observation groups are named only when the select admits them
-(`admitted_left_out`). A stored revision rendered on another frame binds its select by
-`StoredSelect`'s rules, whether or not its intent states a relative period.
-
-Every refusal is a `RollingPeriodInvalid`, a `BindingInvalid` whose `code` names the cause.
-
-`period_mode` says whether the periods a stored revision draws stay put when its card is
-drawn on newer data (`"fixed"`) or can move with it (`"rolling"`). `period_fields` adds the
-window the card draws, its grain, and for a card whose window is the latest N periods, N.
+The stored intent keeps the relative form and each write or render resolves it again, so completion,
+binding and the builders read labels alone.
 """
 
 from __future__ import annotations
@@ -102,16 +80,7 @@ _BASIS_POINTER = "/change/basis"
 
 
 class RollingPeriodInvalid(BindingInvalid):
-    """A relative period this frame cannot resolve, refused as `binding_invalid` at
-    `/window` or `/change/basis`.
-
-    `code` is `rolling_anchor_unresolved` or `rolling_grain_unsupported`
-    (`dfo_frame_grammar.RollingError.code`), `invalid_time_period`
-    (`dfo_frame_grammar.FrameError.category`), or one of `ROLLING_WINDOW_SIDE_OMITTED`,
-    `ROLLING_WINDOW_INVERTED`, `ROLLING_SPAN_FRAME`, and `ROLLING_ANCHOR_UNHELD`, which
-    `dfo_data_tools.assembler.pipeline.candidate` raises for a bar chart none of whose observation group has a value
-    at its relative `window.end`. `ROLLING_WINDOW_INVERTED` also refuses an absolute window
-    stating both sides that starts after it ends (`check_window_order`)."""
+    """A relative period this frame cannot resolve, refused as `binding_invalid`."""
 
     def __init__(self, *, code: str, pointer: str, detail: str) -> None:
         super().__init__(
@@ -121,13 +90,9 @@ class RollingPeriodInvalid(BindingInvalid):
 
 
 def check_window_order(*, start: str, end: str) -> None:
-    """Refuses an absolute window stating both sides whose `start` begins after its `end` ends, as
-    `RollingPeriodInvalid` `ROLLING_WINDOW_INVERTED` at `/window`, the code a relative window
-    resolving so takes. Bounds at two grains, or that are not periods, pass: the window's
-    period count refuses them.
+    """Refuse an absolute window stating both sides that starts after it ends.
 
-    Raises:
-        RollingPeriodInvalid: the window starts after it ends.
+    Bounds at two grains, or that are not periods, pass: the window's period count refuses them.
     """
     try:
         lower, upper = parse_time_period(start), parse_time_period(end)
@@ -142,16 +107,9 @@ def check_window_order(*, start: str, end: str) -> None:
 
 
 def check_change_basis(*, basis: Sequence[str], resolved_frame: ResolvedFrame) -> None:
-    """Refuses a stat card's change basis, its periods resolved to labels, that the frame's
-    shape cannot have, as `BindingInvalid` at `/change/basis`: a period that is no period
-    label, one at another grain than the frame's, a span other than the frame's span,
-    or one beginning before the frame's first period or ending after its last. A period
-    inside the frame's coverage at its grain passes whether or not it has a value, which
-    the card leaves its change out over (`dfo_data_tools.assembler.mint.builders`), and `period_mode`
-    reports a card that leaves its change out `"rolling"`.
+    """Refuse a stat card's change basis that the frame's shape cannot have.
 
-    Raises:
-        BindingInvalid: a basis period the frame's shape cannot have.
+    A period inside the frame's coverage at its grain passes whether or not it has a value.
     """
     view = resolved_frame.structural_view
     coverage = view.coverage
@@ -183,15 +141,6 @@ def check_change_basis(*, basis: Sequence[str], resolved_frame: ResolvedFrame) -
 
 @dataclass(frozen=True)
 class ResolvedRolling:
-    """An intent's relative periods resolved on one frame.
-
-    `intent` is the merged intent with each relative period replaced by its label.
-    `selectors` are the intent's selectors without the values in `absent`. `anchor` is the
-    period "latest" names. `left_out` names the observation group with no row at `anchor` that the
-    select admits, in the component's observation group order, and `absent` the select values the frame
-    has no row for, each by its dimension and value. `window_end_relative` says the intent's
-    `window.end` was relative."""
-
     intent: Mapping[str, object]
     selectors: Sequence[Mapping[str, object]]
     anchor: str
@@ -204,27 +153,14 @@ class ResolvedRolling:
 class StoredSelect:
     """How a stored revision's `select` binds a frame other than the one it was written on.
 
-    A bound value the frame does not have that is the label of one code dcid the frame has
-    for `D` (`ResolvedFrame.codes_by_label`) first reads as that dcid, so a revision written
-    on a frame whose `stat_var_<code_system>` cells contained labels binds a frame whose cells have
-    dcids. A label two codes of the code system include reads as itself. Each binding of a
-    dimension `D` then binds the frame by the first rule that applies:
+    A value that is the label of exactly one code dcid first reads as that dcid. Each binding of a
+    dimension then takes the first rule that applies:
 
-    1. The frame has every value: the binding is kept.
-    2. A list binding on a dimension other than a facet whose values included every value the
-       stored frame has for `D` binds every value the frame has for `D`. The stored
-       frame's values the frame lacks are named.
-    3. Any other list binding on a dimension other than a facet drops the values the frame
-       has no row for, which are named.
-    4. A scalar binding, or a binding on a facet, binds the frame's one value for `D` when it
-       has none of the binding's values and exactly one value for `D`.
-
-    A binding no rule rebinds is kept, so `resolve_selectors` refuses it as it refuses any
-    selection. `load_frame` returns the frame the revision was written on, or `None` when it
-    cannot be loaded: a `FrameUnavailable` whose reason is not transient
-    (`dfo_data_tools.assembler.core.ports.TRANSIENT_FRAME_REASONS`), `expired`, `ops_unsupported` and
-    `recipe_pending` included. Then rule 2 never applies. A transient reason, `io` or `busy`,
-    is raised, keeping its wait. It is called only when a binding misses a value."""
+    1. The frame has every value: kept.
+    2. A non-facet list that included every value of the stored frame binds every value.
+    3. Any other non-facet list drops the values the frame has no row for.
+    4. A scalar or facet binding with none of its values binds the frame's only value.
+    """
 
     load_frame: Callable[[], ResolvedFrame | None]
 
@@ -238,19 +174,12 @@ def resolve_rolling(
     limit: Limit = COMPONENT_SERIES_LIMIT,
     offer: Callable[[tuple[ResolvedSeries, ...]], str] | None = None,
 ) -> ResolvedRolling | None:
-    """Resolve the relative periods in `intent` against `resolved_frame`.
+    """Resolve the relative periods in `intent`, or return `None` when it has none.
 
-    Returns `None` when `intent` has no relative period. `stored_select` is set for a
-    render of a stored revision, and the select binds by its rules. Where the periods count
-    from the selected observation group, those observation groups are limited to `limit`, the limit the write
-    enforces, with `offer` ending the refusal (`resolve_selectors`).
+    `stored_select` is set for a render of a stored revision.
 
     Raises:
-        RollingPeriodInvalid: a window states one side as relative and omits the other, the
-            frame's rows share one span, no period is the anchor, the periods have no single
-            supported grain, a day-grain period is asked to move, a period is malformed or
-            moves outside the years `0000` to `9999`, or the resolved window starts after
-            it ends.
+        RollingPeriodInvalid: a relative period or the window it makes cannot be resolved.
     """
     window = cast("Mapping[str, object] | None", intent.get("window"))
     change = cast("Mapping[str, object] | None", intent.get("change"))
@@ -332,32 +261,13 @@ def resolve_rolling(
 
 
 def period_mode(*, intent: Mapping[str, object], component: Mapping[str, object]) -> PeriodMode:
-    """Whether the span of periods a revision draws stays put on newer data, read from its
-    stored `intent` and the `component` it minted (`resolved_payload.component`).
+    """Whether the span of periods a revision draws stays put on newer data.
 
-    A stat card with a `change` draws the change's two periods, so it is `"rolling"` when its
-    `change.basis` has a relative period and `"fixed"` otherwise, whatever its window. One
-    that leaves its change out draws its headline period alone and is `"rolling"`, since data
-    filling or revising either basis period can draw the change and widen the span. Any
-    other card is `"rolling"` when its `window` has a relative period, since each render
-    resolves it again on the frame it draws, and when it has no window or its window omits a
-    side, since the omitted side runs to the edge of the frame's coverage
-    (`dfo_data_tools.assembler.mint.builders.complete_window`). A card that draws one period it chooses
-    inside a stated window, a stat card without a change at its latest observed point and an
-    entity-mode bar chart at the latest period available for every observation group, is `"fixed"` when that
-    period is the window's end, which caps it, and `"rolling"` otherwise. Any other card draws
-    every point the frame has in its window, so it is `"rolling"` when the last period any
-    observation group draws with a value is earlier than its stated `window.end`, since newer data fills
-    the periods in between, and `"fixed"` otherwise. A `note_narration` or `source_card` draws
-    no period and is `"fixed"`.
-
-    The mode describes the span alone. Newer data can change values or which observation group appear
-    without moving the span: a lagging observation group filling in years inside it, or an `order` with
-    no `period` ranking observation group at the latest period under an observation group cap. `period_mode` reports
-    neither.
-
-    A derived (`ops_`) frame's rolling anchor sets "latest" for the intent's relative periods
-    alone, so a card on one is classified by the same rules."""
+    It is `"rolling"` when a relative period, an omitted side or data still to arrive can move the
+    span. A card that picks one period (a stat card without a change, an entity-mode bar chart) is
+    `"fixed"` only when that period is the window's end, which caps it. Values and observation
+    groups can still change under `"fixed"`.
+    """
     member = intent.get("type")
     if member in _PERIODLESS_MEMBERS:
         return "fixed"
@@ -384,25 +294,11 @@ def period_mode(*, intent: Mapping[str, object], component: Mapping[str, object]
 
 
 def period_fields(*, intent: Mapping[str, object], component: Mapping[str, object]) -> PeriodFields:
-    """`period_mode` of the stored `intent` and the minted `component`, with the window the
-    card draws, its grain, and the count of a window of the latest periods.
+    """`period_mode` with the window the card draws, its grain and `latest_periods`.
 
-    `period_start` and `period_end` are the card's resolved window, period labels in the
-    frame's grain (`_card_window`). `period_grain` is the grain both share
-    (`dfo_frame_grammar.TimeGrain`). All three are `None` for a card that draws no period, a
-    note or a source card, and `period_grain` is also `None` when the sides differ in grain.
-
-    `latest_periods` is set when the stored `window` states both sides as relative periods
-    with the end at offset 0 and the card draws every period of it: `1 - start.offset`, since
-    offsets count periods of the frame's grain. A line chart, a period-mode bar chart and
-    a table draw every period once they have a value. A card that picks one period from the
-    data, a stat card or an entity-mode bar chart, draws every period only of a window from
-    offset 0 to 0, which is then `1`. A table's window is its first and last row period,
-    which a per-period selection or a day grain can leave short of the resolved window, so a
-    table states the count only when its rows span exactly that many periods (`_spans`). It
-    is `None` for any other card, including a window with a literal or omitted side, no
-    window, a table whose rows span fewer periods, and a card that picks one period of a
-    wider window."""
+    `latest_periods` is the count N for a card that draws every one of the latest N periods, else
+    `None`.
+    """
     member = intent.get("type")
     window = None if member in _PERIODLESS_MEMBERS else _card_window(component=component)
     grain = _shared_grain(window) if window is not None else None
@@ -423,17 +319,6 @@ def period_fields(*, intent: Mapping[str, object], component: Mapping[str, objec
 
 
 def _card_window(*, component: Mapping[str, object]) -> tuple[str, str] | None:
-    """The first and last period of the window `component` draws, else `None`.
-
-    A line chart states it as `x_axis.window` and a period-mode bar chart as
-    `category_axis.window`, each the intent's window resolved and completed from the frame's
-    coverage (`dfo_data_tools.assembler.mint.builders.complete_window`). An entity-mode bar chart draws its
-    `category_axis.period`, and a stat card its `period`, or the earlier and later of its
-    `change.basis` periods when it draws a change. A stat card that leaves out the change its
-    intent asks for draws its headline `period` alone. A table's rows cover every period of
-    its window for each observation group, a missing one
-    under a status (`dfo_data_tools.assembler.intents.bind.bind_series`), so its first and last row periods are the
-    window's sides."""
     member = component.get("type")
     if member in ("line_chart", "bar_chart"):
         axis = component.get("x_axis" if member == "line_chart" else "category_axis")
@@ -462,8 +347,7 @@ def _card_window(*, component: Mapping[str, object]) -> tuple[str, str] | None:
 
 
 def _spans(window: tuple[str, str] | None, *, count: int) -> bool:
-    """Whether `window` runs over exactly `count` periods of its grain. A grain whose periods
-    cannot move, the day, spans none."""
+    """Whether `window` spans exactly `count` periods. A day grain cannot move, so spans none."""
     if window is None:
         return False
     try:
@@ -473,7 +357,6 @@ def _spans(window: tuple[str, str] | None, *, count: int) -> bool:
 
 
 def _sides(window: object) -> tuple[str, str] | None:
-    """A `{start, end}` window's two labels, else `None`."""
     if not isinstance(window, Mapping):
         return None
     start = cast("Mapping[str, object]", window).get("start")
@@ -482,8 +365,6 @@ def _sides(window: object) -> tuple[str, str] | None:
 
 
 def _shared_grain(window: tuple[str, str]) -> TimeGrain | None:
-    """The grain both sides of `window` share, else `None`, as for a label the frame grammar
-    cannot read."""
     try:
         grains = {parse_time_period(side).grain for side in window}
     except FrameError:
@@ -494,7 +375,6 @@ def _shared_grain(window: tuple[str, str]) -> TimeGrain | None:
 def _latest_count(
     *, intent: Mapping[str, object], member: object, component: Mapping[str, object]
 ) -> int | None:
-    """How many of the latest periods a card draws every period of, else `None`."""
     window = intent.get("window")
     sides = cast("Mapping[str, object]", window) if isinstance(window, Mapping) else {}
     start, end = sides.get("start"), sides.get("end")
@@ -515,8 +395,6 @@ def _latest_count(
 def _chosen_period(
     *, member: object, component: Mapping[str, object]
 ) -> tuple[bool, object | None]:
-    """Whether the card draws one period it picks from the data inside its window, and that
-    period: a stat card's `period`, an entity-mode bar chart's `category_axis.period`."""
     if member == "stat_card":
         return True, component.get("period")
     if member == "bar_chart":
@@ -527,9 +405,7 @@ def _chosen_period(
 
 
 def _drawn_end(*, component: Mapping[str, object]) -> str | None:
-    """The last period with a value that `component` draws, in a line chart's or bar
-    chart's `series[].points` or a table's `rows`, or `None` when it draws none. A frame's
-    period labels share one grain, so they order as strings."""
+    """The last period with a value that `component` draws. Labels of one grain order as strings."""
     points: list[Mapping[str, object]] = [
         cast("Mapping[str, object]", point)
         for one in cast("Sequence[Mapping[str, object]]", component.get("series") or ())
@@ -546,14 +422,10 @@ def _drawn_end(*, component: Mapping[str, object]) -> str | None:
 
 
 def _is_relative(period: object) -> bool:
-    """Whether `period` is a relative period. The intent schema admits a period as a label
-    string or a `relative_period` object."""
     return isinstance(period, Mapping)
 
 
 def _resolved_period(period: object, *, anchor: str, pointer: str) -> str:
-    """`period` as a label: `anchor` moved by a relative period's offset, or the label an
-    intent states."""
     if not _is_relative(period):
         return cast(str, period)
     offset = cast("Mapping[str, int | float]", period)["offset"]
@@ -580,7 +452,6 @@ def _anchor_of_selection(
     offer: Callable[[tuple[ResolvedSeries, ...]], str] | None,
     recorded_period: str | None,
 ) -> tuple[str, tuple[NamedSeries, ...]]:
-    """Use the recorded anchor or choose one from the selection, and name groups without data at it."""
     series = resolve_selectors(
         resolved_frame=resolved_frame,
         selectors=selectors,
@@ -598,8 +469,8 @@ def _anchor_of_selection(
     if per_period and recorded_period is not None:
         return recorded_period, ()
     if per_period:
-        # an observation group without a row in a period was not chosen there, so "latest" is the newest
-        # period present for any selected observation group, and no observation group is left out at it.
+        # A group without a row in a period was not chosen there, so "latest" is the newest period
+        # of any selected group and none is left out at it.
         population = {"selected": [period for periods in population.values() for period in periods]}
     if recorded_period is None:
         try:
@@ -624,10 +495,6 @@ def _anchor_of_selection(
 def admitted_left_out(
     *, anchor: RollingAnchor, select: Mapping[str, object]
 ) -> tuple[NamedSeries, ...]:
-    """The observation group of `anchor.left_out` that `select` admits, in their order.
-
-    An entry is left unnamed when its coordinates have a value for a dimension `select`
-    binds and the binding does not name that value."""
     return tuple(
         NamedSeries(label=one.label, coordinates=one.coordinates)
         for one in _admitted(anchor=anchor, select=select)
@@ -657,13 +524,11 @@ def without_absent_values(
     select: Mapping[str, object],
     stored_select: StoredSelect | None = None,
 ) -> tuple[list[Mapping[str, object]], tuple[NamedSeries, ...]]:
-    """`selectors`, normalised from `select`, without the bound values the frame has no
-    row for, and those values the frame anchor's left-out observation group that `select` admits do not
-    already name, each by its label, dimension and value.
+    """`selectors` without the bound values the frame has no row for, and the values dropped.
 
-    A binding keeps its values when the frame has none of them or lacks its dimension, so
-    `resolve_selectors` refuses it as it refuses any selection. With `stored_select` each
-    binding binds by its rules instead."""
+    A binding with none of its values, or whose dimension the frame lacks, is kept so that
+    `resolve_selectors` refuses it.
+    """
     columns = tuple(cast("Sequence[str]", resolved_frame.frame["columns"]))
     dimensions = dimension_columns(columns=columns)
     anchor = resolved_frame.anchor
@@ -704,8 +569,6 @@ def without_absent_values(
 def _coded(
     values: Sequence[str], *, held: Mapping[object, None], by_label: Mapping[str, str]
 ) -> list[str]:
-    """`values` with each one `held` lacks read as the code dcid `by_label` maps it to, when
-    `held` has that dcid (`StoredSelect`)."""
     coded: list[str] = []
     for value in values:
         code = by_label.get(value) if value not in held else None
@@ -722,10 +585,6 @@ def _bound_values(
     stored_select: StoredSelect | None,
     by_label: Mapping[str, str],
 ) -> tuple[Sequence[str], list[str]]:
-    """The values a binding of `name` binds on a frame with `held` for it, and the values
-    it drops. `scalar` says `select` binds `name` to one value. `by_label` is the frame's
-    `ResolvedFrame.codes_by_label` for `name`.
-    `StoredSelect` states the rules a render binds by."""
     if stored_select is not None:
         coded = _coded(values, held=held, by_label=by_label)
         values = values if coded == list(values) else coded
@@ -756,8 +615,6 @@ def _bound_values(
 
 
 def _held_values(*, resolved_frame: ResolvedFrame, name: str) -> dict[object, None]:
-    """The distinct values other than null the frame has for dimension `name`, as keys in
-    row order, or none when the frame lacks the dimension."""
     columns = tuple(cast("Sequence[str]", resolved_frame.frame["columns"]))
     if name not in columns:
         return {}

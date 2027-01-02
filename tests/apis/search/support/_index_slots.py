@@ -1,11 +1,6 @@
-"""Slot keys of the fixture index's five-tuples, for test shapes and identities.
-
-`derive_shapes` gives an index-carried shape one slot key per constraint property its
-family's rows carry (`dfo_data_tools.indexes.code_index.model.five_tuples.IndexFamily`), and the identity minted from it one
-slot per key. The code index decides the membership of a query only when its slot keys cover
-a row of one family, so a test shape or identity that reads an index population carries the
-same keys. These helpers read a five-tuple's first family, the CRS one where the CRS
-publishes it.
+"""Slot keys of the fixture index's five-tuples. The code index decides a query's membership only
+when its slot keys cover a row of one family, so test shapes and identities must have the same
+keys.
 """
 
 from __future__ import annotations
@@ -43,7 +38,6 @@ def index_slot_properties(
     stat_type: str = "measuredValue",
     measurement_qualifier: str | None = None,
 ) -> list[str]:
-    """Every constraint property the rows of the five-tuple's first family carry, sorted."""
     five_tuple = FiveTuple(
         population_type=population_type,
         measured_property=measured_property,
@@ -55,7 +49,6 @@ def index_slot_properties(
 
 
 def index_slot_keys(**five_tuple: str | None) -> tuple[SlotKeyDraft, ...]:
-    """A `how` slot key for each of `index_slot_properties`."""
     return tuple(
         SlotKeyDraft(axis="how", property_dcid=prop, label=prop)
         for prop in index_slot_properties(**five_tuple)
@@ -63,7 +56,6 @@ def index_slot_keys(**five_tuple: str | None) -> tuple[SlotKeyDraft, ...]:
 
 
 def crs_flow_slot_keys() -> tuple[SlotKeyDraft, ...]:
-    """The slot keys of the CRS shape of nominal financial-flow amounts."""
     return index_slot_keys(
         population_type="FinancialFlow", measured_property="amount", measurement_qualifier="Nominal"
     )
@@ -74,8 +66,6 @@ IATI = "dataset/InternationalAidTransparencyInitiative"
 
 
 def dataset_flow_slot_keys(dataset: str) -> tuple[SlotKeyDraft, ...]:
-    """The slot keys of the shape of nominal financial-flow amounts built from the family
-    `dataset` publishes."""
     five_tuple = FiveTuple(
         population_type="FinancialFlow",
         measured_property="amount",
@@ -95,8 +85,6 @@ def dataset_flow_slot_keys(dataset: str) -> tuple[SlotKeyDraft, ...]:
 
 
 def dataset_vocabulary(dataset: str) -> frozenset[str]:
-    """The vocabulary of a shape built from `dataset`'s rows, as qualifier matching reads it:
-    every property a family `dataset` publishes carries."""
     return frozenset(
         prop
         for families in get_index().families_by_five_tuple.values()
@@ -107,18 +95,14 @@ def dataset_vocabulary(dataset: str) -> frozenset[str]:
 
 
 def crs_vocabulary() -> frozenset[str]:
-    """The vocabulary of a CRS shape (`dataset_vocabulary`)."""
     return dataset_vocabulary(CRS)
 
 
 def dataset_scopes(*datasets: str) -> dict[frozenset[str], tuple[str, ...]]:
-    """Each of `datasets`' vocabularies (`dataset_vocabulary`) and the dataset whose rows
-    its reading binds codes in, as `vocabulary_datasets` gives them for its shapes."""
     return {dataset_vocabulary(dataset): (dataset,) for dataset in datasets}
 
 
 def unbound_index_slots(**five_tuple: str | None) -> list[IdentitySlot]:
-    """An unbound identity slot for each of `index_slot_properties`."""
     return [
         IdentitySlot(property=prop, binding=IdentityBindingUnbound())
         for prop in index_slot_properties(**five_tuple)
@@ -126,8 +110,6 @@ def unbound_index_slots(**five_tuple: str | None) -> list[IdentitySlot]:
 
 
 def query_for(shape: ShapeDraft, bound_values: Mapping[str, list[str]]) -> FamilyQuery:
-    """The `shape_query` of `shape` under bindings that bind each property in `bound_values`
-    to its values."""
     return shape_query(
         shape,
         [
@@ -152,9 +134,6 @@ def query_qualifiers(
     vocabularies: Iterable[frozenset[str]],
     datasets: Mapping[frozenset[str], Collection[str]] | None = None,
 ) -> _QueryQualifiers:
-    """The query's matches, ties and owned phrases in each of `vocabularies`, read within
-    the rows of its `datasets` entry, as the prune step reads them from one reading of each
-    text source."""
     vocabularies = tuple(vocabularies)
     sources = _read_sources(
         variable,
@@ -174,8 +153,6 @@ def read_text(
     vocabularies: Iterable[frozenset[str]] = (),
     datasets: Mapping[frozenset[str], Collection[str]] | None = None,
 ) -> TextReading:
-    """`text` read in every code system and in each of `vocabularies`, within the rows of
-    its `datasets` entry (`read_by_vocabulary`)."""
     (reading,) = read_by_vocabulary(
         [text], index, measure_index, vocabularies=vocabularies, datasets=datasets
     )
@@ -185,7 +162,6 @@ def read_text(
 def own_variable_spans(
     variable: str, *shapes: ShapeDraft
 ) -> dict[frozenset[str], tuple[QualifierSpan, ...]]:
-    """`variable`'s spans in each of `shapes`' vocabularies, as the prune step stores them."""
     scopes = vocabulary_datasets(shapes)
     reading = read_text(
         variable, get_index(), get_measure_index(), vocabularies=scopes, datasets=scopes

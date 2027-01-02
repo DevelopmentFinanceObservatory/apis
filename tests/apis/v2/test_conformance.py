@@ -1,5 +1,3 @@
-"""The served-answer checker over a hand-built document, independent of the service."""
-
 from __future__ import annotations
 
 import json
@@ -186,7 +184,6 @@ def test_a_date_time_is_checked(at, valid):
 def test_only_an_app_with_the_composed_outer_layer_is_composed():
     app = FastAPI()
     assert not conformance.is_composed(app)
-    # `create_app` installs this layer on every app it composes.
     web_app._install_trace_id_outermost_middleware_stack(
         app, commit="c", caller=web_app._caller_settings_from_env()
     )

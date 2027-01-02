@@ -1,8 +1,6 @@
-"""`normalise-recipes`, its survey and dry run, and `restore-recipes` against a real Postgres:
-the row locks, the per-row savepoint, the partial unique index on live replay keys, the dry
-run's rollback and the pre-image written in the sweep's transaction, which the SQLite double
-in `test_normalise_recipes.py` and `test_restore_recipes.py` only imitates. Skipped unless
-DFO_DATASET_STORE_LIVE_DSN is set, as `tests/apis/stores/database/test_live.py` is."""
+"""`normalise-recipes` and `restore-recipes` against a real Postgres, for the locks, savepoints,
+partial unique index and rollback that the SQLite double only imitates.
+"""
 
 from __future__ import annotations
 
@@ -78,7 +76,6 @@ pytestmark = [
     ),
 ]
 
-# A row recorded before the runner first wrote, the instant the run takes, and every other row.
 _EARLY = datetime(2026, 1, 1, tzinfo=UTC)
 _RUNNER_SINCE = datetime(2026, 6, 1, tzinfo=UTC)
 _NOW = datetime(2026, 10, 28, tzinfo=UTC)
@@ -93,7 +90,7 @@ _ANCHOR = ("ops_anchor", "ocv_anchor")
 _PINNED = ("ops_pinned", "ocv_pinned")
 _UNREACHED = ("ops_unreached", "ocv_unreached")
 _RACED = ("ops_raced", "ocv_raced")
-# The pair the analysis route stores the raced row's computation under while the sweep runs.
+# The pair the v1 API stored the raced row's computation under while the sweep runs.
 _ROUTE = ("ops_route", "ocv_route")
 _WRITTEN = (_NORMALISED, _SUPERSEDED, _UNCHANGED)
 _SKIPS = {
@@ -105,13 +102,10 @@ _SKIPS = {
     _UNREACHED: "form_unreached",
     _RACED: "replay_key_held",
 }
-# The top node frame of the tree whose rolling roots the engine refuses.
 _ANCHOR_REFUSED = {"spec_id": "ops_anchor_refused", "content_version": "ocv_anchor_refused"}
 
 
 class _LiveStores:
-    """The members of `Stores` the seeding helpers read, over a live dataset store."""
-
     def __init__(self, store: LiveDatasetStore) -> None:
         self.store = store
         self.now = _NOW
@@ -133,12 +127,10 @@ def stores(live_store: LiveDatasetStore) -> Stores:
 
 
 def _hold_pair(stores: Stores, pair: tuple[str, str]) -> None:
-    """Record the pair's version, which its recipe row's foreign key names."""
     _store_version(stores, *pair, {})
 
 
 def _rehashed(recipe: Mapping[str, Any], **changes: Any) -> dict[str, Any]:
-    """`recipe` with `changes`, under the hashes it then gives."""
     hashes = ("normal_form_hash", "replay_key")
     body = {key: value for key, value in recipe.items() if key not in hashes} | changes
     normal, key = _hashes(body)
@@ -146,8 +138,6 @@ def _rehashed(recipe: Mapping[str, Any], **changes: Any) -> dict[str, Any]:
 
 
 def _seed(stores: Stores) -> None:
-    """Store a row the sweep rewrites, a twin it retires beside it, one whose marks alone it
-    leaves, and one row for each reason it skips a row."""
     for pair in (*_WRITTEN, *_SKIPS, _ROUTE):
         _hold_pair(stores, pair)
     rewritten = _kind_recipe(
@@ -185,9 +175,6 @@ def _seed(stores: Stores) -> None:
 
 @pytest.fixture
 def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Have the engine refuse the anchor tree's rolling roots, and the rewrite miss the
-    canonical form on the one-sided flow row, so those rows skip as `anchor_undetermined` and
-    `form_unreached`."""
     anchors = forms.anchor_roots_of
 
     def refusing(tree: Mapping[str, Any]) -> Any:
@@ -202,14 +189,12 @@ def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
         found = rewrite(recipe, **kwargs)
         if recipe["roots"][0]["dataset"]["spec_id"] != _RECIPIENT_SIDE:
             return found
-        # A rewrite missing a rule leaves the legacy `kind` column.
         return dataclasses.replace(found, recipe=recipe)
 
     monkeypatch.setattr(normal_form, "normalised_recipe", missing)
 
 
 def _rows(stores: Stores) -> dict[tuple[str, str], dict[str, Any]]:
-    """Every recipe row by pair, its body as the text Postgres prints for the stored jsonb."""
     with stores.store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version, normal_form_hash, replay_key, "
@@ -249,9 +234,6 @@ def _sweep(
 
 
 def _race(stores: Stores, monkeypatch: pytest.MonkeyPatch, route: LiveDatasetStore) -> None:
-    """Have the analysis route store the raced row's computation under its own pair, from its
-    own connection and committed, while the sweep holds its transaction open, just before the
-    sweep writes that row."""
     write = upgrades.write_upgrade
 
     def raced(tx: Any, plan: Any, **kwargs: Any) -> Any:
@@ -278,11 +260,6 @@ def _race(stores: Stores, monkeypatch: pytest.MonkeyPatch, route: LiveDatasetSto
 def test_the_sweep_survey_dry_run_and_restore_over_postgres_rows(
     stores: Stores, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
-    """The survey and the dry run change nothing and keep no pre-image. The sweep writes a
-    normalisable row, retires its twin under the partial unique index, leaves a row as stored
-    for each skip reason, and leaves alone the row whose new key the route took from another
-    connection mid-run, its savepoint rolling back that write and its pre-image. A restore of
-    the run gives each written row back its stored jsonb, hashes and `superseded_at`."""
     _seed(stores)
     before = _rows(stores)
 
@@ -376,9 +353,6 @@ def test_a_restore_refuses_a_row_changed_since_the_run_unless_forced(
 def test_a_restore_takes_off_the_accept_mark_the_run_wrote(
     stores: Stores, capsys: pytest.CaptureFixture[str]
 ):
-    """The `--accept` mark's pre-image rides in the run's transaction: a dry run keeps neither
-    the mark nor its pre-image, and a restore of the real run gives the row back its stored
-    jsonb byte for byte."""
     _hold_pair(stores, _PINNED)
     _pinned(
         stores,
@@ -411,8 +385,6 @@ def test_a_restore_takes_off_the_accept_mark_the_run_wrote(
 def test_a_failed_sweep_transaction_leaves_no_preimage(
     stores: Stores, monkeypatch: pytest.MonkeyPatch
 ):
-    """Postgres rolls the whole transaction back, so a write that fails after the first row's
-    leaves neither that row's rewrite nor its pre-image."""
     for pair in _WRITTEN:
         _hold_pair(stores, pair)
     _kind_recipe(stores, [_legacy_root(_PLACE, ["party_kind", "kind"])], pair=_NORMALISED)
@@ -444,8 +416,9 @@ def test_a_restore_gives_back_a_key_the_run_moved_from_one_row_to_another(
     monkeypatch: pytest.MonkeyPatch,
     mover_first: bool,
 ):
-    """Postgres checks the partial unique index on each restore's UPDATE, so the mover, whose
-    old key the taker holds, waits for the taker whichever the restore reads first."""
+    """Postgres checks the partial unique index on each restore's UPDATE, so the mover waits for the
+    taker whichever is read first.
+    """
     for pair in _LINKED[:2]:
         _hold_pair(stores, pair)
     run_id, before = _swept_chain(stores, monkeypatch, mover_first=mover_first, rows=_rows)
@@ -481,8 +454,6 @@ _CURRENT = [(f"ops_current_{index}", f"ocv_current_{index}") for index in range(
 
 
 def _seed_written_and_current(stores: Stores) -> None:
-    """Store two rows a run rewrites, a twin it retires, and `_CURRENT` rows stating schema
-    version 2 under keys no run touches."""
     for pair in (*_WRITTEN, *_CURRENT):
         _hold_pair(stores, pair)
     _kind_recipe(stores, [_legacy_root(_PLACE, ["party_kind", "kind"])], pair=_NORMALISED)
@@ -499,8 +470,6 @@ def _seed_written_and_current(stores: Stores) -> None:
 
 
 class _ReadRows:
-    """A dataset store that records the pair of every row a statement returns."""
-
     def __init__(self, store: LiveDatasetStore) -> None:
         self._store = store
         self.pairs: set[tuple[object, object]] = set()
@@ -533,8 +502,6 @@ class _ReadTransaction:
 def test_a_run_never_reads_a_row_already_at_version_2(
     stores: Stores, capsys: pytest.CaptureFixture[str], dry_run: bool
 ):
-    """The run counts the rows at schema version 2 in the database and no statement of it
-    returns one, so their bodies never reach the run."""
     _seed_written_and_current(stores)
     read = _ReadRows(cast(LiveDatasetStore, stores.store))
     reading = cast(Stores, _LiveStores(cast(LiveDatasetStore, read)))
@@ -550,8 +517,6 @@ def test_a_run_never_reads_a_row_already_at_version_2(
 def test_a_dry_run_locks_no_stored_row_and_its_lines_are_the_real_runs(
     stores: Stores, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
-    """While a dry run writes, another connection can lock every row it plans without waiting,
-    and the real run then writes what the dry run reported."""
     _seed_written_and_current(stores)
     before = _rows(stores)
     write = upgrades.write_upgrade
@@ -594,8 +559,6 @@ def test_a_dry_run_locks_no_stored_row_and_its_lines_are_the_real_runs(
 def test_a_rekey_and_its_restore_round_trip_on_postgres(
     stores: Stores, capsys: pytest.CaptureFixture[str]
 ):
-    """The dry run's temporary copy, the key's partial unique index beside a retired twin, and
-    the jsonb pre-image give the restored rows back byte for byte."""
     unwritten = (_PRESENT, _WRONG_KEY, _WRONG_FORM, _BLOCKED, _HOLDER, _NONE_LEFT_OUT)
     for pair in (*_REKEYED, *unwritten):
         _hold_pair(stores, pair)

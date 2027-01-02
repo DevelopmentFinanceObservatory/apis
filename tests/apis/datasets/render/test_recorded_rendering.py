@@ -1,6 +1,3 @@
-"""`dfo_apis.datasets.render.recorded_rendering` reads the options that minted a version from the renderings
-of the files linked under it, and the stored frames that serve a version."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -10,10 +7,8 @@ import pytest
 from dfo_apis.datasets.models.options import GroupbyOptions
 from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
-    RenderingNotRecorded,
     ServingFrame,
     StoredRendering,
-    derived_version_sums,
     recorded_mintings,
     records_plain_file,
     rendering_of,
@@ -78,23 +73,6 @@ def test_a_code_selection_is_a_minting_of_its_own_and_an_absent_one_records_as_b
     assert _GROUPBY.model_dump(mode="json") == {"by": ["recipient"], "op": "sum", "levels": None}
 
 
-@pytest.mark.parametrize(
-    ("trace", "renderings", "sums"),
-    [
-        ({}, [_SUMMED], True),
-        ({"party_totals_left_out": [{"role": "recipient", "entities": ["X"]}]}, [_CUT], False),
-        (
-            {"party_totals_left_out": [{"role": "recipient", "entities": ["X"]}]},
-            [_CUT_AND_SUMMED],
-            True,
-        ),
-    ],
-    ids=["collapse", "cut", "collapse-of-a-cut"],
-)
-def test_a_derived_version_sums_unless_it_is_a_cut_alone(trace, renderings, sums):
-    assert derived_version_sums(trace, renderings) is sums
-
-
 _PLAIN = {"format": "csv", "bundle": False}
 _CUT_MINTING = MintingOptions(without_party_totals=True)
 _SUMMED_MINTING = MintingOptions(groupby=_GROUPBY)
@@ -139,9 +117,6 @@ def _minting_record(minting: MintingOptions) -> dict[str, object]:
 
 
 def test_a_card_record_keeps_the_link_order_and_adds_only_plain():
-    """A raw version linking a plain file, a groupby file and a cut file records its mintings in
-    the order the files were linked, `minting` as the first by `ordered_mintings`, and the
-    other keys a card revision recorded before `plain` existed, plus `plain`."""
     rendering = rendering_of(
         spec_id="spec_a",
         version=_version(),
@@ -226,18 +201,13 @@ def test_a_card_record_reads_back_as_the_rendering_it_records(rendering: StoredR
 def test_a_card_record_is_ambiguous_only_when_the_plain_rendering_is_one_of_several(
     rendering: StoredRendering, ambiguous: bool, minting: MintingOptions
 ):
-    """A reader that predates `plain` reads `ambiguous` as the plain rendering being one of
-    several and otherwise refreshes the record as its `minting`, the first by
-    `ordered_mintings`."""
     record = rendering.to_record()
 
     assert (record["ambiguous"], record["minting"]) == (ambiguous, _minting_record(minting))
 
 
 def test_a_card_record_of_mintings_linked_out_of_order_names_the_one_it_refreshes_as():
-    """A derived version linking the summed cut before the groupby records `minting` as the
-    groupby, the minting this build refreshes it as, so a reader that predates `plain` refreshes
-    it as the same minting."""
+    """So a reader that predates `plain` refreshes it as the same minting."""
     rendering = StoredRendering(
         base_content_version="cv_base",
         collapsed=True,
@@ -248,20 +218,6 @@ def test_a_card_record_of_mintings_linked_out_of_order_names_the_one_it_refreshe
     assert rendering.refreshes_as == _SUMMED_MINTING
 
 
-@pytest.mark.parametrize(
-    "cause", [{"unmade": True}, {"agreed_on": "cv_other"}], ids=["unmade", "agreed-on"]
-)
-def test_a_rebuild_refusal_of_a_plain_frame_states_the_rebuild_cause(cause: dict[str, object]):
-    """A refusal after a rebuild, of a rendering the rebuilt version cannot make or of
-    renderings that agree on another version, states that cause for a raw version recording the
-    plain rendering as for any other version."""
-    named = {"spec_id": "spec_a", "content_version": "cv1", "renderings": 2}
-
-    assert str(RenderingNotRecorded(**named, plain=True, **cause)) == str(
-        RenderingNotRecorded(**named, **cause)
-    )
-
-
 def test_a_card_record_that_records_no_rendering_is_refused():
     record = {**StoredRendering(base_content_version="cv1").to_record(), "plain": False}
 
@@ -270,8 +226,6 @@ def test_a_card_record_that_records_no_rendering_is_refused():
 
 
 def test_a_card_record_from_before_the_plain_key_reads_its_plain_rendering():
-    """A card revision recorded a raw version linking a plain file and a groupby file with no
-    `plain` key; it reads back as recorded under both, refreshing as the plain rendering."""
     record = StoredRendering(
         base_content_version="cv1", mintings=(_SUMMED_MINTING,), plain=True
     ).to_record()

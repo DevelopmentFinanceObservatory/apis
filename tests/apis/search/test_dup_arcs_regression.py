@@ -1,6 +1,4 @@
-"""Regression tests for duplicate graph arcs in ``LiveGraphClient.node_arcs_batch`` (#698).
-
-Raw ``/v2/node`` responses exercise the real client method."""
+"""Duplicate graph arcs in `LiveGraphClient.node_arcs_batch` (#698), over raw `/v2/node` responses."""
 
 from __future__ import annotations
 
@@ -12,7 +10,7 @@ from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.region.decisions import detect_set_ref
-from search.engine.region.promote_reread import _family_measurement_qualifier
+from search.engine.region.definition_reread import _family_measurement_qualifier
 from tests.data_tools.materialise._dup_arcs_fixtures import doubled_wire_arcs
 
 pytestmark = pytest.mark.usefixtures(
@@ -81,7 +79,6 @@ def test_dual_provenance_observation_properties_resolves_role_axes_instead_of_ra
 
 
 def test_dual_provenance_genuinely_conflicting_roles_still_raise(monkeypatch) -> None:
-    # Distinct role names remain a conflict after duplicate arcs collapse.
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -110,7 +107,7 @@ def test_dual_provenance_genuinely_conflicting_roles_still_raise(monkeypatch) ->
 
 
 def test_dual_provenance_unresolvable_qualifier_still_reports_unresolved_node(monkeypatch) -> None:
-    # A dcid-less qualifier target stays present after duplicate arcs collapse.
+    # A dcid-less qualifier target must survive the collapse.
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {

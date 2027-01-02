@@ -1,5 +1,3 @@
-"""Exact saved-frame resolution against the migrated database."""
-
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -193,7 +191,6 @@ def test_ops_requires_recipe_proof_mapping_and_exact_rows(store):  # noqa: F811
         )
         assert _resolve(tx, _OPS, _OCV) == "version_replaced"
         tx.execute("ROLLBACK TO SAVEPOINT replacement_control")
-        # Versions of the same rows and inputs: one that lasts is taken before one that expires.
         _put(tx, 3, inputs={"root": _cv(1)}, expires_at=datetime.now(UTC) + timedelta(days=1))
         assert _resolve(tx, _OPS, _OCV) == (_DATASET, _cv(2))
         tx.execute(

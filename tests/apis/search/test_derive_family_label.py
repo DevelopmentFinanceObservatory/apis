@@ -1,8 +1,4 @@
-"""Tests the label `derive_shapes` gives a shape: an index family reads as what every
-row of the family shares, a multi-member UN System family as its population type plus
-the values every member shares, a role-bearing family whose members declare several role
-sets as its least-constrained recalled member, and every other shape keeps its member's
-name. A resubmit of a first answer's identity takes the first answer's label."""
+"""The label `derive_shapes` gives each kind of shape; a resubmit takes the first answer's label."""
 
 from __future__ import annotations
 
@@ -11,12 +7,12 @@ import asyncio
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -88,7 +84,6 @@ def _only_shape(members: dict[str, dict], recalled: list[str]) -> str:
 
 
 def test_un_family_spanning_sex_and_age_reads_as_its_population_type():
-    """The recalled member's Age and Sex values stay out of the family label."""
     members = {
         "undata/unicef/CME_MR.AGE--Y0T4__SEX--M": _un_member(
             "Child mortality rate [Age=Under 5 years old, Sex=Male]",
@@ -113,7 +108,6 @@ def test_un_family_spanning_sex_and_age_reads_as_its_population_type():
 
 
 def test_un_family_keeps_the_value_every_member_shares():
-    """Nutritional status is Stunting for every member; Age varies and stays out."""
     members = {
         "undata/who/NUT_ANTH_SH.AGE--M24T59__NUT_STATUS--STUNTING": _un_member(
             "Prevalence of malnutrition among children "
@@ -155,9 +149,6 @@ def test_single_member_un_shape_keeps_its_member_name():
 
 
 def test_base_family_keeps_its_recalled_member_name():
-    """A base Data Commons family keeps its recalled member's name, as it always has,
-    even when that name carries a gender the family spans."""
-
     def base_member(name: str, gender: str) -> dict:
         return {
             "label": name,
@@ -212,12 +203,9 @@ def test_base_family_keeps_its_recalled_member_name():
 def test_a_family_reads_as_its_least_constrained_recalled_member(
     roles: dict[str, tuple[str, ...]], expected: str
 ):
-    """A role-bearing family the catalogue does not hold, whose members declare more than
-    one role set, reads as the recalled member with the fewest constraints whatever its
-    score, the name the mint gives the shape once its roles are bound: "publicly
-    guaranteed debt" recalls the bondholders' share of a debt stock above the total, and
-    the shape reads as the total. A family whose members declare no roles keeps its
-    top-scoring recalled member's name."""
+    """A role-bearing family with several role sets reads as its fewest-constraint member: "publicly
+    guaranteed debt" recalls the bondholders' share above the total.
+    """
 
     def position(name: str, constraints: dict[str, str], declared: tuple[str, ...]) -> dict:
         arcs: dict = {
@@ -266,7 +254,6 @@ def test_a_family_reads_as_its_least_constrained_recalled_member(
 
 
 def _index_member(dcid: str, name: str) -> dict:
-    """A graph node for the fixture index row `dcid`, named `name`."""
     row = next(row for row in get_index().statvars if row.dcid == dcid)
     arcs: dict = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -315,9 +302,6 @@ def _index_member(dcid: str, name: str) -> dict:
     ids=["dac1-amount", "dac1-net-share-of-gni", "dac1-ge-share-of-gni", "crs-amount"],
 )
 def test_index_family_reads_as_what_every_row_shares(dcid, name, expected):
-    """A one-member sample of an index family takes the family's label, led by its
-    population type's graph name, so the member's aid type or purpose, which an open slot
-    spans, stays out of it."""
     member = _index_member(dcid, name)
 
     shapes = derive_shapes(
@@ -346,8 +330,6 @@ _MORT_SEX = {_MORT_FEMALE: ("undata/SEX-F", "Female"), _MORT_MALE: ("undata/SEX-
 
 
 class _BindSexLLM:
-    """Elects the first shape and binds its sex slot to `sexes`."""
-
     def __init__(self, sexes: list[str]) -> None:
         self._sexes = sexes
 
@@ -381,10 +363,9 @@ class _BindSexLLM:
 def test_a_resubmit_labels_a_held_family_as_its_first_answer_does(
     bind_catalogue, sexes: list[str], served: list[str], expected: str
 ):
-    """A UN series the catalogue holds reads as its total's name on a first answer that
-    serves two by-sex members, and the resubmit of that answer's identity, whose members
-    are the by-sex members alone, reads the same. An answer that serves one by-sex member
-    reads as that member's name, first and resubmitted."""
+    """A UN series reads as its total's name, first and resubmitted, though the resubmit's members
+    are the by-sex ones alone.
+    """
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
@@ -441,9 +422,9 @@ def test_a_resubmit_labels_a_held_family_as_its_first_answer_does(
         )
     )
     (answer,) = first.specs
-    resubmit = resolve_spec_resubmit(
+    resubmit = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=answer.definition.identity),
+        inp=DefinitionPayload(identity=answer.definition.identity),
         graph=graph,
         sdmx=sdmx,
         coverage=empty_coverage_snapshot(),

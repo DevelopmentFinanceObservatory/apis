@@ -1,4 +1,4 @@
-"""Tests RateTableCache forwarding through observation dispatch and candidate resolution."""
+"""`RateTableCache` forwarding through observation dispatch and candidate resolution."""
 
 from __future__ import annotations
 
@@ -17,15 +17,9 @@ from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from search.engine.region.candidates import resolve_candidates
-from search.engine.region.observations.dispatch import (
-    PreviewRead,
-    PreviewReader,
-    _launch_observations_task,
-    _observations_events,
-)
+from search.engine.region.observations.dispatch import PreviewRead, PreviewReader
 from search.engine.region.phase_answer import _phase_outcome
 from search.engine.region.state import ResolveState
-from search.engine.region.un_system import NO_LABELS
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import sdmx_double
@@ -46,13 +40,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# region/observations/dispatch.py: every function that forwards
-# materialise_graph into _build_observations, or into another dispatcher,
-# forwards rate_cache the same way.
-# ---------------------------------------------------------------------------
-
-
 def _rate_cache_spy(captured: list[object]):
     def _spy(*args, **kwargs):
         captured.append(kwargs.get("rate_cache"))
@@ -62,69 +49,6 @@ def _rate_cache_spy(captured: list[object]):
         )
 
     return _spy
-
-
-def test_observations_events_forwards_rate_cache_to_build_observations():
-    captured: list[object] = []
-    sentinel = RateTableCache()
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(region_dispatch, "_build_observations", _rate_cache_spy(captured))
-        _observations_events(
-            "spec-1",
-            ["Count_Person"],
-            {"observationAbout": ["country/IND"]},
-            graph=FakeGraph(),
-            materialise_graph=FakeGraphReader(),
-            materialise_sdmx=sdmx_double(),
-            rate_cache=sentinel,
-            coverage=empty_coverage_snapshot(),
-            variable_labels=NO_LABELS,
-        )
-    assert captured == [sentinel]
-
-
-def test_observations_events_omits_rate_cache_by_default():
-    """Omitting `rate_cache` forwards `None` to `_build_observations`."""
-    captured: list[object] = []
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(region_dispatch, "_build_observations", _rate_cache_spy(captured))
-        _observations_events(
-            "spec-1",
-            ["Count_Person"],
-            {"observationAbout": ["country/IND"]},
-            graph=FakeGraph(),
-            materialise_graph=FakeGraphReader(),
-            materialise_sdmx=sdmx_double(),
-            coverage=empty_coverage_snapshot(),
-            variable_labels=NO_LABELS,
-        )
-    assert captured == [None]
-
-
-def test_launch_observations_task_forwards_rate_cache():
-    """_launch_observations_task -> _observations_events -> _build_observations."""
-    captured: list[object] = []
-    sentinel = RateTableCache()
-
-    async def _run() -> None:
-        async with scoped_concurrency():
-            with pytest.MonkeyPatch.context() as mp:
-                mp.setattr(region_dispatch, "_build_observations", _rate_cache_spy(captured))
-                task = _launch_observations_task(
-                    "spec-1",
-                    ["Count_Person"],
-                    {"observationAbout": ["country/IND"]},
-                    graph=FakeGraph(),
-                    materialise_graph=FakeGraphReader(),
-                    materialise_sdmx=sdmx_double(),
-                    rate_cache=sentinel,
-                    coverage=empty_coverage_snapshot(),
-                    variable_labels=NO_LABELS,
-                )
-                await task
-
-    asyncio.run(_run())
-    assert captured == [sentinel]
 
 
 def _reader(rate_cache: RateTableCache) -> PreviewReader:
@@ -151,10 +75,8 @@ def _reader(rate_cache: RateTableCache) -> PreviewReader:
     )
 
 
-@pytest.mark.parametrize("streamed", [False, True])
-def test_resolve_and_resubmit_bind_their_own_preview_inputs(monkeypatch, streamed):
-    """Neither preview can use the other request's clients, deadline, or conversion cache."""
-    from search.engine.region import phase_answer, promote_finalize
+def test_resolve_and_resubmit_bind_their_own_preview_inputs(monkeypatch):
+    from search.engine.region import definition_finalize, phase_answer
 
     seen = []
 
@@ -176,14 +98,11 @@ def test_resolve_and_resubmit_bind_their_own_preview_inputs(monkeypatch, streame
         async with scoped_concurrency():
             readers = (
                 phase_answer._preview_reader(requests[0], requests[0].read),
-                promote_finalize._preview_reader(requests[1], requests[1].read),
+                definition_finalize._preview_reader(requests[1], requests[1].read),
             )
             for reader, request in zip(readers, requests, strict=True):
                 assert reader.read is request.read
-                if streamed:
-                    await reader.relaunch(NO_LABELS)("spec-1")
-                else:
-                    await asyncio.to_thread(reader.observations)
+                await asyncio.to_thread(reader.observations)
 
     asyncio.run(run())
     for (args, kwargs), request in zip(seen, requests, strict=True):
@@ -201,10 +120,7 @@ def test_resolve_and_resubmit_bind_their_own_preview_inputs(monkeypatch, streame
         assert kwargs["deadline"] == request.deadline
 
 
-@pytest.mark.parametrize("streamed", [False, True])
-def test_preview_reader_forwards_rate_cache(streamed: bool):
-    """`PreviewReader.observations`, and `relaunch` through `_launch_observations_task` and
-    `_observations_events`, reach `_build_observations` with the reader's cache."""
+def test_preview_reader_forwards_rate_cache():
     captured: list[object] = []
     sentinel = RateTableCache()
 
@@ -213,36 +129,25 @@ def test_preview_reader_forwards_rate_cache(streamed: bool):
             with pytest.MonkeyPatch.context() as mp:
                 mp.setattr(region_dispatch, "_build_observations", _rate_cache_spy(captured))
                 reader = _reader(sentinel)
-                if streamed:
-                    await reader.relaunch(NO_LABELS)("spec-1")
-                else:
-                    await asyncio.to_thread(reader.observations)
+                await asyncio.to_thread(reader.observations)
 
     asyncio.run(_run())
     assert captured == [sentinel]
 
 
-# ---------------------------------------------------------------------------
-# region/candidate_collapse.py: a streamed lone survivor's immediate preview under a
-# bound unit (`_assemble_definite`).
-# ---------------------------------------------------------------------------
-
-
 class _PassEnded(Exception):
-    """Ends the pass once the test body has run in place of `resolve_candidates`."""
+    """Ends the pass once the test body has run, in place of `resolve_candidates`."""
 
 
 def resolve_candidates_in_pass(
     monkeypatch: pytest.MonkeyPatch, body: Callable[[ResolveState], Awaitable[None]]
 ) -> None:
-    """Runs the lone-survivor bound-unit candidate fixture, set to stream its preview, and
-    runs `body` on its state in place of the outcome stage (`phase_answer._phase_outcome`),
-    whose first step is `resolve_candidates`, inside the live pass. The
-    pass cancels its queued member walks when it ends (`pipeline._cancel_queued_reads`), so
-    `body` must await `resolve_candidates` before then."""
+    """The pass cancels queued member walks when it ends, so `body` must await `resolve_candidates`
+    before then.
+    """
 
     async def _run_body_and_end(state: ResolveState) -> None:
-        state.stream_observations = True
+        state.include_observations = True
         await body(state)
         raise _PassEnded
 
@@ -268,7 +173,7 @@ def test_resolve_candidates_forwards_rate_cache_to_build_observations(monkeypatc
     async def _body(state: ResolveState) -> None:
         assert state.bound_unit_outcome is not None, (
             f"{UNIT_CAND_QUERY!r} with unit_text='US dollars' must bind a unit "
-            "outcome to reach the streamed preview this test targets"
+            "outcome to reach the preview this test targets"
         )
         async with scoped_concurrency():
             await resolve_candidates(state, rate_cache=sentinel)
@@ -280,9 +185,6 @@ def test_resolve_candidates_forwards_rate_cache_to_build_observations(monkeypatc
 
 
 def test_resolve_candidates_omits_rate_cache_by_default(monkeypatch):
-    """A direct call without a cache forwards `None` before unit conversion raises.
-
-    The spy records the missing cache before the real builder checks it."""
     captured: list[object] = []
     real_build_observations = region_dispatch._build_observations
 

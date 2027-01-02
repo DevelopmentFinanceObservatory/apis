@@ -1,6 +1,4 @@
-"""Builds versions, warnings, statistics, profiles, and traces after generation returns.
-`finish_member` handles single members and `finish_group` handles combined materialisations.
-Previews reuse member warnings without a trace."""
+"""Builds versions, warnings, statistics, profiles and traces once generation returns."""
 
 from __future__ import annotations
 
@@ -33,8 +31,7 @@ from dfo_data_tools.materialise.run.preview_generation import (
 )
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 
-# `build_warnings` checks outcome classes at runtime. `generation` imports only the
-# `MaterialisationRequest` annotation under `TYPE_CHECKING`, so these imports do not introduce a cycle.
+# `generation` imports `MaterialisationRequest` only under `TYPE_CHECKING`, so there is no cycle.
 from dfo_data_tools.materialise.run.served_rows import (
     GroupOutcome,
     MemberOutcome,
@@ -57,20 +54,17 @@ from dfo_data_tools.materialise.vocabulary.window import (
     unserved_entities,
 )
 
-# Each conversion trace entry caps its members' merged examples at the per-member limit, 10.
 _MAX_TRACE_EXAMPLES = 10
 
 
 def _capped_distinct_examples[ExampleT: (str, tuple[str, str])](
     examples: Iterable[ExampleT],
 ) -> tuple[list[ExampleT], bool]:
-    """Deduplicates and sorts examples, caps them at `_MAX_TRACE_EXAMPLES`, and reports
-    whether distinct examples were cut. Truncation counts examples, not affected rows."""
+    """Truncation counts distinct examples, not affected rows."""
     distinct = sorted(set(examples))
     return distinct[:_MAX_TRACE_EXAMPLES], len(distinct) > _MAX_TRACE_EXAMPLES
 
 
-# A conversion's recipe id, rate-table version, and deflator-table version.
 type _ConversionTables = tuple[str, str, str | None]
 
 
@@ -81,14 +75,7 @@ def _conversion_tables(record: ConversionRecord) -> _ConversionTables:
 def _conversion_trace_entry(
     tables: _ConversionTables, members: Sequence[tuple[str, ConversionRecord]]
 ) -> dict[str, object]:
-    """Builds one `ManifestTrace.conversion` entry for the members converted under one recipe
-    and table-version pair. `members` lists each distinct (bare `StatVar` ref,
-    `ConversionRecord.native_unit_ref`) pair once, sorted, so records over the same `StatVar`
-    and native unit name it once. Fallback and projected counts sum over every
-    record, because each record counts its definition's rows; their examples are
-    deduplicated, sorted, and capped at `_MAX_TRACE_EXAMPLES`, with `truncated` reflecting
-    distinct examples, not row counts. `deflator_table_version` is omitted when no deflator
-    table joined. Fallback pairs are JSON lists."""
+    """Fallback and projected counts sum over every record, as each counts its definition's rows."""
     recipe_id, rate_table_version, deflator_table_version = tables
     entry: dict[str, object] = {"recipe": recipe_id, "rate_table_version": rate_table_version}
     if deflator_table_version is not None:
@@ -123,10 +110,6 @@ def _conversion_trace_entry(
 
 
 def _left_out(records: Iterable[ConversionRecord]) -> list[dict[str, object]]:
-    """What the conversions in `records` left out, counted across them: the distinct entities
-    no single currency names (`currency_unmapped`), and the distinct entities and entity-years
-    a missing deflator left out (`deflator_missing`). A reason that left nothing out is
-    absent."""
     unmapped: set[str] = set()
     deflated: set[tuple[str, int]] = set()
     for record in records:
@@ -154,11 +137,7 @@ def _left_out(records: Iterable[ConversionRecord]) -> list[dict[str, object]]:
 def conversion_trace(
     converted: Iterable[tuple[str, ConversionRecord]],
 ) -> tuple[dict[str, object], ...] | None:
-    """Builds `ManifestTrace.conversion`: one entry per distinct (recipe, rate-table version,
-    deflator-table version), naming the members converted under it, or `None` when no member
-    converted. Entries sort by recipe then table versions, and members by `StatVar`, so the
-    trace is the same whatever order members arrive in. A group mixing recipes or table
-    versions gets one entry for each."""
+    """Sorted, so the trace is the same whatever order members arrive in."""
     by_tables: dict[_ConversionTables, list[tuple[str, ConversionRecord]]] = {}
     for stat_var, record in sorted(converted, key=lambda pair: pair[0]):
         by_tables.setdefault(_conversion_tables(record), []).append((stat_var, record))
@@ -174,19 +153,13 @@ def conversion_trace(
 
 
 def _choices(selections: Iterable[FacetSelection]) -> tuple[dict[str, object], ...]:
-    """`ManifestTrace.choices`: each selection's `choice_entry`, in axis order, for those the
-    default policy chose over disagreeing candidates."""
     return tuple(entry for selection in selections if (entry := selection.choice_entry()))
 
 
 def _continuations(
     selections: Iterable[FacetSelection], method_periods: Mapping[str, tuple[str, str]]
 ) -> tuple[dict[str, object], ...]:
-    """`ManifestTrace.continuations`: for each selection whose observation group a method continues
-    (`FacetSelection.continued_by`), its `axis`, the continuing `method`, and `periods`, the
-    first and last period that method's rows supply in the served frame (`method_periods`),
-    so after the reported value wins any period present in both. A continuing method that supplies
-    no row is left out."""
+    """A continuing method that supplies no served row is left out."""
     return tuple(
         {"axis": selection.axis, "method": method, "periods": list(method_periods[method])}
         for selection in selections
@@ -195,9 +168,7 @@ def _continuations(
 
 
 def _source_revisions(dependencies: Dependencies) -> tuple[dict[str, object], ...]:
-    """The trace's `source_revisions`: each dispatched provenance and rate-table provenance
-    the run read, with the refresh token its dependency fingerprint records, sorted by source.
-    A source whose refresh token the run could not read is left out."""
+    """A source whose refresh token could not be read is left out."""
     tokens = dict(dependencies.sources) | dict(dependencies.conversion_sources)
     return tuple(
         {"source": source, "revision": token}
@@ -216,13 +187,9 @@ def finish_member(
     dependencies: Dependencies,
     graph_revision: str | None,
 ) -> MaterialisationResult:
-    """After generation returns, builds the version, warnings, per-observation group statistics, output
-    profile, and trace. The output profile is measured, its role columns' graph fields left to
-    the caller (`profile.MeasuredProfile.labelled`), so finishing reads no graph.
-    `output_profile_seconds` records the profile computation time."""
+    """The output profile's graph fields are left to the caller, so finishing reads no graph."""
     frame_digest = frame_sha256(outcome.frame)
     content_version = mint_version_from_digest(frame_digest)
-    # Statistics derive from the frame but do not enter its content-version preimage.
     statistics_sink = SeriesStatisticsSink(continuing=selected_continued_series(outcome.selections))
     statistics_sink.write(compute_series_statistics_table(outcome.frame))
     series_statistics = statistics_sink.finish()
@@ -294,17 +261,15 @@ def finish_member(
 
 
 def _countries_fallback(row_count: int, outcome: MemberOutcome | GroupOutcome) -> bool:
-    """Whether rows were served and a request binding no place was served the countries with
-    data in place of every place (`place_scope.DefaultPlaceScope`)."""
     return row_count > 0 and not outcome.default_scope.every_place
 
 
 def sorted_converted_members(
     member_conversion_records: Mapping[str, ConversionRecord | None],
 ) -> list[tuple[str, ConversionRecord]]:
-    """Returns non-`None` conversion records sorted by `StatVar`. Converted members must share
-    a recipe id and table-version pair or raise `MaterialisationUsageError`. Returns `[]` when
-    no member converted."""
+    """Raises `MaterialisationUsageError` unless converted members share a recipe and table
+    versions.
+    """
     converted = sorted(
         (
             (stat_var, record)
@@ -340,15 +305,10 @@ def finish_group(
     graph_revision: str | None,
     zero_absent_members: Collection[str] = frozenset(),
 ) -> MaterialisationResult:
-    """Runs after generation returns. Mints from `outcome.frame_sha256`, computed
-    during the group's single fetch, so hashing rereads no rows. The group's single fetch builds
-    per-observation group statistics. The output profile consumes chunks one at a time and is measured,
-    its role columns' graph fields left to the caller (`profile.MeasuredProfile.labelled`).
+    """Mints from `outcome.frame_sha256`, so hashing rereads no rows.
 
-    Sorts `resolved_stat_vars` by `StatVar` and looks up counts by `StatVar`, so zero-row members
-    remain in the trace regardless of request order. The output profile uses the shared role
-    columns, which the pipeline validates before this call. `output_profile_seconds` records
-    profile computation time."""
+    Looks counts up by `StatVar`, so a member with no row stays in the trace.
+    """
     content_version = mint_version_from_digest(outcome.frame_sha256)
     converted = sorted_converted_members(outcome.member_conversion_records)
     series_statistics = outcome.series_statistics
@@ -384,7 +344,6 @@ def finish_group(
         frame_grammar_version=FRAME_GRAMMAR_VERSION,
         materialiser_build=materialiser_build,
         capability_version=capability_version,
-        # Every request of a group is a member of one definition and includes its family.
         family=requests[0].family,
         stub_candidates=requests[0].stub_candidates,
         multi_valued_candidates=requests[0].multi_valued_candidates,
@@ -423,26 +382,13 @@ def build_warnings(
     *,
     zero_absent_members: Collection[str] = frozenset(),
 ) -> tuple[MaterialisationWarning, ...]:
-    """Adds `empty_result` for zero rows, which suppresses `coverage_below_scope`. Its message
-    reports that the request's places have no observations when the facet probe found zero candidates
-    (`_empty_result_warning`). `coverage_below_scope` covers window clamps, unserved bound
-    entities, a request binding no place that was served the countries with data in place of
-    every place, and, when the group served rows, its members that served nothing. It counts
-    the entities and members in its message and names them by ref in its structured fields.
-    The members are those at another observation period in the requested years
-    (`GroupOutcome.off_cadence_members`), and those with observations only outside them
-    (`GroupOutcome.out_of_window_members`), and those with no facet of the elected group
-    (`GroupOutcome.unserved_members`). The second are left out where they are among
-    `zero_absent_members`, those the served dataset reads as zero in every requested year
-    (`generation.absent_zero_members`), since such a member adds nothing to those years. One `coverage_below_scope` states every cause that applies.
-    `currency_unmapped_omitted` applies when any conversion record omitted an entity's rows.
-    an omitted entity the request bound counts as reported there, so `coverage_below_scope`
-    does not count it. `deflator_missing_omitted` applies when any record left out rows for a
-    missing deflator. Values priced from a projected rate or deflator do not raise any warning: the
-    trace's `conversion[].projected` counts them, and a description states them as an
-    `estimated` caveat.
-    Warnings travel on the result. Member, group, and preview outcomes
-    supply row counts and served-entity summaries without retaining survivor rows."""
+    """The warnings of a result.
+
+    `empty_result` suppresses `coverage_below_scope`, which is stated once for every cause. Members
+    in `zero_absent_members` are not counted as out of the window, as they add zero there. An entity
+    that currency conversion omitted counts as reported. Projected rates or deflators raise no
+    warning: the trace counts them.
+    """
     warnings: list[MaterialisationWarning] = []
     probe_empty = False
     if isinstance(outcome, MemberOutcome):
@@ -539,17 +485,12 @@ def writes_coverage_below_scope(
     out_of_window: Sequence[str],
     unserved_members: Sequence[str],
 ) -> bool:
-    """Whether a mint writes `coverage_below_scope`: the window was clamped or a bound entity
-    went unserved (`below_scope`, `window.coverage_below_scope`), a request binding no place
-    was served the countries with data, or a group left members out. `build_warnings` and
-    the stored-warning backfill (`dfo_apis.maintenance.warning_backfill`) both ask this."""
     return (
         below_scope or countries_fallback or bool(off_cadence or out_of_window or unserved_members)
     )
 
 
-# Warnings use a local `TypedDict` because no shared warning model exists.
-# Refusal issues use the shared pydantic model.
+# No shared warning model exists; refusal issues use the shared pydantic model.
 def code_warning(code: str) -> MaterialisationWarning:
     _title, detail = MATERIALISE_CODE_CATALOGUE[code]
     return {"code": code, "severity": "warn", "message": detail}
@@ -558,9 +499,6 @@ def code_warning(code: str) -> MaterialisationWarning:
 def _empty_result_warning(
     request: MaterialisationRequest, *, group: bool
 ) -> MaterialisationWarning:
-    """`empty_result` for a result whose facet probe found zero candidates. It adds to the catalogue
-    detail that the places the request covers have no observations of its variable, or of a
-    group's variables."""
     warning = code_warning("empty_result")
     variables = "the definition's variables" if group else "the variable"
     where = (
@@ -571,17 +509,11 @@ def _empty_result_warning(
     return {**warning, "message": f"{warning['message']} {where}"}
 
 
-# Maximum refs a warning's counted field includes. A conversion's left-out entities keep the
-# ten the warnings named in their message, `_MAX_TRACE_EXAMPLES`.
 MAX_COUNTED_REFS = 5
 
-# Entities are bare dcids; a warning's counted field includes them as `dcid:` refs, as it
-# includes a group's members.
 _DCID_REF_PREFIX = "dcid:"
 
 
-# The sentence of `coverage_below_scope` saying a request binding no place was served the
-# countries with data.
 COUNTRIES_FALLBACK_SENTENCE = (
     "No place was named, so the answer covers the countries with data, because the full list "
     "of places with data was too large or unavailable."
@@ -591,10 +523,7 @@ COUNTRIES_FALLBACK_SENTENCE = (
 def clamped_years(
     requested: RequestedWindow, applied: AppliedWindow | None
 ) -> tuple[YearRange, YearRange] | None:
-    """The years a range asked for and the years its data covers, when the data covers fewer
-    (`AppliedWindow.origin` is `coverage_clamp`). An end the definition left unstated
-    (`RequestedWindow.end_unstated`) reads as open, and an open bound is left out. None for
-    any other window."""
+    """`None` unless the data covers fewer years than asked. An unstated end reads as open."""
     if applied is None or applied.origin != "coverage_clamp":
         return None
     asked: YearRange = {}
@@ -611,7 +540,6 @@ def clamped_years(
 
 
 def _year_range_text(years: YearRange) -> str:
-    """`2020 to 2030`, `2020 onward` for an open end, or `up to 2030` for an open start."""
     start, end = years.get("start"), years.get("end")
     if start is None:
         return f"up to {end}"
@@ -630,21 +558,10 @@ def coverage_below_scope_warning(
     member_count: int,
     years: tuple[YearRange, YearRange] | None = None,
 ) -> MaterialisationWarning:
-    """With `years`, the requested range and the years its data covers (`clamped_years`),
-    it states both after the catalogue detail, as "Requested 2020 to 2030; the data covers
-    2020 to 2024.", and includes them as `requested_years` and `served_years`. Then it counts
-    the `unserved` entity dcids. Then, of the group's `member_count` observation group, it counts those in `off_cadence`, which report the requested years
-    at another frequency than the group serves and are left out, and those in
-    `out_of_window`, which have no observation in the requested years, and those in
-    `unserved_members`, which have no observation under the source, unit and method the
-    group serves and are left out. The message names no entity or member, so a stored
-    version has no name that can go stale. The warning's `unserved_entities`,
-    `off_cadence_members`, `out_of_window_members` and `unserved_members` include each count
-    and the first five refs (`CountedRefs`), beside `member_count` for the members, for a
-    reader to name them. Then, with `countries_fallback`, it says a request binding no place
-    was served the countries with data because the full list of places with data was too
-    large or unavailable (`place_scope.DefaultPlaceScope`). Without any the detail stands
-    alone."""
+    """The message names no entity or member, so a stored version has no name that can go stale.
+
+    The structured fields name the first `MAX_COUNTED_REFS` of each kind for a reader to label.
+    """
     _title, detail = MATERIALISE_CODE_CATALOGUE["coverage_below_scope"]
     message = detail
     if years is not None:
@@ -694,9 +611,6 @@ def member_sentences(
     unserved_members: Sequence[str],
     member_count: int,
 ) -> tuple[str, ...]:
-    """The sentences of a group's `coverage_below_scope` that count, of its `member_count`
-    observation group, those in `off_cadence`, `out_of_window` and `unserved_members`, one sentence for
-    each that is not empty (`coverage_below_scope_warning`)."""
     sentences: list[str] = []
     if off_cadence:
         sentences.append(
@@ -723,9 +637,6 @@ def member_fields(
     unserved_members: Sequence[str],
     member_count: int,
 ) -> MemberFields:
-    """The fields of a group's `coverage_below_scope` naming the members `member_sentences`
-    counts: `member_count` when any is named, and each non-empty kind's count and first five
-    refs (`CountedRefs`)."""
     fields: MemberFields = {}
     if off_cadence or out_of_window or unserved_members:
         fields["member_count"] = member_count
@@ -743,16 +654,12 @@ def _counted(refs: Sequence[str], *, limit: int = MAX_COUNTED_REFS) -> CountedRe
 
 
 def _counted_entities(entities: Iterable[str], *, limit: int = MAX_COUNTED_REFS) -> CountedRefs:
-    """The distinct bare `entities`, sorted, as `dcid:` refs, the first `limit` of them
-    included (`_counted`)."""
     return _counted(
         [f"{_DCID_REF_PREFIX}{entity}" for entity in sorted(set(entities))], limit=limit
     )
 
 
 def _counted_entity_years(omitted: Iterable[tuple[str, int]]) -> CountedEntityYears:
-    """The distinct bare entities of `omitted`, counted, and the first `_MAX_TRACE_EXAMPLES`,
-    sorted, as `dcid:` refs each with its years (`_year_spans`)."""
     by_entity: dict[str, set[int]] = {}
     for entity, year in omitted:
         by_entity.setdefault(entity, set()).add(year)
@@ -766,7 +673,6 @@ def _counted_entity_years(omitted: Iterable[tuple[str, int]]) -> CountedEntityYe
 
 
 def _year_spans(years: Iterable[int]) -> list[str]:
-    """`years` as runs of consecutive years, `["1990-2001", "2004"]`."""
     runs: list[list[int]] = []
     for year in sorted(set(years)):
         if runs and year == runs[-1][1] + 1:
@@ -781,8 +687,6 @@ def _entities(count: int) -> str:
 
 
 class _ProjectedConversion(Protocol):
-    """Requires projection counts and examples. Implementations may use different sequence types."""
-
     @property
     def projected_count(self) -> int: ...
     @property
@@ -790,10 +694,7 @@ class _ProjectedConversion(Protocol):
 
 
 def deflator_projected_warning(rows: int) -> MaterialisationWarning:
-    """Counts the `rows` whose rate or deflator came from a projection
-    (`ConversionRecord.projected_count`, summed). The message names no row.
-    `deflator_projected_examples` gives the examples. Search's observation answers raise it. A
-    materialisation's warnings do not."""
+    """Search's observation answers raise this; materialisation does not."""
     _title, detail = MATERIALISE_CODE_CATALOGUE["deflator_projected"]
     return {
         "code": "deflator_projected",
@@ -803,9 +704,7 @@ def deflator_projected_warning(rows: int) -> MaterialisationWarning:
 
 
 def deflator_projected_examples(records: Sequence[_ProjectedConversion]) -> list[str]:
-    """The distinct `entity@year` examples `records` include, sorted, the first
-    `_MAX_TRACE_EXAMPLES` of them. Each record includes at most ten examples, so the list may
-    leave keys out."""
+    """Each record has at most ten examples, so the list may leave keys out."""
     examples, _truncated = _capped_distinct_examples(
         example for record in records for example in record.projected_examples
     )
@@ -813,8 +712,6 @@ def deflator_projected_examples(records: Sequence[_ProjectedConversion]) -> list
 
 
 def currency_unmapped_omitted_warning(entities: Iterable[str]) -> MaterialisationWarning:
-    """Counts the distinct entities a conversion into each entity's currency left out.
-    `omitted_entities` includes the first `_MAX_TRACE_EXAMPLES`, sorted (`_counted_entities`)."""
     _title, detail = MATERIALISE_CODE_CATALOGUE["currency_unmapped_omitted"]
     counted = _counted_entities(entities, limit=_MAX_TRACE_EXAMPLES)
     return {
@@ -826,9 +723,6 @@ def currency_unmapped_omitted_warning(entities: Iterable[str]) -> Materialisatio
 
 
 def deflator_missing_omitted_warning(omitted: Iterable[tuple[str, int]]) -> MaterialisationWarning:
-    """Counts the distinct entities a constant-price conversion left rows out of for a
-    missing deflator. `omitted_entity_years` includes the first `_MAX_TRACE_EXAMPLES`, sorted,
-    each with the years of those rows (`_counted_entity_years`)."""
     _title, detail = MATERIALISE_CODE_CATALOGUE["deflator_missing_omitted"]
     counted = _counted_entity_years(omitted)
     return {
@@ -842,10 +736,9 @@ def deflator_missing_omitted_warning(omitted: Iterable[tuple[str, int]]) -> Mate
 
 
 def plain_role_bindings(role_bindings: Mapping[str, EntityFilter]) -> dict[str, Sequence[str]]:
-    """Returns the DCID lists a caller named, for coverage checks. `ContainedIn` scopes require
-    graph expansion and stay outside this mapping, as does `Among`: its members are a
-    population bound in place of an open role, and an open role names no entity it could
-    leave unserved."""
+    """Only caller-named DCID lists: `ContainedIn` needs graph expansion, and `Among` binds an open
+    role, which can leave no named entity unserved.
+    """
     return {
         role: filt
         for role, filt in role_bindings.items()

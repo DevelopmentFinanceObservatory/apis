@@ -1,5 +1,3 @@
-"""Bundle naming tests cover slugs, headings, download file names and member slugs."""
-
 from __future__ import annotations
 
 from datetime import date
@@ -11,7 +9,6 @@ from dfo_data_tools.materialise.download.bundle_naming import (
     bare_file_name,
     card_slug,
     heading,
-    member_slugs,
     revision_tag,
     slugify,
     sources_slug,
@@ -102,13 +99,3 @@ def test_file_names_follow_the_dataset_and_card_patterns():
         "dfo_oda-from-germany-to-nigeria_2026-10-04_xlsx_r3.zip"
     )
     assert card_slug("…") == "card"
-
-
-def test_member_slugs_suffix_collisions_and_avoid_the_codes_table():
-    assert member_slugs([[_CRS], [_SDG], [_CRS], ["Codes"], [_CRS]]) == (
-        "oecd-creditor-reporting-system",
-        "sdg-global-database",
-        "oecd-creditor-reporting-system-2",
-        "codes-2",
-        "oecd-creditor-reporting-system-3",
-    )

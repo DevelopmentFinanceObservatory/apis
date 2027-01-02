@@ -1,7 +1,6 @@
-"""Role-bearing slot options omit coverage because flat probes lose donor-recipient pairs,
-while their facet options come from the coverage index's role pairs.
-
-Subject-place queries retain coverage."""
+"""Role-bearing slot options have no coverage, because flat probes lose donor-recipient pairs; their
+facet options come from the coverage index.
+"""
 
 from __future__ import annotations
 
@@ -41,7 +40,6 @@ _SOURCE = "dc/base/TestSource"
 
 
 def _coverage(monkeypatch):
-    """Mirrors the SDMX fixture's Norway- and USA-donor rows at Kenya and their provenance."""
     rows = [
         (sv, facet_id, donor, _KEN, [2020])
         for sv in (_SV_GRANT, _SV_LOAN)
@@ -80,18 +78,13 @@ def _flow_arcs(*, modality: str) -> dict:
 
 
 class _FixedBindLLM:
-    """Leaves modality open so both members appear as slot options."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[]), None
 
 
 def test_directional_single_place_gets_no_slot_options_coverage(monkeypatch):
-    """A recipient-only query leaves Grant and Loan coverage unset.
-
-    Role-bearing shapes skip slot coverage probes. Facet options list the provenance of
-    every creditor's rows at Kenya, the open axis."""
+    """The facet options list every creditor's provenance at Kenya."""
     role_query = "aid to Kenya"
     entities = ["Kenya"]
     resolve = {"Kenya": _KEN, "Norway": _NOR, "USA": _USA}
@@ -199,15 +192,12 @@ def test_directional_single_place_gets_no_slot_options_coverage(monkeypatch):
 
 
 class _TwoReadingsLLM:
-    """Rates the second shape beside the first and leaves modality open."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=[1]), None
 
 
 def _part_and_total(measure: str) -> dict[str, dict]:
-    """The nodes of a total of `measure` and its grant part."""
     part = {**_flow_arcs(modality="Grant"), "measuredProperty": {"nodes": [{"dcid": measure}]}}
     total = {p: arc for p, arc in part.items() if p not in ("constraintProperties", "modality")}
     return {
@@ -217,8 +207,7 @@ def _part_and_total(measure: str) -> dict[str, dict]:
 
 
 def _aid_from_norway_to_kenya(monkeypatch, members, held, *, llm, date_request=None):
-    """The first answer to aid from Norway to Kenya over `members`, each with rows for Kenya
-    from the donor and in the years `held` gives it."""
+    """Each member has rows for Kenya from the donor and years `held` gives."""
     query = "aid from Norway to Kenya"
     names = {"Kenya": _KEN, "Norway": _NOR}
     graph = FakeGraph(
@@ -278,10 +267,7 @@ def _aid_from_norway_to_kenya(monkeypatch, members, held, *, llm, date_request=N
     ],
 )
 def test_an_answer_loses_a_menu_whose_every_option_has_no_data(monkeypatch, measures, llm, status):
-    """Norway's aid to Kenya is served by the total alone. The members recalled with it hold
-    a grant part, which only the USA reports, so the modality menu offers nothing and goes,
-    though the grant variable is among the members the answer was elected from. Each reading
-    of an ambiguous question loses it alike."""
+    """The grant part is reported by the USA alone, so the modality menu offers nothing and goes."""
     members = {sv: node for measure in measures for sv, node in _part_and_total(measure).items()}
     held = {sv: (_USA if sv.endswith("Grant") else _NOR, (2020,)) for sv in members}
     result = _aid_from_norway_to_kenya(monkeypatch, members, held, llm=llm)
@@ -295,8 +281,7 @@ def test_an_answer_loses_a_menu_whose_every_option_has_no_data(monkeypatch, meas
 
 
 def test_a_first_answer_under_latest_keeps_a_part_that_ends_before_the_total(monkeypatch):
-    """The total runs to 2021, so the answer serves 2021. The grant part ends in 2020, and a
-    pick of it is a `latest` read of the part alone, which serves 2020."""
+    """A pick of the part is a `latest` read of it alone, which serves 2020."""
     members = _part_and_total("amount")
     total, grant = members
     held = {total: (_NOR, (2020, 2021)), grant: (_NOR, (2020,))}

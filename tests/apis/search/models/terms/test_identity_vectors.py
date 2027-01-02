@@ -1,5 +1,3 @@
-"""Runs `dfo_spec_kit.identity` against the language-neutral `spec-kit` identity vectors."""
-
 from __future__ import annotations
 
 import json
@@ -44,10 +42,6 @@ _VECTORS = [_load_vector(path) for path in _VECTOR_PATHS]
 
 
 def _build_projection_for(vector: dict) -> dict:
-    """Run the vector's input through the pipeline stage its form implies:
-    an input_bytes vector starts at parse_identity_bytes (the strict parse
-    stage), an input vector is already-parsed JSON and starts at
-    build_projection (the schema-validation stage onward)."""
     if "input_bytes" in vector:
         value = parse_identity_bytes(bytes.fromhex(vector["input_bytes"]))
     else:
@@ -71,13 +65,6 @@ def test_identity_vector(vector: dict) -> None:
 
     spec_id = mint_spec_id(canonical)
     assert spec_id == vector["spec_id"]
-
-
-# ---------------------------------------------------------------------------
-# Non-vector test: a worked example from the identity spec, not in the
-# vector set, so it has no pinned expected id -- only the shape of the
-# output.
-# ---------------------------------------------------------------------------
 
 
 def test_worked_example_round_trips_to_a_valid_spec_id() -> None:
@@ -124,11 +111,6 @@ def test_worked_example_round_trips_to_a_valid_spec_id() -> None:
     assert hex_part == hex_part.lower()
 
 
-# ---------------------------------------------------------------------------
-# Non-vector tests: edge cases not covered by the vector suite.
-# ---------------------------------------------------------------------------
-
-
 def _minimal_document(**overrides: object) -> dict:
     doc: dict = {
         "identity_version": "spec1",
@@ -142,8 +124,6 @@ def _minimal_document(**overrides: object) -> dict:
 
 
 class TestOutOfRangeYearBeyondSafeInteger:
-    """Both entry paths refuse years above the I-JSON safe-integer limit, 2**53 - 1, as `number_out_of_range`."""
-
     def test_bytes_path_float_spelled_out_of_range_year(self) -> None:
         doc = _minimal_document(requested_window={"kind": "range", "start_year": 1e16})
         data = json.dumps(doc).encode("utf-8")
@@ -173,17 +153,8 @@ class TestOutOfRangeYearBeyondSafeInteger:
         id_from_float = spec_id_from_value(doc_float)
         assert id_from_int == id_from_float
 
-        # A float LITERAL (as opposed to a Python float object) spelling this
-        # same boundary value on the bytes path is a different case under the
-        # published max_number_length limit (16 characters): Python's default
-        # JSON writer spells float(2**53 - 1) as "9007199254740991.0", 18
-        # characters -- the 16 significant digits plus the ".0" float marker
-        # -- which exceeds the limit. This particular value has no shorter
-        # float spelling: it isn't a round decimal, so all 16 significant
-        # digits are needed, and the ".0" marker always adds at least one
-        # character past them. The number-length check is token-level and
-        # runs before magnitude, so this refuses as input_limit_exceeded
-        # rather than converging with id_from_int.
+        # On the bytes path `float(2**53 - 1)` is written as 18 characters, over the 16-character
+        # number limit, so it refuses as `input_limit_exceeded` before the magnitude check.
         data = json.dumps(doc_float).encode("utf-8")
         with pytest.raises(IdentityError) as excinfo:
             spec_id_from_value(parse_identity_bytes(data))
@@ -191,8 +162,6 @@ class TestOutOfRangeYearBeyondSafeInteger:
 
 
 class TestNFCCollidingEntityRoleKeysRefuse:
-    """NFC-colliding entity-role keys raise `duplicate_keys` instead of overwriting a role."""
-
     _DECOMPOSED_KEY = "róle"  # "role" with a combining acute accent (NFD-style)
     _PRECOMPOSED_KEY = "róle"  # the same word, NFC-composed
 
@@ -215,8 +184,6 @@ class TestNFCCollidingEntityRoleKeysRefuse:
 
 
 class TestSchemaGuardsSurviveOptimizedMode:
-    """Schema checks must still raise `IdentityError` under `python -O`, which strips assertions."""
-
     _SCRIPT = (
         "from dfo_spec_kit.identity import IdentityError, build_projection\n"
         "doc = {\n"
@@ -247,8 +214,6 @@ class TestSchemaGuardsSurviveOptimizedMode:
 
 
 class TestLoneSurrogateInParsedValueRefuses:
-    """Already-parsed values with lone surrogates raise `lone_surrogate` on both value entry points."""
-
     _LONE_SURROGATE = "\ud800"
 
     def test_ref_string(self) -> None:
@@ -280,8 +245,6 @@ class TestLoneSurrogateInParsedValueRefuses:
 
 
 class TestNestingDepthCheckedOnBothEntryPaths:
-    """Both bytes and parsed-value entry paths reject over-limit nesting depth."""
-
     _OVER_LIMIT_SLOTS: ClassVar[list[dict]] = [
         {"property": "p", "binding": {"state": "set", "refs": [["nested"]]}}
     ]
@@ -301,8 +264,6 @@ class TestNestingDepthCheckedOnBothEntryPaths:
 
 
 class TestStringLengthCheckedOnBothEntryPaths:
-    """Both entry paths reject strings longer than the 1,024-character limit."""
-
     _OVER_LIMIT_POPULATION_TYPE = "x" * 1025
 
     def test_bytes_path(self) -> None:
@@ -324,8 +285,7 @@ class TestStringLengthCheckedOnBothEntryPaths:
 
 
 class TestNestingDepthGuardIsRecursionSafe:
-    """Iterative checks reject 32,000 byte-path levels under the 65,536-byte cap and
-    100,000 parsed levels. JSON parsing itself recurses near 1,000 levels."""
+    """JSON parsing itself recurses near 1,000 levels."""
 
     def test_deep_bytes_payload_refuses_via_the_prescan(self) -> None:
         depth = 32_000
@@ -336,9 +296,6 @@ class TestNestingDepthGuardIsRecursionSafe:
         assert excinfo.value.category == "input_limit_exceeded"
 
     def test_deep_parsed_value_refuses_via_the_value_level_check(self) -> None:
-        # No byte-size cap applies on the value path, so this can go far
-        # deeper than any bytes payload could -- 100,000 levels, built
-        # iteratively (a Python loop, not recursion).
         value: object = 1
         for _ in range(100_000):
             value = [value]
@@ -358,9 +315,8 @@ class TestNestingDepthGuardIsRecursionSafe:
     def test_ordinary_depth_six_input_still_refuses_alongside_a_bracket_lookalike(
         self,
     ) -> None:
-        # Regression guard for the prescan's string-awareness: a bracket
-        # lookalike sitting next to genuine over-depth nesting must not make
-        # the scan under-count the real structural depth.
+        # Guards the prescan's string awareness: a bracket inside a string must not make it
+        # under-count the depth.
         doc = _minimal_document(
             slots=[
                 {

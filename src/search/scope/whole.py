@@ -1,34 +1,7 @@
 """A part's whole: the same figure switched on one axis, every other axis fixed.
 
-A whole is a switch that keeps the part. `derive_whole` takes the scope a part's base and
-entries compile to and compiles its whole with `build_part_scope` once more, from the same
-base: one explicit entry per choice the part settled, using the option the part has,
-and the whole's option as an ordinary explicit switch on its axis. Compile applies or
-refuses every one of them, so a whole that cannot have the part's option on another axis
-refuses there, with compile's cause. A pin whose option sets the role the whole's
-option sets is left out, since the whole replaces those parties: a recipient whole drops the
-region axis, a provider whole keeps it.
-
-A provider table may declare that its whole rebinds the recipient side too
-(`AxisTable.whole_rebind`, from `ProviderWhole.recipient`): DAC2a's total ODA over the whole
-population reads total ODA to all recipients. That whole adds a second explicit switch, on
-the recipient side axis, and leaves out the pins that set the recipients. Compile judges
-total ODA on the identity the recipient edit produces, at all recipients, where France's
-bilateral composite at the developing countries refuses total ODA alone.
-
-Two rules a switch lacks: the whole compiles to another figure than the part
-(`part_is_whole`), and its option serves every year the part asks for, so the whole reads
-the part's window. The axis's table (`AxisTable.whole`, `AxisTable.whole_alternatives`),
-read off the part's compiled identity, names the option a request with none asks for and
-the options a client may ask for in its place. The alternatives a result lists are those
-whose derivation succeeds.
-
-The pins serve the whole's compile alone. The scope returned states the whole as a client
-re-posts it: its base the identity it serves, its entries the part's entries with the switch
-on the whole's axis (none for a side axis, which `derived` states, as it states a rebind),
-so the base and entries posted without `whole` compile the same Spec, and a choice the part
-took by default keeps that provenance. A whole whose answer includes an option other than the
-part on an axis it does not set refuses `whole_moves_<axis>`.
+It is compiled from the part's base, so compile applies or refuses each settled choice. The returned
+scope must re-post to the same Spec.
 """
 
 from __future__ import annotations
@@ -51,7 +24,6 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.build import build_part_scope
 from dfo_apis.search.scope.compile import HeldEntry, Refusal, RefusalCode
@@ -63,21 +35,16 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
 )
-from dfo_data_tools.platform.wire.problem import Alternative, Cause
 from search.scope.side import side_rule, summed_members
 
 SIDE_RULES: Mapping[ScopeAxis, AxisRule] = {
     "donor": side_rule("donor"),
     "recipient": side_rule("recipient"),
 }
-"""The side axes, read only for a whole request on their axis (`scope.side`)."""
 
 
 @dataclass(frozen=True)
 class WholeRefusal:
-    """A whole request refused: the registry code, the cause, and the options a client may
-    ask for as the whole in its place, each with its label."""
-
     code: RefusalCode
     cause: str
     alternatives: tuple[tuple[str, str], ...] = ()
@@ -93,13 +60,9 @@ def derive_whole(
     conflicts: tuple[Conflict, ...] | None = None,
     held: Sequence[HeldEntry] = (),
 ) -> PartScope | WholeRefusal:
-    """The scope of `part`'s whole on `request.axis`, stating the pair in
-    `PartScope.derived`, or the refusal of it with the alternatives that derive. `held`
-    are the options a stored `part` has (`build.PartTables.held`), which every compile of
-    the whole keeps on the axes it does not set, as the part's compile does. Every
-    candidate whole (the declared whole and its alternatives) is derived in full to learn
-    whether it is offered. So a request runs up to three compiles per candidate (the whole's compile, and two that
-    restate it as a client re-posts it) beside the original compile."""
+    """`held` options are kept on axes the whole does not set. Each candidate costs up to three
+    compiles.
+    """
     posted = scope_rules.AXIS_RULES if rules is None else rules
     rules = {**posted}
     if request.axis in SIDE_RULES:
@@ -143,14 +106,11 @@ class _Derive:
     held_options: tuple[HeldEntry, ...]
 
     def held(self, table: AxisTable) -> str:
-        """The option the part has on `table`'s axis."""
         return next((c.active for c in self.part.choices if c.axis == table.axis), table.held)
 
     def whole(
         self, table: AxisTable, option_id: str | None
     ) -> tuple[PartScope, str] | WholeRefusal:
-        """The whole on `option_id`, the axis's declared whole where None, and the option
-        it has, or the refusal of it."""
         asked = table.whole if option_id is None else option_id
         if asked is None:
             return WholeRefusal(code="requested_option_unavailable", cause=table.whole_cause)
@@ -195,8 +155,8 @@ class _Derive:
                 code="requested_option_unavailable",
                 cause=served.availability.code or f"option_{served.availability.status}",
             )
-        # Compile reads every axis off the part's base, so the whole states a choice on each
-        # axis the part settles. One it does not have at the part's option moves.
+        # Compile reads every axis off the part's base, so one the whole does not have at the part's
+        # option moves.
         moved = next(
             (
                 choice.axis
@@ -218,15 +178,7 @@ class _Derive:
     def _posted(
         self, axis: ScopeAxis, asked: str, compiled: PartScope, dropped: set[ScopeAxis]
     ) -> PartScope | WholeRefusal:
-        """The whole as a client re-posts it: its base the identity it serves, its entries
-        the part's entries, less those on `axis` and on the `dropped` axes whose parties the
-        whole replaces, with the switch to `asked` where `axis` is not a side axis, compiled
-        over the axes a fresh answer reads, with the part's stored options on the same axes. An
-        entry on an axis the served identity provides no table for
-        (a choice the trial compile states none on) is left out, whatever row
-        the compile writes for it. The identity has its option (a provider side summed
-        over its members reads no provider axis on DAC1). Refuses `whole_not_restated`
-        if the recompiled result differs from the original whole."""
+        """Refuses `whole_not_restated` if the recompiled result differs."""
         entries = [e for e in self.part.entries if e.axis != axis and e.axis not in dropped]
         if axis not in SIDE_RULES:
             entries.append(_switch(self.part, axis, asked))
@@ -253,18 +205,12 @@ class _Derive:
         return whole.model_copy(update={"dropped_entries": list(self.part.dropped_entries)})
 
     def _held(self, axis: ScopeAxis, dropped: set[ScopeAxis]) -> tuple[HeldEntry, ...]:
-        """The part's stored options, less those on `axis` and on the `dropped` axes whose
-        parties the whole replaces."""
         return tuple(h for h in self.held_options if h.axis != axis and h.axis not in dropped)
 
     def _pins(
         self, axis: ScopeAxis, roles: set[RoleAxis | None]
     ) -> tuple[list[Entry], set[ScopeAxis]]:
-        """An explicit entry per choice the part settled on an axis other than `axis`,
-        using its option, less one whose option sets the parties of one of the flow sides
-        `roles` the whole specifies, and the axes so left out. A choice the part has on an
-        unavailable option, kept because no option serves, is left to its default, which
-        the whole's check that it moves no axis judges."""
+        """A choice kept on an unavailable option is left to its default."""
         concepts = {entry.axis: entry.concept for entry in self.part.entries}
         pins: list[Entry] = []
         dropped: set[ScopeAxis] = set()
@@ -291,7 +237,6 @@ class _Derive:
     def derived(
         self, table: AxisTable, whole: PartScope, asked: str, *, alternatives: Sequence[str]
     ) -> DerivedWhole:
-        """What the part and its whole count, and the years both serve."""
         option = table.option(asked)
         assert option is not None
         binding = option.binding
@@ -317,14 +262,10 @@ class _Derive:
 
 
 def _rebind(table: AxisTable, asked: str) -> str | None:
-    """The side option the whole on `asked` takes beside it: the table's `whole_rebind`
-    where `asked` is its declared whole, else None."""
     return table.whole_rebind if asked == table.whole else None
 
 
 def _role_axis(binding: object) -> RoleAxis | None:
-    """The flow side whose parties `binding` sets (`role_key_axis` of its role), None where
-    it sets none."""
     role = getattr(binding, "role", None)
     return role_key_axis(role) if isinstance(role, str) else None
 
@@ -337,8 +278,6 @@ def _side_roles(
     records: Mapping[ScopeAxis, AxisRecord],
     facts: ScopeFacts,
 ) -> set[RoleAxis | None]:
-    """The flow side the side option `option_id` binds, read off the part's side table;
-    none where the table does not offer any such option, which compile then refuses."""
     table = SIDE_RULES[axis](part.compiled.identity, records.get(axis), facts)
     option = table.option(option_id) if table is not None else None
     return {_role_axis(option.binding)} if option is not None else set()
@@ -364,8 +303,7 @@ def _side(scope: PartScope, axis: ScopeAxis, option_id: str) -> DerivedSide:
 
 
 def _shared_years(part: CompiledScope, whole: CompiledScope) -> list[tuple[int, int]] | None:
-    """The runs of years both numbers serve, each over the union of its components'
-    periods. None unless both state their periods."""
+    """None unless both state their periods."""
     served = [
         {
             year
@@ -392,18 +330,4 @@ def _labelled(table: AxisTable, options: Sequence[str]) -> tuple[tuple[str, str]
         (option_id, option.label)
         for option_id in options
         if (option := table.option(option_id)) is not None
-    )
-
-
-def whole_error(refusal: WholeRefusal, *, pointer: str) -> EngineInputError:
-    """`refusal` as a 422 at `pointer`, its cause in the `cause` extension, with its
-    alternatives."""
-    alternatives = [Alternative(ref=ref, label=label) for ref, label in refusal.alternatives]
-    return EngineInputError(
-        f"The whole of this part cannot be derived: {refusal.cause}.",
-        code=refusal.code,
-        status=422,
-        pointer=pointer,
-        alternatives=alternatives or None,
-        cause=Cause(code=refusal.cause),
     )

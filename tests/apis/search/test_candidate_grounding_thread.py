@@ -1,5 +1,4 @@
-"""`assemble_candidates` grounds its candidates on a worker thread, so the event loop keeps
-running while grounding makes its synchronous graph reads."""
+"""`assemble_candidates` grounds off the event loop, since grounding makes synchronous graph reads."""
 
 from __future__ import annotations
 
@@ -33,7 +32,6 @@ class _GroundingStopped(Exception):
 
 
 def no_elected_state() -> ResolveState:
-    """A state with no elected result, so `assemble_candidates` grounds an empty list."""
     return ResolveState(
         identity_version="spec1",
         variable="aid",
@@ -50,11 +48,8 @@ def no_elected_state() -> ResolveState:
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -65,8 +60,7 @@ def no_elected_state() -> ResolveState:
 
 
 def test_assemble_candidates_grounds_off_the_event_loop(monkeypatch) -> None:
-    """Grounding runs on a thread other than the loop's, and a coroutine on the loop runs
-    while grounding waits. The double waits for an event that only the loop sets."""
+    """The double waits for an event that only the loop sets."""
     loop_progressed = threading.Event()
     recorded: dict[str, object] = {}
 

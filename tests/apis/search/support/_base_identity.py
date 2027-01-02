@@ -1,5 +1,3 @@
-"""Build verified `(base_spec_id, BaseIdentity)` fixtures through the production identity hash."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -24,11 +22,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetBinding,
 )
 
-# `entity_role_key` derives the recipient role; this GraphRef is provenance-only.
 _RECIPIENT_ROLE_DCID = "DevelopmentFinanceRecipient"
 _DONOR_ROLE_DCID = "observationAbout"
 
-# A fixture-only shape for tests that need a stable described-arm identity.
 DECLARING_SHAPE: dict = identity_shape_for(
     pop_type_dcid="CreditorDebtorFlow",
     meas_prop_dcid="flowAmount",
@@ -37,8 +33,8 @@ DECLARING_SHAPE: dict = identity_shape_for(
     meas_denom_dcid=None,
 )
 
-# Real GDP shape for standard-promotion fixtures; resubmit re-derives it from graph arcs.
-# A placeholder shape fails the structural match.
+# Real GDP shape: resubmit re-derives it from graph arcs, so a placeholder fails the structural
+# match.
 GDP_SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": "EconomicActivity",
@@ -57,7 +53,6 @@ PERSON_COUNT_SHAPE: dict = {
 
 
 def shape_for(name: str) -> dict:
-    """Build an identity shape whose `population_type` distinguishes fixtures by name."""
     return {"kind": "statvar_schema", "population_type": name}
 
 
@@ -69,11 +64,6 @@ def make_base(
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> tuple[str, BaseIdentity]:
-    """Build a resubmit identity pair through the production hash.
-
-    `shape` is the wire-form identity; slots, entities, window, and facets feed the hash.
-    `resolved_stat_var_dcids` is graph state and belongs on the payload separately.
-    """
     slots = slots or []
     return build_spec_identity(
         shape,
@@ -94,7 +84,6 @@ def make_identity(
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> BaseIdentity:
-    """Build a posted ResubmitIdentityPayload identity with the production projection."""
     return make_base(
         shape,
         slots,
@@ -105,12 +94,10 @@ def make_identity(
 
 
 def subject_entity(dcid: str, label: str | None = None) -> Entity:
-    """An observationAbout-role Entity, for a standard shape's base_identity.entities."""
     return Entity(ref=GraphRef(ref=dcid, label=label or dcid), role=EntityRoleSubject())
 
 
 def destination_entity(dcid: str, label: str | None = None) -> Entity:
-    """A destination-axis (recipient)-role Entity, for a dev-finance base_identity.entities."""
     return Entity(
         ref=GraphRef(ref=dcid, label=label or dcid),
         role=EntityRoleDirectional(
@@ -120,18 +107,10 @@ def destination_entity(dcid: str, label: str | None = None) -> Entity:
 
 
 def base_from_spec(spec) -> tuple[str, BaseIdentity]:
-    """Return `(spec.spec_id, spec.definition.identity)` for resubmission.
-
-    Standard-shape callers set `resolved_stat_var_dcids` from `spec.stat_vars` separately.
-    """
     return spec.spec_id, spec.definition.identity
 
 
 def where_slots_for(entities: list[Entity] | None) -> list[Slot]:
-    """Build legacy `where` slots for wire-adapter fixtures.
-
-    Resubmit payloads carry entities inside `BaseIdentity`.
-    """
     slots: list[Slot] = []
     for entity in entities or []:
         role = entity_role_key(entity)
@@ -154,7 +133,6 @@ def where_slots_for(entities: list[Entity] | None) -> list[Slot]:
 
 
 def origin_entity(dcid: str, label: str | None = None) -> Entity:
-    """An origin-axis (provider/donor)-role Entity, for a dev-finance base_identity.entities."""
     return Entity(
         ref=GraphRef(ref=dcid, label=label or dcid),
         role=EntityRoleDirectional(

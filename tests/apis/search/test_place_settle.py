@@ -1,10 +1,4 @@
-"""How one Spec settles each place set it names to its node or its members.
-
-`settle_place_sets` is the rule, tested over assignments built by hand and a read that
-answers from a table of the places holding data. `bind_place_roles` decides which sets a
-request asks the members of. `UnsettledPlace.settle` runs the rule over a Spec's own read,
-tested through `standard_resolve` on a small graph.
-"""
+"""How one Spec settles each place set it names to its node or its members."""
 
 from __future__ import annotations
 
@@ -18,10 +12,6 @@ import pytest
 
 from dfo_apis.search.binding.whole_reading import total_label
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.models.parts.asked import (
-    MAX_ASKED_NAMES,
-    AskedReading,
-)
 from dfo_apis.search.models.request import (
     Operation,
 )
@@ -116,12 +106,10 @@ def _admits_every_type(_key: str, _graph_type: str) -> bool:
 
 
 def _subject_holds(*held: str) -> Callable[[PlaceLists], bool]:
-    """A subject series holding data at `held`."""
     return lambda places: any(dcid in held for dcid in places["observationAbout"])
 
 
 def _flow_holds(*rows: tuple[str, str]) -> Callable[[PlaceLists], bool]:
-    """A flow series holding the `(origin, destination)` rows."""
     return lambda places: any(
         (origin, destination) in rows
         for origin in places["origin"]
@@ -139,9 +127,6 @@ def _settle(
     return settle_place_sets(
         assignment, admits=admits, index=get_index(), has_data=has_data, bound=bound
     )
-
-
-# One set on two roles.
 
 
 _EU_NODE = "EuropeanUnion"
@@ -177,11 +162,11 @@ _EU_NODE = "EuropeanUnion"
     ],
 )
 def test_a_set_on_two_roles_takes_one_reading(place_set, rows, refused_role, expected) -> None:
-    """A set named once that fills both flow roles binds its node only when both roles
-    admit the node, by its type and by its kind (`role_kinds.role_takes`), and the series
-    holds rows with the node on both. Otherwise it binds its members on both. No release
-    lists a continent as a provider, so Africa binds its members though its node holds rows
-    on both roles."""
+    """A set that fills both flow roles binds its node only when both roles admit it and the series
+    has rows with it on both.
+
+    No release lists a continent as a provider, so Africa binds its members here.
+    """
     assignment = PlaceAssignment(sets={"origin": (place_set,), "destination": (place_set,)})
     node = cast(PlaceNode, place_set.node)
 
@@ -195,10 +180,7 @@ def test_a_set_on_two_roles_takes_one_reading(place_set, rows, refused_role, exp
 
 
 def test_a_set_with_no_members_reads_its_node_only_on_a_flow_role_that_takes_it() -> None:
-    """A set with no members reads its node. Kenya, a country, does so on the provider role,
-    but a continent the membership policy holds no members for has no reading there, since
-    the provider role takes no continent (`role_kinds.role_takes`), so settling refuses it
-    before any read."""
+    """The provider role takes no continent (`role_kinds.role_takes`)."""
     reads: list[PlaceLists] = []
     africa = PlaceSet(name="Africa", kind="region", node=PlaceNode("africa", ("Continent",)))
 
@@ -224,9 +206,6 @@ def test_a_node_no_role_admits_is_not_read() -> None:
 
     assert settled == {"destination": (_GHA, _KEN, _TZA)}
     assert read == []
-
-
-# Two sets.
 
 
 @pytest.mark.parametrize(
@@ -255,16 +234,12 @@ def test_a_node_no_role_admits_is_not_read() -> None:
     ],
 )
 def test_two_sets_on_two_roles_are_each_read_against_the_others_members(rows, expected) -> None:
-    """Each set's node is read with the other set at its members. When both take their
-    node and the series holds no row between the two nodes, both bind their members."""
     assignment = PlaceAssignment(sets={"origin": (_EU,), "destination": (_AFRICA,)})
 
     assert _settle(assignment, _flow_holds(*rows)) == expected
 
 
 def test_two_sets_on_one_role_settle_apart() -> None:
-    """Africa's node holds the series and Asia's does not, so the role binds Africa's node
-    beside Asia's members and the country named with them."""
     assignment = PlaceAssignment(sets={"observationAbout": (_AFRICA, _ASIA, _KENYA)})
 
     settled = _settle(assignment, _subject_holds("africa", _IDN, _KEN))
@@ -273,14 +248,10 @@ def test_two_sets_on_one_role_settle_apart() -> None:
 
 
 def test_a_node_is_read_alone_on_its_role() -> None:
-    """Kenya holds the series and Africa's node does not. Africa is read at its node alone,
-    so Kenya's data does not bind the node."""
     assignment = PlaceAssignment(sets={"observationAbout": (_AFRICA, _KENYA)})
 
     assert _settle(assignment, _subject_holds(_KEN)) == {"observationAbout": (_GHA, _KEN, _TZA)}
 
-
-# A group's published total.
 
 _FRANCE = PlaceSet(name="France", kind="place", node=PlaceNode(_FRA, ("Country",)))
 _AFRICA_TOTAL = dataclasses.replace(_AFRICA, total="DACAfrica")
@@ -324,8 +295,6 @@ def _continent_not_admitted(_key: str, graph_type: str) -> bool:
 def test_a_group_binds_its_total_only_where_the_dataset_publishes_it(
     rows, admits, expected
 ) -> None:
-    """A group whose node no flow role admits reads its total when the Spec's own read holds
-    data there, and its members otherwise."""
     assignment = PlaceAssignment(sets={"origin": (_FRANCE,), "destination": (_AFRICA_TOTAL,)})
 
     settled = _settle(assignment, _flow_holds(*rows), admits=admits)
@@ -370,15 +339,11 @@ def test_a_group_asked_for_its_members_reads_no_total() -> None:
 
 
 def test_a_subject_reads_no_total() -> None:
-    """A total is a party of a flow, so a subject role never binds it."""
     assignment = PlaceAssignment(sets={"observationAbout": (_AFRICA_TOTAL,)})
 
     settled = _settle(assignment, _subject_holds("DACAfrica", _KEN), admits=_continent_not_admitted)
 
     assert settled == {"observationAbout": (_GHA, _KEN, _TZA)}
-
-
-# Sets with one reading.
 
 
 @pytest.mark.parametrize(
@@ -410,12 +375,7 @@ def test_a_set_with_one_reading_settles_without_a_read(place_set, members_asked,
     assert _settle(assignment, unread) == {"observationAbout": expected}
 
 
-# A failed read.
-
-
 def test_a_failed_node_read_fails_the_settling_and_reads_nothing_else() -> None:
-    """The node read raising is the Spec's read failing. No members are read in its place,
-    and no reading is chosen."""
     read: list[PlaceLists] = []
 
     def failing(places: PlaceLists) -> bool:
@@ -429,9 +389,6 @@ def test_a_failed_node_read_fails_the_settling_and_reads_nothing_else() -> None:
     assert read == [{"observationAbout": ("africa",)}]
 
 
-# The bound.
-
-
 @pytest.mark.parametrize(
     ("held", "bound", "expected"),
     [
@@ -441,9 +398,6 @@ def test_a_failed_node_read_fails_the_settling_and_reads_nothing_else() -> None:
     ],
 )
 def test_the_bound_counts_the_reading_chosen(held, bound, expected) -> None:
-    """Africa has three members. Under a bound of two it binds a node that holds the
-    series. Where the node holds none, its three members are over the bound and are
-    refused whole."""
     assignment = PlaceAssignment(sets={"observationAbout": (_AFRICA,)})
 
     if isinstance(expected, int):
@@ -457,8 +411,6 @@ def test_the_bound_counts_the_reading_chosen(held, bound, expected) -> None:
 
 
 def test_the_bound_sums_the_places_of_every_role() -> None:
-    """Two origins and three destinations are five places. Neither role exceeds a bound of
-    four alone, and their sum does."""
     assignment = PlaceAssignment(sets={"origin": (_EU,), "destination": (_AFRICA,)})
 
     assert sum(len(dcids) for dcids in _settle(assignment, _flow_holds(), bound=5).values()) == 5
@@ -501,8 +453,6 @@ _EMPTY_REGION = PlaceSet(
     ],
 )
 def test_places_over_the_bound_refuse_whole(sets) -> None:
-    """The bound counts distinct dcids per role, summed over the roles. Four places fit a
-    bound of four and refuse under a bound of three. Nothing is truncated."""
     assignment = PlaceAssignment(sets=sets)
 
     settled = _settle(assignment, lambda _places: False, bound=4)
@@ -512,8 +462,6 @@ def test_places_over_the_bound_refuse_whole(sets) -> None:
         _settle(assignment, lambda _places: False, bound=3)
     assert (refusal.value.count, refusal.value.bound) == (4, 3)
 
-
-# Which sets a request asks the members of.
 
 _PROVIDER_RECIPIENT = ("financingProvider", "financingRecipient")
 
@@ -541,9 +489,6 @@ def _state(
     pins: Mapping[str, str] | None = None,
     scope_entries: Sequence[Entry] = (),
 ) -> ResolveState:
-    """A resolve state naming `sets`, each directed to the flow axis `axes` gives it. The
-    caller pinned each text in `pins` to its set's node, which the graph labels as
-    `pins` gives."""
     roles = {
         name: [DoorRole(axis=cast(RoleAxis, axis), span=name, stated=True)]
         for name, axis in (axes or {}).items()
@@ -606,9 +551,6 @@ _TOTAL = Operation(verb="aggregate", phrase="total", over="place")
     ],
 )
 def test_a_rank_over_a_place_axis_asks_a_subjects_members(operations, asked) -> None:
-    """A subject-only shape names its subject on every place axis, so a rank over any of
-    them asks for the members of a set it binds. An aggregate asks for none. The settle
-    rule decides, and a node holding the figure binds."""
     assignment = bind_place_roles(_state([_AFRICA], operations=operations), _shape())
 
     assert isinstance(assignment, PlaceAssignment)
@@ -640,7 +582,6 @@ def test_a_rank_over_a_flow_axis_asks_the_members_of_the_set_on_it(over, asked) 
     assert assignment.members_asked == asked
 
 
-# Africa under a second text of the request.
 _AFRIQUE = dataclasses.replace(_AFRICA, name="Afrique")
 
 
@@ -648,9 +589,6 @@ _AFRIQUE = dataclasses.replace(_AFRICA, name="Afrique")
     "destinations", [[_AFRICA], [_AFRICA, _AFRIQUE]], ids=["named-once", "named-twice"]
 )
 def test_a_rank_over_place_asks_the_members_of_a_parts_only_set(destinations) -> None:
-    """France beside Africa on a flow shape, ranked over place: Africa is the only set of
-    the part that expands, so the rank asks for its members. Africa named by two texts is
-    still the only set."""
     france = PlaceSet(name="France", kind="place", node=PlaceNode(_FRA, ("Country",)))
     state = _state(
         [france, *destinations],
@@ -666,9 +604,6 @@ def test_a_rank_over_place_asks_the_members_of_a_parts_only_set(destinations) ->
 
 
 def test_a_set_named_by_two_texts_on_two_roles_takes_one_reading() -> None:
-    """Africa as the origin under one text and the destination under another is one set
-    on both roles. The series holds rows from the node to a member and none from the node
-    to itself, so the set binds its members on both roles."""
     state = _state([_AFRICA, _AFRIQUE], axes={"Africa": "origin", "Afrique": "destination"})
 
     assignment = bind_place_roles(state, _shape(*_PROVIDER_RECIPIENT))
@@ -685,9 +620,6 @@ def test_a_set_named_by_two_texts_on_two_roles_takes_one_reading() -> None:
 @pytest.mark.parametrize("members_first", [False, True], ids=["asked-second", "asked-first"])
 @pytest.mark.parametrize("roles", [(), _PROVIDER_RECIPIENT], ids=["subject", "flow"])
 def test_a_set_takes_the_members_reading_any_of_its_texts_asks_for(members_first, roles) -> None:
-    """Africa named by one text for its node and by another for its members, in either
-    order, is one set under the first text's name that reads its members. The series holds
-    data at the node, and the set binds its members all the same."""
     texts = [_AFRICA, dataclasses.replace(_AFRIQUE, reading="members")]
     if members_first:
         texts.reverse()
@@ -706,10 +638,6 @@ def test_a_set_takes_the_members_reading_any_of_its_texts_asks_for(members_first
 
 @pytest.mark.parametrize("pin_first", [True, False], ids=["pin-first", "name-first"])
 def test_a_set_expands_when_any_of_its_texts_does(pin_first) -> None:
-    """The European Union's node pinned as one place under a text of the caller's, beside
-    the union's name. The part's one set is the group, under the union's name. The pin
-    alone is one place under its own identity, which a refusal quotes in the request's
-    words (`ResolveState.words_of`)."""
     pin = PlaceSet(name="the union", kind="place", node=_EU.node)
     texts = [pin, _EU] if pin_first else [_EU, pin]
     pins = {pin.name: "European Union (graph)"}
@@ -722,9 +650,6 @@ def test_a_set_expands_when_any_of_its_texts_does(pin_first) -> None:
 
 @pytest.mark.parametrize("other_text", [None, "Africa"], ids=["alone", "beside-a-text-equal-to-it"])
 def test_a_group_is_asked_in_the_request_s_words_unless_its_label_is_a_text(other_text) -> None:
-    """Africa named "Afrique" is asked as "Afrique" where an answer labels it "Africa". When
-    the request posts "Africa" itself for another set, "Africa" stays the request's own
-    text and is not read as "Afrique"."""
     afrique = dataclasses.replace(_AFRICA, name="Afrique", label="Africa")
     other = PlaceSet(
         name="Africa",
@@ -736,14 +661,10 @@ def test_a_group_is_asked_in_the_request_s_words_unless_its_label_is_a_text(othe
 
     words = group_request_names(_state([afrique, other] if other_text else [afrique]))
 
-    assert {label: words for label, (words, _reading) in words.items()} == (
-        {} if other_text else {"Africa": "Afrique"}
-    )
+    assert words == ({} if other_text else {"Africa": "Afrique"})
 
 
 def test_group_labels_keep_each_sets_own_label_before_its_total_s() -> None:
-    """The labels run in the order the question record bounds them (`MAX_ASKED_NAMES`):
-    each set's own label, then its total's, set by set."""
     sets = [
         dataclasses.replace(
             _AFRICA,
@@ -752,24 +673,17 @@ def test_group_labels_keep_each_sets_own_label_before_its_total_s() -> None:
             node=PlaceNode(f"node{i}", ("Continent",)),
             total=f"DACTotal{i}",
         )
-        for i in range(MAX_ASKED_NAMES)
+        for i in range(3)
     ]
 
     names = group_request_names(_state(sets))
 
     assert list(names) == [
-        label
-        for i in range(MAX_ASKED_NAMES)
-        for label in (f"label {i}", total_label(f"DACTotal{i}"))
+        label for i in range(3) for label in (f"label {i}", total_label(f"DACTotal{i}"))
     ]
-    first, second = list(names.values())[:2]
-    assert first[1] == AskedReading(reading="node", ref="node0", total="DACTotal0")
-    assert second[1] == AskedReading(reading="total", ref="node0", total="DACTotal0")
 
 
 def _sub_saharan_africa() -> PlaceSet:
-    """Sub-Saharan Africa as place resolution gives it: the graph region's members, with the
-    OECD's reading of the region (`phase_intake.oecd_reading`)."""
     policy = shared_membership_policy()
     members = policy.places("SubSaharanAfrica")
     assert isinstance(members, tuple)
@@ -783,13 +697,7 @@ def _sub_saharan_africa() -> PlaceSet:
     return dataclasses.replace(region, oecd=oecd_reading(region, membership=policy))
 
 
-def test_each_group_label_states_the_reading_it_names() -> None:
-    """Each label of a named set states the reading it names against the set's own ref,
-    whatever the answer binds. Africa's total label names the DAC's regional total of the
-    graph node, the DAC's registry label names the group and "DAC countries" its published
-    total, and sub-Saharan Africa's OECD label names the DAC group the region reads as, though
-    the group's total carries it too. A label naming a whole population names several parties
-    and states no reading."""
+def test_each_group_label_is_keyed_to_the_words_that_name_its_set() -> None:
     dac = PlaceSet(
         name="DAC",
         kind="group",
@@ -806,31 +714,14 @@ def test_each_group_label_states_the_reading_it_names() -> None:
     state = _state([dataclasses.replace(_AFRICA, total="DACAfrica"), dac, sub_saharan])
     state.whole_named = {"all donors": ("DACOfficialDonors",)}
 
-    names = group_request_names(state)
-
-    readings = {label: reading for label, (_words, reading) in names.items()}
-    # The registry labels the OECD's group and its total alike, and the label names the group.
     assert oecd.label == total_label(oecd.total)
-    assert readings == {
-        total_label("DACAfrica"): AskedReading(reading="total", ref="africa", total="DACAfrica"),
-        "OECD Development Assistance Committee": AskedReading(
-            reading="node",
-            ref="groups/OECD.DAC",
-            total="DACCountriesTotal",
-            group_id="groups/OECD.DAC",
-        ),
-        "DAC countries": AskedReading(
-            reading="total",
-            ref="groups/OECD.DAC",
-            total="DACCountriesTotal",
-            group_id="groups/OECD.DAC",
-        ),
-        oecd.label: AskedReading(
-            reading="oecd", ref="SubSaharanAfrica", total=oecd.total, group_id=oecd.group_id
-        ),
-        named_whole_label(("DACOfficialDonors",)): None,
+    assert group_request_names(state) == {
+        total_label("DACAfrica"): _AFRICA.name,
+        "OECD Development Assistance Committee": "DAC",
+        "DAC countries": "DAC",
+        oecd.label: sub_saharan.name,
+        named_whole_label(("DACOfficialDonors",)): "all donors",
     }
-    assert names["DAC countries"][0] == "DAC"
 
 
 def test_a_set_named_for_its_members_is_asked_for_them() -> None:
@@ -848,8 +739,6 @@ def test_a_set_named_for_its_members_is_asked_for_them() -> None:
     assert isinstance(assignment, PlaceAssignment)
     assert assignment.members_asked == {place_key(_AFRICA)}
 
-
-# A recipient region read as one sum binds its residual buckets beside its members.
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _AFRICA_DAC = dataclasses.replace(_AFRICA, total="DACAfrica")
@@ -932,11 +821,6 @@ def _region_entry(option_id: str, provenance: str) -> Entry:
 def test_a_summed_recipient_region_binds_its_residuals_beside_its_members(
     africa, operations, entries, residuals, record
 ) -> None:
-    """Africa to France on a CRS shape. Where the part sums the recipients, Africa binds
-    its seven residual buckets beside its members when its total holds no data, and its
-    total when it does. A ranking over the recipients, a set named for its members and a
-    members-only entry bind the members alone. The part records the region option it took
-    and what settled it; a set named for its members is an explicit entry."""
     state = _state(
         [_FRANCE, africa],
         axes={"France": "origin", "Africa": "destination"},
@@ -963,8 +847,6 @@ def test_a_summed_recipient_region_binds_its_residuals_beside_its_members(
 
 
 def test_a_region_whose_dataset_publishes_no_residual_binds_its_members() -> None:
-    """A shape answering from a dataset that publishes none of Africa's residuals on the
-    recipient axis binds the members alone, as one with no dataset does."""
     state = _state([_FRANCE, _AFRICA_DAC], axes={"France": "origin", "Africa": "destination"})
     shape = dataclasses.replace(_shape(*_PROVIDER_RECIPIENT), datasets=("provenance/OECDDAC1",))
 
@@ -974,9 +856,6 @@ def test_a_region_whose_dataset_publishes_no_residual_binds_its_members() -> Non
     assert assignment.residuals == {}
     assert _settle(assignment, lambda _places: False)["destination"] == (_GHA, _KEN, _TZA)
 
-
-# A graph region the OECD counts with other members reads as the OECD's region where a DAC
-# dataset sums it.
 
 _SDN = "country/SDN"
 _SSA = PlaceSet(
@@ -1024,10 +903,7 @@ _SSA_RESIDUALS = (
 def test_a_graph_region_the_oecd_counts_otherwise_reads_as_the_oecds_on_dac_data(
     datasets, operations, expected, record
 ) -> None:
-    """Sub-saharan Africa to France. Summed on the CRS, which publishes the South of Sahara
-    total, it binds the OECD's members, Sudan among them, and the region's residuals, and
-    the answer names the region by its registry group. A ranking over the recipients and a
-    dataset publishing no DAC total keep the graph region's members and name its node."""
+    """The OECD counts Sudan in sub-Saharan Africa, which the graph region does not."""
     region = dataclasses.replace(_SSA, oecd=_SSA_AS_OECD)
     state = _state(
         [_FRANCE, region],
@@ -1058,8 +934,6 @@ def test_a_graph_region_the_oecd_counts_otherwise_reads_as_the_oecds_on_dac_data
 
 
 def test_a_subject_reads_a_graph_region_as_the_graph_does() -> None:
-    """ "Population of sub-Saharan Africa" reads the graph region's node or members, whatever
-    the OECD counts."""
     region = dataclasses.replace(_SSA, oecd=_SSA_AS_OECD)
     shape = dataclasses.replace(_shape(), datasets=(_CRS,))
 
@@ -1072,10 +946,6 @@ def test_a_subject_reads_a_graph_region_as_the_graph_does() -> None:
 
 
 def test_a_region_split_by_end_reads_as_the_oecds_on_the_recipient_end_alone() -> None:
-    """Aid from sub-Saharan African countries to sub-Saharan Africa, summed on the CRS. The
-    recipient end reads the OECD's region and binds its members, Sudan among them, and its
-    residuals. The provider end binds the graph region's members, and the text's ref and
-    the provider's group name the graph region, after the recipient's registry group."""
     name = "sub-Saharan Africa"
     region = dataclasses.replace(_SSA, oecd=_SSA_AS_OECD, reading="members")
     state = _state([region])
@@ -1119,9 +989,6 @@ def test_a_region_split_by_end_reads_as_the_oecds_on_the_recipient_end_alone() -
 def test_a_text_bound_whole_on_one_end_keeps_that_ref(
     recipients: tuple[str, ...], expected: tuple[str, ...]
 ) -> None:
-    """Aid within Africa, bound to the continent's node as provider and to `recipients` as
-    recipient. The text keeps the node its provider end binds, and the members its
-    recipient end holds."""
     state = _state([_AFRICA])
     state.entity_roles = {
         "Africa": [
@@ -1139,8 +1006,6 @@ def test_a_text_bound_whole_on_one_end_keeps_that_ref(
     assert bound_entity_refs(state) == {"Africa": expected}
 
 
-# Settling over a Spec's own read.
-
 _SERIES = "Amount_SettleSeries"
 _NODE_YEAR, _COUNTRY_YEAR = "2005", "2018"
 
@@ -1157,8 +1022,6 @@ def _facet(year: str) -> dict:
 
 
 class _CountingGraph(FakeGraph):
-    """Counts the facet reads and the places each names."""
-
     def __init__(self, obs: dict) -> None:
         super().__init__(
             nodes={
@@ -1188,7 +1051,6 @@ class _CountingGraph(FakeGraph):
 def _settled_read(
     graph: _CountingGraph, *, year: str | None, sets: Sequence[PlaceSet] = (_AFRICA,)
 ) -> tuple[PlaceContext, object]:
-    """Settle `sets` as the subject of the series over its own `standard_resolve`."""
     (shape,) = derive_shapes(confirmed_svs=[_SERIES], graph=graph)
     date_request = (
         None
@@ -1241,9 +1103,7 @@ _NODE_AND_COUNTRIES = {
     ],
 )
 def test_a_spec_settles_on_its_own_read_in_one_facet_read(obs, year, bound) -> None:
-    """The node binds when the Spec's own resolve holds data there in the years asked for,
-    every year when none is asked. The node and the members are read together, so the
-    resolve at the members adds no request."""
+    """The node and the members are read together, so the resolve at the members adds no request."""
     graph = _CountingGraph(obs)
 
     place, result = _settled_read(graph, year=year)
@@ -1266,8 +1126,6 @@ def test_a_spec_with_no_set_to_decide_is_read_once_at_its_places() -> None:
 
 
 def test_members_over_the_bound_are_refused_after_one_read_of_the_node(search_settings) -> None:
-    """Africa's three members are over a bound of two. Its node is read alone, and where
-    the node holds no data the Spec is refused without a read of the members."""
     search_settings(max_child_places=2)
     graph = _CountingGraph({f"{_SERIES}|{_KEN}": [_facet(_COUNTRY_YEAR)]})
 
@@ -1279,8 +1137,6 @@ def test_members_over_the_bound_are_refused_after_one_read_of_the_node(search_se
 
 
 def test_a_failed_facet_read_fails_the_spec(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The one facet read failing is the Spec's read failing, as it fails a Spec that
-    names a country."""
     graph = _CountingGraph(_NODE_AND_COUNTRIES)
 
     def failing(*_args: object, **_kwargs: object) -> None:
@@ -1295,9 +1151,6 @@ def test_a_failed_facet_read_fails_the_spec(monkeypatch: pytest.MonkeyPatch) -> 
 def test_the_context_before_the_read_holds_each_undecided_set_at_its_members(
     search_settings,
 ) -> None:
-    """Before the read, a set the read decides stands at its members and no bound applies
-    to it, since its node may bind. A shape with no such set is settled there, and the
-    bound applies."""
     search_settings(max_child_places=2)
     shape = _shape()
     undecided = UnsettledPlace(
@@ -1326,8 +1179,6 @@ def test_the_context_before_the_read_holds_each_undecided_set_at_its_members(
 
 @pytest.mark.parametrize("row", REGION_READINGS, ids=[row.region for row in REGION_READINGS])
 def test_place_resolution_gives_each_declared_region_the_oecds_reading(row) -> None:
-    """A graph region a reading declares carries the OECD's members, total and registry group
-    under its own node; Africa, whose total the graph place keys, carries none."""
     policy = shared_membership_policy()
     graph_members = policy.places(row.region)
     assert isinstance(graph_members, tuple)
@@ -1353,8 +1204,6 @@ def test_place_resolution_gives_each_declared_region_the_oecds_reading(row) -> N
     assert reading.members == policy.places(total.totals)
     assert oecd_reading(dataclasses.replace(_AFRICA, total="DACAfrica"), membership=policy) is None
 
-
-# A party read with its `parentEntity` descendants on the origin axis.
 
 _GBR, _SWE = "country/GBR", "country/SWE"
 _FCDO, _BII, _SIDA = (
@@ -1386,9 +1235,6 @@ def _party(dcid: str, types: list[str], *published: tuple[str, str], parent: str
 
 
 def _closure_index():
-    """The small code-index fixture with a dataset of three publisher provenances declaring
-    `members_report_overlapping_accounts`, the UK on the CRS with the FCDO and BII under it
-    in that dataset, and Sweden keyed in that dataset beside Sida under it."""
     payload = json.loads(FIXTURE_PATH.read_text())
     payload["datasets"].append(
         {
@@ -1423,8 +1269,6 @@ def _closure_index():
 def _closure_state(
     donor: PlaceSet, filers: Sequence[str], operations: Sequence[Operation] = ()
 ) -> ResolveState:
-    """A part naming `donor` as the provider and Kenya as the recipient, whose coverage has
-    each of `filers`, a provenance, file every series in every year."""
     state = _state(
         [donor, _KENYA],
         axes={donor.name: "origin", _KENYA.name: "destination"},
@@ -1460,7 +1304,6 @@ def closure_index(monkeypatch: pytest.MonkeyPatch):
 
 
 def _closure_settle(assignment: PlaceAssignment, index) -> tuple[PlaceLists, int]:
-    """The places `assignment` settles to, and how many reads the settling made."""
     reads: list[PlaceLists] = []
 
     def has_data(places: PlaceLists) -> bool:
@@ -1505,11 +1348,9 @@ def _closure_settle(assignment: PlaceAssignment, index) -> tuple[PlaceLists, int
 def test_a_party_on_the_origin_axis_reads_its_descendants_the_dataset_publishes(
     closure_index, donor, filers, operations, origin, asked
 ) -> None:
-    """A country on the origin axis binds itself, where the dataset publishes it, and every
-    party under it the dataset publishes there, as one reading with no read to choose it.
-    Where two reporting organisations file those parties of a dataset whose members' accounts
-    overlap, the answer lists them apart and the country's group is marked as reported apart,
-    unless the part states a total over them; one organisation's parties are named as the country's group."""
+    """Parties are listed apart only where two reporting organisations file them in a dataset whose
+    members' accounts overlap, and no total is stated over them.
+    """
     state = _closure_state(donor, filers, operations)
     shape = _closure_shape(_PUBLISHERS)
     assignment = bind_place_roles(state, shape)
@@ -1527,7 +1368,6 @@ def test_a_party_on_the_origin_axis_reads_its_descendants_the_dataset_publishes(
 
 
 def test_a_party_on_the_crs_reads_itself_alone(closure_index) -> None:
-    """The CRS publishes no party under the UK, so the UK reads its own node alone."""
     assignment = bind_place_roles(_closure_state(_UK, _PUBLISHER_MEMBERS[:2]), _closure_shape(_CRS))
 
     assert isinstance(assignment, PlaceAssignment)

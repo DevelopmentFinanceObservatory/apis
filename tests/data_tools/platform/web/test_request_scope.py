@@ -1,5 +1,3 @@
-"""A surface's `request_scope` binds the origin catalogue for every path a request takes."""
-
 from __future__ import annotations
 
 import asyncio

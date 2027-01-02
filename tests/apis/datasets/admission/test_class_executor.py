@@ -1,5 +1,3 @@
-"""Tests pin the executor and bounded semaphore created for each door, and their shutdown drain."""
-
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +9,7 @@ from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 
 import pytest
 
-from dfo_apis.datasets.admission.class_executor import ClassSeats, build_class_executor
+from dfo_apis.datasets.admission.class_executor import build_class_executor
 from dfo_apis.datasets.admission.ledger import CallerClass
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 
@@ -59,7 +57,6 @@ def test_drain_logs_the_permits_still_held_when_the_budget_expires(caplog) -> No
         class_executor.drain(ShutdownBudget(total_seconds=0.05))
 
     assert "datasets-exemplar executor's shutdown drain timed out with 1/2" in caplog.text
-    # The drain released what it took: one permit is still free.
     assert class_executor.semaphore.acquire(blocking=False) is True
     assert class_executor.semaphore.acquire(blocking=False) is False
 
@@ -78,7 +75,6 @@ class _Refused(Exception):
 
 
 def _free_permits(class_executor, pool_size: int) -> int:
-    """Count the free permits, polling briefly since a done callback releases on a worker thread."""
     deadline = time.monotonic() + 2
     while True:
         free = 0
@@ -105,8 +101,6 @@ def test_run_returns_the_job_result_under_the_callers_context_and_releases_the_p
 
 
 def test_a_job_submitted_straight_to_the_executor_runs_under_the_submitters_context() -> None:
-    """A door that submits to the executor itself, as publish does, keeps the request's bound
-    state, so no call site has to remember to copy it."""
     class_executor = build_class_executor(1, "exemplar")
     marker = contextvars.ContextVar[str]("marker")
 
@@ -176,7 +170,6 @@ def test_run_refuses_after_shutdown_and_releases_the_permit() -> None:
 def test_a_job_whose_thread_cannot_start_never_runs_once_refused(
     monkeypatch: pytest.MonkeyPatch, worker: str
 ) -> None:
-    """It is refused whether or not the pool has a worker, unless a worker has it by then."""
     class_executor = build_class_executor(2, "exemplar")
     pool = class_executor.executor
     ran: list[str] = []
@@ -212,8 +205,6 @@ def test_a_job_whose_thread_cannot_start_never_runs_once_refused(
 
 
 def test_run_calls_on_done_when_the_job_ends_after_its_caller_stopped_waiting() -> None:
-    """A caller that stops waiting leaves `on_done` to the job's end, and a caller refused a
-    permit has it called at once."""
     class_executor = build_class_executor(1, "exemplar")
     started, release = threading.Event(), threading.Event()
     done: list[str] = []
@@ -260,20 +251,3 @@ def test_run_logs_a_broken_executor_and_reraises(monkeypatch, caplog) -> None:
 
     assert "datasets-exemplar executor pool is permanently broken" in caplog.text
     assert _free_permits(class_executor, 1) == 1
-
-
-def test_a_seat_whose_class_seat_give_raises_still_frees_its_thread() -> None:
-    """Giving back a class seat that is no longer held raises, and the semaphore unit goes back
-    anyway, so an accounting error costs the executor no thread."""
-    executor = build_class_executor(2, "seated", seats=ClassSeats(outside=1, background=1))
-    seat = executor.take_seat(CallerClass.outside)
-    assert seat is not None
-    assert executor.seats is not None
-    executor.seats.give(CallerClass.outside)  # the class seat is given back early, once
-
-    with pytest.raises(ValueError, match="no outside seat is held"):
-        seat.release()
-
-    assert executor.semaphore.acquire_leaving(executor.pool_size - 1)
-    executor.semaphore.release()
-    executor.executor.shutdown(wait=True)

@@ -1,5 +1,4 @@
-"""Tests the origin catalogue's manifest warnings and the `excluded_by_registry` and
-UN refusals."""
+"""The origin catalogue's manifest warnings and the `excluded_by_registry` and UN refusals."""
 
 from __future__ import annotations
 
@@ -22,8 +21,6 @@ from dfo_apis.datasets.versions.manifests.origin import (
     un_unavailable_gaps,
     un_unavailable_warnings,
     withheld_finding,
-    withheld_warning,
-    withheld_warnings,
 )
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry, UnSystemUnavailable
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
@@ -67,7 +64,7 @@ from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedEr
 from dfo_data_tools.materialise.vocabulary.window import Coverage, RequestedWindow
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from tests.apis.datasets._prewrite import prewrite
+from tests.apis.datasets._v1_runs import build_requests
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -106,10 +103,6 @@ _UN_VARIABLE = "undata/who/MORT_U5_RATE"
 
 
 class _WithheldGraph:
-    """Answers the unfiltered re-read with the given provenances at every requested entity,
-    or at `at` alone when given, for a read naming any variable, or one of `of` when given.
-    Records each call with its deadline and byte cap."""
-
     def __init__(
         self,
         withheld: Sequence[str] = (),
@@ -148,11 +141,7 @@ _GENERATIONS = itertools.count()
 
 
 class _ScopedWithheldGraph(_WithheldGraph):
-    """A `_WithheldGraph` that also reaches a UN deployment whose availability lists
-    `un_places` for every UN variable, or fails with `un_fails`, and records each such read.
-    It holds every place it is asked about as a node. The countries fallback reads `countries`
-    as Earth's countries and `held` as the `(StatVar, place)` pairs with admitted data. Each
-    graph has a generation of its own, so no test reads another's memoised scope."""
+    """Each graph has a separate generation, so no test reads another's memoised scope."""
 
     def __init__(
         self,
@@ -223,8 +212,6 @@ class _ScopedWithheldGraph(_WithheldGraph):
 
 
 def _scope(*held: tuple[str, str]) -> ScopeAvailability:
-    """Availability for the default place scope: `held` lists the `(StatVar, place)` pairs with
-    data."""
     return ScopeAvailability(data=held)
 
 
@@ -240,7 +227,6 @@ class _FailingAvailability:
 
 
 def _unbound(stat_var: str = "dcid:Count_Person") -> MaterialisationRequest:
-    """A subject-only request that binds no entity, so it covers the default place scope."""
     return MaterialisationRequest(
         stat_var=stat_var,
         role_bindings={},
@@ -274,18 +260,21 @@ def _served(*entities: str) -> Coverage:
 
 
 def _places(warning) -> list[str]:
-    """The bare dcids of the places a warning's `unserved_entities` carries."""
     return [ref.removeprefix("dcid:") for ref in warning.unserved_entities.refs]
 
 
+def _withheld(graph: object, served, **bounds) -> tuple[WarningModel, ...]:
+    found = withheld_finding(graph, served, **bounds)
+    return () if found is None else (found[1],)
+
+
 def test_an_unserved_entity_with_withheld_data_counts_the_places_and_the_provenances():
-    """The message counts; the fields carry the place, the series and the provenance."""
     graph = _WithheldGraph(withheld=["dc/base/UN_SDG"])
 
-    found = withheld_warning(graph, [(_request(), _served(_KEN))], deadline=None)
+    found = withheld_finding(graph, [(_request(), _served(_KEN))], deadline=None)
 
     assert found is not None
-    index, warning = found
+    index, warning, _gap = found
     assert index == 0
     assert warning.model_dump() == {
         "code": "withheld_by_registry",
@@ -316,14 +305,14 @@ def test_a_withheld_finding_names_its_places_for_the_trace():
 def test_every_entity_served_reads_nothing():
     graph = _WithheldGraph(withheld=["dc/base/UN_SDG"])
 
-    assert withheld_warnings(graph, [(_request(), _served(_KEN, _NGA))], deadline=None) == ()
+    assert _withheld(graph, [(_request(), _served(_KEN, _NGA))], deadline=None) == ()
     assert graph.calls == []
 
 
 def test_an_unserved_entity_with_nothing_withheld_warns_nothing():
     graph = _WithheldGraph()
 
-    assert withheld_warnings(graph, [(_request(), _served())], deadline=None) == ()
+    assert _withheld(graph, [(_request(), _served())], deadline=None) == ()
     assert graph.calls == [(("Count_Person",), (_KEN, _NGA))]
 
 
@@ -335,7 +324,7 @@ def test_the_re_read_runs_once_for_the_first_request_with_an_unserved_entity():
         (_request("dcid:C", entities=(_UGA,)), _served()),
     ]
 
-    assert withheld_warning(graph, served, deadline=None) is None
+    assert withheld_finding(graph, served, deadline=None) is None
     assert graph.calls == [(("B",), (_NGA,))]
 
 
@@ -343,7 +332,7 @@ def test_the_warning_carries_the_index_of_its_request():
     graph = _WithheldGraph(withheld=["dc/base/X"])
     served = [(_request("dcid:A"), _served(_KEN, _NGA)), (_request("dcid:B"), _served(_KEN))]
 
-    found = withheld_warning(graph, served, deadline=None)
+    found = withheld_finding(graph, served, deadline=None)
 
     assert found is not None and found[0] == 1
 
@@ -355,31 +344,31 @@ def test_role_bearing_and_scoped_requests_are_skipped():
         (_request(entities=ContainedIn(parent="Earth", child_type="Country")), _served()),
     ]
 
-    assert withheld_warnings(graph, served, deadline=None) == ()
+    assert _withheld(graph, served, deadline=None) == ()
     assert graph.calls == []
 
 
 def test_a_request_binding_no_entity_is_checked_at_the_countries_it_left_unserved():
     graph = _ScopedWithheldGraph(withheld=["dc/base/UN_SDG"])
 
-    found = withheld_warning(
+    found = withheld_finding(
         graph, [(_unbound(), _served(_KEN))], default_scope=(_KEN, _NGA, _UGA), deadline=5.0
     )
 
     assert found is not None
-    index, warning = found
+    index, warning, _gap = found
     assert index == 0
     assert _places(warning) == [_NGA, _UGA]
     # Earth is the scope's fallback and no part of a country answer, so it is not re-read.
     assert graph.calls == [(("Count_Person",), (_NGA, _UGA))]
-    # The countries are the ones the result carries, so the warning reads no containment.
+    # The countries are the ones the result has, so the warning reads no containment.
     assert graph.scope_reads == []
 
 
 def test_a_request_binding_no_entity_is_checked_at_each_default_place_it_did_not_serve():
     graph = _WithheldGraph(withheld=["dc/base/UN_SDG"])
 
-    (warning,) = withheld_warnings(
+    (warning,) = _withheld(
         graph, [(_unbound(), _served(_UGA))], default_scope=(_KEN, _NGA, _UGA), deadline=None
     )
 
@@ -390,7 +379,7 @@ def test_a_request_binding_no_entity_served_at_every_country_reads_nothing():
     graph = _WithheldGraph(withheld=["dc/base/UN_SDG"])
 
     assert (
-        withheld_warnings(
+        _withheld(
             graph, [(_unbound(), _served(_KEN, _NGA))], default_scope=(_KEN, _NGA), deadline=None
         )
         == ()
@@ -401,7 +390,7 @@ def test_a_request_binding_no_entity_served_at_every_country_reads_nothing():
 def test_a_request_binding_no_entity_is_skipped_without_a_default_scope():
     graph = _ScopedWithheldGraph(withheld=["dc/base/X"])
 
-    assert withheld_warnings(graph, [(_unbound(), _served())], deadline=1.0) == ()
+    assert _withheld(graph, [(_unbound(), _served())], deadline=1.0) == ()
     assert graph.calls == []
     assert graph.scope_reads == []
 
@@ -411,7 +400,7 @@ def test_the_warning_names_only_the_entities_the_re_read_reports():
     graph = _WithheldGraph(withheld=["dc/base/UN_SDG"], at=[_UGA])
     request = _request(entities=(_KEN, _NGA, _UGA))
 
-    (warning,) = withheld_warnings(graph, [(request, _served(_KEN))], deadline=None)
+    (warning,) = _withheld(graph, [(request, _served(_KEN))], deadline=None)
 
     assert _places(warning) == [_UGA]
 
@@ -419,7 +408,7 @@ def test_the_warning_names_only_the_entities_the_re_read_reports():
 def test_the_re_read_runs_under_the_deadline_and_the_byte_cap():
     graph = _WithheldGraph(withheld=["dc/base/X"])
 
-    withheld_warnings(graph, [(_request(), _served())], deadline=123.0)
+    _withheld(graph, [(_request(), _served())], deadline=123.0)
 
     assert graph.limits == [(123.0, WITHHELD_READ_MAX_BYTES)]
 
@@ -434,11 +423,11 @@ def test_the_re_read_runs_under_the_deadline_and_the_byte_cap():
 def test_a_failed_re_read_leaves_the_answer_without_the_warning(failure: Exception):
     graph = _WithheldGraph(withheld=["dc/base/X"], fails=failure)
 
-    assert withheld_warnings(graph, [(_request(), _served())], deadline=1.0) == ()
+    assert _withheld(graph, [(_request(), _served())], deadline=1.0) == ()
 
 
 def test_a_graph_without_the_re_read_reads_nothing():
-    assert withheld_warnings(object(), [(_request(), _served())], deadline=None) == ()
+    assert _withheld(object(), [(_request(), _served())], deadline=None) == ()
 
 
 def _check_empty_probe(
@@ -449,9 +438,6 @@ def _check_empty_probe(
     refused: Sequence[str] = (),
     failed: UnReadFailure | None = None,
 ) -> tuple[WarningModel, ...]:
-    """Run `refuse_unserved_empty_probe` over `requests` as `serve.build_version` runs it for a
-    result whose probe was empty, after the UN front door refused `refused` and the UN read
-    `failed`. Returns the `un_system_unavailable` warnings of a check that refuses nothing."""
     availability = _scope() if availability is None else availability
     with recording_un_blocked_places() as blocked:
         note_un_blocked_places(refused)
@@ -548,7 +534,7 @@ class TestEmptyProbe:
         ("failure", "problem"),
         [
             (GraphReadError("503", upstream_status=503), (502, "upstream_error", True)),
-            (GraphDeadlineExceededError("late"), (504, "timeout", True)),
+            (GraphDeadlineExceededError("late"), (504, "deadline_exceeded", True)),
             (
                 GraphCapExceededError("cap", cap_kind="bytes", cap=1, observed=2),
                 (502, "upstream_error", True),
@@ -565,7 +551,7 @@ class TestEmptyProbe:
             _check_empty_probe(graph, _request(), deadline=1.0)
 
         assert refused.value is failure or refused.value.__cause__ is failure
-        spec = classify_mint_exception(refused.value)
+        spec = classify_definition_exception(refused.value)
         assert spec is not None
         assert (spec.status, spec.code, spec.retryable) == problem
 
@@ -646,9 +632,9 @@ class TestEmptyProbe:
         assert graph.calls == []
 
     def test_a_un_member_binding_no_place_is_not_refused_for_places_the_front_door_refuses(self):
-        # Every country is in its scope, so the places the UN front door refuses on every read
-        # are too. A retry would meet the same refusal, so the empty probe stands and the
-        # warning names them, as it does on a request that served rows.
+        # Every country is in its scope, so the places the UN front door refuses on every read are
+        # too. A retry would meet the same refusal, so the empty probe stands and the warning names
+        # them.
         graph = _ScopedWithheldGraph(un_places=[_KEN, _NGA])
 
         (warning,) = _check_empty_probe(graph, _unbound(f"dcid:{_UN_VARIABLE}"), refused=[_NGA])
@@ -658,7 +644,6 @@ class TestEmptyProbe:
 
     def test_a_member_binding_no_place_under_withheld_provenances_refuses_excluded(self):
         graph = _ScopedWithheldGraph(withheld=["dc/base/UN_SDG"])
-        # The mixer holds data for B at Kenya and Nigeria, all of it withheld.
         availability = _scope(("B", _KEN), ("B", _NGA))
         deadline = time.monotonic() + 600
 
@@ -669,15 +654,13 @@ class TestEmptyProbe:
 
         assert refused.value.variables == ("B",)
         assert refused.value.provenances == ("dc/base/UN_SDG",)
-        # The re-read covers every place availability names for the member.
         assert graph.calls == [(("B",), (_KEN, _NGA))]
         assert graph.limits == [(deadline, WITHHELD_READ_MAX_BYTES)]
         assert graph.scope_reads == []
 
     def test_a_member_whose_scope_falls_back_to_countries_re_reads_every_country_and_earth(self):
         # Availability lists too many places, so the scope is B's countries with admitted data,
-        # which is none: all its data is withheld. The re-read covers Earth's countries and
-        # Earth, every place that fallback could hold.
+        # which is none. The re-read covers every place that fallback could include.
         graph = _ScopedWithheldGraph(withheld=["dc/base/UN_SDG"], countries=[_KEN, _NGA])
         capped = SdmxCapExceededError("too many places", cap_kind="values", cap=1, observed=2)
 
@@ -688,8 +671,8 @@ class TestEmptyProbe:
         assert graph.calls == [(("B",), (_KEN, _NGA, "Earth"))]
 
     def test_a_memoised_countries_scope_still_re_reads_every_country_and_earth(self):
-        # The first check settles B's countries scope. The second takes it from the memo,
-        # which carries no countries read, and re-reads Earth's countries all the same.
+        # The second check takes the countries scope from the memo, which has no countries read, and
+        # re-reads Earth's countries all the same.
         graph = _ScopedWithheldGraph(
             withheld=["dc/base/UN_SDG"], countries=[_KEN, _NGA], held=[("B", _KEN)]
         )
@@ -765,25 +748,8 @@ class TestEmptyProbe:
         assert un_unavailable_warnings(blocked) == ()
         assert un_unavailable_gaps(blocked) == ()
 
-    def test_a_member_warning_names_only_its_own_refused_places(self):
-        with recording_un_blocked_places() as blocked:
-            note_un_blocked_places([_KEN, _UGA])
-
-        un_member = _request(f"dcid:{_UN_VARIABLE}", entities=(_KEN, _NGA))
-        (warning,) = un_unavailable_warnings(blocked, request=un_member)
-        assert _places(warning) == [_KEN]
-        assert un_unavailable_warnings(blocked, request=_request()) == ()
-        # A member binding no place covers every country, so every refused place is its own.
-        (unbound_warning,) = un_unavailable_warnings(
-            blocked, request=_unbound(f"dcid:{_UN_VARIABLE}")
-        )
-        assert _places(unbound_warning) == [_KEN, _UGA]
-
 
 class _WithholdingGraph(FakeGraphReader):
-    """A graph holding no admitted facet, whose unfiltered re-read finds `dc/base/UN_SDG` at
-    every entity."""
-
     def withheld_at(
         self,
         variables: Sequence[str],
@@ -802,31 +768,31 @@ def _sdmx_never_read() -> SdmxClient:
     return SdmxClient(base_url="https://sdmx.example.org", transport=httpx.MockTransport(refuse))
 
 
-def test_a_prewrite_refuses_an_empty_probe_under_withheld_provenances():
+def test_a_build_refuses_an_empty_probe_under_withheld_provenances():
     with pytest.raises(ExcludedByRegistry) as refused:
-        prewrite([_request()], graph=_WithholdingGraph(), sdmx=_sdmx_never_read())
+        build_requests([_request()], graph=_WithholdingGraph(), sdmx=_sdmx_never_read())
 
     assert (refused.value.code, refused.value.status) == ("excluded_by_registry", 422)
     assert refused.value.variables == ("Count_Person",)
     assert refused.value.provenances == ("dc/base/UN_SDG",)
 
 
-def test_a_prewrite_serves_an_empty_probe_with_nothing_withheld_as_the_empty_result():
-    minted = prewrite([_request()], graph=FakeGraphReader(), sdmx=_sdmx_never_read())
+def test_a_build_serves_an_empty_probe_with_nothing_withheld_as_the_empty_result():
+    minted = build_requests([_request()], graph=FakeGraphReader(), sdmx=_sdmx_never_read())
 
-    assert minted.built.probe_empty
+    assert minted.probe_empty
     assert minted.manifest.coverage.rows == 0
     assert [w.code for w in minted.manifest.warnings if w.severity == "warn"] == ["empty_result"]
     assert minted.manifest.citation.sources == []
 
 
-def test_a_prewrite_whose_withheld_re_read_fails_refuses_and_returns_no_manifest():
+def test_a_build_whose_withheld_re_read_fails_refuses_and_returns_no_manifest():
     class _FailingReRead(FakeGraphReader):
         def withheld_at(self, variables: Sequence[str], entities: Sequence[str], **_limits):
             raise GraphReadError("503", upstream_status=503)
 
     with pytest.raises(GraphReadError) as refused:
-        prewrite([_request()], graph=_FailingReRead(), sdmx=_sdmx_never_read())
+        build_requests([_request()], graph=_FailingReRead(), sdmx=_sdmx_never_read())
 
     spec = classify_mint_exception(refused.value)
     assert spec is not None
@@ -836,8 +802,6 @@ def test_a_prewrite_whose_withheld_re_read_fails_refuses_and_returns_no_manifest
 def _selection_check(
     graph: object, request: MaterialisationRequest, *, refused: Sequence[str] = ()
 ) -> None:
-    """Run `refuse_unserved_selection` for `request` as `serve.build_version` runs it for a
-    member's `default_facet_undefined` refusal, after the UN front door refused `refused`."""
     with recording_un_blocked_places() as blocked:
         note_un_blocked_places(refused)
         refuse_unserved_selection(blocked, request, graph, availability=_scope(), deadline=None)
@@ -894,10 +858,6 @@ class TestUndefinedFacetSelection:
 
 
 class _CandidateGraph(FakeGraphReader):
-    """Holds one facet for `variable` at Kenya and none at Nigeria. Its facet read records
-    `refused` as places the UN front door refused, and its unfiltered re-read finds
-    `dc/base/UN_SDG` at the entities in `withheld`."""
-
     def __init__(
         self,
         variable: str,
@@ -932,8 +892,6 @@ def _candidate(provenance: str | None) -> Facet:
     )
 
 
-# A member holding a candidate whose selection refuses `default_facet_undefined`: by a bound
-# provenance no candidate carries, or by a winning candidate with no provenance.
 _UNDEFINED_SELECTIONS = {
     "bound_axis_nobody_serves": (
         _candidate("OECD_DAC2A"),
@@ -953,11 +911,11 @@ def _undefined_selection_mint(selection: str, variable: str, **world: Sequence[s
         window=RequestedWindow(kind="all"),
     )
     graph = _CandidateGraph(variable, facet, **world)
-    return prewrite([request], graph=graph, sdmx=_sdmx_never_read())
+    return build_requests([request], graph=graph, sdmx=_sdmx_never_read())
 
 
 @pytest.mark.parametrize("selection", list(_UNDEFINED_SELECTIONS))
-class TestAPrewriteWhoseSelectionIsUndefined:
+class TestABuildWhoseSelectionIsUndefined:
     def test_it_refuses_default_facet_undefined(self, selection: str):
         with pytest.raises(DefaultFacetUndefinedError) as refused:
             _undefined_selection_mint(selection, "Count_Person")
@@ -985,8 +943,8 @@ class TestAPrewriteWhoseSelectionIsUndefined:
 
 
 def test_the_live_origin_client_implements_the_re_read():
-    # `refuse_unserved_empty_probe` and `withheld_warning` read nothing from a graph without
-    # the re-read, so a live client missing it would drop every `excluded_by_registry` and
+    # `refuse_unserved_empty_probe` and `withheld_finding` read nothing from a graph without the
+    # re-read, so a live client missing it would drop every `excluded_by_registry` and
     # `withheld_by_registry`.
     client = build_graph_client(
         base_url="https://ours.example.org/core/api",
@@ -1008,9 +966,6 @@ _WORLD_BANK = "dc/base/WorldBankDatasets"
 
 
 def _facets_by_provenance(request: httpx.Request) -> httpx.Response:
-    """Each deployment's observation read: every named variable holds one facet at every
-    named entity, under WHO on the UN deployment, and on ours a World Bank series under the World
-    Bank's import and any other under the base SDG import."""
     if request.method == "POST":
         payload = json.loads(request.content)
         variables, entities = payload["variable"]["dcids"], payload["entity"]["dcids"]
@@ -1032,9 +987,7 @@ def _facets_by_provenance(request: httpx.Request) -> httpx.Response:
 
 def test_a_mint_naming_a_superseded_variable_refuses_excluded_by_registry(bind_catalogue):
     # A variable only the base provenance superseded by the UN System holds. A variable of an
-    # excluded UN series never reaches this re-read: the build holds no node for it, so the
-    # door refuses `member_not_resolvable` before materialising
-    # (`test_the_mint_door_refuses_a_superseded_or_excluded_variable`).
+    # excluded UN series never reaches this re-read: the door refuses `member_not_resolvable` first.
     variable, holder = _BASE_SDG_VARIABLE, _BASE_SDG_PROVENANCE
     bind_catalogue(
         restrictive_catalogue(
@@ -1082,9 +1035,9 @@ _BLOOMBERG = "BloombergPhilanthropies"
 
 
 class _Withheld:
-    """A coverage snapshot whose build left Bloomberg Philanthropies and the private donors'
-    total out of DAC2a's ODA, and no donor out of the CRS, where private donors report no
-    ODA."""
+    """DAC2a's ODA leaves Bloomberg Philanthropies and the private donors' total out; the CRS, where
+    private donors report no ODA, leaves none.
+    """
 
     def withheld_donors(self, variable: str, provenances: Sequence[str]) -> frozenset[str]:
         if variable == _DAC2A_ODA and _DAC2A in provenances:
@@ -1183,12 +1136,9 @@ _ONE_LEFT_OUT = (
 def test_a_donor_side_reading_official_donors_in_place_of_a_party_warns_official_donors_read(
     request_: MaterialisationRequest, warned: str | None
 ):
-    """A request whose donor side would read a private donor but for ODA counting official
-    finance warns `official_donors_read`, counting the private donors left out, totals aside:
-    an open side, a side totalled by the official donors' total, a stored "all donors" naming
-    the private donors' total, and a private donor named on CRS ODA, which reports no ODA
-    rows. A side naming official donors alone, or a total of official donors that stands for
-    no side read whole, and private development finance, warn nothing."""
+    """Official donors stand in for a side read whole. A side naming official donors alone, or
+    private development finance, warns nothing.
+    """
     warnings = official_donors_warnings(
         [request_],
         coverage_index=_Withheld(),  # ty: ignore[invalid-argument-type]
@@ -1201,8 +1151,6 @@ def test_a_donor_side_reading_official_donors_in_place_of_a_party_warns_official
 
 
 class _WithheldTotalOnly:
-    """A coverage snapshot whose build left only the private donors' total out of DAC2a's ODA."""
-
     def withheld_donors(self, variable: str, provenances: Sequence[str]) -> frozenset[str]:
         if variable == _DAC2A_ODA and _DAC2A in provenances:
             return frozenset({"DACPrivateDonors"})
@@ -1210,8 +1158,6 @@ class _WithheldTotalOnly:
 
 
 def test_a_donor_side_leaving_out_only_a_total_still_warns_without_a_count():
-    """A side whose coverage build leaves out only the private donors' total still excludes
-    private finance, so `official_donors_read` warns, with no count of donors."""
     warnings = official_donors_warnings(
         [_oda_request({"financingRecipient": (_KEN,)})],
         coverage_index=_WithheldTotalOnly(),  # ty: ignore[invalid-argument-type]

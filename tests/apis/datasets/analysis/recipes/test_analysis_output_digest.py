@@ -1,7 +1,3 @@
-"""The output digest against the client contract's `output-digest` vectors, each frame built
-through the frame grammar as the runner holds it, and the names it gives the variables the
-runner's operations write."""
-
 from __future__ import annotations
 
 import json
@@ -14,12 +10,9 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.identity import execution_identity
 from dfo_apis.datasets.analysis.recipes.output_digest import (
-    digest_document,
     minted_variable_names,
     output_digest,
 )
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._analysis_doubles import (
     AID,
@@ -33,6 +26,7 @@ from tests.apis.datasets._analysis_doubles import (
     source,
     step,
 )
+from tests.apis.datasets._step_plans import computed
 
 _VECTORS: list[dict[str, Any]] = json.loads(
     (files("dfo_client_contract") / "rules" / "output-digest.json").read_text(encoding="utf-8")
@@ -43,7 +37,7 @@ _FIXED = frozenset(
 
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[vector["name"] for vector in _VECTORS])
-def test_each_vector_frame_digests_to_its_document_and_digest(vector: dict[str, Any]) -> None:
+def test_each_vector_frame_digests_to_its_digest(vector: dict[str, Any]) -> None:
     columns = vector["frame"]["columns"]
     roles = [column for column in columns if column not in _FIXED]
     frame = build_frame(
@@ -57,11 +51,6 @@ def test_each_vector_frame_digests_to_its_document_and_digest(vector: dict[str, 
     names = vector.get("variables", {})
 
     assert output_digest(frame, names) == vector["digest"]
-    picked = ["stat_var", *roles, "time_period", "value", "unit"]
-    rows = [[row[columns.index(name)] for name in picked] for row in vector["frame"]["rows"]]
-    for row in rows:
-        row[0] = names.get(row[0].removeprefix("dcid:"), row[0])
-    assert digest_document(role_columns=roles, rows=rows).decode() == vector["document"]
 
 
 def test_a_quotient_names_its_variable_as_the_contract_vector_does() -> None:
@@ -79,19 +68,16 @@ def test_a_quotient_names_its_variable_as_the_contract_vector_does() -> None:
 
 
 def test_a_deep_chain_of_minting_steps_names_each_variable_in_35_characters() -> None:
-    # 31 steps over 32 roots fit the 64-node bound. A name that held its inputs' names as text
-    # would double with each step and pass gigabytes here. Each step adds a root, since a share
-    # of a share refuses (`quotient_of_side_unit_unsupported`).
+    # 31 steps over 32 roots fit the 64-node bound. Names holding their inputs' names as text would
+    # double each step. Each step adds a root, since a share of a share refuses.
     tree: object = dataset(AID, AID_V1)
     for _ in range(31):
         tree = step(
             "sum_of", tree, dataset(AID, AID_V1), on={"financingRecipient": "financingRecipient"}
         )
 
-    computed = compute_analysis(
-        AnalysisRequest.model_validate({"tree": tree}), source=source(Stores())
-    )
-    names = minted_variable_names(computed.evaluation.tree, computed.root_variables)
+    result = computed(tree, source=source(Stores()))
+    names = minted_variable_names(result.evaluation.tree, result.root_variables)
 
     assert len(set(names.values())) == 31
     assert all(re.fullmatch(r"mv_[0-9a-f]{32}", name) for name in names.values())
@@ -100,8 +86,7 @@ def test_a_deep_chain_of_minting_steps_names_each_variable_in_35_characters() ->
 def _digest(tree: dict, *, frames: dict | None = None) -> str:
     stores = Stores()
     roots = source(stores, **({"frames": frames} if frames is not None else {}))
-    request = AnalysisRequest.model_validate({"tree": tree})
-    return compute_analysis(request, source=roots).output_digest
+    return computed(tree, source=roots).output_digest
 
 
 def _per_person(numerator: object) -> dict:
@@ -126,7 +111,7 @@ def test_a_quotient_and_a_filter_then_the_quotient_keeping_its_rows_share_a_dige
 
 
 def test_a_quotient_with_its_sides_swapped_holds_another_digest() -> None:
-    # Both sides hold the same values under two variables, so only the names tell them apart.
+    # Same values, so only names tell the sides apart.
     frames = {
         (AID, AID_V1): aid_frame(),
         (POPULATION, POPULATION_V1): aid_frame(stat_var="dcid:Amount_OOF"),

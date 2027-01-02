@@ -1,18 +1,8 @@
 """Synchronous write registry for canonical definitions.
 
-`register_definition` recomputes the identity-core document, verifies the supplied id, then
-inserts or byte-compares canonical JCS bytes. A collision commits no registry change, stores
-both versions in a separate quarantine transaction, logs the stable alert marker, and raises.
-Quarantined ids remain ambiguous even when a later registration matches either version.
-`register_served_definition` registers a served definition when absent and binds it to the
-posted id it serves in `datasets.spec_alias`, in one transaction. `store_v2_definition`
-registers an identity version 2 definition inside a caller's transaction. Every registration
-of an identity version 2 definition, through any of the three, also writes its `v2_dataset`
-row when absent, so a registered identity version 2 id with no dataset row is one whose
-definition the daily delete removed (`dfo_apis.v2.known.resolve_dataset`).
-`store_v2_definition` of a derived definition first locks the rows of its inputs against that
-delete (`InputMissing`).
-SQL is schema-qualified. Async callers use a worker thread. Reading belongs to `SpecReader`.
+A collision commits no registry change, quarantines both versions in a separate transaction and
+raises, and a quarantined id stays ambiguous. Every registration of a version 2 definition writes
+its `v2_dataset` row, so a registered id without one had its definition removed by the daily delete.
 """
 
 from __future__ import annotations
@@ -56,14 +46,12 @@ from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 logger = logging.getLogger(__name__)
 
 
-# Cloud Logging alert policies use this stable marker.
+# Alert policies match this marker.
 IDENTITY_COLLISION_QUARANTINED_MARKER = "identity_collision_quarantined"
 
 
 @dataclass(frozen=True)
 class RegisteredDefinition:
-    """Verified spec id and version, with whether this call inserted the registry row."""
-
     spec_id: str
     schema_version: int
     inserted: bool
@@ -78,10 +66,7 @@ class SpecRegistry(Protocol):
         supplied_spec_id: str,
         trace_id: str | None = None,
     ) -> RegisteredDefinition:
-        """Recompute and verify identity, then insert or compare canonical bytes.
-
-        Raises on mismatch or collision.
-        """
+        """Raises on an id mismatch or a collision."""
         ...
 
     def register_served_definition(
@@ -92,24 +77,15 @@ class SpecRegistry(Protocol):
         posted_spec_id: str | None,
         trace_id: str | None = None,
     ) -> StoredDefinition:
-        """Return the stored definition of the served identity `served`, registering it at
-        `schema_version` when absent, and bind it to `posted_spec_id` when one is given.
+        """The stored definition of `served`, registered when absent and bound to `posted_spec_id`.
 
-        One transaction reads, registers and binds, and the binding is its last write. A
-        An existing binding does not add any row, and a call that raises binds nothing.
-        Raises `IdentityQuarantined` when the served id, the posted id or a served id already
-        bound to either is quarantined, the rule every `SpecReader` read applies. Raises `IdentityCollision`, quarantining the served id, when the registry
-        contains other identity bytes under it.
+        A call that raises binds nothing. Raises `IdentityQuarantined` or `IdentityCollision`.
         """
         ...
 
 
 @dataclass(frozen=True)
 class _Registration:
-    """What one registration attempt found: whether it inserted the registry row, the bytes
-    the registry has, whether the id is quarantined, and whether it inserted the identity
-    version 2 dataset row."""
-
     inserted: bool
     held_bytes: bytes
     already_quarantined: bool
@@ -117,7 +93,6 @@ class _Registration:
 
 
 def _registry_version(document: dict[str, object]) -> str:
-    """Map only the two defined JSON tags to the registry text column."""
     version = document.get("identity_version") if isinstance(document, dict) else None
     if version == identity.IDENTITY_VERSION:
         return identity.IDENTITY_VERSION
@@ -135,9 +110,6 @@ def _register_in(
     schema_version: int,
     trace_id: str | None,
 ) -> _Registration:
-    """Inside `tx`, insert the registry row of `recomputed` or read the bytes stored under its id,
-    and store its definition when the bytes match and the id is not quarantined, with the
-    dataset row of an identity version 2 definition."""
     document = json.loads(recomputed.identity_bytes)
     inserted_row = tx.fetch_one(
         "INSERT INTO datasets.spec_registry "
@@ -168,7 +140,7 @@ def _register_in(
         held_bytes = cast(bytes, existing["identity_bytes"])
 
     if held_bytes == recomputed.identity_bytes:
-        # Quarantine entries require an existing id, so new ids skip this query.
+        # Quarantine entries need an existing id, so new ids skip this query.
         if not inserted:
             quarantine_row = tx.fetch_one(
                 "SELECT 1 FROM datasets.identity_quarantine "
@@ -177,7 +149,7 @@ def _register_in(
             )
             already_quarantined = quarantine_row is not None
         if not already_quarantined:
-            # Store the canonical projection so readers reproduce the minted spec id.
+            # Store the canonical projection so readers reproduce the minted id.
             tx.execute(
                 "INSERT INTO datasets.spec_definition "
                 "(spec_id, schema_version, definition) VALUES (%s, %s, %s) "
@@ -205,10 +177,7 @@ def _register_in(
 
 
 class InputMissing(Exception):
-    """The derived definition `store_v2_definition` was given names an input the store does
-    not have: `name` is the input's name and `input_id` the dataset or version id it names.
-    `member` is the member of a fixed input that names it, and `None` for an input that is a
-    dataset id alone."""
+    """`member` is the member of a fixed input that names it, None for a bare dataset id."""
 
     def __init__(
         self,
@@ -224,19 +193,14 @@ class InputMissing(Exception):
 
 
 class InputWithdrawn(InputMissing):
-    """The fixed input `name` of the derived definition `store_v2_definition` was given names
-    the version `input_id`, which is withdrawn (`v2_versions.get_withdrawal`): `withdrawal` is
-    its withdrawal. A caller that
-    has no `410` for it answers it as `InputMissing`."""
+    """A fixed input names a withdrawn version. A caller with no `410` answers it as `InputMissing`."""
 
     def __init__(self, *, name: str, input_id: str, withdrawal: Withdrawal) -> None:
         super().__init__(name=name, input_id=input_id, member="version")
         self.withdrawal = withdrawal
 
 
-# An input id that does not need a row here: the id map has it, so the dataset or version the
-# map names stays while the map row does (the definition delete keeps a dataset the map names),
-# or the registry has it at identity version 1, which the definition delete never removes.
+# These inputs need no row here: the id map or the version 1 registry keeps them.
 _KEPT_ELSEWHERE = (
     "EXISTS (SELECT 1 FROM datasets.id_map m WHERE m.old_id = i.id) "
     "OR EXISTS (SELECT 1 FROM datasets.spec_registry r WHERE r.spec_id = i.id "
@@ -245,22 +209,10 @@ _KEPT_ELSEWHERE = (
 
 
 def _lock_inputs(tx: Transaction, original: Mapping[str, str | dict[str, str]]) -> None:
-    """Lock the row of each input of a derived definition `FOR KEY SHARE` until `tx` ends:
-    each fixed input's `v2_version` row, then each named dataset's `v2_dataset` row, each in id
-    order, the order the definition delete locks a dataset's version rows and then its dataset
-    row (`v2_versions.delete_definition`). That delete takes its locks `FOR UPDATE`, so it
-    either commits first, and the input is found missing here, or waits for `tx` and then
-    finds the stored definition naming the input. Each input dataset with a row is touched, as
-    a use.
+    """Lock each input's row `FOR KEY SHARE`, versions then datasets, each in id order.
 
-    Each fixed input's withdrawal is read after its row lock, so a takedown that
-    committed after the route's checks refuses the store. One that commits later is ordered
-    after the store, as a takedown of any input of a stored definition is.
-
-    Raises:
-        InputWithdrawn: a fixed input's version is withdrawn.
-        InputMissing: an input's dataset or version has no row and is not kept elsewhere
-            (`_KEPT_ELSEWHERE`).
+    That is the order of the definition delete, which locks `FOR UPDATE`. Each withdrawal is read
+    after its lock. Raises `InputWithdrawn` or `InputMissing`.
     """
     inputs = resolved_inputs(tx, original)
     named = {name: value for name, value in inputs.items() if isinstance(value, str)}
@@ -290,7 +242,7 @@ def _lock_inputs(tx: Transaction, original: Mapping[str, str | dict[str, str]]) 
     for name, value in sorted(fixed.items()):
         if (withdrawal := withdrawn.get(value["version"])) is not None:
             raise InputWithdrawn(name=name, input_id=value["version"], withdrawal=withdrawal)
-    # Report the id in the submitted definition, even when its target disappeared.
+    # Report the id in the submitted definition, even when its target is gone.
     for name, value in sorted(original.items()):
         if isinstance(value, str):
             if named[name] in missing:
@@ -316,24 +268,11 @@ class V2Stored(StrEnum):
 def store_v2_definition(
     tx: Transaction, *, dataset_id: str, canonical: bytes, schema_version: int
 ) -> V2Stored:
-    """Inside `tx`, register the canonical identity version 2 definition `canonical` under
-    `dataset_id` with the dataset's `v2_dataset` row (`_register_in`). Each write inserts when
-    absent, so a second call writes nothing and answers `EXISTING`. Answer `COLLIDED`, having
-    written nothing, when the registry has other bytes under `dataset_id`:
-    `LiveSpecRegistry.register_canonical` of the same bytes quarantines that collision and
-    raises it. A derived definition first locks the rows of its inputs (`_lock_inputs`).
+    """Register a canonical version 2 definition inside `tx`, writing only what is absent.
 
-    `canonical` is stored as given, proved by its bytes alone (`identity.stored_identity`):
-    a new definition is canonicalised under the current rules before it reaches the store, and
-    a restore or a promotion hands over bytes the registry or a definition row already holds,
-    so an alias row added since leaves them storable.
-
-    Raises:
-        SpecIdMismatch: `canonical` does not hash to `dataset_id`.
-        IdentityError: `canonical` is not the RFC 8785 encoding of an identity version 2
-            definition (`identity.stored_identity`).
-        IdentityQuarantined: `dataset_id` is quarantined.
-        InputMissing: the definition is derived and an input is not stored.
+    Answers `COLLIDED`, writing nothing, on other bytes under the id. The bytes are proved, not
+    canonicalised again, so a later alias row leaves them storable. Raises `SpecIdMismatch`,
+    `IdentityError`, `IdentityQuarantined` or `InputMissing`.
     """
     if (computed := identity.mint_spec_id(canonical)) != dataset_id:
         raise SpecIdMismatch(supplied=dataset_id, computed=computed)
@@ -352,8 +291,6 @@ def store_v2_definition(
 
 
 class LiveSpecRegistry:
-    """`DatasetStore` implementation of `SpecRegistry`."""
-
     def __init__(self, *, store: DatasetStore) -> None:
         self._store = store
 
@@ -365,9 +302,7 @@ class LiveSpecRegistry:
         supplied_spec_id: str,
         trace_id: str | None = None,
     ) -> RegisteredDefinition:
-        """As `SpecRegistry.register_definition`. Every `/api` door that stores a posted
-        definition calls it, so it refuses an identity version 2 one
-        (`identity.posted_identity`). `store_v2_definition` stores those."""
+        """Version 1 definitions alone; `store_v2_definition` stores version 2."""
         recomputed = posted_identity(identity_definition)
         if supplied_spec_id != recomputed.spec_id:
             raise SpecIdMismatch(supplied=supplied_spec_id, computed=recomputed.spec_id)
@@ -381,11 +316,7 @@ class LiveSpecRegistry:
         supplied_spec_id: str,
         trace_id: str | None = None,
     ) -> RegisteredDefinition:
-        """Register the canonical identity version 2 bytes `canonical` as stored, proved by
-        themselves (`identity.stored_identity`), with no rule read: the collision path of
-        `store_v2_definition`, which quarantines bytes the registry holds other bytes against.
-        Raises as `register_definition` raises, and `IdentityError` as `stored_identity`
-        raises."""
+        """The collision path of `store_v2_definition`, which quarantines the clashing bytes."""
         if (computed := identity.mint_spec_id(canonical)) != supplied_spec_id:
             raise SpecIdMismatch(supplied=supplied_spec_id, computed=computed)
         recomputed = stored_identity(supplied_spec_id, canonical)
@@ -394,11 +325,7 @@ class LiveSpecRegistry:
     def _register(
         self, recomputed: RecomputedIdentity, *, schema_version: int, trace_id: str | None
     ) -> RegisteredDefinition:
-        """Insert or compare the verified `recomputed` in one transaction, then quarantine and
-        raise a collision (`_refuse_unregistered`)."""
-        # Raise safe summaries outside the except block to keep driver messages out of context.
-        # Pool timeouts map to retryable unavailability.
-        # Other failures map to store errors.
+        # Raise safe summaries outside the except block, to keep driver messages out of context.
         failure: str | None = None
         transient = False
         unavailable = False
@@ -451,7 +378,7 @@ class LiveSpecRegistry:
                 spec_ids = [served.spec_id]
                 if posted_spec_id is not None:
                     spec_ids.append(posted_spec_id)
-                # The read also checks the served ids already bound to each id.
+                # Also checks the served ids already bound to each id.
                 quarantined_ids, definitions = read_stored_definitions(tx, spec_ids)
                 if not quarantined_ids:
                     stored = definitions.get(served.spec_id)
@@ -513,8 +440,6 @@ class LiveSpecRegistry:
         *,
         trace_id: str | None,
     ) -> None:
-        """Quarantine and raise `IdentityCollision` when the registry has other bytes under
-        the id of `recomputed`, and raise `IdentityQuarantined` for a quarantined id."""
         if registration.held_bytes != recomputed.identity_bytes:
             self._quarantine(
                 id_kind="spec",
@@ -536,9 +461,8 @@ class LiveSpecRegistry:
         incoming_bytes: bytes,
         trace_id: str | None,
     ) -> None:
-        """Quarantine both identities in a separate transaction after logging the alert marker.
-
-        The marker is logged before insertion so alerts fire even if the insert fails.
+        """Quarantine in a separate transaction. The marker is logged first, so alerts fire if the
+        insert fails.
         """
         logger.error(
             "%s id_kind=%s subject_id=%s trace_id=%s",
@@ -548,7 +472,7 @@ class LiveSpecRegistry:
             trace_id,
         )
 
-        # Raise safe diagnostics after the except block to keep driver messages out of context.
+        # Raise safe diagnostics after the except block, to keep driver messages out of context.
         failure: str | None = None
         transient = False
         try:

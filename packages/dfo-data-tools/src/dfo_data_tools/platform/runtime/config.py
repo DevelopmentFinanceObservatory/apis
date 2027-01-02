@@ -3,7 +3,6 @@ caller resolution."""
 
 from __future__ import annotations
 
-from functools import cache
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, ValidationError, field_validator
@@ -13,13 +12,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 def env_validation_errors(
     exc: ValidationError, *, env_prefix: str, settings: type[BaseSettings] | None = None
 ) -> list[tuple[str, str]]:
-    """Each validation error as its environment variable and Pydantic's reason.
-
-    A field with a string `validation_alias` of `settings` is read from the variable the alias
-    names, with no prefix, so that name is returned as is. Any other field is read from
-    `env_prefix` and its upper-cased name. An error of the whole model, a model validator's,
-    names no variable: it is returned with an empty name and the validator's message, which
-    names the variables it compares."""
+    """A field with a string `validation_alias` is reported by the alias, with no prefix. A model
+    validator's error has an empty name.
+    """
     aliases = {
         field.validation_alias
         for field in (settings.model_fields.values() if settings is not None else ())
@@ -40,8 +35,6 @@ def env_validation_errors(
 def env_validation_error_message(
     exc: ValidationError, *, env_prefix: str, settings: type[BaseSettings] | None = None
 ) -> str:
-    """Format each validation error with its environment variable and Pydantic's reason
-    (`env_validation_errors`), and a model validator's error as its message."""
     return "; ".join(
         f"invalid env var {variable}: {reason}" if variable else reason
         for variable, reason in env_validation_errors(exc, env_prefix=env_prefix, settings=settings)
@@ -66,42 +59,24 @@ def request_metrics_enabled() -> bool:
 
 
 def parse_cors_origins() -> list[str]:
-    """Parse comma-separated `DFO_CORS_ORIGINS`. An empty value does not add any CORS headers.
-
-    Read at app creation time so environment changes after import are honoured."""
+    """Read at app creation, so environment changes after import are honoured. Empty adds no CORS
+    headers.
+    """
     raw = _PlatformSettings().cors_origins
     return [o.strip() for o in raw.split(",") if o.strip()]
 
 
 def executor_max_workers() -> int:
-    """Shared executor capacity (see dfo_data_tools.platform.runtime.executor / dfo_data_tools.platform.web.app)."""
     return _PlatformSettings().executor_max_workers
 
 
-class RouteEmissionSettings(BaseSettings):
-    """Emit v2 destinations only once the public gateway serves the equivalent reads."""
-
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    emit_v2_paths: bool = False
-
-
-@cache
-def emits_v2_paths() -> bool:
-    """Whether `DFO_EMIT_V2_PATHS` is on, read once: the setting is fixed for the lifetime of a
-    service process. A test that changes it calls `emits_v2_paths.cache_clear()`."""
-    return RouteEmissionSettings().emit_v2_paths
-
-
-class PublicSiteSettings(RouteEmissionSettings):
+class PublicSiteSettings(BaseSettings):
     """The public website both surfaces link to from download bundles.
 
-    `public_site_url` (`DFO_PUBLIC_SITE_URL`, required) is the website origin, which also
-    proxies `/api/*`. Bundles print every link under it. `site_dataset_links`
-    (`DFO_SITE_DATASET_LINKS`, default false) adds the website's `/data?spec=&v=` page to
-    bundles of a standalone definition with a described identity, once the website serves
-    that route. `DFO_EMIT_V2_PATHS` selects the equivalent v2 links. A pinned definition (`kind: "stat_var"`) gets none, because the website
-    replays the identity through Search, which refuses the pinned arm.
+    `public_site_url` (`DFO_PUBLIC_SITE_URL`, required) is the website origin. Bundles print
+    every link under it. `site_dataset_links` (`DFO_SITE_DATASET_LINKS`, default false) is part
+    of the rendition token that selects a stored bundle, so it must equal the value those bundles
+    were stored under.
     """
 
     model_config = SettingsConfigDict(env_prefix="DFO_")
@@ -112,8 +87,9 @@ class PublicSiteSettings(RouteEmissionSettings):
     @field_validator("public_site_url")
     @classmethod
     def _origin(cls, value: str) -> str:
-        """An `http` or `https` origin with the trailing slash removed. User info, a path, query
-        or fragment is refused, because bundles append their paths and print the origin."""
+        """User info, path, query and fragment are refused, as bundles append paths and print the
+        origin.
+        """
         parts = urlsplit(value.rstrip("/"))
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("must be an http or https origin, such as https://example.org")
@@ -130,7 +106,7 @@ class PublicSiteSettings(RouteEmissionSettings):
 
     @classmethod
     def from_env(cls) -> PublicSiteSettings:
-        """Read the public link settings. Raises `ValueError` naming the variable at fault."""
+        """Raises `ValueError` naming the variable at fault."""
         try:
             return cls()
         except ValidationError as exc:
@@ -162,7 +138,7 @@ class CallerSettings(BaseSettings):
 
     @classmethod
     def from_env(cls) -> CallerSettings:
-        """Read the three variables. Raises `ValueError` naming the variable at fault."""
+        """Raises `ValueError` naming the variable at fault."""
         try:
             return cls()
         except ValidationError as exc:

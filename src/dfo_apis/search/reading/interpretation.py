@@ -1,15 +1,7 @@
-"""The interpretations of one part: the readings the catalogue could serve, each admitted or
-refused under the part's frame.
+"""The readings of one part the catalogue could serve, each admitted or refused under its frame.
 
-An `Interpretation` is one shape as derive groups it: its five-tuple, role class,
-membership authority, family, datasets and origin are fields of `ShapeDraft`. The bind menu
-uses `ShapeDraft.slot_taxonomy` for the slots. Check admission with
-`region.admissibility`. A refused one names its reason from the refusal
-vocabulary, and, when a pinned part of the question refused it, which part
-(`PinnedPart`). The bind model elects among the admissible interpretations only. It also
-sees, as a list it cannot elect, the interpretations refused only on a pinned part, so that
-when it declines every admissible one it can name the nearest of them, which becomes the
-refusal's flagged match.
+The bind model elects among the admissible ones only. It also sees, unelectably, those refused only
+on a pinned part, so that declining all can name the nearest as the flagged match.
 """
 
 from __future__ import annotations
@@ -26,20 +18,15 @@ if TYPE_CHECKING:
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 type PinnedPart = Literal["form", "pinned_code"]
-"""The pinned part of a question a reading fails: the normalisation form it names, or a
-code it names on a property the reading's slots hold."""
+"""`form` is a named normalisation, `pinned_code` a named code on a slot property."""
 
 
 @dataclass(frozen=True, slots=True)
 class Interpretation:
-    """One reading of a part: a shape, admissible when `reason` is `None`.
+    """One shape, admissible when `reason` is None.
 
-    `reason` is the refusal a part answers with when this reading is the best it has, and
-    `pinned_failure` the pinned part that refused it, `None` for any other refusal.
-    `pinned_codes` are the codes the question names that the reading cannot bind, set when
-    `pinned_failure` is `pinned_code`. `ratio_base` is the flow axis whose party's total a
-    ratio divides by, set when that alone refused it: the question names the party on the
-    other axis, and the reading passes every pinned part.
+    `ratio_base` is set when a ratio fails only because the question names the party on the other
+    axis from the total it divides by.
     """
 
     shape: ShapeDraft
@@ -55,14 +42,10 @@ class Interpretation:
 
 @dataclass(frozen=True, slots=True)
 class InterpretationSet:
-    """Every interpretation of a part, the admissible ones the bind menu shows in menu
-    order, and the ones refused only on a pinned part, seated as the menu is under the
-    same seat count, which the menu lists as not electable.
+    """A part's interpretations, admissible ones in menu order.
 
-    `interpretations` has every shape candidacy and the score floor leave, admitted or
-    refused. Family election, the measure-family collapse and the menu cap narrow the
-    admissible ones without refusing any, so `admissible` can include fewer than every
-    admissible interpretation.
+    `admissible` can have fewer than every admissible one, since election, collapse and the menu cap
+    narrow without refusing.
     """
 
     interpretations: tuple[Interpretation, ...] = ()
@@ -70,17 +53,13 @@ class InterpretationSet:
     refused_on_pinned: tuple[Interpretation, ...] = ()
 
     def refusal_reason(self) -> NoDataReason | None:
-        """The reason a part with no admissible interpretation answers: the one
-        `NO_DATA_RESOLUTION_ORDER` ranks first among the refused interpretations' reasons.
-        `None` when no interpretation was refused."""
+        """The reason `NO_DATA_RESOLUTION_ORDER` ranks first, or None when none was refused."""
         reasons = [i.reason for i in self.interpretations if i.reason is not None]
         if not reasons:
             return None
         return elect_no_data_reason(reasons)
 
     def nearest_refused(self, index: int | None) -> Interpretation | None:
-        """The interpretation `index` names in the not-electable list, `None` when it names
-        none or falls outside the list."""
         if index is None or not 0 <= index < len(self.refused_on_pinned):
             return None
         return self.refused_on_pinned[index]

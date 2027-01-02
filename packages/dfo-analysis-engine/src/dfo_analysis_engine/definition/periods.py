@@ -1,12 +1,9 @@
-"""The periods that a canonical step of a derived definition reads, and what it makes of them."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
 
 PERIOD = "period"
-"""The word a definition names the time column by."""
 
 
 def bound_offset(bound: object) -> int | None:
@@ -24,9 +21,10 @@ def several_periods(period: object) -> bool:
 
 
 def years_operation(step: Mapping[str, Any]) -> str | None:
-    """The operation by which the canonical step `step` makes one value of several years of a
-    line: `sum`, `mean`, `max` or `min`. `None` for a step that keeps each year apart, reads one,
-    or takes one from another. No other step adds years, so a rule about adding them reads this."""
+    """The operation by which the step makes one value of several years of a line, or None.
+
+    No other step adds years, so a rule about adding them reads this.
+    """
     if step["op"] == "aggregate" and step.get("period") == "all":
         return step["operation"]
     if (
@@ -39,7 +37,6 @@ def years_operation(step: Mapping[str, Any]) -> str | None:
 
 
 def relative_periods(step: Mapping[str, Any]) -> bool:
-    """Whether the canonical step `step` states a period counted from the latest period."""
     match step["op"]:
         case "rank":
             period = step["period"]
@@ -58,7 +55,6 @@ def relative_periods(step: Mapping[str, Any]) -> bool:
 
 
 def stated_period(step: Mapping[str, Any]) -> object | None:
-    """The period that the canonical `step` keeps of what it reads, `None` for one that keeps all."""
     match step["op"]:
         case "rank":
             return None if step["period"] == "all" else step["period"]

@@ -1,5 +1,3 @@
-"""Exercise shared share operations with the real Presentation lifespan and local stores."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
@@ -13,9 +11,8 @@ from fastapi import FastAPI, Request, Response
 from pydantic import SecretStr
 
 from dfo_apis.presentation.shares import operations
-from dfo_apis.presentation.shares.models import CreateShareBody, ShareCardsBody
+from dfo_apis.presentation.shares.models import CreateAnswerShareBody
 from dfo_apis.presentation.store.shares import LiveShareStore
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.presentation.shares.support import (
@@ -25,10 +22,10 @@ from tests.apis.presentation.shares.support import (
     Allowances,
     _Clock,
     _frame,
-    _Newest,
     _RefusingFrameStore,
 )
 from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
+from tests.stored_components import create_component
 
 
 class ShareOperations:
@@ -42,11 +39,6 @@ class ShareOperations:
         return self.deps.frame_store
 
     @property
-    def newest(self) -> _Newest:
-        assert isinstance(self.deps.newest, _Newest)
-        return self.deps.newest
-
-    @property
     def clock(self) -> _Clock:
         assert isinstance(self.deps.now, _Clock)
         return self.deps.now
@@ -55,7 +47,7 @@ class ShareOperations:
         self.clock.at += timedelta(**delta)
 
     def card(self, intent: Mapping[str, object] | None = None) -> str:
-        reply = write_component(
+        reply = create_component(
             intent=intent
             or {
                 "type": "line_chart",
@@ -73,8 +65,10 @@ class ShareOperations:
         return reply.component_id
 
     def create(self, **fields) -> httpx.Response:
-        body = CreateShareBody.model_validate(fields)
-        sent = self._portal.call(operations.create_share, body, _visitor_request(), self.deps)
+        body = CreateAnswerShareBody.model_validate(fields)
+        sent = self._portal.call(
+            operations.create_answer_share, body, _visitor_request(), self.deps
+        )
         return _reply(sent)
 
     def share(self, *component_ids: str, latest: bool, kind: str = "card") -> dict:
@@ -85,16 +79,6 @@ class ShareOperations:
         )
         assert sent.status_code == 201
         return sent.json()
-
-    def replace(self, share_id: str, *component_ids: str, token: str) -> httpx.Response:
-        body = ShareCardsBody.model_validate(
-            {"cards": [{"component_id": cid, "revision": 1} for cid in component_ids]}
-        )
-        return _reply(
-            self._portal.call(
-                operations.replace_share, share_id, body, _visitor_request(), self.deps, token
-            )
-        )
 
     def delete(self, share_id: str, *, token: str) -> httpx.Response:
         return _reply(self._portal.call(operations.delete_share, share_id, self.deps, token))
@@ -154,7 +138,6 @@ def serving_shares(
         check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller=CallerSettings(caller_hmac_key=SecretStr("share-data-test-key")),
-        newest=_Newest(),
         now=_Clock(),
     )
     with open_share_operations(lifespan) as shares:

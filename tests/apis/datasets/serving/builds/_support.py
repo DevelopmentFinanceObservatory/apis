@@ -1,7 +1,6 @@
-"""Doubles for v2 build tests: the build core's deps over a fake graph and SDMX feed, with the
-registry and spec reader on a live store, a bucket kept in a directory so a killed process's
-objects outlive it, and an artefact store that refuses every call, so a build that touched v1
-storage fails. `DirectoryCopies` copies between two such buckets as `GcsNamedCopies` does."""
+"""Doubles for v2 build tests. The bucket is a directory, so a killed process's objects outlive it,
+and the v1 artefact store refuses every call.
+"""
 
 from __future__ import annotations
 
@@ -14,16 +13,13 @@ import os
 import threading
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO, override
 
 import httpx
 
 from dfo_apis.datasets.analysis.builds.derived_version import derived_facts
-from dfo_apis.datasets.identities.adapter import build_identity_document
-from dfo_apis.datasets.identities.shape import resolve_shape
-from dfo_apis.datasets.models.options import Scope
 from dfo_apis.datasets.serving.builds.facts import STORED_FILE_FORMATS
 from dfo_apis.datasets.serving.builds.publication import (
     WORKING_OBJECT_LIFETIME,
@@ -31,6 +27,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     Publication,
     publish_version,
 )
+from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import (
@@ -39,7 +36,7 @@ from dfo_apis.stores.artifacts.named import (
     ObjectNameTaken,
     SourceObjectMissing,
 )
-from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.database.stored_facts import BUILD_RULES, BuildFacts
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -57,6 +54,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.release.serving.service import get_release_service
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._identity_documents import identity_document
 from tests.apis.datasets._statvar_feed import (
     _CSV_HEADER,
     _FACET,
@@ -69,14 +67,12 @@ from tests.apis.search.support._fake_coverage import FakeCoverageService, build_
 REFRESH_DATE = "2026-10-07"
 ATTRIBUTION = "OECD (2026), DAC2A, <https://oecd.example/dac2a>"
 LABELS = {"OECD_DAC2A": "OECD DAC2a", "country/KEN": "Kenya"}
-# The periods the feed holds, a year or a `YYYY-MM` month, and whose years the coverage index
-# holds, a row of value `year - 2014` thousand each.
+# A year or a `YYYY-MM` month; a row's value is `year - 2014` thousand.
 YEARS: tuple[int | str, ...] = (2015, 2016)
 
 
 class BoundThread(threading.Thread):
-    """A thread under the graph release its caller has bound, as each thread of the service that
-    builds, publishes or takes down runs. A plain one binds none."""
+    """A thread under the graph release its caller has bound. A plain one binds none."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -88,8 +84,6 @@ class BoundThread(threading.Thread):
 
 
 class NoV1Artifacts:
-    """An artefact store every call of which fails the test: a v2 build writes none."""
-
     def __getattr__(self, name: str) -> object:
         raise AssertionError(f"the v2 build called the v1 artefact store's {name!r}")
 
@@ -146,7 +140,7 @@ def graph(labels: Mapping[str, str] = LABELS) -> FakeMintGraphReader:
                 ),
             },
             "dc/s/Oecd": {"typeOf": ("Source",), "name": ("OECD",)},
-            # The unit and method `_FACET` publishes under, nodes route 5's facet check reads.
+            # The unit and method `_FACET` publishes under, nodes that route 5's facet check reads.
             "USD": {"typeOf": ("UnitOfMeasure",)},
             "GrantEquivalent": {"typeOf": ("MeasurementMethodEnum",)},
             # The label read of a v2 build (`facts.read_entity_fields`) reads `name` arcs.
@@ -167,8 +161,6 @@ def build_deps(
     labels: Mapping[str, str] = LABELS,
     years: tuple[int | str, ...] = YEARS,
 ) -> DefinitionDeps:
-    """The deps a worker build reads, with the registry and spec reader on `store` and every
-    v1 writer left at its null default. The feed and the coverage index hold `years`."""
     reader = graph(labels)
     return DefinitionDeps(
         registry=LiveSpecRegistry(store=store),
@@ -185,27 +177,22 @@ def build_deps(
         code_index=get_index(),
         rate_cache=RateTableCache(),
         coverage=coverage(years),
-        head_recheck_interval=timedelta(0),
-        head_max_age=timedelta(0),
     )
 
 
 def register_definition(deps: DefinitionDeps, *, window: Mapping[str, object] | None = None) -> str:
-    """Register the definition a `statvar_set` mint of `_STAT_VAR_REF` registers, over
-    `window` when given, and return its `spec_` id."""
-    scope = Scope.model_validate(
-        {
-            "entities": {"recipient": ["country/KEN"]},
-            "facets": {
-                "provenance": {"ref": "OECD_DAC2A"},
-                "measurementMethod": {"ref": "GrantEquivalent"},
-                "unit": {"ref": "USD"},
+    recomputed = recompute_identity(
+        identity_document(
+            _STAT_VAR_REF,
+            entities={"recipient": ["country/KEN"]},
+            facets={
+                "provenance": "OECD_DAC2A",
+                "measurementMethod": "GrantEquivalent",
+                "unit": "USD",
             },
-        }
-        | ({"window": window} if window is not None else {})
+            window=window,
+        )
     )
-    shape = resolve_shape(_STAT_VAR_REF, graph=deps.graph)
-    recomputed = recompute_identity(build_identity_document(shape, scope=scope, graph=deps.graph))
     deps.registry.register_definition(
         identity_definition=recomputed.identity,
         schema_version=1,
@@ -215,19 +202,16 @@ def register_definition(deps: DefinitionDeps, *, window: Mapping[str, object] | 
 
 
 def grant_for(bucket: object, *names: str) -> WriteGrant:
-    """A grant of `names` in `bucket`'s tier, for a test that places objects itself. The
-    service gets a grant only from `write_grants.register`."""
+    """The service gets a grant only from `write_grants.register`."""
     tier = getattr(bucket, "tier", None) or "working"
     return WriteGrant(version_id=names[0].split("/", 1)[0], tier=tier, names=frozenset(names))
 
 
 class DirectoryObjects:
-    """`NamedObjects`, `NamedReads` and `NamedDeletes` kept as files under `root`, the bucket of
-    `tier`: an object lands by a hard link from a temporary file, which fails when the name
-    exists, so a write is create-only and a process killed mid-write leaves no object. A create
-    needs a grant of the name in `tier`, as the GCS store does. A tombstone is an empty file
-    with a `.part-tombstone` sibling marker, which `names` does not list. Every read treats a
-    tombstone as no object, as `GcsNamedObjects` does."""
+    """An object lands by a hard link from a temporary file, so a write is create-only and a process
+    killed mid-write leaves no object. A tombstone is an empty file with a `.part-tombstone`
+    sibling, and every read treats it as no object.
+    """
 
     def __init__(self, root: Path, *, tier: str = "working") -> None:
         self.root = root
@@ -265,7 +249,6 @@ class DirectoryObjects:
         )
 
     def live_names(self, prefix: str = "") -> list[str]:
-        """The names `names` lists that are not tombstones."""
         return [name for name in self.names(prefix) if not self.is_tombstone(name)]
 
     def delete(self, object_name: str) -> bool:
@@ -314,10 +297,7 @@ class DirectoryObjects:
 
 
 class DirectoryCopies:
-    """`NamedCopies` from the `DirectoryObjects` bucket `source` to a directory `target`: a
-    copy lands by a hard link from a temporary file, so it is create-only and a process killed
-    mid-copy leaves no object. A copy found in the target counts when its size and SHA-256
-    match. `copied` lists the names this instance copied."""
+    """A copy is create-only, and one found in the target counts when its size and SHA-256 match."""
 
     def __init__(self, source: DirectoryObjects, target: Path) -> None:
         self.source = source
@@ -356,9 +336,6 @@ class DirectoryCopies:
 
 
 def assert_expiry_within_working_objects(store: DatasetStore, version_id: str) -> None:
-    """Assert the unkept version's `expires_at` is at most `WORKING_OBJECT_LIFETIME` after the
-    earliest working-tier registration of any name its `files` record, so no read outlives an
-    object the working bucket's lifecycle deletes."""
     with store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT v.expires_at, min(w.registered_at) AS registered "
@@ -374,9 +351,7 @@ def assert_expiry_within_working_objects(store: DatasetStore, version_id: str) -
 
 
 def publish_registered(store: DatasetStore, *, built: BuiltVersion, **kwargs) -> Publication:
-    """`publish_version` of `built` after registering its file names in the working tier, as
-    a build attempt registers them before it writes (`write_grants.register`). The names are
-    inserted directly, so a test's names need not lie under `{cv}/`."""
+    """Names are inserted directly, so a test's names need not lie under `{cv}/`."""
     with store.transaction() as tx:
         tx.execute(
             "INSERT INTO datasets.version_write (version_id, tier, object_name, inputs) "
@@ -392,9 +367,6 @@ def publish_registered(store: DatasetStore, *, built: BuiltVersion, **kwargs) ->
 
 
 class DispatchedJobs(list[Job]):
-    """A `BuildServices.dispatch` that lists the jobs it is given and, in `delays`, how far ahead
-    each is to run."""
-
     def __init__(self) -> None:
         super().__init__()
         self.delays: list[int] = []
@@ -428,16 +400,14 @@ _BUILT_FILES = {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sh
 
 
 def _built_facts() -> dict[str, object]:
-    """A copy of `_one_row_facts` that a test can change."""
     return copy.deepcopy(_one_row_facts())
 
 
 @functools.cache
 def _one_row_facts() -> dict[str, object]:
-    """The facts a production writer (`derived_version.derived_facts`) stores for a one-row frame, so a
-    `_built` version reads on route 10 as a built one does. The writer records both stored
-    files and reads the bound release's code index; a call from a test's own thread binds the
-    release the session's release service serves."""
+    """The facts the production writer stores for a one-row frame, so a `_built` version reads on
+    route 10. A call from a test's thread binds the session release.
+    """
     frame = frame_of_rows(
         ("stat_var", "financingRecipient", "time_period", "value", "unit"),
         [("dcid:SV", "country/KEN", "2024", 1.0, "USD")],
@@ -473,3 +443,8 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             **fields,
         }
     )
+
+
+def queued_jobs(store: LiveDatasetStore, caller: str) -> int:
+    with store.transaction() as tx:
+        return jobs_module._queued_jobs(tx, caller)

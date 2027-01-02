@@ -11,7 +11,7 @@ _method: ContextVar[Literal["GET", "HEAD"]] = ContextVar("v2_read_method", defau
 
 
 def read_method() -> Literal["GET", "HEAD"]:
-    """The method the caller sent. The request a route sees is a `GET` for both."""
+    """The method the caller sent. A route sees a `GET` for both."""
     return _method.get()
 
 

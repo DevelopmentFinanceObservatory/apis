@@ -1,5 +1,3 @@
-"""The version 2 ids of a version 1 definition that no map row names."""
-
 import gzip
 import json
 from collections.abc import Iterator
@@ -15,12 +13,6 @@ from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition, project_v1
 
 PANEL = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
-
-
-@pytest.fixture(autouse=True)
-def _version_2(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A search and a definition post read a version 2 definition while it is enabled."""
-    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: True)
 
 
 def _definitions(value: object) -> Iterator[dict]:
@@ -50,9 +42,10 @@ def _public(document: dict) -> dict:
     return json.loads(canonicalize(public_definition(document), rules=rules))
 
 
-def test_possible_holds_the_id_of_the_import_and_of_each_source(recorded: dict[str, dict]) -> None:
+def test_the_ids_are_those_of_the_family_the_import_picks(recorded: dict[str, dict]) -> None:
+    """A dataset of another family can have sound rows, so its id is left out."""
     rules = runtime.runtime_rules()
-    several = 0
+    sizes, elsewhere = set(), 0
     for spec_id, definition in recorded.items():
         ids = v2_ids(spec_id, definition, rules)
         data = import_base(
@@ -61,7 +54,8 @@ def test_possible_holds_the_id_of_the_import_and_of_each_source(recorded: dict[s
             rules.baseline,
             dict(rules.aliases),
         )
-        assert identity.mint_spec_id(data) in ids.imported <= ids.possible
+        assert identity.mint_spec_id(data) in ids
+        sizes.add(len(ids))
         families = rules.working.families_for(project_v1(definition, rules)["shape"])
         sources = {source for family in families for source in family.datasets}
         read = set()
@@ -73,20 +67,9 @@ def test_possible_holds_the_id_of_the_import_and_of_each_source(recorded: dict[s
                 assert each
                 continue
             read.add(prepare_definition(_public(query), rules=rules)[0])
-        assert read <= ids.possible
-        several += len(read) > 1
-    assert several
-
-
-def test_a_block_covers_one_family(recorded: dict[str, dict]) -> None:
-    """`imported` leaves out the ids of other families, whose datasets can hold sound rows."""
-    rules = runtime.runtime_rules()
-    sizes = {len(v2_ids(spec_id, each, rules).imported) for spec_id, each in recorded.items()}
+        elsewhere += not read <= ids
     assert sizes == {1, 2}
-    assert any(
-        len(ids.possible) > len(ids.imported)
-        for ids in (v2_ids(spec_id, each, rules) for spec_id, each in recorded.items())
-    )
+    assert elsewhere
 
 
 def test_a_definition_that_has_no_import_is_held(recorded: dict[str, dict]) -> None:
@@ -117,4 +100,4 @@ def test_a_variable_that_leaves_a_party_unstated_has_the_id_of_each_party_totals
 
     assert len(ids) == 2
     found = v2_ids(identity.spec_id_from_value(definition), definition, rules)
-    assert ids == found.imported == found.possible == version_2_ids(definition).keys()
+    assert ids == found == version_2_ids(definition).keys()

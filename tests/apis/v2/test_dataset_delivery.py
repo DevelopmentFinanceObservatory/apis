@@ -1,5 +1,3 @@
-"""The mounted dataset reads emit the delivery fields analytics consumes."""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,10 +21,10 @@ from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as entrypoint
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.runtime.delivery import logger
 from dfo_apis.stores.artifacts.named import ObjectMissing
-from dfo_apis.stores.database.v2_versions import RecordedFile, Version
+from dfo_apis.stores.database.v2_versions import AnsweredVersion, RecordedFile
 from dfo_apis.v2 import datasets, mount
 from dfo_apis.v2.known import Relocated
 from dfo_apis.v2.problems import ProblemError
@@ -34,6 +32,7 @@ from dfo_apis.v2.runtime import OpenWaits, PageReads
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.app import Surface
 from tests.apis.v2.support import facts_of
+from tests.service_accounts import granting, service_headers
 
 _DATASET = "spec_" + "a" * 32
 _CV = "cv_" + "b" * 32
@@ -58,33 +57,25 @@ _CSV = (
 def _mounted_app(
     monkeypatch,
     *,
-    with_doors: bool,
-    admission: str,
     stored_csv: bytes = _CSV,
     lost: int = 0,
     streams: OpenWaits | None = None,
     turn: asyncio.Lock | None = None,
     caller: Callable[[Request], str] = lambda _: "test",
 ):
-    """`lost` bytes of the recorded CSV are not in storage."""
     for flag in (
         "DFO_WORKER_SURFACE",
         "DFO_WARM_BEFORE_READY",
-        "DFO_V2_MOUNT_SERVICE",
-        "DFO_V2_MOUNT_JOBS",
-        "DFO_V2_MOUNT_SEARCH",
-        "DFO_V2_MOUNT_GRAPH",
-        "DFO_V2_MOUNT_COMPONENTS",
+        "DFO_GRAPH_SURFACE",
+        "DFO_PRESENTATION_SURFACE",
         "DATASETS_SERVICE_TOKEN_AUDIENCE",
     ):
         monkeypatch.delenv(flag, raising=False)
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_DATASETS", "true")
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", "test-caller-proof")
     monkeypatch.setenv("DFO_CALLER_HMAC_KEY", "test-caller-digest")
     monkeypatch.setenv("DFO_TRUSTED_PROXY_HOPS", "1")
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
-    monkeypatch.setenv("DFO_ADMISSION", admission)
     surface = Surface(
         name="test",
         prefix="/api/test",
@@ -94,6 +85,8 @@ def _mounted_app(
         classify=lambda exc: None,
     )
     monkeypatch.setattr(entrypoint, "deployed_surfaces", lambda **_: [surface])
+    # The search group's startup needs the Search surface, left out above.
+    monkeypatch.setattr(entrypoint, "v2_route_groups", lambda: ("datasets",))
 
     parquet = BytesIO()
     pq.write_table(
@@ -109,7 +102,8 @@ def _mounted_app(
     )
     fixture = parquet.getvalue()
     file = RecordedFile("csv", bytes=len(stored_csv) + lost, sha256="e" * 64)
-    version = Version(
+    version = AnsweredVersion(
+        set_aside=False,
         version_id=_CV,
         dataset_id=_DATASET,
         built_at=_NOW,
@@ -169,12 +163,10 @@ def _mounted_app(
                 caller_of=lambda request: SimpleNamespace(key=caller(request)),
                 admission=SimpleNamespace(count_file=lambda caller: counted.append(caller.key)),
                 page_reads=PageReads(),
-                column_streams=streams or OpenWaits(1, 8),
+                column_streams=streams or OpenWaits(limit=1, instance_limit=8),
                 column_turn=turn or asyncio.Lock(),
                 request_scope=nullcontext,
-                principals=Principals(
-                    header="x-dfo-principal", secrets=(("record-reader", Grant.refresh),)
-                ),
+                principals=granting({"record-reader": Grant.refresh}),
             )
         )
         try:
@@ -191,7 +183,8 @@ def _mounted_app(
     monkeypatch.setattr(datasets, "between_parties", lambda runtime: lambda _: False)
     monkeypatch.setattr(datasets, "served_definition", lambda tx, dataset_id: definition)
     monkeypatch.setattr(datasets.v2_versions, "get_head", lambda tx, dataset_id: head)
-    monkeypatch.setattr(datasets.v2_versions, "get_version", lambda tx, version_id: version)
+    for read in ("get_version", "get_answered_version"):
+        monkeypatch.setattr(datasets.v2_versions, read, lambda tx, version_id: version)
     monkeypatch.setattr(datasets.v2_versions, "get_withdrawal", lambda tx, version_id: None)
     monkeypatch.setattr(datasets.v2_versions, "database_now", lambda tx: _NOW)
     monkeypatch.setattr(datasets.v2_versions, "data_built_at", lambda tx, version: None)
@@ -201,15 +194,11 @@ def _mounted_app(
     monkeypatch.setattr(datasets, "later_files", lambda tx, version: {})
     monkeypatch.setattr(datasets, "read_traces", lambda tx, version: {})
     monkeypatch.setattr(datasets, "_frame_view", lambda runtime, version, **_: {})
-    return entrypoint.create_app(with_doors=with_doors), reads, fail_file, counted
+    return entrypoint.create_app(), reads, fail_file, counted
 
 
-@pytest.mark.parametrize("with_doors", (True, False), ids=("combined", "v2-only"))
-@pytest.mark.parametrize("admission", ("modules", "classes"))
-def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admission):
-    app, reads, fail_file, counted = _mounted_app(
-        monkeypatch, with_doors=with_doors, admission=admission
-    )
+def test_public_delivery_counts_and_caller(monkeypatch, caplog):
+    app, reads, fail_file, counted = _mounted_app(monkeypatch)
     caplog.set_level("INFO", logger=logger.name)
     definition = f"/v2/datasets/{_DATASET}"
     version = f"{definition}/versions/{_CV}"
@@ -229,14 +218,13 @@ def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admi
         )
         for path in (definition, version, rows):
             assert client.head(path, headers=_HEADERS).status_code == 200
-        # Storage refuses a link signed for the other method.
         assert client.head(file, headers=_HEADERS).headers["location"].endswith("csv?head")
         assert client.get(f"{definition}/versions/{_ALIAS}/data").status_code == 308
         assert client.get(f"{definition}/versions/{_WITHDRAWN}").status_code == 410
         assert client.get(rows + "&page_token=not-issued").status_code == 400
         assert client.get(f"{version}/data?format=invalid").status_code == 400
         internal = f"/internal/presentation/datasets/{_DATASET}/versions/{_CV}/drawing"
-        assert client.get(internal, headers={"X-DFO-Principal": "record-reader"}).status_code == 200
+        assert client.get(internal, headers=service_headers("record-reader")).status_code == 200
         fail_file.add("csv")
         assert client.get(file).status_code == 410
         spoofed = {key: value for key, value in _HEADERS.items() if key != "X-DFO-Caller-Principal"}
@@ -284,9 +272,8 @@ def test_public_delivery_counts_and_caller(monkeypatch, caplog, with_doors, admi
     assert counted == ["test"]
 
 
-@pytest.mark.parametrize("admission", ("modules", "classes"))
-def test_chosen_columns_are_a_view_of_the_stored_csv(monkeypatch, caplog, admission):
-    app, _, fail_file, counted = _mounted_app(monkeypatch, with_doors=False, admission=admission)
+def test_chosen_columns_are_a_view_of_the_stored_csv(monkeypatch, caplog):
+    app, _, fail_file, counted = _mounted_app(monkeypatch)
     caplog.set_level("INFO", logger=logger.name)
     versions = f"/v2/datasets/{_DATASET}/versions"
     data = f"{versions}/{_CV}/data"
@@ -369,11 +356,9 @@ def _wait_until(done) -> None:
 def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(monkeypatch):
     stored = _CSV + b"Measure_B,2021,3.0,Measure B\r\n" * 1_000_000
     path = f"/v2/datasets/{_DATASET}/versions/{_CV}/data?columns=value"
-    streams, turn = OpenWaits(1, 2), asyncio.Lock()
+    streams, turn = OpenWaits(limit=1, instance_limit=2), asyncio.Lock()
     app, *_ = _mounted_app(
         monkeypatch,
-        with_doors=False,
-        admission="modules",
         stored_csv=stored,
         lost=1,
         streams=streams,
@@ -386,7 +371,7 @@ def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(mo
         _, busy = _get(port, path)
         assert busy.status == 503 and int(busy.headers["retry-after"]) > 0
         assert json.load(busy)["code"] == "capacity_exhausted"
-        # The names are checked first, and a stream nobody reads keeps no other from its turn.
+        # The names are checked first, and an unread stream keeps no other from its turn.
         assert _get(port, f"{path},nonesuch")[1].status == 400
         with pytest.raises(IncompleteRead):
             _get(port, path, "b")[1].read()
@@ -409,14 +394,12 @@ def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(mo
 
 
 def test_a_stream_that_is_never_sent_or_waits_for_its_turn_frees_its_slot(monkeypatch, caplog):
-    streams, turn = OpenWaits(1, 2), asyncio.Lock()
-    app, *_ = _mounted_app(
-        monkeypatch, with_doors=False, admission="modules", streams=streams, turn=turn
-    )
+    streams, turn = OpenWaits(limit=1, instance_limit=2), asyncio.Lock()
+    app, *_ = _mounted_app(monkeypatch, streams=streams, turn=turn)
     path = f"/v2/datasets/{_DATASET}/versions/{_CV}/data?columns=value"
 
     with _served(app) as port:
-        # Nothing else takes the turn, and only an awaited lock belongs to a loop.
+        # Nothing else takes the turn, and only an awaited lock binds to a loop.
         asyncio.run(turn.acquire())
         connection = HTTPConnection("127.0.0.1", port, timeout=30)
         connection.request("GET", path)

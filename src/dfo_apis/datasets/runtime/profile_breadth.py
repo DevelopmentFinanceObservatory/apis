@@ -1,11 +1,4 @@
-"""The whole-variable breadth reader a Datasets process binds around every serve that elects a
-facet (`current.serve_current`), read from the process's shared facet profile cache
-(`dfo_data_tools.materialise.facets.shared_profiles`), which Search and Graph share when they are mounted beside it and
-name the same roots.
-
-`deps.open_deps` acquires it with the surface's live graph and releases it after the executors
-have drained. The separate operations worker process does the same during its lifespan.
-"""
+"""The whole-variable breadth reader, over the facet profile cache shared with Search and Graph."""
 
 from __future__ import annotations
 
@@ -31,8 +24,6 @@ def open_profile_breadth(
     generation: GenerationProvider,
     coverage: ServedCoverage,
 ) -> VariableBreadthReader:
-    """A reader over the process's profile cache, acquired over the Datasets graph and SDMX
-    roots and released off the event loop when `stack` closes."""
     shared = acquire_shared_profiles(
         source=ProfileSource(
             graph_base_url=live_settings.graph_base_url,

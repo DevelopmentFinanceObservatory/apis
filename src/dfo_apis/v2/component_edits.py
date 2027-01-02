@@ -1,17 +1,12 @@
-"""Build the edit that stores the body of a component: its checks, the version it draws and the
-versions it keeps.
-
-`checked_body` checks a request against the contract's schema. `component_edit` makes the edit of
-one body, new or revised, and draws a new source or selection first, so that no write stores one a
-read would refuse. For a stored component, `merged_state` gives the state its patch leaves and
-`revision_edit` makes the edit. The routes (`component_writes`) and the items of a page
-(`page_items`) both build their edits here.
+"""Build the edit that stores the body of a component. A new source or selection is drawn first, so
+that no write stores one a read would refuse.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
@@ -37,17 +32,16 @@ from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.component_access import actor_key, component_owner, owner_model
 from dfo_apis.v2.component_render import stored_payload
 from dfo_apis.v2.frame_rows import served_rows
-from dfo_apis.v2.known import dataset_unknown
+from dfo_apis.v2.known import dataset_unknown, moved_to
 from dfo_apis.v2.limits.ledger import component_count_keys
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import available_version
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 
 def checked_body(payload: object, schema: str) -> dict[str, Any]:
     if error := next(iter(validator(schema).iter_errors(payload)), None):
-        # The members a refused choice of schemas breaks are errors of its own.
+        # The members a refused choice of schemas breaks are separate errors.
         at = max([error, *(error.context or ())], key=lambda each: len(each.absolute_path))
         path = "/".join(str(key).replace("~", "~0").replace("/", "~1") for key in at.absolute_path)
         raise ProblemError(
@@ -56,27 +50,81 @@ def checked_body(payload: object, schema: str) -> dict[str, Any]:
             pointer=f"/{path}" if path else "",
         ) from error
     assert isinstance(payload, dict)
-    check_text(payload)
-    return payload
+    return written_text(payload)
 
 
-def check_text(body: Mapping[str, Any]) -> None:
+_IGNORABLE = (
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f"
+    "\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U000e0000-\U000e0fff"
+)
+"""Unicode's Default_Ignorable_Code_Point: characters a page shows nothing for, which can hide text.
+"""
+
+_SELECTORS = "\u180b-\u180d\u180f\ufe00-\ufe0f"
+_JOINING = f"\u034f\u115f\u1160\u180e\u200c\u200d{_SELECTORS}"
+_WRITTEN_WITH = f"\u061c\u200e\u200f{_JOINING}"
+"""Those of `_IGNORABLE` that scripts and emoji are written with."""
+
+_DROPPED = re.compile("[\u00ad\u200b\u202a-\u202e\u2066-\u206f\ufeff]")
+"""A text reads the same without these, and a direction override shows it in another order than it
+has.
+"""
+
+_FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{3,6}\U000e007f")
+"""The emoji flag of a part of a country, such as Scotland, which is written with tag characters."""
+
+_UNSEEN = re.compile(
+    f"(?![{_WRITTEN_WITH}])[{_IGNORABLE}]|[{_SELECTORS}]{{2}}|[{_JOINING}]{{3}}|[{_WRITTEN_WITH}]{{5}}"
+)
+"""An emoji can have two of `_JOINING`, a selector and a joiner, and marks of direction after them.
+"""
+
+_VISIBLE = re.compile(rf"[^\s{_IGNORABLE}]")
+
+_REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
+"""A browser and a file do not break a line alike at the line and paragraph separators."""
+
+
+def written_text(body: Mapping[str, Any]) -> dict[str, Any]:
+    """`body` with its title, text and note as stored. An empty text states that there is none.
+
+    Raises `ProblemError` (`request_invalid`).
+    """
+    written = dict(body)
     for key in ("title", "text", "note"):
         value = body.get(key)
+        if not isinstance(value, str):
+            continue
+        text = _DROPPED.sub("", value)
         multiline = "" if key == "title" else "\t\r\n"
-        if isinstance(value, str) and any(
-            char not in multiline and unicodedata.category(char) in {"Cc", "Cs"} for char in value
-        ):
+        found = _UNSEEN.search(_FLAG.sub(" ", text))
+        refused = next(
+            (
+                char
+                for char in text
+                if char not in multiline and unicodedata.category(char) in _REFUSED_CATEGORIES
+            ),
+            None if found is None else found[0][-1],
+        )
+        if refused is not None:
             raise ProblemError(
                 "request_invalid",
-                detail="Use text without control characters here.",
+                detail=f"The character U+{ord(refused):04X} cannot stand here. Take it out.",
                 pointer=f"/{key}",
             )
+        if value and not _VISIBLE.search(text):
+            raise ProblemError(
+                "request_invalid",
+                detail=f"The {key} has no character that a page shows.",
+                pointer=f"/{key}",
+            )
+        written[key] = text
+    return written
 
 
 def _by_value(value: object) -> object:
-    """JSON numbers of one value in one form. An integral float becomes the integer it equals,
-    so `10.0` and `1e1` match `10`. Every other value stays exact."""
+    """JSON numbers of one value in one form, so that `10.0` and `1e1` match `10`."""
     match value:
         case float() if value.is_integer():
             return int(value)
@@ -94,7 +142,6 @@ def request_key(value: object) -> str:
 
 
 def check_kind(body: Mapping[str, Any]) -> None:
-    """Refuse a member that components of the kind of `body` do not have."""
     kind = body["kind"]
     if (kind in {"note", "page"} and "source" in body) or (kind != "page" and "items" in body):
         raise ProblemError(
@@ -111,16 +158,11 @@ def check_kind(body: Mapping[str, Any]) -> None:
 
 
 def _tie_layout(body: dict[str, Any], items: tuple[PageItem, ...]) -> None:
-    """Store the layout of `body` beside the ids of the items it lays out (`page_layout`).
+    """Store the layout of `body` beside the ids of the items it lays out.
 
-    A layout a request sends is the contract's list, one entry per item. One carried over from
-    the revision before is in the stored form, and is dropped when `items` names other cards or
-    another order. A read serves a layout only while its ids are those of the page, so a writer
-    that does not know the member cannot put a size on the wrong card.
-
-    Raises:
-        ProblemError: `request_invalid` for a layout on another kind than a page, or with
-            another number of entries than `items`.
+    A carried-over layout is dropped when `items` names other cards or another order, and a read
+    serves one only while its ids are the page's, so that a writer unaware of it cannot size the
+    wrong card.
     """
     if (layout := body.get("layout")) is None:
         return
@@ -146,14 +188,8 @@ def _check_selection(
     kind: str,
     state: dict[str, Any],
 ) -> None:
-    """Refuse, before the write stores it, a selection that the component's read would refuse
-    on `version`: one that draws no value, or whose rows, projected and bounded as the read
-    sends them (`frame_rows.served_rows`), pass the row or byte bound.
-
-    Raises:
-        ProblemError: `binding_invalid` for a selection that draws no value,
-            `select_limit_exceeded` for one past the bound, and the label read's
-            `service_unavailable` when the graph read fails.
+    """Refuse, before the write stores it, a selection that the component's read would refuse: one
+    that draws no value, or whose served rows pass the row or byte bound.
     """
     rows = stored_payload(runtime, version, kind=kind, state=state)["rows"]
     if not rows:
@@ -164,25 +200,29 @@ def _check_selection(
 
 
 def _source(
-    runtime: DatasetsRuntime, body: dict[str, Any]
+    runtime: DatasetsRuntime, body: dict[str, Any], *, copied: bool
 ) -> tuple[str | None, str | None, str | None]:
+    """A source that names no version follows its dataset, and one `body` has `copied` from a stored
+    component goes on following it.
+    """
     source = body.get("source")
     if source is None:
         return None, None, None
     dataset, fixed = source["dataset"], source.get("version")
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        mapping = v2_versions.get_id_mapping(tx, dataset)
+    with runtime.store.transaction() as tx:
+        new_id = moved_to(tx, dataset, stored=copied or fixed is not None)
         if fixed is not None:
             known = v2_versions.get_version(tx, fixed)
             if known is None or known.dataset_id != dataset:
                 pinned = pinned_version_under(tx, dataset, fixed)
                 if pinned is not None:
                     dataset, fixed = pinned.dataset_id, pinned.new_version
-                elif mapping is not None:
-                    dataset = mapping.new_id
+                elif new_id is not None:
+                    dataset = new_id
             drawn = fixed
         else:
-            dataset = mapping.new_id if mapping is not None else dataset
+            if new_id is not None:
+                dataset = new_id
             head = v2_versions.get_head(tx, dataset)
             if head is None or head.dataset.latest_version is None:
                 raise dataset_unknown(dataset)
@@ -204,7 +244,9 @@ def component_edit(
     items: tuple[PageItem, ...] = (),
     items_changed: bool = False,
     preserve_legacy_hold: bool = False,
+    copied: bool = False,
 ) -> Edit:
+    """`copied` says that `body`'s source is that of a stored component."""
     identity = (current.owner_kind, current.owner) if current else component_owner(caller)
     owner = owner_model(identity)
     kind = body["kind"]
@@ -224,9 +266,8 @@ def component_edit(
     saved: tuple[str, ...] = ()
     source = body.get("source") or {}
     prior = (current.editing_state.get("source") or {}) if current is not None else {}
-    # The retention check applies to a published result and to a change of source, selection or
-    # page items. An unpublish that keeps them stores no new drawing, whatever its version's
-    # state.
+    # The retention check applies to a published result and to a change of source, selection or page
+    # items. An unpublish that keeps them stores no new drawing, whatever its version's state.
     checked = (
         current is None
         or published
@@ -246,15 +287,15 @@ def component_edit(
         selection_changed = body.get("select") != current.editing_state.get("select")
         if fixed is None and not selection_changed:
             fallback = current.fallback
-        # Only a new selection changes the rows the read sends. A title or text edit projects
-        # nothing. A fix makes the figure of a key number permanent, so it is checked again.
+        # Only a new selection changes the rows the read sends. A fix makes a key number's figure
+        # permanent, so it is checked again.
         fixes_figure = kind == "key_number" and source != prior and not draws_saved_card(body)
         if (selection_changed or fixes_figure) and drawn is not None and dataset is not None:
-            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+            with runtime.store.transaction() as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
             _check_selection(runtime, version, kind=kind, state=body)
     else:
-        dataset, fixed, drawn = _source(runtime, body)
+        dataset, fixed, drawn = _source(runtime, body, copied=copied)
     cite_requested = kind == "citation" and current is None
     return Edit(
         actor_key=actor_key(caller),
@@ -313,26 +354,23 @@ def merged_state(current: ComponentRevision, patch: dict[str, Any]) -> dict[str,
 
 
 type Frame = tuple[str, str]
-"""A dataset and a version as a page item or a card mapped from v1 names them."""
 
 
 def saved_versions(tx: Transaction, frames: Collection[Frame]) -> dict[Frame, str]:
-    """The version that each of `frames` has now, in one read. It is the version in the frame unless
-    the frame was mapped from v1. The frame itself stays stored, since it is what the item
-    renders."""
+    """The version each of `frames` has now. It differs from the frame's only for one mapped from
+    v1, whose stored frame stays, since the item renders it.
+    """
     mapped = pinned_versions_under(tx, frames)
     return {frame: mapped[frame].new_version if frame in mapped else frame[1] for frame in frames}
 
 
 def item_frame(item: PageItem) -> Frame | None:
-    """The frame `item` saves, or `None` for an item that saves no drawing."""
     if item.frame_spec_id and item.frame_content_version:
         return item.frame_spec_id, item.frame_content_version
     return None
 
 
 def original_frame(state: Mapping[str, Any]) -> Frame | None:
-    """The v1 frame that a component of editing `state` was mapped with, if any."""
     dataset = state.get("legacy_frame_spec_id")
     version = state.get("legacy_frame_content_version")
     if isinstance(dataset, str) and isinstance(version, str):
@@ -343,23 +381,18 @@ def original_frame(state: Mapping[str, Any]) -> Frame | None:
 def original_versions(
     runtime: DatasetsRuntime, states: Iterable[Mapping[str, Any]]
 ) -> dict[Frame, str]:
-    """The versions of the original frames of the components of `states`, in one read."""
     frames = {frame for state in states if (frame := original_frame(state)) is not None}
     if not frames:
         return {}
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         return saved_versions(tx, frames)
 
 
 def fix_source(
     state: dict[str, Any], current: ComponentRevision, *, originals: Mapping[Frame, str]
 ) -> bool:
-    """Name in the source of `state` the version that `current` draws. Returns False where `state`
-    has no source or its source already has a version. `originals` are the versions of the
-    original frames (`original_versions`).
-
-    Raises:
-        ProblemError: `request_invalid` where `current` draws nothing or has another source.
+    """Name in the source of `state` the version that `current` draws. False where there is no
+    source or it already has a version.
     """
     source = state.get("source")
     if source is None or "version" in source:
@@ -407,15 +440,15 @@ def revision_edit(
         return edit
     # Keep the mapped archive and the saved frames. Those of an unpublished guest page are only
     # recorded, for the move at sign-in.
-    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+    with presentation.transaction() as tx:
         archived = mapped_page_versions(tx, component.id)
     frames = {frame for item in items if (frame := item_frame(item)) is not None}
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         saved = archived.union(saved_versions(tx, frames).values())
         carried = v2_versions.saved_frames(tx, sorted(saved)).keepable
     kept = tuple(sorted(carried.union(fixed_versions)))
-    # Keep archived references in the index. The reservation refuses a frozen item's drawing
-    # that cannot be kept.
+    # Keep archived references in the index. The reservation refuses a frozen item's drawing that
+    # cannot be kept.
     return edit.model_copy(
         update={
             "versions": kept,

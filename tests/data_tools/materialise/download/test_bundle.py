@@ -1,6 +1,3 @@
-"""Bundle assembly tests cover the descriptor, codes table, citation and README using artifact
-fixtures."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -135,8 +132,6 @@ def _standalone(
 
 
 def _multi_source(*, codes: tuple[CodeEntry, ...] = _CODES) -> dict[str, bytes]:
-    """One member sourced from OECD, the World Bank, and an SDG source with no licence, url or
-    documentation."""
     return _standalone(member=_member(sources=(_OECD, _WORLD_BANK, _SDG)), codes=codes)
 
 
@@ -145,15 +140,11 @@ def _descriptor(files: dict[str, bytes]) -> dict:
 
 
 def _write_bundle(directory: Path, files: dict[str, bytes]) -> Path:
-    """Writes `files` and the fixture CSV at `data/data.csv`, returning the descriptor path."""
     (directory / "data").mkdir()
     (directory / "data" / "data.csv").write_bytes((FIXTURES_DIR / "bundle-data.csv").read_bytes())
     for name, contents in files.items():
         (directory / name).write_bytes(contents)
     return directory / "datapackage.json"
-
-
-# Package and resource descriptors
 
 
 def test_bundle_holds_the_documents_and_the_codes_table_only_with_codes():
@@ -264,21 +255,6 @@ def test_column_docs_title_fields_and_unknown_columns_refuse():
         _standalone(member=_member(columns=stray))
 
 
-def test_v2_documentation_links_keep_the_same_bundle_request():
-    legacy = _descriptor(_standalone())["dfo"]
-    files = _standalone(emit_v2_paths=True)
-    updated = _descriptor(files)["dfo"]
-    ref = "provenance/OECDCreditorReportingSystem"
-    path = "/v2/graph/node/detail?id=provenance%2FOECDCreditorReportingSystem"
-
-    assert updated["links"] == {
-        **legacy["links"],
-        "documentation": {ref: f"{_SITE}{path}"},
-    }
-    assert f"{_SITE}{path}" in files["SOURCES.md"].decode()
-    assert updated["reproducing_call"] == legacy["reproducing_call"]
-
-
 def test_dfo_property_carries_the_version_links_and_an_absolute_reproducing_call():
     dfo = _descriptor(_standalone())["dfo"]
 
@@ -290,7 +266,7 @@ def test_dfo_property_carries_the_version_links_and_an_absolute_reproducing_call
         "latest": f"{_SITE}/api/datasets/{_SPEC_ID}",
         "documentation": {
             "provenance/OECDCreditorReportingSystem": (
-                f"{_SITE}/api/graph/documentation/provenance/OECDCreditorReportingSystem"
+                f"{_SITE}/v2/graph/node/detail?id=provenance%2FOECDCreditorReportingSystem"
             )
         },
     }
@@ -301,21 +277,8 @@ def test_dfo_property_carries_the_version_links_and_an_absolute_reproducing_call
     }
 
 
-def test_site_link_appears_only_when_given_and_becomes_the_cff_url():
-    site_link = f"{_SITE}/data?spec={_SPEC_ID}&v={_CONTENT_VERSION}"
-    files = _standalone(
-        links=BundleLinks(version=f"{_SITE}/v", latest=f"{_SITE}/l", site=site_link)
-    )
-    assert _descriptor(files)["dfo"]["links"]["site"] == site_link
-    assert yaml.safe_load(files["CITATION.cff"])["url"] == site_link
-    assert "site" not in _descriptor(_standalone())["dfo"]["links"]
-
-
 def test_absent_reproducing_call_is_omitted():
     assert "reproducing_call" not in _descriptor(_standalone(reproducing_call=None))["dfo"]
-
-
-# Collections
 
 
 def test_package_sources_and_licences_are_distinct_unions_and_the_resource_carries_them():
@@ -348,9 +311,6 @@ def test_package_sources_and_licences_are_distinct_unions_and_the_resource_carri
 def test_datapackage_matches_golden():
     golden = (FIXTURES_DIR / "bundle-golden-datapackage.json").read_bytes()
     assert _multi_source()["datapackage.json"] == golden
-
-
-# Licences
 
 
 @pytest.mark.parametrize(
@@ -403,9 +363,6 @@ def test_licence_ids_map_open_definition_and_spdx_separately(licence_type, ids):
     assert licence_ids(licence_type) == ids
 
 
-# Codes table
-
-
 def test_codes_table_is_sorted_deduplicated_and_described_with_its_hash():
     files = _standalone(codes=(*_CODES, _CODES[0]))
     codes_csv = files["data/codes.csv"]
@@ -439,9 +396,6 @@ def test_codes_table_refuses_conflicting_entries_and_formula_codes():
         _standalone(codes=(*_CODES, CodeEntry(code="country/FRA", label="Francia", kind="place")))
     with pytest.raises(MaterialisationUsageError, match="formula"):
         _standalone(codes=(CodeEntry(code="=cmd", label="x", kind="place"),))
-
-
-# Usage errors
 
 
 def test_assemble_bundle_requires_at_least_one_member():
@@ -486,9 +440,6 @@ def test_assemble_bundle_refuses_an_invalid_slug(slug):
         _standalone(slug=slug)
 
 
-# Citation and README
-
-
 def test_citation_cff_is_valid_yaml_and_conforms_to_the_cff_1_2_0_schema():
     citation = yaml.safe_load(_multi_source()["CITATION.cff"].decode())
     schema = json.loads((FIXTURES_DIR / "bundle-citation-cff-1.2.0-schema.json").read_text())
@@ -531,8 +482,7 @@ _CITED_CRS: dict[str, object] = {
     ids=["undocumented", "documented-without-publisher", "documented-publisher-wins", "none"],
 )
 def test_a_cited_source_credits_its_publisher_with_or_without_documentation(cited, publisher):
-    """The cited source node names the publisher whether or not documentation was read; the DFO
-    authors the reference only when no publisher is known."""
+    """DFO authors the reference only when no publisher is known."""
     source = source_provenance(str(cited["ref"]), cited)
     files = _standalone(member=_member(sources=(source,)))
     reference = yaml.safe_load(files["CITATION.cff"])["references"][0]
@@ -562,13 +512,7 @@ def test_readme_neutralises_control_characters_and_backticks_in_source_names():
     assert "Evil Corp # fake heading \\`data\\`" in readme
 
 
-# The round-trip gate
-
-
 def test_bundle_round_trips_through_pinned_frictionless_and_profile(tmp_path):
-    """Validate the descriptor with frictionless 5.19.0 and the Data Package 2.0 JSON Schema,
-    then the package on disk: hashes, sizes, the codes primary key, and every foreign key from
-    the data to the codes table."""
     files = _standalone(codes=_CODES)
     descriptor = _descriptor(files)
 

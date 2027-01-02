@@ -1,6 +1,5 @@
-"""Tests memo keys, hits, byte limits, and single-flight cancellation with an offline client double.
-
-Async calls use `asyncio.run` because the suite has no pytest-asyncio plugin.
+"""Memo keys, hits, byte limits and single-flight cancellation with an offline client double. Async
+calls use `asyncio.run` because the suite has no pytest-asyncio plugin.
 """
 
 from __future__ import annotations
@@ -10,7 +9,6 @@ import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 from google.genai.types import GenerateContentConfig, ThinkingConfig, ThinkingLevel
@@ -33,7 +31,6 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     recording_llm_usage,
 )
 from dfo_apis.search.runtime.clients.parser_contract import Target
-from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest, active_request
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from tests.fixtures import FakeLLM
 from tests.fixtures.keys import fixture_key
@@ -47,8 +44,8 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# How many bytes the memo holds for one `_DummySchema(value=1)` answer, its text, so the
-# byte-budget tests below can state an exact ceiling.
+# The byte size of one `_DummySchema(value=1)` answer, so the byte-budget tests can state an exact
+# ceiling.
 _ANSWER_BYTES = len(b'{"value":1}')
 
 
@@ -67,8 +64,6 @@ class _FakeUsageMeta:
 
 
 class _FakeResponse:
-    """The slice of a genai response `LLM._fetch_text` reads."""
-
     def __init__(self, *, text, usage_metadata=None) -> None:
         self.text = text
         self.model_version = "gemini-3.5-flash-lite-007"
@@ -76,8 +71,6 @@ class _FakeResponse:
 
 
 class _CountingModels:
-    """Records request config and returns or raises `answer`."""
-
     def __init__(self, answer) -> None:
         self.answer = answer
         self.calls: list[tuple[str, str, object]] = []
@@ -92,7 +85,6 @@ class _CountingModels:
 class _CountingClient:
     def __init__(self, answer) -> None:
         self.models = _CountingModels(answer)
-        # Both client paths share the recorder used by call-count assertions.
         self.aio = SimpleNamespace(models=self.models)
 
 
@@ -103,7 +95,6 @@ def _llm(monkeypatch, answer, **kwargs) -> tuple[LLM, _CountingClient]:
 
 
 def _memo(**kwargs) -> LLMMemo:
-    """A memo with generous defaults, overridable per test."""
     return LLMMemo(
         max_bytes=kwargs.pop("max_bytes", 1024 * 1024),
         max_entry_bytes=kwargs.pop("max_entry_bytes", 256 * 1024),
@@ -113,7 +104,6 @@ def _memo(**kwargs) -> LLMMemo:
 
 
 async def _call(llm, *, prompt="p", system="s", schema=_DummySchema):
-    """The answer and usage of one call (`generate_structured_async`)."""
     sampled = await generate_structured_async(llm, prompt=prompt, system=system, schema=schema)
     return sampled.answer, sampled.usage
 
@@ -127,16 +117,10 @@ _HIT_USAGE = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
 
 
 def _fixture(schema_name: str) -> dict:
-    """Load a recorded response for the named schema."""
     with open(Path(__file__).resolve().parents[3] / "fixtures" / "llm_responses.json") as f:
         responses = json.load(f)
     key = next(k for k in responses if k.startswith(f"{schema_name}@"))
     return responses[key]
-
-
-# ---------------------------------------------------------------------------
-# hit vs miss
-# ---------------------------------------------------------------------------
 
 
 def test_first_call_misses_and_second_identical_call_hits(monkeypatch):
@@ -151,31 +135,23 @@ def test_first_call_misses_and_second_identical_call_hits(monkeypatch):
     assert second_usage == _HIT_USAGE
 
 
-def test_durable_sample_keys_follow_model_pin_and_purge_generation(monkeypatch):
+def test_a_sample_is_shared_only_under_its_model_pin(monkeypatch):
     samples = _memo()
     llm, client = _llm(monkeypatch, _response(), model="gemini-3.5-flash-lite", memo=samples)
     other = LLM(model="gemini-3.6-flash", memo=samples)
-    memo = Memo(Mock())
 
-    async def usage(model, generation):
-        request = MemoRequest(memo, {}, "p", "2026-12-15", generation=generation)
-        token = active_request.set(request)
-        try:
-            answer, tokens = await _call(model)
-            assert answer == _DummySchema(value=1)
-            return tokens
-        finally:
-            active_request.reset(token)
+    async def usage(model):
+        answer, tokens = await _call(model)
+        assert answer == _DummySchema(value=1)
+        return tokens
 
     async def run():
-        assert await usage(llm, 1) == _LIVE_USAGE
-        # The returned model_version on _FakeResponse differs from the configured pin.
-        assert await usage(llm, 1) == _HIT_USAGE
-        assert await usage(other, 1) == _LIVE_USAGE
-        assert await usage(llm, 2) == _LIVE_USAGE
+        assert await usage(llm) == _LIVE_USAGE
+        assert await usage(llm) == _HIT_USAGE
+        assert await usage(other) == _LIVE_USAGE
 
     asyncio.run(run())
-    assert len(client.models.calls) == 3
+    assert len(client.models.calls) == 2
 
 
 def test_memo_none_calls_every_time(monkeypatch):
@@ -188,8 +164,6 @@ def test_memo_none_calls_every_time(monkeypatch):
 
 
 def test_disabled_memo_calls_every_time(monkeypatch, search_settings):
-    """SEARCH_LLM_MEMO_MAX_BYTES=0 disables the memo: build_memo() returns
-    None, so the LLM carries none and every call reaches Gemini."""
     search_settings(llm_memo_max_bytes=0)
     assert build_memo() is None
 
@@ -202,7 +176,6 @@ def test_disabled_memo_calls_every_time(monkeypatch, search_settings):
 
 
 def test_a_memo_less_llm_and_fakellm_both_call_generate_structured_directly(monkeypatch):
-    """FakeLLM and `LLM(memo=None)` bypass memo lookup and call the model each time."""
     llm, client = _llm(monkeypatch, _response())
     fake = FakeLLM(responses={fixture_key(_DummySchema, "s", "p"): {"value": 7}})
 
@@ -214,8 +187,7 @@ def test_a_memo_less_llm_and_fakellm_both_call_generate_structured_directly(monk
 
 
 def test_cancelling_a_memo_less_call_cancels_the_underlying_fetch(monkeypatch):
-    """The no-memo path awaits the client coroutine, so cancellation reaches HTTP.
-    A `to_thread` wrapper could only abandon it."""
+    """A `to_thread` wrapper could only abandon the HTTP call."""
     reached = asyncio.Event()
     cancelled_inside = asyncio.Event()
 
@@ -250,12 +222,7 @@ def test_cancelling_a_memo_less_call_cancels_the_underlying_fetch(monkeypatch):
 
 
 def test_an_llm_subclass_that_skips_init_is_memo_free(monkeypatch):
-    """Subclasses that skip `LLM.__init__` inherit `_memo=None` and bypass memoisation."""
-
     class _Wrapper(LLM):
-        """Stands in for a subclass that sets its own attributes and never
-        calls LLM.__init__."""
-
         def __init__(self) -> None:
             self._model = "gemini-3.5-flash-lite"
 
@@ -267,7 +234,6 @@ def test_an_llm_subclass_that_skips_init_is_memo_free(monkeypatch):
 
 
 def test_generate_structured_never_consults_a_memo(monkeypatch):
-    """`generate_structured` always reaches the model, even when the instance has a memo."""
     memo = _memo()
     llm, client = _llm(monkeypatch, _response(), memo=memo)
 
@@ -297,7 +263,6 @@ def test_hit_logs_its_own_line_and_skips_the_live_call(monkeypatch, caplog):
 
 
 def test_live_call_without_usage_metadata_reports_none_and_no_memo_hit(monkeypatch, caplog):
-    """Missing `usage_metadata` does not turn a live call into a memo hit."""
     llm, client = _llm(
         monkeypatch,
         _FakeResponse(text='{"value":1}', usage_metadata=None),
@@ -329,8 +294,6 @@ def test_hit_returns_a_distinct_instance_per_call(monkeypatch):
 
 
 def test_parse_failure_is_not_stored(monkeypatch):
-    """A response with no text raises LLMInfraError and stores
-    nothing, so the next identical call reaches Gemini again."""
     llm, client = _llm(
         monkeypatch,
         _FakeResponse(text=None, usage_metadata=_FakeUsageMeta()),
@@ -356,12 +319,8 @@ def test_transport_failure_is_not_stored(monkeypatch):
     assert len(client.models.calls) == 2
 
 
-# ---------------------------------------------------------------------------
-# key movement
-# ---------------------------------------------------------------------------
-
-# Every input the request resolves into, as (llm kwargs, call kwargs). A key
-# that ignores one of these serves a request Gemini never saw.
+# Every input the request resolves into, as (llm kwargs, call kwargs). A key that ignores one of
+# these serves a request Gemini never saw.
 _KEY_VARIANTS = {
     "prompt": ({}, {"prompt": "other prompt"}),
     "system": ({}, {"system": "other system"}),
@@ -393,8 +352,7 @@ def test_key_moves_on_each_request_field(monkeypatch, field):
 
 
 def test_lone_surrogate_prompt_keys_and_behaves_as_without_a_memo(monkeypatch):
-    """A prompt holding a lone surrogate, which RFC 8785 rejects, still keys: the
-    ASCII-escaped memo key lets the first call reach the model and the repeat hit the memo."""
+    """RFC 8785 rejects a lone surrogate, so the memo key is ASCII-escaped."""
     prompt = "\ud800"
     memo = _memo()
 
@@ -423,8 +381,6 @@ def test_key_moves_on_schema(monkeypatch):
 
 
 def test_key_covers_every_field_of_a_real_config():
-    """The key hashes every JSON field in `GenerateContentConfig`.
-    The schema's qualified name replaces `response_schema`."""
     config = GenerateContentConfig(
         system_instruction="s",
         response_mime_type="application/json",
@@ -436,13 +392,10 @@ def test_key_covers_every_field_of_a_real_config():
 
     dumped = config.model_dump(mode="json", exclude={"response_schema"})
 
-    # Every field of the config is in the dump but the one deliberately excluded.
     assert set(dumped) == set(GenerateContentConfig.model_fields) - {"response_schema"}
-    # The dump loses nothing: reconstructing a config from it dumps identically.
     rebuilt = GenerateContentConfig(**dumped, response_schema=_DummySchema)
     assert rebuilt.model_dump(mode="json", exclude={"response_schema"}) == dumped
 
-    # Any one scalar field's value moving moves the key.
     for field, value in dumped.items():
         if not isinstance(value, (str, int, float, bool)):
             continue
@@ -452,7 +405,6 @@ def test_key_covers_every_field_of_a_real_config():
             model="m", prompt="p", schema=_DummySchema, config=perturbed
         ), field
 
-    # The thinking config is the one nested field a raw_text resolve sets.
     other_level = GenerateContentConfig(
         **{**dumped, "thinking_config": ThinkingConfig(thinking_level=ThinkingLevel.HIGH)},
         response_schema=_DummySchema,
@@ -474,7 +426,6 @@ def test_a_field_added_without_a_rename_moves_the_key():
 
 
 def test_the_key_is_built_from_the_config_the_call_sends(monkeypatch):
-    """The memo key and `_fetch_text` use the same resolved config."""
     llm, client = _llm(monkeypatch, _response(), memo=_memo(), seed=1234)
 
     asyncio.run(_call(llm))
@@ -488,9 +439,9 @@ def test_the_key_is_built_from_the_config_the_call_sends(monkeypatch):
 
 
 def test_a_schema_forbidding_extra_fields_goes_as_a_json_schema(monkeypatch):
-    """Gemini's `response_schema` refuses `additionalProperties`, so the call sends a schema
-    that forbids extra fields, as the parser contract's `Target` does, as
-    `response_json_schema`; any other schema still goes as `response_schema`."""
+    """Gemini's `response_schema` refuses `additionalProperties`, so a schema that forbids extra
+    fields goes as `response_json_schema`.
+    """
     llm, _client = _llm(monkeypatch, _response(), memo=_memo())
 
     strict = wire_config(llm._resolve_config(system="s", schema=Target))
@@ -501,11 +452,6 @@ def test_a_schema_forbidding_extra_fields_goes_as_a_json_schema(monkeypatch):
         Target.model_json_schema(),
     )
     assert (plain.response_schema, plain.response_json_schema) == (_DummySchema, None)
-
-
-# ---------------------------------------------------------------------------
-# TTL and byte budget
-# ---------------------------------------------------------------------------
 
 
 def test_expired_entry_calls_again(monkeypatch):
@@ -519,12 +465,9 @@ def test_expired_entry_calls_again(monkeypatch):
 
 
 def test_entries_over_the_byte_budget_evict_least_recently_used(monkeypatch):
-    """Each `_DummySchema(value=1)` answer is 11 bytes, so a 22-byte budget
-    holds exactly two; the third evicts the least recently used."""
     memo = _memo(max_bytes=2 * _ANSWER_BYTES, max_entry_bytes=2 * _ANSWER_BYTES)
 
-    # The budget in bytes, not the answer count: the memo's own store is what
-    # this test sizes, so a rule that counted entries would fail here.
+    # The budget is in bytes, so a rule that counted entries would fail here.
     assert len(_DummySchema(value=1).model_dump_json().encode()) == _ANSWER_BYTES
 
     llm, client = _llm(monkeypatch, _response(), memo=memo)
@@ -546,9 +489,6 @@ def test_entries_over_the_byte_budget_evict_least_recently_used(monkeypatch):
 
 
 def test_an_answer_over_the_per_entry_ceiling_is_served_but_not_stored(monkeypatch):
-    """An answer over SEARCH_LLM_MEMO_MAX_ENTRY_BYTES still reaches the caller
-    that fetched it, with its live usage, and is simply not kept: the next
-    identical request is a miss rather than a serve."""
     memo = _memo(max_bytes=1024, max_entry_bytes=_ANSWER_BYTES - 1)
     llm, client = _llm(monkeypatch, _response(), memo=memo)
 
@@ -573,14 +513,7 @@ def test_build_memo_takes_its_bounds_from_config(search_settings):
     assert (memo._max_bytes, memo._max_entry_bytes, memo._ttl_s) == (4096, 512, 12.0)
 
 
-# ---------------------------------------------------------------------------
-# single-flight on the event loop
-# ---------------------------------------------------------------------------
-
-
 class _BlockingModels(_CountingModels):
-    """Holds the live call until `release`; both events run on the leader's event loop."""
-
     def __init__(
         self,
         answer,
@@ -605,7 +538,6 @@ class _BlockingModels(_CountingModels):
 
 
 def _blocking(monkeypatch, *, answer=None):
-    """An LLM whose one live call blocks, plus its (started, release) pair."""
     started = asyncio.Event()
     release = asyncio.Event()
     client = _CountingClient(answer if answer is not None else _response())
@@ -616,8 +548,6 @@ def _blocking(monkeypatch, *, answer=None):
 
 
 async def _parked(memo: LLMMemo, *, misses: int) -> None:
-    """Wait until `misses` callers claim the key.
-    Later misses are followers parked on the leader."""
     for _ in range(500):
         if memo.stats().misses >= misses:
             return
@@ -626,8 +556,6 @@ async def _parked(memo: LLMMemo, *, misses: int) -> None:
 
 
 def test_concurrent_identical_calls_make_one_api_call(monkeypatch):
-    """Concurrent identical calls share the leader's live fetch."""
-
     async def scenario():
         llm, client, started, release = _blocking(monkeypatch)
         memo = llm._memo
@@ -646,8 +574,6 @@ def test_concurrent_identical_calls_make_one_api_call(monkeypatch):
 
     assert len(client.models.calls) == 1
     assert [r[0] for r in results] == [_DummySchema(value=1)] * 2
-    # The leader reports the real spend; the follower, served from the memo,
-    # reports zeros.
     assert sorted(r[1]["input_tokens"] for r in results) == [0, 11]
 
 
@@ -682,7 +608,6 @@ def test_leader_failure_reaches_the_follower_and_stores_nothing(monkeypatch):
 def test_a_follower_whose_wait_outlives_the_timeout_raises_llminfraerror(
     monkeypatch, search_settings
 ):
-    """A follower timeout raises `LLMInfraError`; the leader continues and caches its result."""
     search_settings(llm_timeout_s=0.05)
 
     async def scenario():
@@ -707,13 +632,10 @@ def test_a_follower_whose_wait_outlives_the_timeout_raises_llminfraerror(
 
     assert leader_result == (_DummySchema(value=1), _LIVE_USAGE)
     assert len(client.models.calls) == 1  # the follower did not retry
-    # The leader's result landed anyway, so the next identical call is a hit.
     assert memo.stats().entries == 1
 
 
 def test_cancelling_the_leaders_request_still_publishes_for_followers(monkeypatch):
-    """SSE cancellation detaches its caller while the separate fetch serves parked followers."""
-
     async def scenario():
         llm, client, started, release = _blocking(monkeypatch)
         memo = llm._memo
@@ -736,7 +658,6 @@ def test_cancelling_the_leaders_request_still_publishes_for_followers(monkeypatc
 
     assert follower_result == (_DummySchema(value=1), _HIT_USAGE)
     assert len(client.models.calls) == 1
-    # Published, not abandoned: a later request is a stored hit.
     assert memo.stats().entries == 1
     assert asyncio.run(_call(llm))[0] == _DummySchema(value=1)
     assert len(client.models.calls) == 1
@@ -766,7 +687,6 @@ def test_cancelling_a_follower_leaves_the_leader_unaffected(monkeypatch):
 
     assert leader_result == (_DummySchema(value=1), _LIVE_USAGE)
     assert len(client.models.calls) == 1
-    # The leader's own answer is stored and served to the next caller.
     assert asyncio.run(_call(llm))[1] == _HIT_USAGE
     assert len(client.models.calls) == 1
 
@@ -774,8 +694,6 @@ def test_cancelling_a_follower_leaves_the_leader_unaffected(monkeypatch):
 def test_leader_publish_failure_still_returns_the_answer_and_frees_the_key(
     monkeypatch, search_settings
 ):
-    """A publish failure preserves the leader's answer and promptly fails its follower.
-    The key is free for a fresh fetch."""
     search_settings(llm_timeout_s=0.2)
 
     async def scenario():
@@ -800,9 +718,7 @@ def test_leader_publish_failure_still_returns_the_answer_and_frees_the_key(
         with pytest.raises(LLMInfraError) as caught:
             await follower
         follower_elapsed = time.monotonic() - follower_start
-        # A prompt outcome from abandon(), not a stall past the wait_for
-        # deadline: the failure detail names the leader failing, and the wait
-        # finishes well inside SEARCH_LLM_TIMEOUT_S rather than against it.
+        # The failure names the leader failing, well inside `SEARCH_LLM_TIMEOUT_S`.
         assert "shared in-flight Gemini" in str(caught.value)
         assert follower_elapsed < 0.1
 
@@ -816,15 +732,10 @@ def test_leader_publish_failure_still_returns_the_answer_and_frees_the_key(
 
     assert leader_result == (_DummySchema(value=1), _LIVE_USAGE)
     assert later_result[0] == _DummySchema(value=1)
-    # The fresh leader made its own Gemini call rather than timing out as a
-    # follower on a wedged key.
     assert len(client.models.calls) == 2
 
 
 class _HeldModels(_CountingModels):
-    """Holds the first live call open until `release` is set, and records
-    whether that call was cancelled. Every later call answers at once."""
-
     def __init__(self, answer) -> None:
         super().__init__(answer)
         self.started = asyncio.Event()
@@ -847,7 +758,6 @@ class _HeldModels(_CountingModels):
 
 
 def _held(monkeypatch) -> tuple[LLM, LLMMemo, _HeldModels]:
-    """An LLM with a memo whose first live call is held open."""
     models = _HeldModels(_response())
     client = SimpleNamespace(models=models, aio=SimpleNamespace(models=models))
     monkeypatch.setattr(llm_module, "get_client", lambda: client)
@@ -856,14 +766,10 @@ def _held(monkeypatch) -> tuple[LLM, LLMMemo, _HeldModels]:
 
 
 async def _settled(models: _HeldModels) -> None:
-    """Wait until the held call has seen its cancellation."""
     await asyncio.wait_for(models.cancelled.wait(), timeout=2)
 
 
 def test_cancelling_an_orphaned_leader_cancels_its_call_and_frees_the_key(monkeypatch, caplog):
-    """The leader's caller leaves with nobody parked on the key, so the live
-    call is cancelled, logged once by schema name, nothing is stored, and the
-    next caller makes its own call."""
     caplog.set_level("INFO", logger=llm_clients.__name__)
 
     async def scenario():
@@ -916,9 +822,6 @@ def test_cancelling_the_leader_with_a_follower_parked_keeps_the_call(monkeypatch
 def test_the_last_follower_leaving_after_the_leader_cancels_the_call(
     monkeypatch, search_settings, departure: str
 ):
-    """The leader's caller has gone, and the one follower then leaves too,
-    by cancellation or by its own SEARCH_LLM_TIMEOUT_S deadline: nobody is
-    waiting, so the call is cancelled and the key is free."""
     search_settings(llm_timeout_s=0.3)
 
     async def scenario():
@@ -955,8 +858,9 @@ def test_the_last_follower_leaving_after_the_leader_cancels_the_call(
 def test_a_caller_arriving_during_the_orphans_cancellation_leads_its_own_call(
     monkeypatch, search_settings
 ):
-    """A newcomer can lead after orphan detachment but before the old fetch handles cancellation.
-    The old fetch's late abandon must leave the new flight intact."""
+    """A newcomer can lead after orphan detachment but before the old fetch handles cancellation,
+    whose late abandon must leave the new flight intact.
+    """
     search_settings(llm_timeout_s=1.0)
 
     async def scenario():
@@ -986,19 +890,12 @@ def test_a_caller_arriving_during_the_orphans_cancellation_leads_its_own_call(
     memo, models, claims, result = asyncio.run(scenario())
 
     assert result == (_DummySchema(value=1), _LIVE_USAGE)
-    # The newcomer claimed the key as a leader while the held call was still
-    # running, so the two flights overlapped.
     assert claims == [(True, False), (True, False)]
     assert len(models.calls) == 2
     assert memo.stats().entries == 1
     assert set() == llm_clients.INFLIGHT_LEADERS
 
 
-# ---------------------------------------------------------------------------
-# an answer the schema refuses
-# ---------------------------------------------------------------------------
-
-# A binding that names no value: `_UniversalBindOutput` refuses it with `SCHEMA_REFUSAL`.
 _REFUSED_BIND = json.dumps(
     {
         "chosen_shape_index": 0,
@@ -1010,9 +907,6 @@ _REFUSED_BIND = json.dumps(
 
 
 def test_a_refused_answer_reaches_leader_follower_and_hit_as_a_refusal(monkeypatch):
-    """The memo stores the model's text and every holder parses it alike: the leader's
-    refusal carries the live usage, the follower's and a later hit's carry zero usage,
-    and none of them calls the model again."""
     refused = _FakeResponse(text=_REFUSED_BIND, usage_metadata=_FakeUsageMeta())
 
     async def scenario():
@@ -1038,8 +932,6 @@ def test_a_refused_answer_reaches_leader_follower_and_hit_as_a_refusal(monkeypat
 
 
 def test_round_trip_holds_through_a_memo_hit(monkeypatch):
-    """A recorded stated-words read fetched once and then served from the memo
-    compares equal to the first."""
     instance = StatedWordsOutput.model_validate(_fixture("StatedWordsOutput"))
     llm, client = _llm(
         monkeypatch,
@@ -1056,13 +948,7 @@ def test_round_trip_holds_through_a_memo_hit(monkeypatch):
     assert usage == _HIT_USAGE
 
 
-# ---------------------------------------------------------------------------
-# the stage clone
-# ---------------------------------------------------------------------------
-
-
 def test_for_stage_clone_carries_the_memo(monkeypatch):
-    """Stage clones share the memo, while the pinned thinking level gives clone and parent separate keys."""
     memo = _memo()
     llm, client = _llm(monkeypatch, _response(), memo=memo)
 
@@ -1085,14 +971,10 @@ def test_for_stage_clone_keys_apart_from_its_parent(monkeypatch):
     asyncio.run(_call(llm))
 
     assert len(client.models.calls) == 2
-    # Parent and clone are separate memo entries, so neither evicted the other.
     assert memo.stats().entries == 2
 
 
 class _AnsweringThenRefusing:
-    """An LLM double answering its first call and refusing every later one, each with the
-    usage `_LIVE_USAGE`."""
-
     def __init__(self) -> None:
         self.calls = 0
 
@@ -1104,8 +986,6 @@ class _AnsweringThenRefusing:
 
 
 def test_the_usage_record_holds_every_call_inside_it_a_refused_one_included():
-    """`recording_llm_usage` collects the usage of each call made inside it, an answer the
-    schema refuses included, and its enclosing record gains them when it closes."""
     llm = _AnsweringThenRefusing()
 
     async def calls() -> None:

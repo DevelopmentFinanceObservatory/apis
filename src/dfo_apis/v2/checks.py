@@ -1,28 +1,8 @@
 """The request checks a `/v2` request with a JSON body runs before any other work.
 
-`json_body` builds a FastAPI dependency that returns the parsed JSON body after these checks,
-in this order:
-
-- With `check_origin`, an `Origin` header, when present, is on the first-party allow-list,
-  else `403 forbidden`. A caller outside a browser sends none and passes.
-- `Content-Type` is the route's media type, `application/json` for a `POST`, else
-  `415 unsupported_media_type` with `Accept-Post` (or `Accept-Patch` for a `PATCH`) naming it.
-- `Content-Encoding` is absent or `identity`, else `400 request_invalid`.
-- The body is at most `x-input-bounds.body_kib` KiB, else `413 payload_too_large`. The body is
-  read no further than that bound.
-- The body is JSON nested at most `x-input-bounds.json_depth` levels, else
-  `400 request_invalid`. Depth is counted on the bytes before parsing.
-- No string or member name in the body holds a lone surrogate or the zero character, which the
-  store cannot hold, else `400 request_invalid` with a `pointer` to the string, or to the object
-  with the name (`json_text.loads`).
-
-The media type check runs on every route. The `Origin` check guards against a post from
-another site. Route 5 builds its dependency with `check_origin=False` and stays open to any
+Depth is counted on the bytes before parsing, and the body is read no further than its bound. The
+`Origin` check guards against a post from another site. Route 5 skips it and stays open to any
 origin.
-
-`refuse_zero_character` checks the path and query of every `/v2` request, and
-`refuse_undeclared_query` the names in its query, as dependencies of the app
-(`mount.build_v2_app`).
 """
 
 from __future__ import annotations
@@ -47,9 +27,8 @@ CITATION_PREFIX = "/v/"
 _TRACKING = re.compile(
     r"utm_\w+|fbclid|igshid|gclid|dclid|gbraid|wbraid|gad_\w+|srsltid|_ga|_gl|msclkid|mc_[ce]id"
 )
-"""The parameters that social networks and mailing tools add to a link they carry."""
 _NAMED_AT_MOST = 5
-"""The unknown names one refusal states, so a long query costs no more than a short one."""
+"""The unknown names one refusal states, so that a long query costs no more than a short one."""
 _OPEN = frozenset(b"[{")
 _CLOSE = frozenset(b"]}")
 _QUOTE = ord('"')
@@ -57,8 +36,6 @@ _BACKSLASH = ord("\\")
 
 
 def _deeper_than(body: bytes, limit: int) -> bool:
-    """Whether the JSON text `body` nests arrays and objects more than `limit` levels deep,
-    skipping brackets inside strings."""
     depth = 0
     in_string = escaped = False
     for byte in body:
@@ -81,7 +58,6 @@ def _deeper_than(body: bytes, limit: int) -> bool:
 
 
 async def _read_capped(request: Request, cap: int) -> bytes:
-    """The request body, refusing `payload_too_large` once it passes `cap` bytes."""
     declared = request.headers.get("content-length")
     if declared is not None:
         try:
@@ -118,12 +94,8 @@ def check_request_origin(request: Request, origins: frozenset[str]) -> None:
 
 
 async def refuse_zero_character(request: Request) -> None:
-    """Refuse a path or query value with the zero character (`%00`), which no store statement
-    takes. A lone surrogate cannot reach either: percent-decoding replaces it.
-
-    Raises:
-        ProblemError: `404 not_found` for a path value, as for any id of another form, and
-            `400 request_invalid` naming the parameter for a query value.
+    """Refuse `%00` in a path or query value, which no store statement takes. A lone surrogate
+    cannot arrive, as percent-decoding replaces it.
     """
     if any("\x00" in str(value) for value in request.path_params.values()):
         raise ProblemError("not_found", detail="The path holds the zero character U+0000.")
@@ -153,7 +125,6 @@ def _declared(dependant: Dependant) -> Iterator[tuple[str, bool]]:
 
 
 def query_parameters(route: APIRoute) -> dict[str, bool]:
-    """Each query parameter `route` declares, and whether a request may repeat it."""
     return dict(_declared(route.dependant))
 
 
@@ -163,12 +134,8 @@ def _listed(names: Collection[str]) -> str:
 
 
 async def refuse_undeclared_query(request: Request) -> None:
-    """Refuse a query parameter the matched route does not declare, and one stated twice that
-    takes one value. A tracking parameter is ignored, and so is every parameter of a citation link
-    (`CITATION_PREFIX`), which is printed for readers.
-
-    Raises:
-        ProblemError: `400 request_invalid` naming the first parameter at fault.
+    """Tracking parameters are ignored, as is every parameter of a citation link, which is printed
+    for readers. Raises `ProblemError` (`400 request_invalid`).
     """
     route = request.scope["route"]
     if not request.query_params or route.path.startswith(CITATION_PREFIX):
@@ -204,12 +171,7 @@ def json_body(
     check_origin: bool = True,
     media_type: str = "application/json",
 ) -> Callable[[Request], Awaitable[object]]:
-    """A dependency that runs the request checks and returns the parsed JSON body. It checks the
-    `Origin` first, then the `Content-Type`, then the encoding, size and depth of the body.
-
-    `media_type` is the `Content-Type` the route takes. `allowed_origins` is the first-party
-    allow-list an `Origin` header must be on. `check_origin=False` skips the `Origin` check.
-    """
+    """A dependency that runs the request checks and returns the parsed JSON body."""
     origins = frozenset(allowed_origins)
     bounds = input_bounds()
     cap = bounds["body_kib"] * 1024

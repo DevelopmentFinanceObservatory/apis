@@ -1,5 +1,3 @@
-"""Tests the role wording each flow family declares and the noun each column reads under."""
-
 from __future__ import annotations
 
 from typing import get_args

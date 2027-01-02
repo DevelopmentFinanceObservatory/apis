@@ -1,33 +1,7 @@
-"""A variable card's `availability`: where DFO contains observations of the variable, folded into a
-summary, the default a request naming nothing receives, and one entry per source with its observation groups.
+"""A variable card's `availability`: where DFO has observations of the variable.
 
-Two readers supply the facets, each admitted per facet by the request's catalogue:
-
-- A role-bearing DFO variable, one with coverage role names, reads the coverage index's facet
-  summary (`CoverageIndex.facet_summary`). The summary covers every row of the build, so a facet
-  whose provenance the catalogue does not admit (`admitted_provenances`) is left out. Its
-  entities are parties per graph role, split into parties, totals and residual entries
-  (`VariableSummary.party_counts`).
-- Every other variable, base, UN and the roleless DFO variables, reads its facet profile
-  (`dfo_data_tools.materialise.facets.facet_profile.FacetProfile`): the facets the graph admitted at its default place
-  scope and the places each was admitted at. Its entities are places counted by kind.
-
-The default is the profile's `default`, the facets `dfo_data_tools.materialise.facets.group_facets.group_served`
-elects for a request naming no place, years or facet, so the card and that request cannot
-disagree. For a role-bearing variable it is the coverage election the same probe gives.
-
-Within a source, facets group by measurement method, period and scaling. A unit
-folds into the group's `national_currency` when it is a currency and the graph's
-`nationalCurrencyOf` (`dfo_data_tools.materialise.facets.national_currency.read_national_currencies`) names it for
-every place its facet covers. A place with no mapping keeps the facet in the plain fold. Spans
-are unions over places and claim no continuity at any one place.
-
-A request reads each variable's admitted facets once (`held_facets`), and its read targets
-(`HeldFacets.targets`), card (`build_availability`) and `facets` list items (`facet_items`) come
-from that one read. A profile miss is `availability: null` with a transient gap (`UNAVAILABLE`),
-so the response is not cached. A surface that reads no profiles by configuration, with no
-profile cache, leaves the permanent gap `NOT_SERVED`. A default place scope that fell back to
-countries is a permanent gap that names no cause.
+Facets the catalogue does not admit are left out. The default comes from the election a request
+naming nothing uses, so the card and that request cannot disagree.
 """
 
 from __future__ import annotations
@@ -35,7 +9,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from enum import Enum, auto
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import ConfigDict, Field
@@ -54,25 +27,17 @@ from dfo_data_tools.materialise.facets.facet_profile import FacetProfile
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 if TYPE_CHECKING:
-    # Keep coverage annotation-only. Importing its modules adds NumPy to the graph install.
+    # Annotation-only, since importing it adds NumPy to the graph install.
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.schema import RoleNames
     from dfo_data_tools.indexes.series_coverage.summary import PartyCounts, VariableSummary
 
 AVAILABILITY_GAP = "stat_var.availability"
-"""The gap of a card whose availability could not be read. It is transient."""
-
 NOT_SERVED_GAP = "stat_var.availability.not_served"
-"""The gap of a card on a surface that reads no facet profiles, with no profile cache or no
-coverage index configured. It is permanent."""
-
 COUNTRIES_ONLY_GAP = "stat_var.availability.countries_only"
-"""The gap of a card whose default place scope is the countries with data, since the full list
-of places was unavailable or too long. It is permanent and names no cause."""
+"""Permanent, and names no cause."""
 
 MAX_SOURCES = 10
-"""The most sources a card lists; `more_sources` counts the rest."""
-
 _LEADING_UNITS = 2
 
 
@@ -232,29 +197,9 @@ class Availability(ResponseModel):
     more_sources: int = Field(description="the sources past the first ten")
 
 
-class FacetItem(ResponseModel):
-    """One facet of a variable, as the `facets` list relation serves it. `ref` is the facet id,
-    which hashes the facet's metadata."""
-
-    model_config = ConfigDict(title="GraphFacetItem")
-
-    ref: str
-    label: None = None
-    source: AvailabilitySource
-    unit: NodeRef | None
-    measurement_method: NodeRef | None
-    observation_period: str | None
-    scaling: str | None
-    first_year: str | None
-    last_year: str | None
-    observations: int
-    places: int | None = Field(description="null for a role-bearing variable")
-
-
 @dataclass(frozen=True, slots=True)
 class AvailabilityRead:
-    """A card's availability and the gaps it leaves. `transient` is true when a gap comes from
-    a failed read, so the response is not cached."""
+    """`transient` is true when a gap comes from a failed read, so the response is not cached."""
 
     availability: Availability | None
     gaps: tuple[str, ...] = ()
@@ -262,60 +207,17 @@ class AvailabilityRead:
 
 
 UNAVAILABLE = AvailabilityRead(availability=None, gaps=(AVAILABILITY_GAP,), transient=True)
-"""A card whose profile missed."""
-
 NOT_SERVED = AvailabilityRead(availability=None, gaps=(NOT_SERVED_GAP,))
-"""A card on a surface that reads no facet profiles by configuration."""
-
-
-class NoMethod(Enum):
-    """The `measurement_method` filter value that selects facets stating no method."""
-
-    NO_METHOD = auto()
-
-
-NO_METHOD = NoMethod.NO_METHOD
-
-
-@dataclass(frozen=True, slots=True)
-class FacetFilter:
-    """The `facets` relation's filters. `None` leaves an axis open, and `NO_METHOD` selects
-    the facets with no stated method."""
-
-    source: str | None = None
-    unit: str | None = None
-    measurement_method: str | NoMethod | None = None
-
-    def keeps(self, held: _Held) -> bool:
-        method = self.measurement_method
-        return (
-            (self.source is None or held.provenance == self.source)
-            and (self.unit is None or held.unit == self.unit)
-            and (
-                method is None
-                or held.measurement_method == (None if method is NO_METHOD else method)
-            )
-        )
-
-
-_OPEN = FacetFilter()
 
 
 @dataclass(frozen=True, slots=True)
 class ReadTargets:
-    """What `build_availability` reads beside the profile: the units that are not currencies
-    and the measurement methods it names (`labels`), and the places it counts by kind
-    (`place_kind`), empty for a role-bearing variable."""
-
     named: frozenset[str]
     places: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
 class _Held:
-    """One admitted facet. `reach` has the places it covers, or for a role-bearing variable
-    the parties it includes in any role."""
-
     facet_id: str
     provenance: str
     measurement_method: str | None
@@ -330,11 +232,6 @@ class _Held:
 
 @dataclass(frozen=True, slots=True)
 class HeldFacets:
-    """A variable's profile and its admitted facets, ordered by facet id (`held_facets`).
-    `role_names` and `summary` are a role-bearing variable's graph roles and coverage facet
-    summary, which its entity counts read; both are `None` for any other variable, and
-    `summary` is `None` too for a role-bearing variable absent from the summary."""
-
     profile: FacetProfile
     facets: tuple[_Held, ...]
     role_names: RoleNames | None = None
@@ -346,7 +243,6 @@ class HeldFacets:
 
     @property
     def targets(self) -> ReadTargets:
-        """The dcids `build_availability` takes names and kinds for."""
         units = {
             h.unit for h in self.facets if h.unit is not None and unit_currency_code(h.unit) is None
         }
@@ -359,8 +255,6 @@ class HeldFacets:
 
 @dataclass(frozen=True, slots=True)
 class _Fold:
-    """A variable's admitted facets, ordered by facet id, and how its entities are counted."""
-
     facets: tuple[_Held, ...]
     role_bearing: bool
     places_by_kind: Callable[[Iterable[_Held]], dict[str, int]] | None
@@ -376,15 +270,9 @@ def build_availability(
     place_kind: Callable[[str], str] | None,
     labels: Mapping[str, str],
 ) -> AvailabilityRead:
-    """A variable's availability from its admitted facets (`held_facets`).
-
-    `catalogue` is the one the profile was keyed on. `parties` is the code index's party rows
-    (`CodeIndex.parties`), `national_currencies` each place's ISO currency
-    (`read_national_currencies`; an empty map folds nothing), `place_kind` a place's wire kind,
-    `None` while the kinds are unread, which leaves `summary.places` and each
-    `sources[].places` null, and `labels` the graph names of units and methods. A currency unit
-    reads as its noun with the price basis its unit states (`dfo_data_tools.indexes.unit_words.price_basis.price_basis_phrase`):
-    "US dollars", "current US dollars", "chained 2017 US dollars"."""
+    """`catalogue` is the one the profile was keyed on. While `place_kind` is `None`, place counts
+    are null.
+    """
     profile = held.profile
     fold = _counted(held, parties=parties, place_kind=place_kind)
     names = _Names(catalogue=catalogue, labels=labels)
@@ -412,43 +300,9 @@ def build_availability(
     return AvailabilityRead(availability=availability)
 
 
-def facet_items(
-    *,
-    held: HeldFacets,
-    catalogue: Catalogue,
-    labels: Mapping[str, str],
-    where: FacetFilter = _OPEN,
-) -> list[FacetItem]:
-    """The admitted facets in `held` that `where` keeps, ordered by facet id: the items of the
-    `facets` list relation, read as `build_availability` reads them."""
-    names = _Names(catalogue=catalogue, labels=labels)
-    return [
-        FacetItem(
-            ref=facet.facet_id,
-            source=names.source(facet.provenance),
-            unit=names.unit(facet.unit),
-            measurement_method=names.method(facet.measurement_method),
-            observation_period=facet.period,
-            scaling=facet.scaling,
-            first_year=_year_text(facet.first_year),
-            last_year=_year_text(facet.last_year),
-            observations=facet.observations,
-            places=None if held.role_bearing else len(facet.reach),
-        )
-        for facet in held.facets
-        if where.keeps(facet)
-    ]
-
-
-# --- reading the facets ------------------------------------------------------------------------
-
-
 def held_facets(
     *, stat_var: str, profile: FacetProfile, coverage: CoverageIndex, catalogue: Catalogue
 ) -> HeldFacets:
-    """`stat_var`'s admitted facets: a role-bearing variable's from `coverage`'s facet summary,
-    each admitted by `catalogue` (`admitted_provenances`), any other's from `profile`.
-    `coverage` is the index the profile was read from and `catalogue` the one it was keyed on."""
     role_names = coverage.role_names.get(stat_var)
     if role_names is None:
         return HeldFacets(profile=profile, facets=_profile_facets(profile))
@@ -462,8 +316,6 @@ def held_facets(
 
 
 def _profile_facets(profile: FacetProfile) -> tuple[_Held, ...]:
-    """The profile's candidates that include an id and a provenance, which the graph read
-    admitted at the places `places_by_facet` names."""
     held = [
         _Held(
             facet_id=facet.facet_id,
@@ -486,7 +338,6 @@ def _profile_facets(profile: FacetProfile) -> tuple[_Held, ...]:
 def _coverage_facets(
     stat_var: str, summary: VariableSummary, catalogue: Catalogue
 ) -> tuple[_Held, ...]:
-    """The facets of `stat_var`'s summary that `catalogue` admits, in facet id order."""
     return tuple(
         _Held(
             facet_id=facet.facet_id,
@@ -506,17 +357,12 @@ def _coverage_facets(
     )
 
 
-# --- folding -----------------------------------------------------------------------------------
-
-
 def _counted(
     held: HeldFacets,
     *,
     parties: Mapping[str, PartyRow],
     place_kind: Callable[[str], str] | None,
 ) -> _Fold:
-    """`held`'s facets with how a card counts their entities: places by kind, or parties per
-    graph role."""
     role_names, summary = held.role_names, held.summary
     if role_names is None:
         return _Fold(
@@ -657,8 +503,6 @@ def _units(
     names: _Names,
     national_currencies: Mapping[str, str],
 ) -> UnitsFold:
-    """Every unit in the group, with the two covering the most places first, and the units that
-    are each covered place's national currency."""
     by_unit = _grouped(held, key=lambda h: h.unit or "")
     ranked = sorted(by_unit.values(), key=lambda facets: (-_reach(facets), facets[0].unit or ""))
     national = [h for h in held if _is_national(h, national_currencies)]
@@ -684,8 +528,6 @@ def _units(
 
 
 def _is_national(held: _Held, national_currencies: Mapping[str, str]) -> bool:
-    """Whether `held`'s unit is a currency the graph names as the national currency of every
-    place it covers."""
     iso = unit_currency_code(held.unit)
     return (
         iso is not None
@@ -717,7 +559,6 @@ def _count_kinds(places: frozenset[str], place_kind: Callable[[str], str]) -> di
 
 
 def _grouped[K](held: Iterable[_Held], *, key: Callable[[_Held], K]) -> dict[K, list[_Held]]:
-    """`held` grouped by `key`, each group keeping `held`'s order."""
     groups: dict[K, list[_Held]] = {}
     for item in held:
         groups.setdefault(key(item), []).append(item)

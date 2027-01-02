@@ -1,6 +1,3 @@
-"""Checks the byline after the heading: latest-year label, plain unit with its price basis,
-source and bound measurement method, and the heading's period."""
-
 from __future__ import annotations
 
 import pytest
@@ -52,8 +49,6 @@ _NOMINAL = _ref("Nominal", "Nominal")
 def _unit(
     ref: str, prices: PricesKind | None = None, *, stated: bool = True
 ) -> dict[str, ResolvedFacet]:
-    """A unit facet on `ref`, in `prices` the data states, or with `stated` false the
-    engine infers (`ResolvedFacet.stated_prices`)."""
     return {
         "unit": ResolvedFacet(
             basis="fallback",
@@ -85,8 +80,6 @@ def _render(**kwargs) -> tuple[str, list]:
 
 
 def test_the_byline_follows_the_heading_period_in_its_own_segment():
-    """The heading ends with its period; the byline joins the unit and the source with
-    " · ". The unit is a slot token on the unit axis that `UNIT_REF` names."""
     sentence, plan = _render(
         measurement_qualifier=_NOMINAL,
         facets=_unit("CurrencyUSD", "current"),
@@ -125,15 +118,11 @@ def test_the_byline_follows_the_heading_period_in_its_own_segment():
             "Constant US dollars",
             id="real-value-no-base-year",
         ),
-        # The facet states the basis the served StatVars' qualifier gives where the shape
-        # names none.
         pytest.param(
             {"facets": _unit("USDollar", "current")},
             "Current US dollars",
             id="stated-by-the-members",
         ),
-        # Current prices the engine infers for a currency no fact prices read as the
-        # currency alone.
         pytest.param(
             {"facets": _unit("USDollar", "current", stated=False)},
             "US dollars",
@@ -211,9 +200,6 @@ def _converted(currency, prices: str, base_year: int | None) -> dict:
     ],
 )
 def test_every_currency_is_the_byline_unit_token(facets, kwargs, expected: str, states):
-    """Any currency reads in the byline by its plural noun with its price basis, on a
-    token keyed by `UNIT_REF` that states the unit and the price-basis axis. The heading
-    names no currency."""
     _, plan = _render(facets=facets, **kwargs)
     (token,) = [t for t in plan if t.axis == "unit"]
     assert (token.text, token.segment, token.binding_ref) == (expected, "byline", UNIT_REF)
@@ -228,8 +214,6 @@ def test_every_currency_is_the_byline_unit_token(facets, kwargs, expected: str, 
     ],
 )
 def test_a_role_currency_request_reads_as_the_roles_currency(role: str, expected: str):
-    """A conversion into each entity's own currency names no single unit facet, so the
-    byline names the role's currency."""
     _, plan = _render(**_converted(IdentityCurrencyRole(role=role), "constant", 2024))
     (token,) = [t for t in plan if t.axis == "unit"]
     assert (token.text, token.binding_ref) == (expected, UNIT_REF)
@@ -255,8 +239,6 @@ def test_a_role_currency_request_reads_as_the_roles_currency(role: str, expected
     ],
 )
 def test_a_national_currency_unit_reads_as_the_subjects_currency(facets, expected: str):
-    """A unit bound to each place's own currency names one currency when every series
-    serves it, and the subject's currency when the places serve different ones."""
     national = IdentityFacetValueNationalCurrency(
         national_currency=IdentityCurrencyRole(role="observationAbout")
     )
@@ -278,8 +260,6 @@ def test_a_national_currency_unit_reads_as_the_subjects_currency(facets, expecte
     ],
 )
 def test_a_priced_dollar_unit_reads_the_registry_price_basis(unit, prices, expected):
-    """A unit the registry prices states its basis on the unit facet, and the registry's
-    base year and chaining name it in the byline."""
     _, plan = _render(facets=_unit(unit, prices))
     assert next(t for t in plan if t.axis == "unit").text == expected
 
@@ -324,9 +304,6 @@ def test_a_priced_dollar_unit_reads_the_registry_price_basis(unit, prices, expec
     ],
 )
 def test_the_unit_reads_once(kwargs, expected: str):
-    """A unit reads once. A unit that changes the magnitude reads in the heading, and a
-    currency reads in the byline, beside a per-head rate too, where the heading's unit
-    token says "per capita" and the byline's the currency."""
     sentence, plan = _render(resolved_sources=[_CRS], **kwargs)
     assert sentence == expected
     for segment in ("heading", "byline"):
@@ -341,8 +318,6 @@ def test_the_unit_reads_once(kwargs, expected: str):
     ],
 )
 def test_only_a_graph_name_is_read_for_its_currency(measure_label, expected):
-    """A graph name that names US dollars carries the unit, so the byline leaves it out;
-    an authored noun or measure label is never read as text, so the byline states it."""
     spec = _spec(
         measured_property=_ref("disbursements", "Disbursements in US dollars"),
         measure_label=measure_label,
@@ -362,9 +337,6 @@ def test_only_a_graph_name_is_read_for_its_currency(measure_label, expected):
     ],
 )
 def test_a_unit_facet_with_no_currency_reads_the_registry_currency(ref, expected):
-    """The unit registry types a money unit's currency, so a facet without its ISO code
-    (`ResolvedFacet.currency`) still reads it; a unit the registry does not type reads its
-    currency from that code alone."""
     spec = _spec(
         facets={"unit": ResolvedFacet(basis="fallback", ref=ref, label="Label")},
         resolved_sources=[_CRS],
@@ -377,8 +349,8 @@ def test_a_unit_facet_with_no_currency_reads_the_registry_currency(ref, expected
     "identity_window",
     [
         pytest.param("latest", id="identity-latest"),
-        # A composite's identity holds the latest year it elected (`elect_latest_window`),
-        # and its trace the request's `latest`.
+        # A composite's identity has the latest year it elected (`elect_latest_window`), and its
+        # trace the request's `latest`.
         pytest.param(TimeWindow(start_year=2024, end_year=2024), id="composite-elected-year"),
     ],
 )
@@ -401,12 +373,10 @@ def test_a_latest_request_states_its_year_and_opens_the_byline_with_the_label(id
     )
     label = next(t for t in plan if t.text == LATEST_YEAR_LABEL)
     assert (label.kind, label.axis, label.segment) == ("text", None, "byline")
-    # The heading's period is the one editable `when` token.
     assert [(t.text, t.segment) for t in plan if t.axis == "when"] == [("in 2024", "heading")]
 
 
 def test_each_byline_item_opens_with_a_capital():
-    """A lower-case source label opens with a capital in the byline."""
     sentence, _ = _render(
         facets=_unit("CurrencyUSD", "current"),
         measurement_qualifier=_NOMINAL,
@@ -451,9 +421,6 @@ def _method(ref: str | None, label: str | None = None) -> dict[str, ResolvedFace
     ],
 )
 def test_a_bound_method_is_the_last_byline_token(binding, served, expected):
-    """A bound method follows the source as a slot token stating `METHOD_REF`, and the
-    byline still ends with one period. An unbound method states nothing, though the
-    answer's facets name one."""
     sentence, plan = _render(
         measurement_qualifier=_NOMINAL,
         facets={**_unit("CurrencyUSD", "current"), **served},
@@ -479,8 +446,6 @@ def test_a_bound_method_is_the_last_byline_token(binding, served, expected):
 
 
 def test_a_heading_built_before_materialise_has_no_period_and_no_byline():
-    """The bind-time heading has no StatVars, facets or sources: no period, and the byline
-    holds no text."""
     spec = _spec(facets=_unit("CurrencyUSD"), resolved_sources=[_CRS])
     plan = plan_tokens(
         heading_from_parts(
@@ -512,10 +477,6 @@ def test_a_heading_built_before_materialise_has_no_period_and_no_byline():
     ],
 )
 def test_a_constant_price_conversion_names_whose_prices_deflated_it(prices, deflated_by, expected):
-    """DAC2a aid deflates by the donor's prices and IDS debt service by the debtor's, so one
-    currency and base year reads differently for each, by the basis the engine states with the
-    conversion (`UnitConversion.deflation_basis`), on the Spec and on one rebuilt from its wire
-    JSON. Current prices deflate nothing."""
     spec = _spec(
         measured_property=_ref("disbursements", "Disbursements"),
         facets={
@@ -533,8 +494,7 @@ def test_a_constant_price_conversion_names_whose_prices_deflated_it(prices, defl
     spec = spec.model_copy(
         update={"resolved": spec.resolved.model_copy(update={"unit_conversion": offer})}
     )
-    # The wire carries no sentence facts, so the rebuilt Spec is given them again; the basis
-    # comes from its wire JSON alone.
+    # The wire has no sentence facts, so the rebuilt Spec is given them again.
     rebuilt = Spec.model_validate_json(spec.model_dump_json())
     rebuilt = rebuilt.model_copy(
         update={

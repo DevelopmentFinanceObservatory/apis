@@ -1,9 +1,4 @@
-"""The scope rules `compile` holds to, checked over every selection of a synthetic table.
-
-Each axis of `tests.apis.search.scope._axes` takes no entry, or one explicit, carried or switch entry
-on each of its options, under both availabilities of grant equivalents: 980 selections.
-Every compiled selection is then switched to each option of each axis.
-"""
+"""The rules `compile` keeps, checked over every selection of the synthetic tables in `_axes`."""
 
 from __future__ import annotations
 
@@ -84,14 +79,11 @@ def _conflict(first: str, second: str) -> bool:
 
 
 def _with_switch(entries: tuple[Entry, ...], option_id: str) -> tuple[Entry, ...]:
-    """`entries` with the switch to `option_id` in place of any entry on its axis, as a
-    client posts a switch."""
     axis = option_id.partition(":")[0]
     return (*(e for e in entries if e.axis != axis), switch(option_id))
 
 
 def test_the_enumeration_covers_refusals_drops_and_moved_defaults():
-    """A guard on the property tests below: the selections reach every outcome they check."""
     results = [_compiled(p, e) for p, e in _SELECTIONS]
     compiled = [r for r in results if isinstance(r, Compiled)]
 
@@ -123,12 +115,10 @@ def _check_rules(published: bool, entries: tuple[Entry, ...]) -> None:
     if isinstance(result, Refusal):
         refused = entries[result.entry]
         assert result.code in ("requested_option_unavailable", "conflicting_requested_options")
-        # A refusal names an explicit entry, or the applied entry that blocks a whole axis.
         assert refused.provenance == "explicit" or result.blocker is None
         return
 
     active = _active(result)
-    # Explicit entries are never moved, and every carried entry is applied or reported.
     for entry in applied_explicit:
         assert active[entry.axis] == (entry.option_id, "explicit")
     dropped = [d.entry for d in result.dropped]
@@ -139,13 +129,11 @@ def _check_rules(published: bool, entries: tuple[Entry, ...]) -> None:
         option for option, provenance in active.values() if provenance != "default"
     }
 
-    # Defaults are derived after the entries: none conflicts with an applied entry.
     settled = [opt for opt, prov in active.values() if prov != "default"]
     for option, provenance in active.values():
         if provenance == "default":
             assert not any(_conflict(option, other) for other in settled)
 
-    # Every unavailable option carries a reason code, and the active option is servable.
     for choice in result.choices:
         for option in choice.options:
             if option.availability.status != "available":
@@ -153,7 +141,6 @@ def _check_rules(published: bool, entries: tuple[Entry, ...]) -> None:
         (held,) = [o for o in choice.options if o.option_id == choice.active]
         assert held.availability.code != "conflicts_with"
 
-    # The order entries are posted in never matters.
     reordered = _compiled(published, tuple(reversed(entries)))
     assert isinstance(reordered, Compiled)
     assert (reordered.choices, reordered.spec_id, reordered.dropped) == (
@@ -164,9 +151,6 @@ def _check_rules(published: bool, entries: tuple[Entry, ...]) -> None:
 
 
 def test_every_switch_is_applied_refused_or_a_no_op():
-    """A switch to the active option compiles to the same spec_id. A switch to an option
-    shown unavailable is refused. A switch to any other option applies it explicitly and
-    moves no other explicit or carried entry."""
     for published, entries in _SELECTIONS:
         try:
             _check_switches(published, entries)
@@ -221,8 +205,6 @@ def test_a_selection_the_base_holds_compiles_to_the_base_itself():
 
 
 def _held_last() -> CompileFacts:
-    """Tables preferring other options than the ones the base holds, so defaults move a
-    selection with no entry off the base."""
     return CompileFacts(
         axes=tuple(
             dataclasses.replace(table, preference=tuple(reversed(table.preference)))
@@ -237,9 +219,6 @@ def _held(compile_facts: CompileFacts) -> tuple[HeldEntry, ...]:
 
 
 def test_a_base_kept_as_held_compiles_to_itself_where_its_defaults_would_move_it():
-    """Tables preferring other options than the ones the base holds move a selection with no
-    entry off the base, and the held entries a describe compiles with keep every held
-    option."""
     held_last = _held_last()
 
     defaulted = compile(BASE, (), held_last, identity_version="spec1")
@@ -254,9 +233,6 @@ def test_a_base_kept_as_held_compiles_to_itself_where_its_defaults_would_move_it
 
 @pytest.mark.parametrize("compile_facts", [facts(), _held_last()], ids=["held-first", "held-last"])
 def test_a_held_option_that_conflicts_with_a_switch_is_re_elected(compile_facts):
-    """The base holds the residual region, which grant equivalents exclude. A switch to grant
-    equivalents over the held entries moves the region as a default would move, to members
-    only, and keeps the held sector."""
     result = compile(
         BASE,
         (switch(GRANT_EQUIVALENT),),
@@ -276,9 +252,6 @@ def test_a_held_option_that_conflicts_with_a_switch_is_re_elected(compile_facts)
 
 @pytest.mark.parametrize("compile_facts", [facts(), _held_last()], ids=["held-first", "held-last"])
 def test_every_switch_over_held_options_keeps_each_one_it_does_not_conflict_with(compile_facts):
-    """Over a stored base's held entries, a switch to any available option applies it, moves
-    each held option that conflicts with it, keeps every other, and leaves no conflicting
-    pair active."""
     held = _held(compile_facts)
     for table in compile_facts.axes:
         for option in table.options:
@@ -305,8 +278,6 @@ def test_every_switch_over_held_options_keeps_each_one_it_does_not_conflict_with
 
 
 def test_a_default_moves_when_an_explicit_entry_blocks_it():
-    """Grant equivalents exclude the residual bucket, so the region default yields to
-    members only, keeps its default provenance, and the residual leaves the identity."""
     result = compile(BASE, (explicit(GRANT_EQUIVALENT),), facts(), identity_version="spec1")
 
     assert isinstance(result, Compiled)
@@ -438,9 +409,6 @@ def test_entries_over_no_axis_tables_compile_to_the_base_with_no_choices():
 def test_a_base_without_its_tables_invariant_is_canonical_when_posted_and_itself_when_stored(
     stored: bool,
 ):
-    """A posted base naming the imputed table with its aid type unbound compiles to the
-    identity binding the one aid type the table holds, the spec_id a resubmit of it serves.
-    A stored one compiles to itself, under its own id."""
     posted = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     for slot in posted["slots"]:
         if slot["property"] == AID_TYPE:

@@ -1,8 +1,3 @@
-"""Route 8's inline builds run only while their request waits (`builds.end_inline`): a build
-still running as the wait ends goes to the worker, on every exit of the route, and the
-stopped thread has ended and returned its slot before the response goes out. Over a migrated
-Postgres clone, with the rig of `test_versions_live`."""
-
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +12,7 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from dfo_apis.datasets.admission.classes import ClassAdmission
+from dfo_apis.datasets.admission.classes import ClassAdmission, WorkClass
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.execution import v2_jobs
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
@@ -28,7 +23,6 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2 import jobs as jobs_routes
-from dfo_apis.v2.runtime import InlineSlots
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -52,6 +46,7 @@ from tests.apis.v2.test_versions_live import (
     _sql,
     inline_builds_left,
 )
+from tests.class_admission import every_seat_taken
 
 pytestmark = [
     pytest.mark.live,
@@ -64,7 +59,6 @@ _WAIT_ONE = {"Prefer": "wait=1"}
 
 @pytest.fixture
 def store() -> Iterator[LiveDatasetStore]:
-    """The store of `test_versions_live`'s rig, which names any inline build left running."""
     pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
     try:
         yield LiveDatasetStore(connections=pool)
@@ -72,10 +66,6 @@ def store() -> Iterator[LiveDatasetStore]:
     finally:
         pool.close_all()
     assert not left, f"inline builds still running after the test: {left}"
-
-
-def _build_threads() -> list[str]:
-    return [t.name for t in threading.enumerate() if t.name.startswith("build-") and t.is_alive()]
 
 
 def _job_row(job_id: str) -> tuple:
@@ -88,8 +78,6 @@ def _job_row(job_id: str) -> tuple:
 
 
 def _running_until_stopped(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
-    """Replace the build with one that keeps adding rows until its progress cancels it, for at
-    most 10 s. Returns an event set once the build has started."""
     started = threading.Event()
 
     def build(**kwargs):
@@ -108,8 +96,6 @@ def _running_until_stopped(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
 def test_a_build_that_ends_inside_the_wait_answers_201_with_its_thread_ended(
     store, tmp_path, monkeypatch
 ):
-    """The build's thread outlives its job's completion by half a second; the route answers
-    only once the thread has ended, and dispatched nothing."""
     rig = _rig(store, tmp_path)
     dispatch_waiters = v2_jobs._dispatch_waiters
 
@@ -120,11 +106,10 @@ def test_a_build_that_ends_inside_the_wait_answers_201_with_its_thread_ended(
     monkeypatch.setattr(v2_jobs, "_dispatch_waiters", slow_tail)
 
     created = rig.post(headers=_SIGNED_IN)
-    left = _build_threads()
+    left = rig.builds_running
 
     assert created.status_code == 201, created.text
-    assert left == []
-    assert rig.runtime.slots.busy == 0
+    assert left == 0
     assert rig.tasks.enqueued == []
 
 
@@ -140,8 +125,7 @@ def test_a_build_running_at_the_wait_deadline_is_handed_to_the_worker(
     _running_until_stopped(monkeypatch)
 
     accepted = rig.post(headers={**headers, **_WAIT_ONE})
-    left = _build_threads()
-    busy = rig.runtime.slots.busy
+    left = rig.builds_running
 
     assert accepted.status_code == 202, accepted.text
     job = accepted.json()
@@ -149,7 +133,7 @@ def test_a_build_running_at_the_wait_deadline_is_handed_to_the_worker(
     assert accepted.headers["location"] == f"/v2/jobs/{job['id']}"
     assert accepted.headers["preference-applied"] == "wait=1"
     assert int(accepted.headers["retry-after"]) > 0
-    assert (left, busy) == ([], 0)
+    assert left == 0
     state, attempt, submission, dispatched, priority, _rows = _job_row(job["id"])
     assert (state, attempt, submission, dispatched) == ("pending", 1, 1, True)
     assert priority == ("background" if queue == "background" else "foreground")
@@ -177,13 +161,13 @@ def test_an_inline_build_that_outlives_its_answer_is_fenced_once_another_writer_
         accepted = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
         assert started.is_set()
         answered = _job_row(accepted.json()["id"])
-        assert _build_threads(), "the late build ended before the route answered"
+        assert rig.builds_running, "the late build ended before the route answered"
         assert rig.runtime.job_store.hand_off(accepted.json()["id"], attempt=1) is not None
         taken = _job_row(accepted.json()["id"])
     finally:
         release.set()
     deadline = time.monotonic() + 30
-    while _build_threads() and time.monotonic() < deadline:
+    while rig.builds_running and time.monotonic() < deadline:
         time.sleep(0.05)
 
     assert accepted.status_code == 202, accepted.text
@@ -191,7 +175,7 @@ def test_an_inline_build_that_outlives_its_answer_is_fenced_once_another_writer_
     assert taken[:3] == ("pending", 1, 1)
     assert _job_row(accepted.json()["id"]) == taken
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
-    assert rig.runtime.slots.busy == 0
+    assert rig.builds_running == 0
 
 
 def test_a_request_cancelled_before_its_build_starts_leaves_a_build_that_hands_itself_off(
@@ -232,7 +216,7 @@ def test_a_request_cancelled_before_its_build_starts_leaves_a_build_that_hands_i
     give_up = time.monotonic() + 15
     while time.monotonic() < give_up and (
         _sql("SELECT count(*) FROM datasets.operation WHERE state = 'pending'") != [(1,)]
-        or _build_threads()
+        or rig.builds_running
     ):
         time.sleep(0.05)
 
@@ -240,7 +224,7 @@ def test_a_request_cancelled_before_its_build_starts_leaves_a_build_that_hands_i
     assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
     assert deferrals == 1
     assert rig.tasks.enqueued == [(job_id, 1)]
-    assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
+    assert rig.builds_running == 0
 
 
 def test_a_route_that_ends_its_inline_run_late_finds_the_job_handed_off_not_failed(
@@ -315,7 +299,7 @@ def test_an_inline_build_that_raises_after_its_wait_fails_only_for_a_final_probl
         "SELECT state, problem ->> 'code' FROM datasets.operation WHERE kind = 'build'"
     )
     assert (stored_state, problem) == (state, code)
-    assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
+    assert rig.builds_running == 0
 
 
 @pytest.mark.parametrize("cause", ["release-swap", "full-ledger"])
@@ -372,7 +356,7 @@ def test_an_inline_build_the_ledger_refuses_goes_to_the_worker_while_its_request
         "WHERE kind = 'build'"
     )
     assert (deferrals, attempts, oom_attempts) == (1, 2, 0)
-    # The bound is 2 s. The stop at the request's own wait would come 27 s in.
+    # The bound is 2 s; the request's wait would stop it 27 s in.
     assert handed_off_at[0] - started < 15
     events = [getattr(record, JSON_FIELDS_ATTR, {}) for record in caplog.records]
     assert [event for event in events if event.get("event") == v2_jobs.LEDGER_HANDED_OFF] == [
@@ -457,18 +441,17 @@ def test_an_inline_build_of_a_caller_at_the_queue_cap_fails_at_hand_off(
         "unresolved": (200, "capacity_exhausted"),
     }
     assert rig.tasks.enqueued == []
-    assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
+    assert rig.builds_running == 0
 
 
-def test_a_class_mode_inline_build_at_the_wait_deadline_is_handed_off_and_frees_its_seat(
+def test_an_inline_build_at_the_wait_deadline_is_handed_off_and_frees_its_seat(
     store, tmp_path, monkeypatch
 ):
     from dfo_apis.datasets.admission import classes
     from dfo_apis.datasets.admission.ledger import Tier
 
-    monkeypatch.setenv("DFO_ADMISSION", "classes")
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 2)
-    rig = _rig(store, tmp_path, slots=0)
+    rig = _rig(store, tmp_path)
     _running_until_stopped(monkeypatch)
     with rig.client as client:
         accepted = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
@@ -482,26 +465,21 @@ def test_a_class_mode_inline_build_at_the_wait_deadline_is_handed_off_and_frees_
     job_id = accepted.json()["id"]
     assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
     assert rig.tasks.enqueued == [(job_id, 1)]
-    # Both build seats are free once the route answers: the stopped build returned its own.
     assert None not in seats
 
 
-@pytest.fixture(params=["modules", "classes"])
-def one_seat(request, store, tmp_path, monkeypatch) -> Iterator[_Rig]:
-    """A rig whose instance has one build seat, in both admission modes, on one event loop."""
+@pytest.fixture
+def one_seat(store, tmp_path, monkeypatch) -> Iterator[_Rig]:
     from dfo_apis.datasets.admission import classes
 
-    monkeypatch.setenv("DFO_ADMISSION", request.param)
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 1)
-    rig = _rig(store, tmp_path, slots=1)
+    rig = _rig(store, tmp_path)
     with rig.client:
         yield rig
 
 
 @contextlib.contextmanager
 def _seat_taken(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
-    """The rig's one seat, held by a build of a second dataset until the yielded event is set
-    or the block ends. Its request is answered `201` by then."""
     started, release = threading.Event(), threading.Event()
     other = register_definition(rig.deps, window={"kind": "latest"})
     assert other != rig.dataset
@@ -525,9 +503,6 @@ def _seat_taken(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> Iterator[threadin
 
 
 class _Posting:
-    """A version request sent from a thread, which carries the test's bound release, as a
-    request carries its scope's."""
-
     def __init__(self, rig: _Rig, headers: dict[str, str]) -> None:
         self._answers: list[httpx.Response] = []
         self._thread = threading.Thread(
@@ -558,8 +533,6 @@ def _slowed(check: Callable[..., bool], seconds: float) -> Callable[..., bool]:
 
 
 def _count_tries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The dataset of every look for a live job, one for each try that finds no seat. A try that
-    finds one looks too, before it counts the build, so the count starts once the seat is taken."""
     tries: list[str] = []
     join_live = LiveJobStore.join_live
 
@@ -574,9 +547,6 @@ def _count_tries(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_a_build_answers_as_it_ends_and_its_version_is_served_in_three_transactions(
     one_seat, monkeypatch
 ):
-    """The next poll is past the assertion's bound, so the build's end answers. The stored version
-    then takes one transaction before admission, one that judges it and records its use, and one
-    that reads the answer."""
     monkeypatch.setattr(jobs_routes, "POLL_SECONDS", 20.0)
     asked = time.monotonic()
     built = one_seat.post(headers=_SIGNED_IN)
@@ -597,7 +567,6 @@ def test_a_build_answers_as_it_ends_and_its_version_is_served_in_three_transacti
 
 
 def test_a_request_with_no_build_seat_builds_once_the_seat_is_free(one_seat, monkeypatch):
-    """Its build keeps the deadline of the request's wait, whenever it starts."""
     deadlines: list[float] = []
     runs: list[builds.InlineRun] = []
     wait_deadline, inline_build = datasets_routes.wait_deadline, builds._inline_build
@@ -626,11 +595,10 @@ def test_a_request_with_no_build_seat_builds_once_the_seat_is_free(one_seat, mon
 
 
 def test_a_build_whose_thread_cannot_start_goes_to_the_worker(one_seat, monkeypatch):
-    """Its request fails, and its job does not stay `running` until its lease lapses."""
     start = threading.Thread.start
 
     def no_build_thread(thread: threading.Thread) -> None:
-        if thread.name.startswith(("build-", "class-build")):
+        if thread.name.startswith("class-build"):
             raise RuntimeError("can't start new thread")
         start(thread)
 
@@ -659,14 +627,13 @@ def test_a_request_whose_wait_for_a_build_seat_ends_queues_one_job(
     monkeypatch.setattr(builds, "SEAT_LOOK_SECONDS", 60.0)
     if seat_wait < 1:
         # The bound passes while a check runs, and the last look is still taken.
-        for owner, name in ((InlineSlots, "has_slot"), (ClassAdmission, "has_seat")):
-            monkeypatch.setattr(owner, name, _slowed(getattr(owner, name), seat_wait - 0.02))
+        slowed = _slowed(ClassAdmission.has_seat, seat_wait - 0.02)
+        monkeypatch.setattr(ClassAdmission, "has_seat", slowed)
     with _seat_taken(one_seat, monkeypatch):
         tries = _count_tries(monkeypatch)
         queued = one_seat.post(headers={"Prefer": prefer})
 
     assert (queued.status_code, queued.json()["status"]) == (202, "queued"), queued.text
-    # The request waits for the job with what the seat wait left of its own wait.
     assert ("Preference-Applied" in queued.headers) == (seat_wait < 1)
     assert tries == [one_seat.dataset] * 2
     assert one_seat.tasks.queues == ["background"]
@@ -749,15 +716,12 @@ def test_a_reader_who_disconnects_stops_waiting_for_a_build_seat(one_seat, monke
         pytest.param({}, "wait=1", "background", id="anonymous_waits"),
     ],
 )
-def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker(
+def test_a_request_with_no_free_wait_seat_goes_to_the_worker(
     store, tmp_path, monkeypatch, caller, prefer, queue
 ):
-    """Every wait seat is taken: a request queues its job with no inline build, and it and a poll
-    of the job answer at once with no `Preference-Applied`."""
     from dfo_apis.datasets.admission import classes
     from dfo_apis.datasets.admission.ledger import Tier
 
-    monkeypatch.setenv("DFO_ADMISSION", "classes")
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 2)
     rig = _rig(store, tmp_path)
     started: list[str] = []
@@ -800,13 +764,12 @@ def test_a_request_that_will_not_wait_starts_no_inline_build(store, tmp_path, mo
         headers = {**_SIGNED_IN, "Prefer": "wait=0"}
     with contextlib.ExitStack() as held:
         if case == "waits_full":
-            for n in range(rig.runtime.waits.instance_limit):
-                assert held.enter_context(rig.runtime.waits.holding(f"other:{n}"))
+            held.enter_context(every_seat_taken(rig.admission, WorkClass.wait))
         accepted = rig.post(headers=headers, body=body)
 
     assert accepted.status_code == 202, accepted.text
     assert started == []
-    assert rig.runtime.slots.busy == 0
+    assert rig.builds_running == 0
     state, attempt, _submission, dispatched, _priority, _rows = _job_row(accepted.json()["id"])
     assert (state, attempt, dispatched) == ("pending", 0, True)
 
@@ -823,10 +786,10 @@ def test_a_route_that_raises_during_the_wait_hands_the_job_off(store, tmp_path, 
 
     with contextlib.suppress(RuntimeError):
         rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
-    left = _build_threads()
+    left = rig.builds_running
 
     [(job_id,)] = _sql("SELECT id FROM datasets.operation WHERE kind = 'build'")
-    assert left == []
+    assert left == 0
     assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
     assert rig.tasks.enqueued == [(job_id, 1)]
 
@@ -853,10 +816,10 @@ def test_a_cancelled_request_hands_the_job_off(store, tmp_path, monkeypatch):
                 await request
 
     asyncio.run(cancelled())
-    left = _build_threads()
+    left = rig.builds_running
 
     [(job_id,)] = _sql("SELECT id FROM datasets.operation WHERE kind = 'build'")
-    assert left == []
+    assert left == 0
     assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
     assert rig.tasks.enqueued == [(job_id, 1)]
 
@@ -865,8 +828,6 @@ def test_a_cancelled_request_hands_the_job_off(store, tmp_path, monkeypatch):
 def test_a_hand_off_whose_enqueue_failed_is_dispatched_by_its_next_reader_after_the_bound(
     store, tmp_path, monkeypatch, reader
 ):
-    """With no `recover` run, the job's next reader re-dispatches it once its row is more than
-    `ENQUEUE_RECOVERY_SECONDS` old, and reads it as queued with no enqueue before that."""
     rig = _rig(store, tmp_path)
     _running_until_stopped(monkeypatch)
 
@@ -919,7 +880,6 @@ def test_an_anonymous_request_asking_no_wait_joins_or_is_refused_as_a_build_afte
     assert anonymous.status_code == 401, anonymous.text
     problem = anonymous.json()
     assert (problem["code"], problem["action"]) == ("unauthenticated", "fix")
-    # The refusal of a build that runs after its request, not the past-budget one.
     assert not problem.get("next")
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
     assert rig.tasks.enqueued == []
@@ -928,20 +888,17 @@ def test_an_anonymous_request_asking_no_wait_joins_or_is_refused_as_a_build_afte
 def test_an_anonymous_request_with_no_open_wait_room_queues_a_job_or_is_served(store, tmp_path):
     rig = _rig(store, tmp_path)
     with contextlib.ExitStack() as held:
-        for n in range(rig.runtime.waits.instance_limit):
-            assert held.enter_context(rig.runtime.waits.holding(f"other:{n}"))
+        held.enter_context(every_seat_taken(rig.admission, WorkClass.wait))
         queued, joined = rig.post(), rig.post()
         other = replace(rig, dataset=register_definition(rig.deps, window={"kind": "latest"}))
         held.pop_all().close()
         built = other.post()
-        for n in range(rig.runtime.waits.instance_limit):
-            assert held.enter_context(rig.runtime.waits.holding(f"other:{n}"))
+        held.enter_context(every_seat_taken(rig.admission, WorkClass.wait))
         served = other.post()
 
     assert (queued.status_code, queued.json()["status"]) == (202, "queued"), queued.text
     assert "Preference-Applied" not in queued.headers
     assert (joined.status_code, joined.json()["id"]) == (202, queued.json()["id"])
-    # The guest's join of a build within the budget raises it.
     assert rig.tasks.queues == ["background", "default"]
     assert (built.status_code, served.status_code) == (201, 200)
-    assert rig.runtime.slots.busy == 0
+    assert rig.builds_running == 0

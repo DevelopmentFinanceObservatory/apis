@@ -1,6 +1,3 @@
-"""The family of a fresh read over the packaged taxonomy, by the sources it reads. OECD DAC1
-observes `Count_Person`, a base variable, and no family lists `_NEW`."""
-
 from __future__ import annotations
 
 import logging
@@ -50,7 +47,6 @@ def _packaged_rules():
     runtime._log_unpublished_source.cache_clear()
     with (
         patch.object(runtime, "runtime_rules", return_value=_RULES),
-        patch.object(runtime, "opens_new_definitions", return_value=True),
     ):
         yield
     runtime._log_unpublished_source.cache_clear()
@@ -91,7 +87,6 @@ def test_a_source_no_family_publishes_is_logged_once(caplog):
         for _ in range(2):
             with pytest.raises(FamilyUnplaced):
                 runtime.import_search_query(_POPULATION, sources=[_WDI, _NEW])
-        # A pin is the caller's own text.
         with pytest.raises(FamilyUnplaced):
             runtime.import_search_query(_pinned("typed/by-a-caller"))
     (record,) = caplog.records

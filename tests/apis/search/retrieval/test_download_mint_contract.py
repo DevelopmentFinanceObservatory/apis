@@ -1,17 +1,6 @@
-"""Pins `ResolvedSpec.download` against Datasets mints recorded on dev.
-
-`tests/fixtures/download_mints/manifests.json` holds, per case, the query and entry kind
-the Spec came from, the mint's `coverage.rows`, `series_count` and window, and the read
-inputs the answer planned from: a standard answer's facets at its place, as the Data
-Commons observation read returned them, and a role-bearing answer's bound roles and the
-donors its conversion left out. `coverage_rows.json.gz` holds the coverage rows of each
-role-bearing answer's members under its bound roles (coverage build
-`7a081f21b36a988a91ddfa2d9a9df700`), one facet per case, entities and variables indexed
-and each row's years as a hex bit mask from 1960.
-
-Each test plans the read the engine plans from those inputs and asserts the download
-facts equal the recorded mint. Ethiopia's mint served a head stored before manifests
-carried `series_count`, so its series count is not pinned.
+"""Pins `ResolvedSpec.download` against Datasets mints recorded on dev, in
+`tests/fixtures/download_mints` (coverage build `7a081f21b36a988a91ddfa2d9a9df700`, year masks
+from 1960). Ethiopia's mint predates `series_count` in manifests, so that count is not pinned.
 """
 
 from __future__ import annotations
@@ -50,9 +39,8 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _FIXTURES = Path(__file__).parents[3] / "fixtures" / "download_mints"
-# The recorded `latest` mint served each StatVar its own latest year, 308 rows from 1991 to
-# 2024. A `latest` read serves one year for the whole read, the year elected over the pooled
-# series of every member: 2024, which 77 of the 308 series hold and 73 hold 2023.
+# The recorded mint served each StatVar its latest year (308 rows), but a `latest` read serves one
+# year elected over all series: 2024, that of 77 of the 308, while 73 have 2023.
 _ONE_YEAR_MINTS: dict[str, dict[str, Any]] = {
     "latest_france_to_kenya": {
         "rows": 77,
@@ -123,8 +111,9 @@ def _assert_matches_mint(case: dict[str, Any], download: Any) -> None:
 
 @pytest.mark.parametrize("name", ["pakistan", "latest_pakistan", "ethiopia", "india_gdp"], ids=str)
 def test_a_standard_answer_states_the_rows_its_mint_wrote(name: str) -> None:
-    """India's nominal GDP holds five facets at the place; the file holds the elected
-    one's 65 rows, where the facets' observations sum to 109."""
+    """India's nominal GDP has five facets at the place; the file has the elected one's 65 rows of
+    the 109 observations.
+    """
     case = _cases()[name]
     series = case["series"]
     facets = tuple(Facet(**facet) for facet in series["facets"])
@@ -160,15 +149,14 @@ def test_a_standard_answer_states_the_rows_its_mint_wrote(name: str) -> None:
     ids=str,
 )
 def test_a_role_answer_states_the_rows_its_mint_wrote(name: str) -> None:
-    """Germany's 1,626 members serve 152,601 rows across 32,490 series; the latest window
-    serves the 77 series holding 2024, the year elected over every member's series; the
-    donor-currency answer leaves out the 27 donors no currency names."""
+    """Germany: 152,601 rows in 32,490 series; `latest` serves the 77 series with 2024; the
+    donor-currency answer leaves out the 27 donors no currency names.
+    """
     case = _cases()[name]
     bulk = case["bulk"]
     index = _coverage_index(name)
     recorded = _coverage_rows()[name]
     members, entities = recorded["variables"], recorded["entities"]
-    # An open role reads every entity holding a row on it.
     recipients = sorted({entities[recipient] for _v, _d, recipient, _m in recorded["rows"]})
     donors = sorted({entities[donor] for _v, donor, _r, _m in recorded["rows"]})
     plan = role_plan(
@@ -200,9 +188,6 @@ def test_a_role_answer_states_the_rows_its_mint_wrote(name: str) -> None:
 
 
 def _current_price_conversion(donors: list[str], bulk: dict[str, Any]) -> CountedConversion:
-    """The recorded mints' current-price conversion of US-dollar CRS rows: into euros, or
-    into each donor's own currency, which no currency names for the donors the mint left
-    out. A current-price conversion reads no deflator, so its tables bound no row here."""
     omitted = set(bulk["omitted_donors"])
     return CountedConversion(
         tables=RecipeTables(rate_years={}, deflator_years={}, base_year_min=0, base_year_max=0),

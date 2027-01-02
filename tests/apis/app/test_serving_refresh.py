@@ -1,5 +1,3 @@
-"""`GET /internal/refresh` drives the served release's and catalogue's rechecks."""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,8 +39,6 @@ PATH = "/internal/refresh"
 
 
 class _Service:
-    """Records its calls in `log` and answers `refresh` from `finished`, then with `True`."""
-
     def __init__(self, name: str, log: list[str], *finished: bool | Exception) -> None:
         self._name, self._log, self._finished = name, log, list(finished)
 
@@ -89,25 +85,19 @@ def _refreshes(client: TestClient, *, release, catalogue, log: list[str]) -> lis
     return log.copy()
 
 
-@pytest.mark.parametrize("v2", [False, True], ids=["v1", "v2-classes"])
-def test_the_api_app_answers_with_no_service_and_builds_none(skills, monkeypatch, v2) -> None:
+def test_the_api_app_answers_with_no_service_and_builds_none(skills, monkeypatch) -> None:
     def build() -> None:
         pytest.fail("the route built a service")
 
-    if v2:
-        monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
-        monkeypatch.setenv("DFO_ADMISSION", "classes")
     app = service.create_app()
     assert PATH not in app.openapi()["paths"]
-    if v2:
-        assert PATH not in TestClient(app).get("/v2/openapi.json").json()["paths"]
+    assert PATH not in TestClient(app).get("/v2/openapi.json").json()["paths"]
     monkeypatch.setenv("DFO_WORKER_SURFACE", "true")
     assert TestClient(service.create_app()).get(PATH).status_code == 404
 
     monkeypatch.setattr(release_serving.singleton, "_build", build)
     monkeypatch.setattr(catalogue_serving.singleton, "_build", build)
     with release_serving.singleton.isolated(), catalogue_serving.singleton.isolated():
-        # Outside a lifespan, as before startup finishes.
         response = TestClient(app).get(PATH)
     assert (response.status_code, response.content) == (200, b"")
     assert response.headers["cache-control"] == "no-store"
@@ -121,9 +111,7 @@ def test_the_two_rechecks_never_overlap(client) -> None:
     def refreshes() -> list[str]:
         return _refreshes(client, release=release, catalogue=catalogue, log=log)
 
-    # The release's outlasts the call, so the catalogue's does not start.
     assert refreshes() == ["hold catalogue", "release", "free catalogue"]
-    # The catalogue's outlasts two calls, and the release's waits for it.
     assert refreshes() == ["hold catalogue", "release", "free catalogue", "catalogue"]
     assert refreshes() == ["hold catalogue", "catalogue", "free catalogue"]
     assert refreshes() == [
@@ -203,8 +191,7 @@ def test_calls_answer_at_the_cap_while_the_wait_runs_on(nothing_served, monkeypa
 
 
 def test_a_release_swaps_beside_a_due_catalogue_under_the_graph_guard(client, tmp_path) -> None:
-    """The Graph surface reads the catalogue while it stages a swap, then pins it. A catalogue
-    load started by that read would fail the swap."""
+    """A catalogue load started by the staging read would fail the swap."""
     now = 0.0
     swapped = threading.Event()
     uri, root = (tmp_path / "catalogue").as_uri(), (tmp_path / "release").as_uri()
@@ -244,9 +231,6 @@ def test_a_release_swaps_beside_a_due_catalogue_under_the_graph_guard(client, tm
 
 
 class _Starting:
-    """An app whose skills index and Graph builds run beside serving until the test ends them.
-    The index's build fails, as it does while the graph is down."""
-
     def __init__(self) -> None:
         self.skills, self.graph = threading.Event(), threading.Event()
         self.warming: asyncio.Task[None] | None = None
@@ -296,7 +280,6 @@ def test_the_first_call_alone_stays_open_for_the_startup_builds(starting, last) 
     ):
         first = pool.submit(client.get, PATH)
         wait_until(lambda: log)
-        # The rechecks run beside the builds, and a later call waits for the rechecks alone.
         assert client.get(PATH).status_code == 200
         assert log == ["release", "release"]
         ends.pop(last).set()
@@ -332,10 +315,9 @@ def test_the_first_call_answers_at_the_cap_and_leaves_the_builds_running(
             assert 0.09 <= time.monotonic() - started < 2
         finally:
             proceed.set()
-        # A cancel the call passed on would reach the builds on the loop's next turns.
+        # A cancel passed on would reach the builds on the next loop turns.
         client.portal.call(asyncio.sleep, 0.05)
         assert builds.warming is not None and not builds.warming.done()
-        # The loop joins the build's thread as it closes.
         builds.skills.set()
 
 
@@ -437,21 +419,20 @@ def create_app():
 
 
 def _get(port: int, path: str) -> socket.socket:
-    """An open connection that has sent a GET. The offline guard refuses httpx."""
     connection = socket.create_connection(("127.0.0.1", port), timeout=10)
     connection.sendall(f"GET {path} HTTP/1.1\r\nHost: test\r\n\r\n".encode())
     return connection
 
 
 def _read(connection: socket.socket) -> bytes:
-    """What the connection sends before the server closes it."""
     return b"".join(iter(lambda: connection.recv(4096), b""))
 
 
 @pytest.mark.parametrize("slow_request", [False, True], ids=["held-alone", "beside-a-request"])
 def test_a_sigterm_lets_the_held_call_go_and_a_request_finish(tmp_path, slow_request) -> None:
-    """The image's own command, with this app. The slow request still needs over 4 s at
-    the signal, a usual time for an answer, so a shutdown limit that cuts such requests fails here."""
+    """The slow request needs over 4 s at the signal, so a shutdown limit that cuts such requests
+    fails here.
+    """
     root = Path(__file__).parents[3]
     (tmp_path / "held.py").write_text(_SERVER)
     with socket.socket() as probe:

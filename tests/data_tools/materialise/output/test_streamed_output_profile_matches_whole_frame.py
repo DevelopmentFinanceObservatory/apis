@@ -1,8 +1,5 @@
-"""Checks output-profile invariance to chunk size, including pivot variation across chunks.
-
-Two members share a `(recipient, time_period)` key, so `stat_var` must appear in `varying` in
-both the single-chunk and streamed profiles. Setting `_FRAME_CHUNK_TARGET_ROWS` to 1 puts each
-member in its own chunk; the default never splits these fixtures.
+"""Two members share a `(recipient, time_period)` key, so `stat_var` must be `varying` whether the
+frame is one chunk or streamed. The default chunk target never splits these fixtures.
 """
 
 from __future__ import annotations
@@ -36,9 +33,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 _STAT_VAR_D = "dcid:Stat_D"
 _BARE_D = "Stat_D"
 
-# `(bare_stat_var, dcid_stat_var, entity, year)`. A and B share one
-# `(entity, year)` pair -- the duplicated pivot key this test exercises --
-# while C and D each carry a distinct pair of their own.
+# `(bare_stat_var, dcid_stat_var, entity, year)`; A and B share the duplicated pivot key.
 _MEMBERS = (
     (BARE_A, STAT_VAR_A, ENTITY, "2015"),
     (BARE_B, STAT_VAR_B, ENTITY, "2015"),
@@ -62,7 +57,6 @@ def _bodies() -> dict[str, str]:
 
 
 def _coverage() -> CoverageIndex:
-    """Builds coverage for members spread across `_ENTITY` and `_OTHER_ENTITY`."""
     role_names = {bare: RoleNames(donor="donor", recipient=ROLE) for bare, *_rest in _MEMBERS}
     facet_metadata = {
         "facet1": FacetMetadata(provenance_id="PROV1", measurement_method="METH1", unit="UNIT1")
@@ -78,8 +72,6 @@ def _coverage() -> CoverageIndex:
 
 
 def _run(monkeypatch, *, target_rows: int | None) -> tuple[MaterialisationResult, OutputProfile]:
-    """Runs `materialise_group` with a fresh mock fetch and optional chunk-size override, and
-    labels its output profile from the same graph (`MeasuredProfile.labelled`)."""
     if target_rows is not None:
         monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
     graph = FakeGraphReader(
@@ -114,10 +106,7 @@ def test_streamed_output_profile_matches_the_single_chunk_case(monkeypatch):
     assert set(streamed_profile.pivots) == set(whole_profile.pivots)
     assert streamed_profile.enrichments == whole_profile.enrichments
 
-    # The duplicated `(recipient, time_period)` key this fixture builds in:
-    # `stat_var` must show up as `varying` on both sides, proving the
-    # streamed run's own cross-chunk second pass agrees with the
-    # whole-table run, not just the counts that never needed one.
+    # The streamed run's cross-chunk second pass must agree with the whole-table run.
     recipient_time = next(
         p for p in whole_profile.pivots if p.index == "recipient" and p.columns == "time_period"
     )

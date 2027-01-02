@@ -1,5 +1,3 @@
-"""Pins checksums for applied Dataset Store and Presentation Store migrations."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -205,6 +203,8 @@ _DATASET_STORE = {
     "1039_v2_version_facts_form.sql": "b751b661e0dab5a5f1dbda05eb8086fedd9f1c024e58ba2e4ebc61a312bdea54",
     "1040_v2_withheld_rows.sql": "f8197906dab8af67e63aeaf1d900acbbf8634798e7404a50e747924a82c15772",
     "1041_daily_count_call.sql": "c054cf0f9de894e4d0b9bcc706f9abde757c5bd629d700b842b82964c2e2871a",
+    "1043_v2_version_rows_digest_required.sql": "d060af5385aded9df2a564897e480f8eca4b87ad6039ec9ca6c5540d57ee931e",
+    "1044_v2_takedown_search.sql": "bfa08013ab01b5d452325a5cf73d7d7baecb8cb1d5dc27f6aed4dfa4b644d71a",
 }
 
 _PRESENTATION_STORE = {
@@ -296,8 +296,9 @@ def test_every_migration_file_matches_its_pinned_checksum(directory: Path, pinne
     ],
 )
 def test_no_two_migrations_share_a_number(directory: Path):
-    """Migrations apply in filename order, so two branches that each add the next number would
-    apply in an order neither was written against. Each number prefix names one file."""
+    """Migrations apply in filename order, so two branches taking the next number would apply in an
+    unintended order.
+    """
     by_number: dict[str, list[str]] = {}
     for path in dataset_migrate.discover_migrations(directory):
         by_number.setdefault(path.name.split("_", 1)[0], []).append(path.name)

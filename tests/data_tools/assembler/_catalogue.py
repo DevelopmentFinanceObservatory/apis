@@ -1,5 +1,3 @@
-"""Build catalogue variants for assembly tests."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -10,8 +8,7 @@ from dfo_data_tools.assembler.catalogue import CatalogueRelease
 
 
 def with_line_chart_cap(release: CatalogueRelease, cap: int) -> CatalogueRelease:
-    """`release` with its `line_chart` select array capped at `cap` in both intent schemas,
-    as an earlier release with another cap holds it, so `line_chart_max_series` is `cap`."""
+    """`release` capped in both intent schemas, as an earlier release with another cap has it."""
 
     def capped(schema: Mapping[str, Any]) -> dict[str, Any]:
         select = schema["properties"]["select"]

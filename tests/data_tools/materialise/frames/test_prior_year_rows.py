@@ -1,6 +1,6 @@
-"""The year before a range's partial year, which a mint reads only to count its reported share
-(`generation._row_pass_mask`, `generation._share_totals`): the served frame, its warnings and
-its ceiling exclude those rows. The rows' source marks 2022 partial."""
+"""The year before a range's partial year is read only to count its reported share. The rows' source
+marks 2022 partial.
+"""
 
 from __future__ import annotations
 
@@ -53,8 +53,7 @@ def _marked_2022() -> Iterator[None]:
 def _minted(
     entry: str, *, region_years: tuple[str, ...], ceiling: int = 1_000
 ) -> MaterialisationResult:
-    """A 2022 range mint into each recipient's own currency of Kenya's 2021 and 2022 rows and
-    a region's rows in `region_years`. No currency names the region."""
+    """No currency names the region."""
     arcs = base_arcs()
     arcs["CurrencyKES"] = {"typeOf": ("CurrencyUnit",), "nationalCurrencyOf": (_KEN,)}
     rows = [
@@ -105,7 +104,7 @@ def test_an_entity_only_in_the_prior_year_raises_no_unmapped_warning(entry: str)
     assert frame.table["time_period"].to_pylist() == ["2022"]
     assert result.coverage.rows == 1
     (totals,) = result.year_totals.values()
-    # The share counts the rows read, unconverted, so the region's 2021 row counts too.
+    # The share counts the rows read, unconverted, so the region's 2021 row counts.
     assert totals.series == {2021: 2, 2022: 1}
 
 
@@ -116,8 +115,6 @@ def test_control_an_entity_served_in_the_year_raises_the_warning(entry: str) -> 
 
 @pytest.mark.parametrize("entry", ["member", "group"])
 def test_the_row_ceiling_counts_the_served_year_alone(entry: str) -> None:
-    """Kenya's one 2022 row is all the frame serves, so a one-row ceiling holds, though the
-    read also holds Kenya's 2021 row."""
     result = _minted(entry, region_years=(), ceiling=1)
 
     assert result.coverage.rows == 1
@@ -125,9 +122,7 @@ def test_the_row_ceiling_counts_the_served_year_alone(entry: str) -> None:
 
 @pytest.mark.parametrize("entry", ["member", "group"])
 def test_share_rows_past_the_ceiling_state_no_share(entry: str) -> None:
-    """Kenya's and the region's 2021 rows, read only to count the share, are two rows past a
-    one-row ceiling. The read serves what a two-row ceiling serves, and its pair states no
-    share."""
+    """The two 2021 rows, read only for the share, pass a one-row ceiling."""
     capped = _minted(entry, region_years=("2021",), ceiling=1)
     control = _minted(entry, region_years=("2021",), ceiling=2)
 

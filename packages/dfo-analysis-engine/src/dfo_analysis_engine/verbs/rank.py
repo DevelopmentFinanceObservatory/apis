@@ -1,50 +1,8 @@
 """Rank entities by value, optionally after reducing values over a calendar window.
 
-The optional reduction uses `aggregate`'s `AGGREGATIONS`, `reduce`, and
-reduction errors. The ranking sorts the results and assigns rank numbers.
-
-An entity's coverage is the fraction of distinct `time_period` values in the
-window for which it has a row. The trace reports coverage and adds a digest
-warning when coverage differs across entities. The tool wrapper checks the
-fraction present in the full entity-by-period grid against
-`settings.aggregate_coverage_floor` and reuses `aggregate`'s
-`coverage_insufficient` refusal.
-
-Competition ranking ("1224") gives equal values the same rank. The next distinct value's rank advances by the
-number of entities sharing the preceding rank. Equal ranks are listed in the order of
-entity `rank_by` values given by `dfo_frame_grammar.grammar.cell_sort_key`.
-With `per_period=True`, ranks and tie order are calculated separately for each
-period.
-
-By default (`per_period=False`), the engine emits one ranking for the window
-with the measured value in `value`. `per_period=True` emits a ranking for each
-period, with the position in `value` unless `limit` is set. When `aggregation`
-is set, the engine reduces values by entity, or by entity and period with
-`per_period=True`. This lets a later
-growth operation answer "how has Kenya's rank changed since 2010".
-
-`limit` keeps every entity whose rank is at most that value, including all ties
-at the boundary. The cut happens before the output frame sorts its rows by grain.
-A limited ranking puts the measured value in `value` in both modes. For example,
-`"the top 5 donors each year"` returns their amounts and identifies the entities
-that placed. Coverage and `RankResult.entity_ranks` describe the full ranked
-population. A `beyond_limit` exclusion records the input rows behind omitted
-cells and names entities omitted in every period.
-
-`partition_by` ranks entities sharing a partition key together, with separate
-ranks, ties and limits. For example, `"the top 6 donors per recipient"` keeps up to
-six providers per recipient, plus any ties. With `per_period=True`, each
-partition and period has a separate ranking. Output rows identify the partition
-and entity. Partition roles exclude totals (`engine.common.without_party_totals`).
-Coverage uses the entities in each partition across the window's periods. A
-(partition, `rank_by`) pair counts as an entity if at least one row exists for
-it. `beyond_limit` names an entity only if it is omitted from all partitions.
-
-With `allow_sparse_breakdowns`, the coverage floor groups rows by the
-`partition_by` and `rank_by` columns other than `stat_var_<axis>`
-(`engine.common.grid_columns`, `RankResult.floor_grid`). A group counts as present
-in a period if any of its breakdown entities has a row. The published counts and
-coverage still use each entity's periods.
+Ties take competition ranks ("1224"), so tie order never changes a rank number. `limit` keeps every
+entity tied at the boundary. A limited ranking puts the measured value in `value`, as a position
+alone would not say how much.
 """
 
 from __future__ import annotations
@@ -142,25 +100,17 @@ from dfo_analysis_engine.vocabulary.place_type import (
 )
 from dfo_analysis_engine.vocabulary.time_grain import span_label
 
-# One entity's or one cell's member rows: their values and `GroupMembers`
-# period codes, in row order.
 type _Members = tuple[list[float], list[int]]
 
 
 class RankNoRowsInWindowError(Exception):
-    """No row falls inside `[window_start, window_end]` (or, with no window,
-    the frame has no rows at all) -- there is nothing to rank."""
-
     def __init__(self, *, reason: str) -> None:
         self.reason = reason
         super().__init__(reason)
 
 
 class RankAmbiguousEntityError(Exception):
-    """`aggregation` was left `None` (no reduction requested), but at least
-    one entity's rows within the window number more than one -- there is
-    no single, unambiguous value to rank that entity by without reducing.
-    """
+    """No `aggregation` was given and an entity has more than one row in the window."""
 
     def __init__(self, *, rank_by: Sequence[str], available: Sequence[str]) -> None:
         self.rank_by = tuple(rank_by)
@@ -173,21 +123,7 @@ class RankAmbiguousEntityError(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class EntityRank:
-    """One entity's ranked result, in *ranked order* -- unlike
-    `dfo_analysis_engine.verbs.aggregate.GroupSummary`, position here is load-
-    bearing: `RankResult.entity_ranks` is the tie-broken order itself, not a
-    canonical-but-arbitrary ordering a caller must re-sort.
-
-    `time_period` is the label this entity's output row includes. It is
-    the period it was ranked in under `per_period=True`, else the window's
-    observed extent (`span_label` over `RankResult.periods_in_window`),
-    shared by every entity. It defaults to the empty string only so a
-    hand-built `EntityRank` in a test that doesn't care about it (e.g.
-    `digest_corpus.py`) need not set it.
-
-    `period_count` is how many of the window's `RankResult.window_period_count`
-    periods present for the entity, the count `coverage_fraction` divides.
-    """
+    """One entity's ranked result. Order matters: `RankResult.entity_ranks` is the tie-broken order."""
 
     entity_key: tuple[tuple[str, str], ...]
     value: float
@@ -198,24 +134,15 @@ class EntityRank:
     period_count: int = 0
 
 
-# The cells an iterated `Ranking` builds `EntityRank`s for at a time.
 ITERATION_BATCH = 1024
 
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class Ranking(Sequence[EntityRank]):
-    """Every ranked cell, an entity or an (entity, period) pair, in ranked order: by
-    period, then partition, then rank (`_ranked_cells`), so the cells of one period, and
-    of one partition within it, are one run. The cells are Arrow columns of one entry
-    per cell: `entities` indexes the facts of each entity below, `values` has the
-    measured value, `ranks` the rank number and `periods` the `time_period` the cell's
-    output row includes. `entity_keys`, `row_counts`, `coverage` and `period_counts` are
-    each entity's `entity_key`, `row_count`, `coverage_fraction` and `period_count`.
+    """Every ranked cell in ranked order, as Arrow columns.
 
-    It reads as the sequence of the cells' `EntityRank`s, and builds one only for each
-    cell it is asked for (`at`), or, iterated, for each cell of the next
-    `ITERATION_BATCH` it reaches, so a caller that reads the head of a ranking builds no
-    `EntityRank` for the rest. Two rankings are equal when their `EntityRank`s are."""
+    An `EntityRank` is built only for a cell asked for, or per `ITERATION_BATCH` when iterated.
+    """
 
     entities: pa.Array
     values: pa.Array
@@ -251,7 +178,6 @@ class Ranking(Sequence[EntityRank]):
         return tuple(self) == tuple(other)
 
     def at(self, positions: Iterable[int]) -> tuple[EntityRank, ...]:
-        """The `EntityRank` of the cell at each of `positions`, in the order given."""
         indices = pa.array(positions, type=pa.int64())
 
         def cells(column: pa.Array) -> list[Any]:
@@ -277,8 +203,7 @@ class Ranking(Sequence[EntityRank]):
         )
 
     def within(self, limit: int | None) -> Ranking:
-        """The cells whose rank number is at most `limit`, in ranked order; every cell
-        when `limit` is `None` or at least the cell count, which no rank number passes."""
+        """The cells whose rank number is at most `limit`."""
         if limit is None or limit >= len(self):
             return self
         kept = array_kernel("less_equal", self.ranks, pa.scalar(max(limit, 0), type=pa.int64()))
@@ -291,7 +216,6 @@ class Ranking(Sequence[EntityRank]):
         )
 
     def entity_order(self) -> list[int]:
-        """The entities the cells name, each once, in the order of its first cell."""
         encoded = array_kernel("dictionary_encode", self.entities)
         assert isinstance(encoded, pa.DictionaryArray)
         return cast("list[int]", encoded.dictionary.to_pylist())
@@ -299,47 +223,10 @@ class Ranking(Sequence[EntityRank]):
 
 @dataclass(frozen=True, kw_only=True)
 class RankResult:
-    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the store,
-    and render the digest.
+    """What `call_verb` needs of a `rank`.
 
-    `entity_ranks` is the whole ranking (`Ranking`). `kept_ranks` is the
-    part of it the output frame has, every entity within `limit`. `ordinal` is
-    whether the output frame's `value` is the rank position.
-    `window_period_count` is the number of periods in the window before
-    unit-less rows are left out, the periods each entity's coverage is
-    measured against. `private_parties` are the `(role, party)` pairs of the
-    ranked roles whose party is of the private class, which the digest tags.
-    `pooled_parties` records, under `sum`, for each flow party role the ranking
-    neither ranks nor partitions by, what the kept value summing the most of
-    its parties pooled (`engine.common.PooledParties` over that value's
-    rows: within its partition, and within its period under `per_period`),
-    when that is two or more parties. A ranking of providers each giving to
-    Afghanistan, Somalia and Haiti states 3 recipients. Providers each giving to
-    one of them state none, and so does a value `limit` leaves out. It is
-    empty under any other aggregation, and a fact only when it has an entry
-    (`FACT_WHEN_SET`).
-    `reporters_summed` is, under `sum`, the most overlapping reporters
-    (`run_rank`'s `overlapping_reporters`) one kept entity's value of two or
-    more rows adds together, every one those rows read
-    (`columnar.group_cells`), and 0 otherwise. Every aggregation continues
-    the overlapping reporters its rows read. A maximum or minimum is one
-    row's figure, so including every row's reporters over-states it.
-    `summed_reporters` has the distinct sets of them each value adding two or
-    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
-    `reporter_cells` contains one reporter cell per row of `frame`, which names
-    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
-    None when no cell names any beside the member it shows.
-    `keys_left_out` names the entities of the input with no row in the window (`no_figure_in_period`).
-    `years_held` states, for a ranking that makes one value of each entity's years, which
-    entities have a row in only some of the years any entity has one in. None under `per_period`.
-    `entities_summable` is whether the ranked values add up to a total, within each
-    partition and across a block's partitions (`entities_summable`): the measure is
-    additive across entities and no two ranked entities overlap. The partitions keep
-    apart, and within each one no party total is ranked beside another party of its
-    column and places sit at one level. One entity overlaps nothing, so a column with one
-    value is summable even when that value is a party total. It is a fact only when the
-    caller states whether the measure is additive (`FACT_WHEN_KNOWN`). `reads` has the rows of
-    every entity ranked, one beyond `limit` included, since the positions rest on them all.
+    `entity_ranks` is the whole ranking, `kept_ranks` the part within `limit`. `reads` has the rows
+    of every entity ranked, since the positions rest on them all.
     """
 
     frame: Frame
@@ -375,12 +262,10 @@ class RankResult:
 
     @property
     def kept_ranks(self) -> Ranking:
-        """The `entity_ranks` the output frame has."""
         return self.entity_ranks.within(self.limit)
 
     @property
     def ordinal(self) -> bool:
-        """Whether the output frame's `value` is the rank position."""
         return _writespositions(per_period=self.per_period, limit=self.limit)
 
 
@@ -391,23 +276,12 @@ def entities_summable(
     rank_by: Sequence[str],
     measure_additive: bool | None,
 ) -> bool | None:
-    """Whether the values ranked over `table`, the windowed rows, add up to a total: within
-    each partition of `partition_by`, and across the partitions of a block. None when
-    `measure_additive`, whether a sum over the frame's entities is a total of the measure
-    (`calls.CarriedFacts.additive_across_entities`), is unknown.
+    """Whether the values ranked over `table` add up to a total, `None` when `measure_additive` is
+    unknown.
 
-    They add up when the measure is additive and no two ranked entities overlap. An entity
-    is a partition and a `rank_by` value, so two entities overlap only when their partitions
-    overlap, or when one partition ranks values that overlap. Each `partition_by` column must
-    keep its values apart across `table`, and each `rank_by` column within every partition
-    (`values_apart`). One partition may rank countries and another continents. A
-    partition's total sums one level and the block's sums disjoint partitions.
-
-    The result states one fact for the block and every partition it shows, and the client
-    contract reads it for both totals (`dfo_client_contract.analysis_summary`, "Rank
-    totals"). So when every partition keeps its values apart but two partitions overlap,
-    such as a party total beside one of its members, no total is stated, the partitions'
-    included."""
+    No two ranked entities may overlap, within a partition or across partitions. One fact covers the
+    block and every partition, so overlapping partitions state no total.
+    """
     if measure_additive is None:
         return None
     if not measure_additive:
@@ -418,7 +292,6 @@ def entities_summable(
         return False
     if not ranked:
         return True
-    # Each partition gathers once, and only the columns `values_apart` reads.
     read = [
         name
         for column in ranked
@@ -436,19 +309,13 @@ def entities_summable(
 
 
 def _enrichment_column(column: str) -> str:
-    """The column naming what each of `column`'s values is: its parties' kinds for a flow
-    party role, its places' types otherwise."""
     return kind_column(column) if column in PARTY_ROLES else type_column(column)
 
 
 def values_apart(table: pa.Table, column: str) -> bool:
-    """Whether `column`'s values in `table` contain none of one another. One value is
-    checked first and does not need an enrichment column. A flow party role's values are
-    apart when its `{role}_party_kind` cells name no `total`, since a party total such as
-    "DAC countries" contains other parties. A place role's values are apart when its
-    `{role}_type` cells put its places at one level
-    (`dfo_analysis_engine.vocabulary.place_type.at_one_level`). A column with several values and
-    neither enrichment column may have values containing one another."""
+    """Whether `column`'s values in `table` contain none of one another. False for several values
+    with no kind or type column to tell.
+    """
     if count_distinct(table, column) < 2:
         return True
     enrichment = _enrichment_column(column)
@@ -463,8 +330,6 @@ def values_apart(table: pa.Table, column: str) -> bool:
 
 
 def _writespositions(*, per_period: bool, limit: int | None) -> bool:
-    """Whether a rank's output `value` is the rank position: per period
-    with no `limit`. Every other rank writes the measured value."""
     return per_period and limit is None
 
 
@@ -478,10 +343,7 @@ def _kept_groups(
     entity_columns: Sequence[str],
     per_period: bool,
 ) -> tuple[Groups, pa.Array]:
-    """The groups of `table`, the windowed rows, that `kept`'s values reduce, and each kept
-    value's group among them, which has its entity's rows, or under `per_period` the rows
-    for its entity and period. `entities` groups `table` by `entity_columns`, and `entity_keys[e]`
-    contains entity `e`'s cells in `key_names` order (`RankWindow`)."""
+    """The groups of `table` that `kept`'s values reduce, and each kept value's group."""
     if not per_period:
         return entities, kept.entities
     keys = (*entity_columns, TIME_PERIOD_COLUMN)
@@ -510,10 +372,6 @@ def _kept_members(
     overlapping: frozenset[str],
     adds: bool,
 ) -> GroupCells | None:
-    """Each kept value's reporter cell, read off the rows of `table` in its group of `groups`,
-    `kept_groups` naming each one's (`_kept_groups`), with, when `adds`, how many of
-    `overlapping` its value adds together (`columnar.group_cells`). None when `table` includes
-    no `reporting_organisation` column."""
     cells = group_cells(table, groups, overlapping=overlapping, adds=adds)
     return None if cells is None else cells.take(kept_groups)
 
@@ -521,12 +379,9 @@ def _kept_members(
 def _pooled_by_value(
     table: pa.Table, *, groups: Groups, kept_groups: pa.Array, roles: Iterable[str]
 ) -> tuple[PooledParties, ...]:
-    """For each flow party role among `roles`, what the kept value summing the most of its
-    parties pooled (`engine.common.pooled_parties` over that value's rows), when that is two
-    or more parties. A value's rows are its group of `groups` in `table`, `kept_groups` naming
-    each kept value's (`_kept_groups`). Of values summing equally many parties, the first in
-    ranked order is stated, so entries for two roles can describe two values. Only the kept
-    values' rows are counted, every role in one pass."""
+    """For each role, what the kept value with the most parties pooled, when two or more. Entries
+    for two roles can describe two values.
+    """
     roles = [role for role in dict.fromkeys(roles) if role in PARTY_ROLES]
     if not roles or not len(kept_groups):
         return ()
@@ -549,7 +404,6 @@ def _pooled_by_value(
         .group_by("group")
         .aggregate([(role, "count_distinct") for role in roles])
     )
-    # Each kept value's row in `counted`, in ranked order.
     at = array_kernel("index_in", kept_groups, value_set=counted.column("group").combine_chunks())
     pooled: list[PooledParties] = []
     for role in roles:
@@ -576,22 +430,9 @@ def beyond_limit_exclusion(
     kept_cells: Set[tuple[int, str]],
     per_period: bool,
 ) -> Exclusions:
-    """`exclusions`, plus the `beyond_limit` record for the input rows that
-    fed a ranked cell the kept ranks leave out. A cell is an entity, or an
-    (entity, period) pair under `per_period`, so an entity kept in one
-    period still loses its rows in the periods where it ranked beyond the
-    limit, while the frame still has it. The record names, on each
-    `rank_by` column, only the entities left out whole, in every
-    partition, and on each `partition_by` column the partitions that lost a
-    cell. `entities` partitions the ranked rows, `members` has them in
-    group order, and `entity_keys[g]` is group `g`'s key, its
-    `partition_by` values then its `rank_by` values. `kept_entities` are the
-    groups a kept rank names, and `kept_cells` each kept rank's group and
-    `time_period` under `per_period`.
-
-    The count comes from the grouping and copies no row: an entity left
-    out whole counts its group's size, and only a kept entity's period
-    codes are read, to count the cells it lost under `per_period`."""
+    """Add the `beyond_limit` record for rows behind ranked cells that the kept ranks leave out. On
+    `rank_by` columns it names only entities left out whole.
+    """
     width = len(partition_by)
     row_count = 0
     cut_partitions: set[tuple[str, ...]] = set()
@@ -629,23 +470,12 @@ def beyond_limit_exclusion(
 
 
 def _tie_break_key(entity_key: tuple[str, ...]) -> tuple[object, ...]:
-    """The frame grammar's total ordering over an entity's `rank_by`
-    values -- what breaks a tie in *order*, never in rank number."""
     return tuple(frame_grammar.cell_sort_key(value) for value in entity_key)
 
 
 def year_in_window(time_period: str, *, start_year: int, end_year: int) -> bool:
-    """Whether every calendar year `time_period` covers falls inside
-    `[start_year, end_year]`, compared as numbers.
-
-    `window_start`/`window_end` are whole calendar years (`RankOpSpec`'s
-    `^[0-9]{4}$` pattern). `time_period` is a point at any grain or an
-    interval, read by `dfo_frame_grammar.grammar.parse_time_period`. A
-    monthly or daily point counts in the year it falls in, so `2020-03` is
-    inside a 2020 window. An interval is inside only when both its start
-    and end years are, so `2018/2022` is inside a 2018-2022 window and
-    outside a 2020-2024 one, since a row labelled with a span the window
-    cuts would include years the caller left out.
+    """Whether every calendar year `time_period` covers is inside the window. A span the window cuts
+    is outside, as it would include years left out.
     """
     cell = frame_grammar.parse_time_period(time_period)
     years = (int(cell.start[: len("YYYY")]), int(cell.end[: len("YYYY")]))
@@ -653,8 +483,6 @@ def year_in_window(time_period: str, *, start_year: int, end_year: int) -> bool:
 
 
 def _window_mask(table: pa.Table, *, start_year: int, end_year: int) -> pa.Array:
-    """Whether each row of `table` falls inside the window, by
-    `year_in_window` over each distinct `time_period`."""
     return in_periods(
         table,
         (
@@ -666,8 +494,6 @@ def _window_mask(table: pa.Table, *, start_year: int, end_year: int) -> pa.Array
 
 
 def _changed(column: pa.Array) -> pa.Array:
-    """Whether each entry of `column` differs from the one before it, the first entry
-    true."""
     if not len(column):
         return pa.array([], type=pa.bool_())
     later = array_kernel("not_equal", column.slice(1), column.slice(0, len(column) - 1))
@@ -675,8 +501,6 @@ def _changed(column: pa.Array) -> pa.Array:
 
 
 def _latest_start(starts: pa.Array) -> pa.Array:
-    """For each entry, the position of the latest entry at or before it that `starts`
-    marks."""
     marked = array_kernel("if_else", starts, positions(len(starts)), pa.scalar(0, type=pa.int64()))
     return array_kernel("cumulative_max", marked)
 
@@ -692,18 +516,8 @@ def _ranked_cells(
 ) -> tuple[pa.Array, pa.Array, pa.Array, pa.Array]:
     """Each cell's entity, period code, value and rank number, in ranked order.
 
-    Cell `c` is entity `cell_entities[c]` in the period coded `cell_codes[c]`, of value
-    `cell_values[c]`. One ranking has the cells sharing a period code and the first
-    `width` values of their entity's key (its partition), partitions in
-    `_tie_break_key` order of those values. Within one, cells are ordered by value
-    (`ascending` picks the direction), a tie by its entities' `_tie_break_key`, the
-    frame grammar's total ordering, and numbered by competition rank ("1224"): the
-    rank *number* never breaks a tie (see the module docstring's tie policy).
-
-    Each entity's tie-break key and its partition's are read once, as a rank among the
-    entities' (`_dense_ranks`), so one stable Arrow sort orders every cell. A cell's
-    rank number is one more than the offset into its ranking of the first cell with
-    its value."""
+    One ranking is the cells sharing a period code and the first `width` values of their entity key.
+    """
     tie_ranks = _dense_ranks([_tie_break_key(key) for key in entity_keys])
     partition_ranks = (
         _dense_ranks([_tie_break_key(key[:width]) for key in entity_keys])
@@ -750,12 +564,10 @@ def _reduced_cell_value(
     aggregation: str | None,
     zeros: int = 0,
 ) -> float:
-    """One cell's ranked value: its one member's raw value when
-    `aggregation` is `None` and there's exactly one member, `reduce`'s
-    output otherwise. Raises `RankAmbiguousEntityError` for more than one row with
-    no `aggregation`, and `NonFiniteAggregateResultError` for a reduction
-    that overflows or isn't finite. `run_rank` uses the same refusals for its
-    collapsed rows and the per-(entity, period) cells in `_rank_per_period`.
+    """One cell's ranked value.
+
+    Raises:
+        RankAmbiguousEntityError, NonFiniteAggregateResultError
     """
     values, period_codes = members
     if aggregation is None:
@@ -769,8 +581,6 @@ def _reduced_cell_value(
 
 
 def _dense_ranks(keys: Sequence[tuple[object, ...]]) -> list[int]:
-    """Each of `keys`' position among the distinct keys in sorted order, equal keys sharing
-    one, so comparing two ranks compares their keys."""
     ranks = [0] * len(keys)
     rank = -1
     previous: tuple[object, ...] | None = None
@@ -796,9 +606,6 @@ def _ranking(
     width: int,
     ascending: bool,
 ) -> Ranking:
-    """The `Ranking` of the cells `_ranked_cells` ranks, each cell's `time_period` the
-    entry of `periods` its period code names, and each entity's facts read off
-    `members`, `entity_coverage` and `entity_present_periods`."""
     entities, codes, values, ranks = _ranked_cells(
         cell_entities=cell_entities,
         cell_codes=cell_codes,
@@ -835,27 +642,7 @@ def _rank_per_period(
     aggregation: str | None,
     ascending: bool,
 ) -> Ranking:
-    """Rank every period apart, rather than collapsing the window into one
-    ranking -- see the module docstring's "What the two modes are" and
-    `run_rank`'s per-period paragraph. The grouping key becomes
-    (entity, period): each period's cell is optionally reduced by
-    `aggregation` (needed only when a cell includes more than one row --
-    with none, `_reduced_cell_value` raises `RankAmbiguousEntityError`
-    exactly as the collapsing path does), and competition ranking runs
-    independently per period (`_ranked_cells`), so a tie inside
-    one period cannot affect another's. Row counts, `entity_coverage` and
-    `entity_present_periods` stay entity-wide -- unaffected by this per-period grouping, since
-    coverage is still measured against the whole window, not one period at
-    a time. `members` has each entity's rows, entity `g` keyed
-    `entity_keys[g]`, the values of `key_names`, the first `width` of them a partition's.
-
-    The cells are found by one stable Arrow sort of the member rows on
-    (period, entity), and stay Arrow columns: only a cell of more than one row,
-    or one row `aggregation` refuses, is read in Python, to reduce it.
-
-    Returns one cell per (entity, period), whose `time_period` is the period it
-    was ranked in.
-    """
+    """Rank every period apart. Row counts and coverage stay measured over the whole window."""
     offsets = members.offsets
     entity_of_row = array_kernel(
         "run_end_decode",
@@ -898,11 +685,7 @@ def _rank_per_period(
     cell_codes = periods_sorted.take(starts)
     first_values = values_sorted.take(starts)
 
-    # Each cell's value, in period then entity order: the order
-    # `_reduced_cell_value` meets them. One finite row reduces to itself, as
-    # `reduce` reduces it, and a signed zero is normalised; a cell of more rows, or
-    # a row reduced by `aggregation` that is not finite, goes through
-    # `_reduced_cell_value`, which reduces or refuses it.
+    # Adding zero normalises `-0.0`, as `reduce` does.
     cell_values = array_kernel("add", first_values, pa.scalar(0.0))
     reduced = array_kernel(
         "greater", array_kernel("subtract", ends, starts), pa.scalar(1, type=pa.int64())
@@ -914,8 +697,6 @@ def _rank_per_period(
     reduced_cells = positions(len(starts)).filter(reduced)
     if len(reduced_cells):
         available = available_entity_columns(frame)
-        # Only the rows of the cells reduced here become Python floats, in cell order, so
-        # one duplicate cell converts its rows and not the whole column.
         reduced_rows = array_kernel(
             "run_end_decode",
             pa.RunEndEncodedArray.from_arrays(cast("pa.Int64Array", ends), reduced),
@@ -963,15 +744,6 @@ def _rank_per_period(
 
 @dataclass(frozen=True, kw_only=True)
 class CheckedRankInput:
-    """What `checked_rank_input` leaves for `run_rank` to rank.
-
-    `stat_var` is the frame's one `StatVar`, `rank_by` and `partition_by` the
-    validated columns, `frame` the input less the party rows
-    `without_party_totals_within` left out, and `table`, `resolved` and
-    `exclusions` what `narrow_and_resolve` gave over `frame`, with the party
-    exclusions first.
-    """
-
     stat_var: str
     rank_by: tuple[str, ...]
     partition_by: tuple[str, ...]
@@ -990,13 +762,7 @@ def checked_rank_input(
     pinned_unit: UnitCell | None = None,
     memberships: Memberships | None = None,
 ) -> CheckedRankInput:
-    """Every refusal `run_rank` makes before it reads a window, in the order
-    it makes them, and the rows it ranks. `run_rank` calls this first, and
-    `calls.checked_call` calls it, for `calls.call_verb` and `calls.move_facts`
-    alike. Raises the exceptions `run_rank` documents for the
-    aggregation, `StatVar`, column, place-level, party-kind, unit, facet and
-    composed-unit checks.
-    """
+    """Every refusal `run_rank` makes before it reads a window, and the rows it ranks."""
     if aggregation is not None and aggregation not in AGGREGATIONS:
         raise UnsupportedAggregationError(aggregation)
 
@@ -1004,10 +770,6 @@ def checked_rank_input(
     rank_by = validate_entity_columns(frame, rank_by)
     partition_by = validate_entity_columns(frame, partition_by)
     require_one_place_level_within(frame, rank_by, partition_by=partition_by)
-    # A total of other parties is neither ranked beside them nor summed into
-    # an entity's value, whether its role is ranked or pooled. A ranked role
-    # with only totals ("which regions receive the most?") ranks them, and
-    # a ranked role with parties leaves out its unallocated residuals.
     # Each partition is judged on its rows, as a ranking of it alone is.
     frame, party_exclusions = without_party_totals_within(
         frame,
@@ -1016,9 +778,7 @@ def checked_rank_input(
         ranked=rank_by,
         members=parties_of(memberships),
     )
-    # `exclude_unitless=True`: `resolved.unit` labels every ranked entity's
-    # output row alike. An entity whose rows leave `unit` unbound is excluded.
-    # it must not be ranked alongside entities denominated in a real unit.
+    # `exclude_unitless=True` since `resolved.unit` labels every ranked row.
     table, resolved, exclusions = narrow_and_resolve(
         frame, pinned_unit=pinned_unit, exclude_unitless=True
     )
@@ -1036,17 +796,8 @@ def checked_rank_input(
 
 @dataclass(frozen=True, kw_only=True)
 class RankWindow:
-    """The window `rank_window` reads from a checked input, and its coverage grid.
-
-    `table` and `exclusions` are the checked rows and exclusions less the rows outside
-    the window. `entities` groups `table` by `key_names`, a partition's columns then the
-    `rank_by` columns (the first `width` of them a partition's), `members` has its rows
-    in group order, and `entity_members` maps each group's key to its values and period
-    codes. `entity_coverage` and `entity_present_periods` are each entity's coverage of
-    the window's periods. `expected_cell_count`, `present_cell_count` and
-    `overall_coverage_fraction` are the grid `RankResult` reports, and `floor_grid` the
-    one the floor reads under `allow_sparse_breakdowns`. `keys_outside` are the entities with rows
-    outside the window alone.
+    """The window of a checked input and its coverage grid. `keys_outside` are the entities with
+    rows outside the window alone.
     """
 
     window_start: str | None
@@ -1079,9 +830,8 @@ def rank_window(
     pinned_unit: UnitCell | None = None,
     allow_sparse_breakdowns: bool = False,
 ) -> RankWindow:
-    """The rows of `checked` inside `[window_start, window_end]`, grouped by entity, and
-    their coverage grid: what `run_rank` reads after its checks and before it reduces a
-    value. Raises `RankNoRowsInWindowError` when no row falls inside the window.
+    """Raises:
+    RankNoRowsInWindowError: No row falls inside the window.
     """
     frame, table = checked.frame, checked.table
     rank_by, partition_by = checked.rank_by, checked.partition_by
@@ -1109,8 +859,6 @@ def rank_window(
         )
         raise RankNoRowsInWindowError(reason=reason)
 
-    # An entity is keyed by its partition's values, then the entity's. A column
-    # named twice groups once.
     key_names = (*partition_by, *rank_by)
     width = len(partition_by)
     entity_columns = tuple(dict.fromkeys(key_names))
@@ -1129,19 +877,11 @@ def rank_window(
     ]
     entity_members = {key: members.of(entity) for entity, key in enumerate(entity_keys)}
 
-    # `pre_exclusion_period_count` is computed before the per-entity coverage
-    # loop, using the pre-exclusion row set. This ensures all entities are
-    # measured against the same denominator (the same grid), rather than each
-    # entity's per-entity `coverage_fraction` shrinking to its excluded
-    # subset's denominator.
+    # Counted before exclusions, so every entity is measured against the same periods.
     pre_exclusion_period_count = len(
         array_kernel("unique", pre_exclusion_table.column(TIME_PERIOD_COLUMN))
     )
 
-    # `entity_coverage`/`entity_present_periods` are entity-wide regardless
-    # of `per_period` -- coverage is always measured against the whole
-    # window, never one period at a time (see the module docstring's
-    # coverage paragraph).
     entity_coverage: dict[tuple[str, ...], float] = {}
     entity_present_periods: dict[tuple[str, ...], tuple[str, ...]] = {}
     for key, (_, period_codes) in entity_members.items():
@@ -1149,27 +889,14 @@ def rank_window(
         entity_present_periods[key] = present_periods
         entity_coverage[key] = len(present_periods) / pre_exclusion_period_count
 
-    # `expected_cell_count`'s grid is computed over the rows before
-    # `exclude_unitless` drops any -- not `entity_members`/
-    # `periods_in_window` above, both derived from the already-excluded
-    # `table` -- the same "an excluded row must still count as an
-    # expected-but-missing cell" fix `aggregate.py` applies to its
-    # coverage grid, and for the identical reason: a wholly-unitless entity
-    # would otherwise vanish from both the ranking *and* the coverage
-    # denominator together, reading as 100% coverage of a grid that quietly
-    # shrank to fit. `pre_exclusion_period_count` was already computed
-    # above, before the per-entity coverage loop, which needs the identical
-    # denominator.
+    # The grid counts rows that `exclude_unitless` drops, or a unitless entity would vanish from the
+    # denominator and coverage would read 100%.
     pre_exclusion_entity_count = group_rows(pre_exclusion_table, entity_columns).count
     expected_cell_count = pre_exclusion_entity_count * pre_exclusion_period_count
     present_cell_count = sum(len(periods) for periods in entity_present_periods.values())
     overall_coverage_fraction = (
         present_cell_count / expected_cell_count if expected_cell_count else 1.0
     )
-    # With `allow_sparse_breakdowns` the floor reads the grid without the
-    # breakdown columns: an entity of the other columns has a period when
-    # any of its breakdown entities does. The counts above, and each entity's
-    # coverage, still describe the periods present for the entities.
     counted = grid_columns(entity_columns, allow_sparse_breakdowns=allow_sparse_breakdowns)
     relaxed = (
         None
@@ -1215,13 +942,10 @@ def reduce_rank(
     measure_additive: bool | None = None,
     missing: MissingYears | None = None,
 ) -> RankResult:
-    """The ranking of `window`, the window `rank_window` read from `checked`: each
-    entity's rows reduced with `aggregation`, ranked, and cut to `limit`, counting
-    `overlapping_reporters` as `run_rank` does. A `mean` or `min` over years counts the years of `missing`
-    that a line of an entity has no row in, and a `sum` covers them.
-    `measure_additive` is whether the reduced values add across entities, which `RankResult.entities_summable` states
-    with the ranked columns (`entities_summable`). Raises
-    `RankAmbiguousEntityError` and `NonFiniteAggregateResultError` as `run_rank` documents.
+    """The ranking of `window`: each entity's rows reduced, ranked and cut to `limit`.
+
+    Raises:
+        RankAmbiguousEntityError, NonFiniteAggregateResultError
     """
     stat_var, rank_by, partition_by = checked.stat_var, checked.rank_by, checked.partition_by
     frame, resolved = checked.frame, checked.resolved
@@ -1267,10 +991,6 @@ def reduce_rank(
             )
             for key in entity_keys
         ]
-        # Every row includes the observed extent of the window
-        # (`span_label`), such as `2018/2022` over points 2018 to 2022, the
-        # point itself over one period, and the input's span over a span
-        # frame: one ranking, its cells the entities, coded as one period.
         count = len(entity_keys)
         ranking = _ranking(
             cell_entities=positions(count),
@@ -1288,7 +1008,6 @@ def reduce_rank(
             ascending=ascending,
         )
 
-    # Every entity has a cell, so the ranking's coverage is every entity's.
     warnings = list(resolved.warnings)
     if len({round(coverage, 9) for coverage in ranking.coverage}) > 1:
         warnings.append(
@@ -1316,12 +1035,8 @@ def reduce_rank(
             per_period=per_period,
         )
 
-    # The frame's `value` is the rank position in per-period mode with
-    # no `limit` and the measured value otherwise -- `EntityRank.value` is
-    # always the measured value. Only the frame's column changes
-    # meaning, which is why the ordinal marker (`calls.DerivedMarker.ordinal`) travels with the frame rather than with
-    # `EntityRank`. The frame's `unit` follows the identical split: a
-    # rank position has no unit.
+    # Only the frame's column changes to a position, and a position has no unit. `EntityRank.value`
+    # is always the measured value.
     ordinal = _writespositions(per_period=per_period, limit=limit)
     count = len(kept)
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
@@ -1428,32 +1143,10 @@ def run_rank(
     measure_additive: bool | None = None,
     memberships: Memberships | None = None,
 ) -> RankResult:
-    """Rank entities identified by `rank_by`, optionally reducing each
-    entity's rows with `aggregation` first. See the module docstring for
-    the coverage and tie policies, and each raised exception's docstring
-    for its refusal condition. `overlapping_reporters` names the member
-    provenances whose accounts overlap, which `RankResult.reporters_summed`
-    counts. `measure_additive` is `reduce_rank`'s, and `memberships` is
-    `without_party_totals_within`'s `members`.
+    """Rank entities identified by `rank_by`, optionally reducing each entity's rows with
+    `aggregation` first.
 
-    `per_period=False` (the default) collapses the window's rows into one
-    ranking, one row per entity, whose `value` is the measured value.
-    `per_period=True` keeps the window's periods apart. Each is ranked separately
-    (`_rank_per_period`), and the output frame's `value` column includes
-    the rank *position* instead, where the two modes fork. `EntityRank.value`
-    is the measured value in either mode. Only the output frame's column
-    changes meaning, so the ordinal marker `calls.call_verb` writes travels
-    with the frame and `EntityRank` includes none.
-
-    `limit` cuts the output frame to `RankResult.kept_ranks`, and its
-    `value` column includes the measured value in both modes (see the module
-    docstring).
-
-    `partition_by` ranks within each partition, and each `EntityRank.entity_key`
-    names its partition's values before its `rank_by` values. The module
-    docstring covers it and `allow_sparse_breakdowns`.
-
-    The three stages are `checked_rank_input`, `rank_window` and `reduce_rank`.
+    With `per_period` each period is ranked separately.
     """
     checked = checked_rank_input(
         frame,

@@ -1,22 +1,15 @@
-"""Tests `open_deps`: live construction, ownership of what it builds, one pool borrow, and the
-shutdown drain. Recording clients expose token wiring, close calls, and shutdown order."""
-
 from __future__ import annotations
 
 import asyncio
-import logging
-import threading
 import time
 from typing import ClassVar
 
 import pytest
 
-from dfo_apis.datasets.admission.class_executor import ClassExecutor
 from dfo_apis.datasets.execution import deps as deps_module
 from dfo_apis.datasets.execution.deps import Deps, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime import generation as generation_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, LiveTaskClient
 from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -49,9 +42,6 @@ _SETTINGS_ENV = {
 
 
 class _RecordingClient:
-    """Recording stand-in for the SDMX client. Accepts `timeout`, `hedge_after` and
-    `total_concurrency` as `SdmxClient` does."""
-
     created: ClassVar[list[_RecordingClient]] = []
 
     def __init__(
@@ -78,8 +68,6 @@ class _RecordingClient:
 
 
 class _RecordingGraphReader(_RecordingClient):
-    """Stands in for `build_graph_client`, which also takes the UN backend's settings."""
-
     created: ClassVar[list[_RecordingGraphReader]] = []
 
     def __init__(
@@ -109,8 +97,6 @@ class _RecordingSdmxClient(_RecordingClient):
 
 
 class _RecordingTaskClient(LiveTaskClient):
-    """`LiveTaskClient` stand-in that records `close()` without a Cloud Tasks client."""
-
     created: ClassVar[list[_RecordingTaskClient]] = []
 
     def __init__(self) -> None:
@@ -128,8 +114,6 @@ class _RecordingTaskClient(LiveTaskClient):
 
 
 class _RecordingPool:
-    """Counts pool borrows and releases and the stores built over them."""
-
     def __init__(self) -> None:
         self.open_calls = 0
         self.close_calls = 0
@@ -183,20 +167,14 @@ def _overrides(*, code_index: CodeIndex | None = None, **injected: object) -> De
 
 
 def _every_store_injected() -> dict[str, object]:
-    """Store doubles for every store field, so `open_deps` borrows no pool."""
     return {
         name: object()
         for name in (
             "registry",
             "spec_reader",
             "snapshot_reader",
-            "version_writer",
-            "head_store",
             "version_lister",
-            "operation_store",
             "recipe_store",
-            "export_store",
-            "description_store",
             "reference_writer",
             "allowances",
         )
@@ -218,7 +196,6 @@ def _open_and_close(
 
 
 def _ours_sdmx() -> _RecordingSdmxClient:
-    """The SDMX client on our mixer, beside the one the graph client holds for the UN."""
     (ours,) = [
         client
         for client in _RecordingSdmxClient.created
@@ -253,8 +230,7 @@ def test_live_clients_take_the_sdmx_timeout_and_searchs_graph_cache_sizes(
     )
 
     assert [client.timeout for client in _RecordingSdmxClient.created] == [42, 42]
-    # Only the mint's client on our mixer hedges its data reads, and it allows as many GETs
-    # in flight as a mint has fetch workers.
+    # Only the mint's client on our mixer hedges its data reads.
     assert {
         client.base_url: (client.hedge_after, client.total_concurrency)
         for client in _RecordingSdmxClient.created
@@ -328,9 +304,6 @@ def test_the_live_clients_built_here_are_closed_and_injected_ones_are_not(
 def test_a_build_failure_closes_what_was_built_and_leaves_injected_clients_open(
     monkeypatch: pytest.MonkeyPatch, pool: _RecordingPool
 ) -> None:
-    """The artifact store is built after the pool, the graph, the SDMX client, and the task
-    client. Its failure closes every one of those before the exception propagates."""
-
     def _explode(**_kwargs: object) -> object:
         raise RuntimeError("artifact store exploded")
 
@@ -373,13 +346,8 @@ def test_every_omitted_store_shares_one_pool_borrow_and_one_store(pool: _Recordi
         "registry",
         "spec_reader",
         "snapshot_reader",
-        "version_writer",
-        "head_store",
         "version_lister",
-        "operation_store",
         "recipe_store",
-        "export_store",
-        "description_store",
         "reference_writer",
         "allowances",
     ):
@@ -394,62 +362,10 @@ def test_a_surface_with_every_store_injected_borrows_no_pool(pool: _RecordingPoo
     assert (pool.open_calls, pool.close_calls) == (0, 0)
 
 
-class _BlockingJob:
-    def __init__(self) -> None:
-        self.entered = threading.Event()
-        self.release = threading.Event()
-        self.released = False
-        self.finished_at: float | None = None
-
-    def __call__(self) -> None:
-        self.entered.set()
-        self.released = self.release.wait(timeout=5.0)
-        self.finished_at = time.monotonic()
-
-
-def _run_through_shutdown(
-    job: _BlockingJob, monkeypatch: pytest.MonkeyPatch, *, release_when_draining: bool
-) -> tuple[_RecordingGraphReader, list[int], int]:
-    """Submit `job` to the work executor and shut down. With `release_when_draining`, the
-    drain asks the event loop to release `job`, so `job` is released only if the loop runs
-    while the drain waits. Returns the live graph, the threads each drain ran on, and the
-    event loop's thread."""
-    drain_threads: list[int] = []
-    drain = ClassExecutor.drain
-
-    async def _drive() -> int:
-        loop = asyncio.get_running_loop()
-
-        def _recording_drain(executor: ClassExecutor, budget: ShutdownBudget) -> None:
-            drain_threads.append(threading.get_ident())
-            if release_when_draining:
-                loop.call_soon_threadsafe(job.release.set)
-            drain(executor, budget)
-
-        monkeypatch.setattr(ClassExecutor, "drain", _recording_drain)
-        async with open_deps(
-            settings=DatasetsBuildSettings.from_env(),
-            overrides=_overrides(**_every_store_injected(), task_client=FakeTaskClient()),
-            catalogue=None,
-        ) as deps:
-            call = asyncio.ensure_future(
-                deps.work_executor.run(job, refuse=lambda: RuntimeError("full"))
-            )
-            await asyncio.to_thread(job.entered.wait, 5.0)
-        job.release.set()
-        await call
-        return threading.get_ident()
-
-    loop_thread = asyncio.run(_drive())
-    (graph,) = _RecordingGraphReader.created
-    return graph, drain_threads, loop_thread
-
-
 def test_an_omitted_code_index_is_read_per_request_and_a_given_one_serves_every_request(
     pool: _RecordingPool,
 ) -> None:
-    """The index `get_index()` returns can change between requests, as a graph release swap
-    replaces it, so the deps read it on each access."""
+    """A graph release swap can change what `get_index()` returns between requests."""
     given, replacement = load_index(FIXTURE_PATH), load_index(FIXTURE_PATH)
     injected = {**_every_store_injected(), "task_client": FakeTaskClient()}
     live = _open_and_close(_overrides(**injected))
@@ -459,37 +375,3 @@ def test_an_omitted_code_index_is_read_per_request_and_a_given_one_serves_every_
         assert live.code_index is replacement
         assert fixed.code_index is given
     assert live.code_index is get_index()
-
-
-def test_shutdown_drains_running_work_before_closing_clients_off_the_event_loop(
-    monkeypatch: pytest.MonkeyPatch, pool: _RecordingPool
-) -> None:
-    """The drain waits on a worker thread for a job only the event loop can release, then
-    closes the clients."""
-    job = _BlockingJob()
-
-    graph, drain_threads, loop_thread = _run_through_shutdown(
-        job, monkeypatch, release_when_draining=True
-    )
-
-    assert drain_threads, "shutdown never drained the executors"
-    assert loop_thread not in drain_threads, "the drain ran on the event-loop thread"
-    assert job.released, "the event loop stalled while the drain waited for the job"
-    assert job.finished_at is not None
-    assert graph.closed_at is not None
-    assert graph.closed_at >= job.finished_at, "the graph closed under running work"
-
-
-def test_shutdown_closes_clients_once_the_budget_expires_and_logs_the_held_permits(
-    monkeypatch: pytest.MonkeyPatch, pool: _RecordingPool, caplog: pytest.LogCaptureFixture
-) -> None:
-    monkeypatch.setattr(deps_module, "ShutdownBudget", lambda: ShutdownBudget(total_seconds=0.05))
-    job = _BlockingJob()
-
-    with caplog.at_level(logging.WARNING):
-        graph, _drain_threads, _loop_thread = _run_through_shutdown(
-            job, monkeypatch, release_when_draining=False
-        )
-
-    assert graph.closed
-    assert "datasets-work executor's shutdown drain timed out" in caplog.text

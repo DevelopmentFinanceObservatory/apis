@@ -1,13 +1,7 @@
-"""Which filled slots of a v1 share its page on the website never draws.
+"""Which filled slots of a v1 share its website page never draws.
 
-A share's `payload` is the website's own JSON. Each card in its `widgets` names the slot it draws
-by a zero-based `slot`, and the fields beside it (`canvas`, `localIds`, `removedIds` and the
-others read here) decide which cards the page shows. The website empties a slot that no shown
-card names before a viewer reads the share, and answers 404 for its card. A `/v2` page made from
-every filled slot would publish those rows.
-
-This is the rule of the website's `shareForViewer` (`src/lib/chat/sharePrune.ts`), with what it
-reads from `canvas.ts`, `storedCanvas.ts` and `owedRemovals.ts`. The cases in
+A `/v2` page made from every filled slot would publish rows the website hides. The rule must match
+the website's `shareForViewer` (`src/lib/chat/sharePrune.ts`); the cases in
 `tests/apis/presentation/components/share_slots.json` hold for both.
 """
 
@@ -22,10 +16,8 @@ _SAFE_INTEGER = 2**53 - 1
 
 
 def unshown_slots(kind: str, payload: object, filled: Iterable[int]) -> tuple[int, ...]:
-    """The one-based slots of `filled` that no card the share's page shows names, in order.
-
-    None is unshown in a conversation or search share, whose page hides no card, nor in a share
-    whose payload lists no well-formed card, whose page draws every filled slot.
+    """None is unshown in a conversation or search share, or when the payload lists no well-formed
+    card, since the page then draws every filled slot.
     """
     if kind not in {"canvas", "card"}:
         return ()
@@ -38,8 +30,7 @@ def unshown_slots(kind: str, payload: object, filled: Iterable[int]) -> tuple[in
 
 
 def shown_cards(kind: str, saved: _Object) -> list[_Object]:
-    """The cards of the payload's `widgets` that the page of a card or canvas share shows. A
-    card share's page draws one card from a slot, the first it shows."""
+    """A card share's page draws one card from a slot, the first it shows."""
     shown = _shown(saved, _widgets(saved))
     if kind == "card":
         shown = [card for place, card in enumerate(shown) if place == 0 or not is_slotted(card)]
@@ -47,7 +38,6 @@ def shown_cards(kind: str, saved: _Object) -> list[_Object]:
 
 
 def _widgets(saved: _Object) -> list[_Object]:
-    """The well-formed cards of the payload's `widgets`."""
     return [
         widget
         for item in list_of(saved.get("widgets"))
@@ -58,8 +48,7 @@ def _widgets(saved: _Object) -> list[_Object]:
 
 
 def _shown(saved: _Object, widgets: list[_Object]) -> list[_Object]:
-    """The cards of `widgets` the canvas shows (`savedCanvasWidgetsOf`). A field that is missing
-    or malformed reads as a save without it."""
+    """A missing or malformed field reads as a save without it."""
     removed = set(strings_of(saved.get("removedIds")) or ())
     local = set(strings_of(saved.get("localIds")) or ())
     canvas = _baseline(saved.get("canvas"))
@@ -88,8 +77,6 @@ def _shown(saved: _Object, widgets: list[_Object]) -> list[_Object]:
 
 
 def _by_turn(saved: _Object, widgets: list[_Object]) -> list[_Object]:
-    """The cards a save without a manifest shows (`legacyCanvasWidgetsOf`): the latest turn's,
-    the pinned ones, and those on grace since that turn."""
     turns = [cast(float, turn) if is_number(turn := w.get("turn")) else 0 for w in widgets]
     latest = max([0, *turns])
     kept = set(strings_of(saved.get("pinnedIds")) or ())
@@ -104,7 +91,6 @@ def _by_turn(saved: _Object, widgets: list[_Object]) -> list[_Object]:
 
 
 def _baseline(value: object) -> _Object | None:
-    """The harness's manifest of the canvas (`baselineOf`)."""
     canvas = object_of(value)
     if canvas is None:
         return None
@@ -122,7 +108,6 @@ def _baseline(value: object) -> _Object | None:
 
 
 def _owed(value: object) -> set[str] | None:
-    """The ids of the harness cards whose removal is owed (`owedOf`)."""
     if not isinstance(value, list):
         return None
     owed = set()
@@ -136,7 +121,6 @@ def _owed(value: object) -> set[str] | None:
 
 
 def is_slotted(card: _Object) -> bool:
-    """Whether the card is drawn from a slot of the share."""
     slot = card.get("slot")
     return (
         card["kind"] != "text"
@@ -147,27 +131,23 @@ def is_slotted(card: _Object) -> bool:
 
 
 def id_of(card: _Object) -> str:
-    """The id of a well-formed card."""
     return cast(str, card["id"])
 
 
 def object_of(value: object) -> _Object | None:
-    """`value` where it is a JSON object."""
     return cast(_Object, value) if isinstance(value, Mapping) else None
 
 
 def list_of(value: object) -> list[object]:
-    """`value` where it is a list, else no members."""
     return value if isinstance(value, list) else []
 
 
 def strings_of(value: object) -> list[str] | None:
-    """`value` where it is a list of strings alone."""
     if isinstance(value, list) and all(isinstance(item, str) for item in value):
         return value
     return None
 
 
 def is_number(value: object) -> bool:
-    """Whether JavaScript reads the JSON value as a number, which it does not for a boolean."""
+    """JavaScript does not read a boolean as a number."""
     return isinstance(value, int | float) and not isinstance(value, bool)

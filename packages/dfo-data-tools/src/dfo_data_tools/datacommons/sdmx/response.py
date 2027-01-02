@@ -34,33 +34,28 @@ if TYPE_CHECKING:
     from _typeshed import WriteableBuffer
 
 
-# Some deployments return HTTP 200 `{}` on `/data` before Envoy routes SDMX.
-# This marker makes `data()` reject that response as `SdmxResponseError`.
+# Rejects the HTTP 200 `{}` that `/data` returns before Envoy routes SDMX.
 _CSV_CONTENT_TYPE_MARKER = "csv"
 
 
-# Content-Type marker for HTML challenge pages in place of mixer error JSON.
 _HTML_CONTENT_TYPE_MARKER = "html"
 
 
-# The mixer sends `application/vnd.sdmx.structure+json;version=2.0.0` on `/availability`.
 _JSON_CONTENT_TYPE_MARKER = "json"
 
 
-# A whole string, a string the end of the bytes cuts, or a structural character.
 _JSON_TOKEN = re.compile(rb'"[^"\\]*+(?:\\.[^"\\]*+)*+(?:"|\\?\Z)|[\[\]{},]', re.DOTALL)
 
 
-# An `/availability` answer nests 10 brackets. The bound keeps a body that is
-# none from exhausting the JSON parser's stack.
+# Keeps a body that is no answer from exhausting the JSON parser's stack.
 _AVAILABILITY_MAX_DEPTH = 32
 
 
-# More bytes than one listed value takes. A dcid has some tens.
+# More bytes than one listed value takes.
 _LONGEST_ELEMENT = 1024
 
 
-# Match upstream gRPC message substrings to typed HTTP errors, in order.
+# Order matters: the first match wins.
 _ERROR_SUBSTRING_MAP: tuple[tuple[tuple[str, ...], type[SdmxHttpError]], ...] = (
     (("missing required SDMX component filter",), SdmxMissingFilterError),
     (("require containedInPlace+ and typeOf",), SdmxContainmentFilterError),
@@ -73,10 +68,7 @@ _ERROR_SUBSTRING_MAP: tuple[tuple[tuple[str, ...], type[SdmxHttpError]], ...] = 
 )
 
 
-# PyArrow requires rows to fit within two blocks. 64 KiB is the smallest
-# power of two above the renderers' 32,767-character Excel cell cap.
-# `open_csv()` primes about 34 blocks of read-ahead regardless of threads,
-# bounding early over-read to roughly 2.2 MiB.
+# PyArrow requires a row to fit within two blocks, and an Excel cell can take 32,767 characters.
 STREAM_BATCH_BLOCK_SIZE = 1 << 16
 
 
@@ -86,11 +78,6 @@ def raise_for_non_success(
     guard: DeadlineGuard | None,
     max_bytes: int | None = None,
 ) -> None:
-    """Read a non-2xx response and raise its typed error.
-
-    Error bodies obey `max_bytes` and the absolute deadline. Error mapping
-    consumes the bytes collected by the capped reader.
-    """
     try:
         raw_bytes = CappedByteReader(response, max_bytes=max_bytes, deadline_guard=guard).readall()
     except BaseException as exc:
@@ -116,7 +103,6 @@ def _typed_http_error(response: httpx.Response, *, raw_bytes: bytes) -> SdmxHttp
 def _unexpected_shape_error(
     response: httpx.Response, *, raw_bytes: bytes
 ) -> SdmxUnexpectedResponseShapeError | None:
-    """Recognize HTML challenge pages when the content type is HTML and JSON parsing fails."""
     content_type = response.headers.get("content-type", "")
     if _HTML_CONTENT_TYPE_MARKER not in content_type.lower():
         return None
@@ -144,11 +130,7 @@ def stream_rows(
 ) -> tuple[tuple[str, ...], Iterator[SdmxObservation], CappedByteReader]:
     """Resolve the header eagerly and return lazy, row-capped streaming output.
 
-    Preserve line terminators in `TextIOWrapper` so `csv.reader` can rejoin
-    quoted-field newlines. `max_bytes` is enforced while bytes arrive and can
-    trip on the header. `max_rows` is checked one row at a time. Both raise
-    `SdmxCapExceededError`. The returned reader exposes bytes consumed for
-    chunk merging.
+    Line terminators must be preserved so `csv.reader` can rejoin quoted newlines.
     """
     capped = CappedByteReader(
         response, max_bytes=max_bytes, deadline_guard=deadline_guard, require_line_end=True
@@ -181,10 +163,8 @@ def stream_rows(
                 upstream_status=response.status_code,
             ) from exc
         except SdmxResponseError as exc:
-            # Attach the response status to lazy row-parse errors.
             raise SdmxResponseError(str(exc), upstream_status=response.status_code) from exc
         finally:
-            # As `stream_batches` counts them.
             count("sdmx_rows", read)
 
     return roles, _capped_rows(), capped
@@ -197,12 +177,9 @@ def stream_batches(
     max_bytes: int | None,
     deadline_guard: DeadlineGuard | None = None,
 ) -> tuple[tuple[str, ...], Iterator[pa.RecordBatch], CappedByteReader]:
-    """Resolve the header eagerly and return lazy, batch-capped Arrow output.
+    """Resolve the header eagerly and return lazy, capped Arrow output.
 
-    PyArrow reads the capped byte stream directly and reports malformed
-    UTF-8 as `ArrowInvalid`. The parser maps it and column-count errors to
-    `SdmxResponseError`. Byte caps apply as chunks arrive. Row caps are
-    checked at each batch's end and can overshoot by one batch.
+    The row cap is checked at each batch's end and can overshoot by one batch.
     """
     source = CappedByteReader(
         response, max_bytes=max_bytes, deadline_guard=deadline_guard, require_line_end=True
@@ -214,8 +191,7 @@ def stream_batches(
         try:
             for batch in batches:
                 cumulative += batch.num_rows
-                # Every row read, kept or not, on the door's timings, beside the rows a build
-                # keeps (`dfo_apis.datasets.serving.reads.serve`), so its line states the fetch's filter ratio.
+                # Every row read counts, kept or not, so the fetch's filter ratio can be seen.
                 count("sdmx_rows", batch.num_rows)
                 if max_rows is not None and cumulative > max_rows:
                     raise SdmxCapExceededError(
@@ -227,7 +203,6 @@ def stream_batches(
                     )
                 yield batch
         except SdmxResponseError as exc:
-            # Attach the response status to lazy batch-parse errors.
             raise SdmxResponseError(str(exc), upstream_status=response.status_code) from exc
 
     return roles, _capped_batches(), source
@@ -240,11 +215,7 @@ def check_expected_roles(
     variables: Sequence[str],
     upstream_status: int | None,
 ) -> None:
-    """Require matching role sets. Mismatches raise `SdmxResponseError` with both differences.
-
-    Order is ignored for comparison. The caller's supplied order is used in
-    output, so matching batches only need column reordering.
-    """
+    """Require matching role sets, ignoring order."""
     reported = set(roles)
     expected = set(expected_roles)
     if reported == expected:
@@ -265,11 +236,7 @@ def check_expected_roles(
 
 
 def reproject_batch(batch: pa.RecordBatch, roles: tuple[str, ...]) -> pa.RecordBatch:
-    """Rebuild a chunk's batch on the union schema, looking up columns by name.
-
-    Missing roles become all-null columns. Name lookup preserves values when
-    chunks declare roles in different orders.
-    """
+    """Rebuild a batch on the union schema by column name, since chunks order roles differently."""
     schema = observation_schema(roles)
     names = frozenset(batch.schema.names)
     arrays = [
@@ -287,10 +254,6 @@ def rescale_chunk_cap_error(
     rows_so_far: int,
     bytes_so_far: int,
 ) -> SdmxCapExceededError:
-    """Translate a chunk-local cap error to the caller's cumulative limit and count.
-
-    A chunk cap can only trip when the matching caller limit is set.
-    """
     if exc.cap_kind == "rows":
         assert max_rows is not None
         cap, observed = max_rows, rows_so_far + exc.observed
@@ -305,11 +268,7 @@ def rescale_chunk_cap_error(
 def rescale_worker_byte_cap_error(
     exc: SdmxCapExceededError, *, bytes_so_far: int
 ) -> SdmxCapExceededError:
-    """Add already-landed bytes to a worker's byte-cap count.
-
-    Under concurrency, unpopped chunks are excluded, so `observed` is a
-    lower bound. Non-byte cap errors pass through unchanged.
-    """
+    """Add landed bytes to a worker's byte-cap count; `observed` stays a lower bound."""
     if exc.cap_kind != "bytes":
         return exc
     cap = exc.cap
@@ -321,22 +280,14 @@ def rescale_worker_byte_cap_error(
 
 
 class CappedByteReader(io.RawIOBase):
-    """Stream decoded response bytes and enforce `max_bytes` before parsing them.
+    """Stream decoded response bytes, enforcing `max_bytes` before parsing.
 
-    The counter includes headers and partial records. It is maintained here
-    because `response.num_bytes_downloaded` misses pre-buffered bodies.
-    `bytes_read` lets chunk mergers include the total into the next response.
-    `pending` is what the last network chunk still holds, which after a cap error
-    includes the bytes that passed the cap.
-
-    With `require_line_end`, a non-empty body whose last byte is not a line
-    feed raises `SdmxResponseError` at end of stream. The mixer ends every
-    CSV record, the last included, with CRLF and does not send any `Content-Length`,
-    so a body that stops mid-record is truncated. The CSV parser alone
-    accepts a record cut inside its last field as a complete row.
+    Counted here because `num_bytes_downloaded` misses pre-buffered bodies. With `require_line_end`,
+    a body not ending in a line feed raises: the mixer sends no `Content-Length`, and a row cut
+    inside its last field would parse as complete.
     """
 
-    # TextIOWrapper requires `.name`. Streamed responses have no filesystem path.
+    # `TextIOWrapper` requires `.name`.
     name = "<sdmx-data-stream>"
 
     def __init__(
@@ -418,9 +369,7 @@ def check_csv_content_type(response: httpx.Response) -> None:
 def read_availability_body(
     reader: CappedByteReader, response: httpx.Response, *, component: str, max_bytes: int | None
 ) -> bytes:
-    """The whole body of a 2xx `/availability` response. A body past `max_bytes` raises
-    `SdmxCapExceededError`, with `list_open` set when the response is JSON and its first
-    `max_bytes` bytes stop in the list of `component` (`stops_in_values`)."""
+    """The whole 2xx `/availability` body, setting `list_open` when a capped one stops in its list."""
     blocks: list[bytes] = []
     try:
         while block := reader.read(io.DEFAULT_BUFFER_SIZE):
@@ -434,18 +383,11 @@ def read_availability_body(
 
 
 def stops_in_values(raw: bytes, *, component: str) -> bool:
-    """Whether `raw`, the first bytes of a body, are the start of an `/availability` answer that
-    stops inside the values of `component`.
+    """Whether `raw`, the start of an `/availability` answer, stops inside `component`'s values.
 
-    `raw` is cut after the last whole element of its innermost open array, a marker is added as
-    the next element, and every open bracket is closed. The result has to be valid JSON,
-    pass `parse_availability_json`, and list the marker under `component`. That proves that the
-    bytes up to the cut are the answer's own structure and that the list had not ended there. A
-    component's `id` has to come before its `values`, as the mixer sends it: a list whose `id`
-    is still to come is not shown to be the component's. What follows the cut is at most
-    `_LONGEST_ELEMENT` bytes, taken to be the start of the next element. Nothing is known of the
-    bytes past `raw`."""
-    # Each open bracket, with where the last whole element or member inside it ends.
+    `raw` is cut after the last whole element, closed with a marker and parsed, which proves the
+    list had not ended. A component's `id` must precede its `values`, as the mixer sends it.
+    """
     opened: list[tuple[bytes, int | None]] = []
     for token in _JSON_TOKEN.finditer(raw):
         match token[0]:
@@ -476,7 +418,6 @@ def stops_in_values(raw: bytes, *, component: str) -> bool:
 
 
 def parse_availability_json_bytes(raw: bytes, *, upstream_status: int) -> dict:
-    """Decode an already byte-capped `/availability` body and require a JSON object."""
     try:
         body = json.loads(raw)
     except ValueError as exc:
@@ -493,12 +434,10 @@ def parse_availability_json_bytes(raw: bytes, *, upstream_status: int) -> dict:
 
 
 def _response_text(response: httpx.Response, *, raw_bytes: bytes) -> str:
-    """Decode already-bounded response bytes as httpx would for `.text`."""
     return raw_bytes.decode(response.encoding or "utf-8", errors="replace")
 
 
 def _upstream_message(response: httpx.Response, *, raw_bytes: bytes) -> str:
-    """Return the transcoded gRPC message or the response body text as fallback."""
     try:
         body = json.loads(raw_bytes)
     except ValueError:

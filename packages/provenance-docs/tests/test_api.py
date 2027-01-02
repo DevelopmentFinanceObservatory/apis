@@ -1,5 +1,3 @@
-"""The public surface: error attributes, frozen results, and kind spelling."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -44,7 +42,6 @@ def test_document_error_is_a_value_error() -> None:
 
 def test_results_are_frozen() -> None:
     step = TransformationStep(title="Step", description="Body.")
-    # The rejected assignment is the behaviour under test.
     with pytest.raises(dataclasses.FrozenInstanceError):
         step.title = "Other"  # ty: ignore[invalid-assignment]
 

@@ -1,10 +1,3 @@
-"""A PATH shim standing in for the `gcloud run` calls the deploy scripts make, over a state file.
-
-The state holds the apis service as `gcloud run services describe --format=json` prints it,
-each revision's image, and each job's image. `jobs update` writes the job's image and args back,
-so a test can run one script after another against the state the first one left.
-"""
-
 from __future__ import annotations
 
 import json
@@ -62,9 +55,6 @@ def install(
     fail: bool = False,
     fail_updates: tuple[str, ...] = (),
 ) -> Path:
-    """Writes the state and a `gcloud` shim reading it into `bin_dir`, and returns the state
-    file. A job missing from `jobs` cannot be described, and an update of a job in
-    `fail_updates` fails."""
     bin_dir.mkdir(exist_ok=True)
     state = bin_dir / "state.json"
     state.write_text(

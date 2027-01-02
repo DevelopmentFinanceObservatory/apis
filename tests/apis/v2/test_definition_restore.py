@@ -1,7 +1,3 @@
-"""A route 5 restore the registry does not hold (`definitions._canonical` with a supplied id) is
-checked by the canonical bytes of its definition under the current rules. The trusted restore
-of bytes the registry holds is pinned through the route in `test_definition_route_live.py`."""
-
 from __future__ import annotations
 
 import json
@@ -22,10 +18,6 @@ _SHAPE = {"measure": "amount", "population_type": "FinancialFlow", "stat_type": 
 
 @pytest.fixture
 def use_rules(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest):
-    """Enable identity version 2 and serve the fixture taxonomy with the aliases a test passes."""
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    runtime.opens_new_definitions.cache_clear()
-    request.addfinalizer(runtime.opens_new_definitions.cache_clear)
     taxonomy = runtime.Taxonomy.model_validate_json(_TAXONOMY.read_bytes())
 
     def use(aliases: dict[str, str]) -> None:

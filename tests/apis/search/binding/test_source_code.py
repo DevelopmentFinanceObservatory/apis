@@ -1,10 +1,3 @@
-"""Test a part's publisher series code (`ParsedPart.source_code`): its StatVars replace
-recall's embedding resolve, the open roles choose among them, and a code Search cannot serve
-alone refuses with a typed no_data reason.
-
-The codes and StatVars are the fixture code index's: DT.TDS.DEGG.CD names the World Bank
-IDS general-government debt service aggregate and its by-creditor twin."""
-
 from __future__ import annotations
 
 import asyncio
@@ -58,14 +51,12 @@ from dfo_apis.search.families.values.walked_members import (
     shape_ratio_twins,
 )
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ParsedQuantity,
     RawTextInput,
     ResolveRequest,
-    ResubmitIdentityEntry,
     SourceMention,
 )
 from dfo_apis.search.models.terms.grammar import (
@@ -111,6 +102,7 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import fanout
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.describe import DescribeRequest
 from search.engine.region import phase_place_materialise, phase_rank_bind, pipeline
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_roles import PlaceAssignment
@@ -119,6 +111,7 @@ from search.engine.spec_build import build_shape_model
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import FakeAsk, RatingBinder
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
@@ -147,11 +140,8 @@ _CRS = "provenance/OECDCreditorReportingSystem"
 _DEGG = "DT.TDS.DEGG.CD"
 _AGGREGATE = "Amount_FinancialFlow_ServicingPayment_IDSDebtorTypeGG_Nominal"
 _BY_CREDITOR = "Amount_FinancialFlow_ServicingPayment_IDSDebtorTypeGG_ByCreditor_Nominal"
-# DT.TDS.DECT.CD's StatVars: total debt service over every debtor, which a DT.TDS.DEGG.CD
-# identity leaving the debtor type open would elect.
 _TOTAL = "Amount_FinancialFlow_ServicingPayment_Nominal"
 _TOTAL_BY_CREDITOR = "Amount_FinancialFlow_ServicingPayment_ByCreditor_Nominal"
-# The one StatVar IDS files under both DT.NFL.MIDA.CD and DT.NFL.IMFC.CD.
 _NET_FLOW = (
     "Amount_FinancialFlow_Net_Disbursement_PrincipalRepayment_DebtInstrument_"
     "IDSConcessional_Nominal"
@@ -173,15 +163,11 @@ _GG = {
     "idsDebtorType": "IDSDebtorTypeGG",
 }
 _ALL_DEBTORS = {"financialFlowType": "ServicingPayment"}
-# DT.TDS.DECB.CD's aggregate, the central bank's debt service beside the general government's.
 _CENTRAL_BANK = "Amount_FinancialFlow_ServicingPayment_IDSDebtorTypeCB_Nominal"
 _CB = {"financialFlowType": "ServicingPayment", "idsDebtorType": "IDSDebtorTypeCB"}
-# Two debtor types, each with its own code, so a mint serves a StatVar of each.
 _TWO_DEBTOR_TYPES = {**_ALL_DEBTORS, "idsDebtorType": ["IDSDebtorTypeGG", "IDSDebtorTypeCB"]}
-# DT.DOD.DPPG.CD's StatVars: the public or publicly guaranteed debt stock and its by-creditor
-# twin. DT.DOD.VPPG.CD's variable-rate PPG stock declares the interest rate variability
-# beside them, so a PPG stock identity leaves that slot open, and its family holds the
-# variable-rate stock while the mint serves the aggregate, which dominates it, alone.
+# The PPG stock identity leaves the interest rate variability open, and its family includes the
+# variable-rate stock while the mint serves the aggregate alone.
 _DPPG = "DT.DOD.DPPG.CD"
 _PPG_STOCK = "Amount_FinancialPosition_AmountOutstanding_PublicOrPubliclyGuaranteed_Nominal"
 _PPG_STOCK_BY_CREDITOR = (
@@ -195,8 +181,6 @@ _PPG = {
     "financialPositionType": "AmountOutstanding",
     "guaranteeStatus": "PublicOrPubliclyGuaranteed",
 }
-# DT.CUR.USDL.ZS's StatVars: the US-dollar share of the PPG stock and its by-creditor twin,
-# which divides by the by-creditor PPG stock, so the two differ in their denominators too.
 _USDL = "DT.CUR.USDL.ZS"
 _USD_SHARE = (
     "Amount_FinancialPosition_AmountOutstanding_CurrencyUSD_AsAFractionOf_"
@@ -217,8 +201,6 @@ def _arcs(
     population: str = "FinancialFlow",
     denominator: str | None = None,
 ) -> dict:
-    """A StatVar's arcs: a ratio of the stock `denominator` when it names one, else a
-    nominal amount."""
     return {
         "name": {"nodes": [{"value": name}]},
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -246,11 +228,10 @@ def _graph(
     unobserved: Collection[str] = (),
     nodes: Mapping[str, dict] | None = None,
 ) -> FakeGraph:
-    """A graph whose embedding resolve recalls `recalled` for "debt service", so only a code
-    supplies candidates when it recalls nothing, that holds no observations of
-    `unobserved`, and that holds `nodes` over its own. It holds DT.TDS.DECT.CD's StatVars beside
-    DT.TDS.DEGG.CD's, so an identity that leaves the code's shared values open elects the
-    total over every debtor, and DT.DOD.DPPG.CD's debt stocks."""
+    """Embedding resolve recalls `recalled` for "debt service", so with nothing recalled only a code
+    supplies candidates. DT.TDS.DECT.CD's StatVars let an open identity elect the total over
+    every debtor.
+    """
     facet = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
     return FakeGraph(
         nodes={
@@ -372,7 +353,6 @@ _ROLE_NAMES = {
 
 
 def _coverage():
-    """Coverage holding `_COVERAGE_ROWS` under IDS, as the graph holds them."""
     metadata = {
         facet_id: FacetMetadata(provenance_id=_IDS, observation_period="P1Y")
         for _, facet_id, *_ in _COVERAGE_ROWS
@@ -383,7 +363,7 @@ def _coverage():
 
 
 def _respond(
-    part: ParsedPart | RawTextInput | DatasetResubmitInput,
+    part: ParsedPart | RawTextInput | DescribeRequest,
     monkeypatch: pytest.MonkeyPatch,
     llm: _BindLLM | None = None,
     *,
@@ -394,13 +374,6 @@ def _respond(
     walked: bool = False,
     nodes: Mapping[str, dict] | None = None,
 ):
-    """The response to `part` through the parsed door, to a query through the raw-text
-    door, or to a posted identity through the resubmit door, over a graph recalling
-    `recalled` and coverage holding the observations of every StatVar but `unobserved` under
-    the provenance `read`, IDS as the graph holds them, bound by `binder`, the configured
-    one by default. The resubmit door walks the mint's members over the graph, and so does
-    any door when `walked` is set, as the deployed app does. The graph holds `nodes` beside
-    its own."""
     rows = [row for row in _COVERAGE_ROWS if row[0] not in unobserved]
     metadata = {
         facet_id: FacetMetadata(provenance_id=read, observation_period="P1Y")
@@ -410,10 +383,10 @@ def _respond(
     graph = _graph(recalled, unobserved, nodes)
     return asyncio.run(
         resolve_async(
-            ResolveRequest(
-                input=part
-                if isinstance(part, RawTextInput | DatasetResubmitInput)
-                else ParsedInput(parts=[part])
+            part
+            if isinstance(part, DescribeRequest)
+            else ResolveRequest(
+                input=part if isinstance(part, RawTextInput) else ParsedInput(parts=[part])
             ),
             identity_version="spec1",
             graph=graph,
@@ -421,7 +394,7 @@ def _respond(
             llm=llm or _BindLLM(),
             sdmx=FakeSdmxClient(observations={}),
             materialise_graph=member_walk_reader(graph)
-            if walked or isinstance(part, DatasetResubmitInput)
+            if walked or isinstance(part, DescribeRequest)
             else None,
             binder=binder,
         )
@@ -429,7 +402,7 @@ def _respond(
 
 
 def _answer(
-    part: ParsedPart | RawTextInput | DatasetResubmitInput,
+    part: ParsedPart | RawTextInput | DescribeRequest,
     monkeypatch: pytest.MonkeyPatch,
     llm: _BindLLM | None = None,
     *,
@@ -440,7 +413,6 @@ def _answer(
     walked: bool = False,
     nodes: Mapping[str, dict] | None = None,
 ):
-    """The one part answer of `_respond`."""
     (answer,) = _respond(
         part,
         monkeypatch,
@@ -456,8 +428,6 @@ def _answer(
 
 
 def _minted_members(spec) -> set[str]:
-    """The StatVars the Datasets mint resolves `spec`'s identity to over the fixture index,
-    as the orchestrator's fetch by its spec_id reads them."""
     identity = spec.definition.identity.model_dump(mode="json", exclude_none=True)
     resolved = resolve_definition_members(
         MemberQuery(identity),
@@ -471,9 +441,6 @@ def _minted_members(spec) -> set[str]:
 
 
 class _BindLLM:
-    """Elects shape 0 with `bindings`, standing in for the bind model, or asks with `ask`.
-    It records each bind prompt."""
-
     def __init__(
         self,
         ask: str | None = None,
@@ -497,9 +464,6 @@ class _BindLLM:
 
 
 class _ExtractLLM(_BindLLM):
-    """Reads the measure `variable`, with the publisher code `code` when given, and the place
-    `place` from a raw-text query, then binds as `_BindLLM` does."""
-
     def __init__(self, variable: str, place: str, *, code: str | None = None) -> None:
         super().__init__()
         part = {"measure": variable} if code is None else {"measure": variable, "code": code}
@@ -610,9 +574,6 @@ def test_the_parsed_door_answers_a_code_from_its_statvars(
 def test_the_raw_text_door_refuses_a_code_shaped_token_the_index_does_not_hold(
     query, variable, place, code, monkeypatch
 ):
-    """A query whose reader posts a World Bank code the index does not hold refuses naming
-    it, where the rest of the phrase would otherwise answer without it. A held code still
-    answers."""
     llm = _ExtractLLM(variable, place, code=code or _DEGG)
     answer = _answer(RawTextInput(query=query), monkeypatch, llm)
 
@@ -625,7 +586,6 @@ def test_the_raw_text_door_refuses_a_code_shaped_token_the_index_does_not_hold(
 
 
 def _mentioned(values: dict[str, str | list[str]]) -> list[SlotBindingDraft]:
-    """The bind model's drafts naming `values`: a value for a string, a set for a list."""
     return [
         SlotBindingDraft(
             axis="how",
@@ -674,18 +634,9 @@ def _mentioned(values: dict[str, str | list[str]]) -> list[SlotBindingDraft]:
 def test_a_served_code_is_exact_where_a_search_for_it_accepts_the_spec(
     source_code, recalled, bound, open_roles, exact, unread, monkeypatch, bind_catalogue
 ):
-    """A Spec lists the codes of the StatVars it serves, and marks one exact only where a
-    part naming that code answers with the same Spec: the members a Datasets mint of its
-    identity serves sit within the code's StatVars, and no other code names them. The total
-    over every debtor, found by its words, leaves the debtor type open, and its total
-    dominates each debtor type's series, so the mint serves DT.TDS.DECT.CD's StatVar alone.
-    DT.DOD.DPPG.CD's family holds a variable-rate PPG stock outside the code, which its
-    aggregate dominates, so the code part answers. Two debtor types, each its own code,
-    serve a StatVar of each, so neither code is exact. Neither the PPG debt stock nor the
-    concessional net flows state "service", as the binder rates them, so those parts refuse
-    on it and the Spec each flags lists its codes alike."""
-    # The catalogue holds the PPG stock family, as the deployed one does, so a PPG stock
-    # shape declares every slot of its family and its identity leaves the variable rate open.
+    """A code is exact only where the members a mint of the Spec's identity serves sit within the
+    code's StatVars and no other code names them.
+    """
     stocks = (_PPG_STOCK, _PPG_STOCK_BY_CREDITOR, _VARIABLE_PPG_STOCK)
     held = {dcid: _graph().node_arcs(dcid) for dcid in stocks}
     bind_catalogue(FakeCatalogue(arcs=build_arc_tables(dfo={}, base=held, schema={})))
@@ -724,8 +675,6 @@ def test_a_served_code_is_exact_where_a_search_for_it_accepts_the_spec(
 
 
 def test_a_code_part_never_answers_from_another_provenance(monkeypatch):
-    """A code part reads only the provenance that files its code, so the code's StatVars
-    observed under another provenance alone give it no data."""
     part = ParsedPart(
         variable_text="debt service", entities=[ParsedEntity(text="Kenya")], source_code=_DEGG
     )
@@ -773,9 +722,6 @@ def test_a_spec_whose_provenance_binding_holds_no_ref_is_not_within_the_code(
 def test_a_code_is_not_exact_for_a_spec_serving_a_statvar_outside_it(
     source_code, recalled, bound, served, exact, monkeypatch
 ):
-    """The last identity binds two debtor types, so a mint of it serves DT.TDS.DECB.CD's
-    aggregate beside DT.TDS.DEGG.CD's, and the code is not exact even for served StatVars
-    that are all its own (`bound_values.elects_within`)."""
     part = ParsedPart(
         variable_text="debt service",
         entities=[ParsedEntity(text="Kenya", role_text="to")],
@@ -795,9 +741,6 @@ def test_a_code_is_not_exact_for_a_spec_serving_a_statvar_outside_it(
 def test_a_part_naming_its_series_by_the_code_alone_answers_as_one_naming_its_words(
     open_roles, monkeypatch
 ):
-    """A caller that has only the code posts it as the variable text too. Once the code
-    resolves, the part answers the spec, warnings and departures the measure's words give."""
-
     def answer(variable_text: str):
         part = ParsedPart(
             variable_text=variable_text,
@@ -816,8 +759,6 @@ def test_a_part_naming_its_series_by_the_code_alone_answers_as_one_naming_its_wo
 
 
 def test_a_code_part_the_bind_model_cannot_place_refuses_not_held(monkeypatch):
-    """A bind model that asks leaves the part unanswered, and the code fixes its variable,
-    so it refuses `source_code_not_held` caused `unanswerable`."""
     llm = _BindLLM(ask="Variable does not match any candidate shape.")
     part = ParsedPart(
         variable_text="debt service", entities=[ParsedEntity(text="Kenya")], source_code=_DEGG
@@ -837,10 +778,6 @@ def test_a_code_part_the_bind_model_cannot_place_refuses_not_held(monkeypatch):
 def test_a_part_naming_only_its_code_answers_on_its_statvars_without_a_model_call(
     open_roles, monkeypatch
 ):
-    """A part whose variable text is only a code with one shape reads no quantity and
-    binds with no model call (`binders.code_pinned`), so a bind model that would ask is
-    never reached, Jev answers no question and the response counts no Jev token. The part
-    answers on the code's StatVars, the open role electing between them."""
     ask = FakeAsk()
     llm = _BindLLM(ask="Variable does not match any candidate shape.")
     part = ParsedPart(
@@ -871,10 +808,6 @@ def test_a_part_naming_only_its_code_answers_on_its_statvars_without_a_model_cal
     ids=["only-the-code", "words-beside-the-code"],
 )
 def test_a_posted_code_with_a_quantity_reads_it_only_beside_other_words(text, dropped, monkeypatch):
-    """`AnswerPart.code`: a part whose text writes nothing beside its code answers the code's
-    series and reads no quantity, so a base GDP the words do not ground carries no warning.
-    Words beside the code leave the quantity read, and the base warns as not applied
-    (`AnswerProfile.unread_base_warned`, as route 4 runs it)."""
     part = ParsedPart(
         variable_text=text,
         entities=[ParsedEntity(text="Kenya")],
@@ -895,9 +828,7 @@ def _code_part(variable_text: str, source_code: str) -> ParsedPart:
 
 
 def test_a_code_part_the_model_has_a_choice_on_still_asks_jev(monkeypatch):
-    """Words beside the code leave the bind a choice, so the part asks Jev."""
-    # Jev reads no stated quantity, so no form refuses a shape before the bind, and
-    # measures and elects the first shape.
+    # Jev reads no stated quantity, so no form refuses a shape before the bind.
     ask = FakeAsk(
         {
             "q|gate": {"type": "noul", "noul": 0.0},
@@ -917,10 +848,6 @@ def test_a_code_part_the_model_has_a_choice_on_still_asks_jev(monkeypatch):
 
 
 def test_a_code_pinned_bind_drafts_as_jev_and_states_no_model_artefact(monkeypatch):
-    """Under the Gemini binder, the bind a code alone names (`code_pinned.code_pinned_bind`)
-    reaches none of Jev's assembly and states no election score of its own: its pool holds
-    the one shape with no `election`. Its drafts and the house policies' choice equal those
-    of Jev's bind on answers electing that shape, the policies running once in each."""
     requests: list[BindRequest] = []
     results: list[BindResult] = []
     jev_calls: list[object] = []
@@ -968,11 +895,6 @@ def test_a_code_pinned_bind_drafts_as_jev_and_states_no_model_artefact(monkeypat
 def test_a_code_pinned_bind_that_raises_falls_back_to_the_binder(
     after_policies, status, prompts, monkeypatch
 ):
-    """A code-pinned bind that raises before the house policies run hands the request to
-    the part's binder, as `FallbackBinder` hands a raising Jev call to its fallback. One
-    that raises after they ran breaks the house-policy contract, and the part refuses as a
-    code part whose variable does not resolve does (`source_code_not_held`)."""
-
     def raising(request: BindRequest) -> BindResult:
         if after_policies:
             code_pinned_bind(request)
@@ -991,7 +913,6 @@ def test_a_code_pinned_bind_that_raises_falls_back_to_the_binder(
 
 
 def _code_pinned_request(monkeypatch: pytest.MonkeyPatch) -> BindRequest:
-    """The bind request of the DT.TDS.DEGG.CD part at Kenya, which binds on its code."""
     requests: list[BindRequest] = []
 
     def recorded(request: BindRequest) -> BindResult:
@@ -1043,12 +964,6 @@ _DEBTOR_MENU = CandidateMenu(text="general government", start=0, end=18, candida
 def test_a_code_part_binds_on_its_code_only_when_the_model_has_nothing_to_decide(
     change, members, binds, monkeypatch
 ):
-    """Each premise of `code_pinned.binds_on_code` alone keeps the part on the model: a
-    refused reading, a tie, a candidate menu or a nominated word Jev answers on, a dropped
-    qualifier phrase Jev reads as a request for every value of a slot, members that differ
-    on a constraint value, a member the index lacks, and more than one shape. Members that
-    agree in leaving a slot open bind on the code, as DT.TDS.DECT.CD's one StatVar leaves
-    the debtor type open. The code names the series over every debtor type."""
     request = _code_pinned_request(monkeypatch)
     (shape,) = request.shapes
     if change.get("refused"):
@@ -1060,9 +975,7 @@ def test_a_code_part_binds_on_its_code_only_when_the_model_has_nothing_to_decide
 
 
 def test_a_code_part_with_a_basis_sibling_beside_its_menu_asks_the_model(monkeypatch):
-    """A basis sibling joins the house policies' pool (`phase_rank_bind._answer_on_basis_sibling`),
-    which could move the election, so a code part with one beside its menu calls the bind
-    model."""
+    """A basis sibling joins the house policies' pool, which could move the election."""
     seat = phase_rank_bind._seat_menu_and_siblings
 
     def with_sibling(shapes, seats):
@@ -1079,9 +992,6 @@ def test_a_code_part_with_a_basis_sibling_beside_its_menu_asks_the_model(monkeyp
 
 
 def test_a_code_part_materialise_finds_no_variable_for_refuses_not_held(monkeypatch):
-    """Materialise ends a part with `variable_not_resolved` when its members cannot be
-    admitted. The part's variable is the code's, so that exit refuses as every other does."""
-
     async def no_variable(state):
         state.mat_result = NoDataDraft("variable_not_resolved")
         return state.mat_result
@@ -1110,8 +1020,6 @@ def test_a_restated_code_part_posts_back_to_the_same_spec(monkeypatch):
 
 
 def test_a_request_of_more_code_parts_than_concurrent_legs_queues_every_leg(monkeypatch):
-    """A parsed request of `SEARCH_MAX_CODE_PARTS` code parts runs every leg, at most
-    `max_variable_concurrency` at once, the rest waiting for a permit."""
     running = 0
     peak = 0
     legs: list[str] = []
@@ -1190,8 +1098,6 @@ def test_a_code_none_of_whose_statvars_the_graph_confirms_refuses_not_held():
 
 
 def test_a_code_part_starts_no_un_leg_and_gets_no_un_pass(monkeypatch):
-    """A code part answers from its code's StatVars alone, so its refusal stands: it starts
-    no UN System Data Commons derivation and the UN pass is skipped."""
     states: list[ResolveState] = []
     skips: list[str | None] = []
     un_pass_skip = pipeline._un_pass_skip
@@ -1235,8 +1141,6 @@ def _resolve_degg(
     scope: SourceScope | None = None,
     variable: str = "debt service",
 ):
-    """The DT.TDS.DEGG.CD part's result, its variable text `variable`, under the source
-    scope `scope` when the bind model drafts `bindings`, or asks with `ask`."""
     members = compile_part_code(_DEGG, scope=scope, index=get_index())
     assert isinstance(members, SeriesCodeMembers)
     graph = _graph()
@@ -1265,10 +1169,6 @@ def _resolve_degg(
 def test_a_code_part_under_an_exclusion_refuses_not_held_as_one_under_no_scope_does(
     monkeypatch,
 ):
-    """A part naming DT.TDS.DEGG.CD excludes the CRS, which holds none of the code's
-    StatVars. The bind model declines its menu, and the part refuses `source_code_not_held`
-    as the same part under no scope does: the exclusion is not what the refusal names, the
-    scope settles nothing, and the UN pass is skipped for the code alone."""
     excluding = SourceScope(
         allowed=(frozenset(get_index().datasets) | {_IDS}) - {_CRS},
         named=False,
@@ -1299,9 +1199,6 @@ def test_a_code_part_under_an_exclusion_refuses_not_held_as_one_under_no_scope_d
 
 @pytest.mark.parametrize("variable", ["debt service", _DEGG], ids=["words", "code-only"])
 def test_a_code_part_asking_every_value_of_a_slot_its_code_fixes_refuses_not_held(variable):
-    """Every StatVar of DT.TDS.DEGG.CD is general government debt, so the code cannot answer
-    a part that asks for all debtor types, whether its variable text is words or only the
-    code. The dropped phrase keeps the bind on the model."""
     result = _resolve_degg([_asked_in_full("idsDebtorType")], variable=variable)
 
     assert result.no_data_reason == "source_code_not_held"
@@ -1350,8 +1247,6 @@ _OPEN_IN_FULL = ("unbound", [], "requested_all")
 def test_member_values_bind_over_a_named_value_and_leave_a_slot_asked_in_full(
     members, drafted, bound, refused
 ):
-    """The debtor type is one value over DT.TDS.DEGG.CD's StatVars and varies between one of
-    them and the total over every debtor."""
     graph = _graph()
     (shape,) = derive_shapes(confirmed_svs=list(_CODE_MEMBERS), graph=graph)
 
@@ -1417,8 +1312,6 @@ def test_a_code_two_sources_hold_needs_one_named(allowed, outcome):
 
 
 def _ledger_code_index(rows: list[SourceCodeRow]) -> CodeIndex:
-    """`_index` of `rows` declaring the Ledger dataset of its two member provenances
-    (`tests.data_tools.materialise._ledger`)."""
     from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
     return CodeIndex(
@@ -1433,9 +1326,6 @@ def _ledger_code_index(rows: list[SourceCodeRow]) -> CodeIndex:
 
 
 def test_a_code_both_members_of_a_dataset_hold_is_one_holder_under_the_dataset(monkeypatch):
-    """Both Ledger members file `LEDGER.CD`, so the code compiles under the dataset's id
-    with both members' StatVars, the wire names the dataset as its holder, and a Spec
-    reading the dataset stands for it. A StatVar one member gives another code shares it."""
     from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH
 
     index = _ledger_code_index(
@@ -1494,9 +1384,6 @@ def test_a_codes_words_leave_the_variable_text(variable, expected):
 
 
 class _TwoHolderIndex:
-    """The packaged index, with DT.TDS.DEGG.CD's StatVars also filed under the CRS, so
-    two provenances hold the code."""
-
     def __init__(self, index: CodeIndex) -> None:
         self._index = index
 
@@ -1511,9 +1398,6 @@ class _TwoHolderIndex:
 def test_a_code_two_named_sources_hold_offers_each_as_the_only_included_source(
     monkeypatch, bind_catalogue
 ):
-    """Both holders are named, and included sources union, so the code is ambiguous between
-    them. Each option names one holder as the part's only included source and keeps the
-    exclusion; posted back, neither refuses source_code_ambiguous again."""
     rows = [
         ProvenanceRow(
             id=ref,
@@ -1541,8 +1425,8 @@ def test_a_code_two_named_sources_hold_offers_each_as_the_only_included_source(
     assert [(o.mentions, o.data_query.parts[0].sources) for o in options] == [
         ([_DEGG], [excluded, SourceMention(ref=ref)]) for ref in (_IDS, _CRS)
     ]
-    # The coverage holds the code's observations under IDS alone, so the CRS option reads
-    # none and refuses on its data, with the choice settled.
+    # The coverage has the code's observations under IDS alone, so the CRS option refuses on its
+    # data.
     ids, crs = (_answer(o.data_query.parts[0], monkeypatch) for o in options)
     assert ids.status == "definite"
     assert crs.status == "no_data"
@@ -1550,8 +1434,6 @@ def test_a_code_two_named_sources_hold_offers_each_as_the_only_included_source(
 
 
 class _NoModel:
-    """A binder and model that refuse every call, counting them."""
-
     name = "none"
     model = "none"
     reads_query_text = False
@@ -1573,61 +1455,6 @@ class _NoModel:
         raise self._refuse()
 
 
-@pytest.mark.parametrize("door", ["parsed", "raw_text"])
-def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(door, monkeypatch, bind_catalogue):
-    """A source_code_ambiguous part's entry, posted verbatim, resolves its form again with
-    no model call and rebuilds the part exactly, its options and entry included, whether
-    the part was asked on the parsed door, both holders named, or on the raw-text door,
-    the code alone."""
-    rows = [
-        ProvenanceRow(
-            id=ref,
-            data_commons=DFO,
-            source=SourceRef(ref=f"dc/s/{label}", label=label),
-            name=label,
-            url="https://example.org",
-        )
-        for ref, label in ((_IDS, "IDS"), (_CRS, "CRS"))
-    ]
-    bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
-
-    def two_holders():
-        return _TwoHolderIndex(get_index())
-
-    # Each door reads the index for the code it compiles.
-    monkeypatch.setattr(parsed_entry, "get_index", two_holders)
-    if door == "parsed":
-        answer = _answer(
-            ParsedPart(
-                variable_text="debt service",
-                entities=[ParsedEntity(text="Kenya")],
-                source_code=_DEGG,
-                sources=[SourceMention(ref=_IDS), SourceMention(ref=_CRS)],
-            ),
-            monkeypatch,
-        )
-    else:
-        answer = _answer(
-            RawTextInput(query=f"{_DEGG} for Kenya"),
-            monkeypatch,
-            _ExtractLLM(_DEGG, "Kenya", code=_DEGG),
-        )
-    assert answer.no_data.reason == "source_code_ambiguous"
-    assert answer.no_data.options
-    assert answer.entry is not None and answer.entry.form is not None
-
-    model = _NoModel()
-    rebuilt = _answer(
-        DatasetResubmitInput(entries=[answer.entry]),
-        monkeypatch,
-        cast("_BindLLM", model),
-        binder=cast("Binder", model),
-    )
-
-    assert model.calls == 0
-    assert rebuilt.model_dump(exclude={"timing_ms"}) == answer.model_dump(exclude={"timing_ms"})
-
-
 @pytest.mark.parametrize(
     ("open_roles", "elected", "denominator"),
     [
@@ -1639,13 +1466,6 @@ def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(door, monkeypat
 def test_a_ratio_code_elects_its_aggregate_unless_the_creditor_is_open(
     open_roles, elected, denominator, monkeypatch
 ):
-    """DT.CUR.USDL.ZS's by-creditor share divides by the by-creditor PPG stock, its
-    denominator's role twin, so its two StatVars derive one shape. That shape leaves the
-    bind nothing to decide, so the part binds on its code with no model call
-    (`binders.code_pinned`): Jev answers no question and a bind model that would ask is
-    never reached. No open role elects the share of the aggregate stock and the open
-    creditor the share by creditor, and the identity names the elected share's own
-    denominator, so a resubmit of it answers the same spec and members."""
     ask = FakeAsk()
     llm = _BindLLM(ask="Variable does not match any candidate shape.")
     part = ParsedPart(
@@ -1668,9 +1488,7 @@ def test_a_ratio_code_elects_its_aggregate_unless_the_creditor_is_open(
     identity = answer.spec.definition.identity
     assert identity.shape.measurement_denominator.ref == denominator
     resubmitted = _answer(
-        DatasetResubmitInput(
-            entries=[ResubmitIdentityEntry(variable_text=_USDL, identity=identity)]
-        ),
+        describe_request(identity),
         monkeypatch,
     )
     assert resubmitted.status == "definite", resubmitted
@@ -1679,8 +1497,6 @@ def test_a_ratio_code_elects_its_aggregate_unless_the_creditor_is_open(
 
 
 def _holding(*dcids: str, graph: FakeGraph | None = None) -> FakeCatalogue:
-    """A catalogue whose tables hold `dcids` with `graph`'s arcs, the fake graph's by
-    default, so each of their families is held."""
     graph = graph or _graph()
     return FakeCatalogue(
         arcs=build_arc_tables(
@@ -1705,11 +1521,6 @@ _STOCKS_AND_SHARES = (_PPG_STOCK, _PPG_STOCK_BY_CREDITOR, _USD_SHARE, _USD_SHARE
 def test_a_ratio_family_elects_one_class_whatever_recall_and_the_catalogue_hold(
     recalled, held, bind_catalogue, monkeypatch
 ):
-    """With the creditor open, DT.CUR.USDL.ZS elects the share by creditor over the index
-    rows of its ratio family (`walked_members.elected_ratio_class`), so the identity names
-    the by-creditor PPG stock and the mint serves the share by creditor whichever of the
-    code's shares recall returned and whether or not the catalogue holds the by-creditor
-    class's family."""
     bind_catalogue(_holding(*held))
     member_detection = interpret.member_detection
     monkeypatch.setattr(
@@ -1742,10 +1553,6 @@ def test_a_ratio_family_elects_one_class_whatever_recall_and_the_catalogue_hold(
     ids=["catalogue-names-twin", "recall-names-twin", "recall-names-unheld-twin"],
 )
 def test_a_ratio_familys_by_creditor_class_reads_as_its_own_member(held, recalled, bind_catalogue):
-    """DT.CUR.USDL.ZS's shape put on its by-creditor class (`bound_values.on_ratio_class`)
-    reads as the share by creditor, named by its recalled member, else by the member the
-    catalogue holds for the class, so a by-creditor answer never carries the aggregate
-    share's name."""
     bind_catalogue(_holding(*held))
     (shape,) = derive_shapes(confirmed_svs=list(recalled), graph=_graph())
     (by_creditor,) = (
@@ -1766,10 +1573,6 @@ def test_a_ratio_familys_by_creditor_class_reads_as_its_own_member(held, recalle
 def test_a_re_election_sibling_spanning_a_ratio_family_stands_on_its_elected_class(
     open_axes, denominator, members, bind_catalogue
 ):
-    """A re-election sibling deriving from both of DT.CUR.USDL.ZS's shares is put on the
-    class its own place assignment elects before its members are narrowed
-    (`phase_place_materialise._sibling_shapes_of`), so it divides by that class's stock and
-    stands for that class's share alone, and its walk reads one five-tuple."""
     bind_catalogue(_holding(*_STOCKS_AND_SHARES))
     (shape,) = derive_shapes(confirmed_svs=[_USD_SHARE, _USD_SHARE_BY_CREDITOR], graph=_graph())
     state = SimpleNamespace(
@@ -1803,10 +1606,6 @@ def test_a_re_election_sibling_spanning_a_ratio_family_stands_on_its_elected_cla
 def test_a_ratio_and_its_denominator_twin_derive_one_shape_as_a_stock_does(
     recalled, population, twin_denominators, bind_catalogue
 ):
-    """DT.CUR.USDL.ZS's by-creditor share divides by the by-creditor PPG stock, the role twin
-    of the aggregate share's denominator, so the two derive one shape with the aggregate's
-    denominator, both roles and the creditor optional, as DT.DOD.DPPG.CD's stock and its
-    by-creditor twin do. It stands for both families however many recall returned."""
     bind_catalogue(_holding(*_STOCKS_AND_SHARES))
 
     (shape,) = derive_shapes(confirmed_svs=list(recalled), graph=_graph())
@@ -1824,7 +1623,6 @@ def test_a_ratio_and_its_denominator_twin_derive_one_shape_as_a_stock_does(
 
 
 def _serving_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
-    """Serve `index` as the release's code index to every module that reads one."""
     packaged = code_index_shared.get_index
     for module in list(sys.modules.values()):
         if vars(module).get("get_index") is packaged:
@@ -1832,8 +1630,6 @@ def _serving_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
 
 
 def _share(roles: list[str], denominator: str) -> dict:
-    """A node of DT.CUR.USDL.ZS's US-dollar share declaring `roles` and dividing by
-    `denominator`."""
     name = f"US dollar share of {denominator}"
     return {
         "label": name,
@@ -1842,8 +1638,6 @@ def _share(roles: list[str], denominator: str) -> dict:
 
 
 def _listing(*dcids_or_rows: str | StatVarRow) -> CodeIndex:
-    """An index listing the packaged rows of each dcid and each row given, built by the
-    constructor so every view it derives, the ratio families among them, reads them."""
     packaged = code_index_shared.get_index()
     rows = [
         item if isinstance(item, StatVarRow) else packaged.statvar_by_dcid(item)
@@ -1854,13 +1648,11 @@ def _listing(*dcids_or_rows: str | StatVarRow) -> CodeIndex:
 
 
 def _row(packaged_dcid: str, **changes) -> StatVarRow:
-    """The packaged row of `packaged_dcid` with `changes`."""
     row = code_index_shared.get_index().statvar_by_dcid(packaged_dcid)
     assert row is not None
     return replace(row, **changes)
 
 
-# Each recall of a ratio and its by-creditor twin: both, the aggregate alone, the twin alone.
 _RATIO_RECALLS = pytest.mark.parametrize(
     "recalled",
     [(_USD_SHARE, _USD_SHARE_BY_CREDITOR), (_USD_SHARE,), (_USD_SHARE_BY_CREDITOR,)],
@@ -1873,11 +1665,6 @@ _RATIO_RECALLS = pytest.mark.parametrize(
 def test_ratios_of_no_family_derive_a_shape_per_denominator_whatever_recall_returns(
     split, recalled, bind_catalogue, monkeypatch
 ):
-    """The shares form no ratio family when the index holds no row of the by-creditor PPG
-    stock, and when the share dividing by the by-creditor stock declares fewer roles than
-    the one dividing by the stock, so the classes order unlike their denominators. Each
-    derives its own shape on its own denominator, standing for no member of the other,
-    whichever of them recall returned, while the catalogue holds both."""
     nodes = None
     if split == "index-lacks-twin":
         index = _listing(_PPG_STOCK, _USD_SHARE, _USD_SHARE_BY_CREDITOR)
@@ -1916,10 +1703,6 @@ _EUR_SHARE_BY_CREDITOR = _USD_SHARE_BY_CREDITOR.replace("CurrencyUSD", "Currency
 def test_a_ratio_family_offers_the_same_slots_and_roles_whatever_recall_returns(
     recalled, bind_catalogue, monkeypatch
 ):
-    """DT.CUR.USDL.ZS's by-creditor class holds a creditor-type property and a euro share
-    the aggregate share lacks. The shape the family derives offers both, with the same slot
-    keys, taxonomy, roles, id and twin families, whichever share recall returned and with
-    no family held in the catalogue."""
     by_creditor = _row(
         _USD_SHARE_BY_CREDITOR, constraint_properties={**_USD, "creditorType": "Official"}
     )
@@ -1958,18 +1741,12 @@ def test_a_ratio_family_offers_the_same_slots_and_roles_whatever_recall_returns(
     assert "CurrencyEUR" in {value for values in taxonomy.values() for value in values}
 
 
-# A share by creditor and channel: a third role set over the by-creditor share's, dividing
-# by the PPG stock broken down by creditor and channel.
 _CHANNEL = "financingChannel"
 _PPG_STOCK_BY_CHANNEL = "Amount_FinancialPosition_AmountOutstanding_PPG_ByCreditorByChannel_Nominal"
 _USD_SHARE_BY_CHANNEL = f"Amount_FinancialPosition_AmountOutstanding_CurrencyUSD_ByChannel_AsAFractionOf_{_PPG_STOCK_BY_CHANNEL}"
 
 
 def test_a_ratio_over_a_chain_of_three_role_sets_derives_one_shape(bind_catalogue, monkeypatch):
-    """Three shares whose denominators are the PPG stock, its breakdown by creditor and its
-    breakdown by creditor and channel, nested role sets of one five-tuple and constraint
-    map, are one ratio family and derive one shape over the stock with every role and the
-    two extra ones optional, standing for the other two classes."""
     packaged = code_index_shared.get_index()
     by_creditor = packaged.statvar_by_dcid(_PPG_STOCK_BY_CREDITOR)
     assert by_creditor is not None
@@ -2010,16 +1787,12 @@ def test_a_ratio_over_a_chain_of_three_role_sets_derives_one_shape(bind_catalogu
     ]
 
 
-# DAC2a's net ODA disbursements to a recipient as a share of its GNI: a role-bearing ratio
-# over a subject-only denominator.
 _GNI = "PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal"
 _DAC2A_SHARE = f"Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal_AsAFractionOf_{_GNI}"
 
 
 def test_a_ratio_over_a_subject_only_denominator_keeps_its_own(bind_catalogue):
-    """DAC2a's share of the recipient's GNI divides by a denominator that declares no
-    roles, so its share is of no ratio family (`walked_members.ratio_twins_of`): it derives
-    its own shape over GNI with no twin families."""
+    """DAC2a's GNI denominator declares no roles, so its share is of no ratio family."""
     nodes = {
         _DAC2A_SHARE: {
             "label": "Net ODA as a share of GNI",
@@ -2044,7 +1817,6 @@ def test_a_ratio_over_a_subject_only_denominator_keeps_its_own(bind_catalogue):
 
 
 def _row_arcs(row: StatVarRow) -> dict:
-    """An index row as the graph states its StatVar's arcs."""
     return {
         "name": {"nodes": [{"value": row.dcid}]},
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -2066,15 +1838,11 @@ def _row_arcs(row: StatVarRow) -> dict:
 
 
 def _family_id(families: Mapping, row: StatVarRow | None) -> int | None:
-    """The identity of the ratio family holding `row`'s five-tuple, None for none."""
     family = families.get(row_five_tuple(row)) if row is not None else None
     return id(family) if family is not None else None
 
 
 def test_every_code_over_role_twin_denominators_derives_one_shape(bind_catalogue):
-    """Every source code of the packaged index whose StatVars are classes of one ratio
-    family (`dfo_data_tools.indexes.code_index.views.ratio_twins`: IDS's currency and creditor-type shares of the PPG and
-    total debt stocks) derives one shape, as a stock code and its by-creditor StatVar do."""
     index = load_index(INDEX_FIXTURE)
     families = ratio_twins(index)
     codes = {
@@ -2101,9 +1869,6 @@ def test_every_code_over_role_twin_denominators_derives_one_shape(bind_catalogue
 
 
 def test_a_shape_spanning_ratio_twins_builds_no_identity(bind_catalogue):
-    """A shape spanning DT.CUR.USDL.ZS's two denominators names neither, so building an
-    answer's shape from it fails, while the pre-bind shape event, which names no members,
-    builds."""
     bind_catalogue(_holding(*_STOCKS_AND_SHARES))
     (shape,) = derive_shapes(confirmed_svs=[_USD_SHARE, _USD_SHARE_BY_CREDITOR], graph=_graph())
 
@@ -2114,9 +1879,6 @@ def test_a_shape_spanning_ratio_twins_builds_no_identity(bind_catalogue):
 
 @pytest.mark.parametrize("open_roles", [None, ["creditor"]], ids=["aggregate", "by-creditor"])
 def test_a_ratio_answer_rates_its_unread_words_on_its_menu_reading(open_roles, monkeypatch):
-    """The binder rates the words the coverage rule leaves unread on DT.CUR.USDL.ZS's
-    answer at its place on the bind menu, the one shape the ratio and its twin derive,
-    whichever denominator the election resolves it to."""
     binder = RatingBinder(GeminiBinder())
     part = ParsedPart(
         variable_text="lending share",
@@ -2131,8 +1893,6 @@ def test_a_ratio_answer_rates_its_unread_words_on_its_menu_reading(open_roles, m
     assert [request.shape_index for request in binder.requests] == [0]
 
 
-# Each code's aggregate and by-creditor StatVar: DT.DOD.DPPG.CD's stocks and
-# DT.CUR.USDL.ZS's shares of them.
 _CODE_PAIRS = {
     _DPPG: (_PPG_STOCK, _PPG_STOCK_BY_CREDITOR),
     _USDL: (_USD_SHARE, _USD_SHARE_BY_CREDITOR),
@@ -2142,8 +1902,6 @@ _CODE_PAIRS = {
 def _parity_outcome(
     answer,
 ) -> tuple[str, str | None, frozenset[frozenset[str]] | None, tuple[str, ...]]:
-    """An answer's status, its no_data reason, the role sets of the members it mints, and the
-    places its identity binds as creditors (the origin)."""
     if answer.status == "no_data":
         return answer.status, answer.no_data.reason, None, ()
     reason = None
@@ -2161,7 +1919,6 @@ def _parity_outcome(
 
 _DEBTOR = frozenset({frozenset(_RECIPIENT)})
 _CREDITOR_AND_DEBTOR = frozenset({frozenset(_PROVIDER_RECIPIENT)})
-# Which of a code's two StatVars (`_CODE_PAIRS`) the coverage holds no observations of.
 _AGGREGATE_UNOBSERVED = (0,)
 _BY_CREDITOR_UNOBSERVED = (1,)
 
@@ -2205,16 +1962,9 @@ _BY_CREDITOR_UNOBSERVED = (1,)
 def test_a_ratio_code_answers_as_the_stock_code_it_divides_by(
     entities, open_roles, unobserved, outcome, monkeypatch
 ):
-    """DT.CUR.USDL.ZS's shares divide by DT.DOD.DPPG.CD's stocks, and its by-creditor share
-    by the by-creditor stock. Asked alike, the ratio code answers as the stock code does: the
-    same status, no_data reason, role set of the members it mints and creditors it binds.
-    The stock is the oracle; `outcome` pins what it answers.
-
-    China named without a direction beside Kenya as debtor takes the creditor side the
-    debtor leaves free where the coverage holds a by-creditor series with China there (the
-    `complement` rule of `undirected.settle_undirected_axis`). Without that series no rule
-    settles China's side and no reading holds data on it, so the part refuses
-    `role_not_resolved`."""
+    """The stock code is the oracle. With China named without a direction, the `complement` rule
+    gives it the creditor side only where the coverage has a by-creditor series.
+    """
 
     def answered(code: str):
         part = ParsedPart(
@@ -2234,9 +1984,6 @@ def test_a_ratio_code_answers_as_the_stock_code_it_divides_by(
 
 @pytest.mark.parametrize("open_roles", [None, ["creditor"]], ids=["aggregate", "by-creditor"])
 def test_a_ratio_code_answers_the_base_its_words_name(open_roles, monkeypatch):
-    """A question naming the PPG debt stock as the base of DT.CUR.USDL.ZS answers the share
-    the roles elect: the share by creditor divides by the by-creditor stock, whose role
-    total is the stock named (`quantity.check_denominator`)."""
     base = "PPG debt stock"
     part = ParsedPart(
         variable_text=f"US dollar share of {base}",
@@ -2283,12 +2030,6 @@ def _named(denominator: str) -> NamedDenominator:
 def test_a_named_denominator_holds_each_ratio_class_to_its_base(
     family, denominator, named, expected, bind_catalogue, monkeypatch
 ):
-    """DT.CUR.USDL.ZS's shares as one ratio family (`dfo_data_tools.indexes.code_index.views.ratio_twins`) divide by one
-    base, the PPG stock, so that stock named matches either class once the election resolves
-    it (`bound_values.on_ratio_class`), and the by-creditor stock named refuses the
-    aggregate share, matching only the shape still spanning both classes. An index holding
-    no row of the by-creditor stock keeps the shares apart as two bases, each matching its
-    own denominator alone (`quantity.check_denominator`)."""
     if not family:
         _serving_index(monkeypatch, _listing(_PPG_STOCK, _USD_SHARE, _USD_SHARE_BY_CREDITOR))
     bind_catalogue(_holding())
@@ -2306,8 +2047,6 @@ def test_a_named_denominator_holds_each_ratio_class_to_its_base(
     assert check_denominator(shape, _named(named)) == expected
 
 
-# A share of another quantity over the by-creditor PPG stock: no class of DT.CUR.USDL.ZS's
-# ratio family, so it puts the by-creditor stock on the quantity read's list.
 _FLOW_SHARE_BY_CREDITOR = (
     f"Amount_FinancialFlow_Disbursement_ByCreditor_AsAFractionOf_{_PPG_STOCK_BY_CREDITOR}"
 )
@@ -2326,14 +2065,6 @@ _FLOW_SHARE_BY_CREDITOR = (
 def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
     named, open_roles, elected, beside, monkeypatch
 ):
-    """A question naming the by-creditor PPG stock as the base of DT.CUR.USDL.ZS refuses
-    denominator_not_available when no open role elects the aggregate share, which divides by
-    the PPG stock: an aggregate never answers for a named by-creditor stock. With the
-    creditor open the share by creditor answers it, and the PPG stock named answers the
-    aggregate, neither warning `denominator_unverified`. The quantity read matches the
-    by-creditor stock whether another share on the menu divides by it or the ratio's one
-    shape is the menu, which divides by each class's denominator, its base's first
-    (`quantity.statvar_denominators`)."""
     if beside:
         member_detection = interpret.member_detection
         monkeypatch.setattr(
@@ -2375,11 +2106,6 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
         assert "denominator_unverified" not in {warning.code for warning in answer.warnings}
 
 
-# WEO files its GDP StatVar under two codes: NGDPD in US dollars and NGDP in each place's
-# national currency (`dfo_data_tools.indexes.code_index.model.declarations.SOURCE_CODE_UNITS`). WEO publishes GDP in US
-# dollars everywhere and in national currency where it has one; the graph names Panama's
-# currency the balboa, which WEO does not publish, and no currency names World. Ghana's GDP
-# here is held only in cedis.
 _WEO = "provenance/IMFWorldEconomicOutlook"
 _WEO_GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _WEO_PLACES = {
@@ -2417,8 +2143,6 @@ _WEO_CODES = [
 
 
 def _weo_index() -> CodeIndex:
-    """An index listing WEO's GDP StatVar under WEO, which files it under `_WEO_CODES`, as
-    the release lists WEO."""
     return CodeIndex(
         stamp=_STAMP,
         declarations=(),
@@ -2442,9 +2166,7 @@ def _weo_index() -> CodeIndex:
 
 
 class _AdmittingGraph(FakeGraph):
-    """A `FakeGraph` whose facet reads admit only the facets the bound catalogue admits
-    (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`), as the deployment's graph client does, so a
-    read under `scoped_reads` sees only its scope's provenances."""
+    """Admits only the facets the bound catalogue admits, as the deployment's graph client does."""
 
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False
@@ -2459,10 +2181,7 @@ def _weo_graph(
     others: Mapping[str, Sequence[tuple[str, str]]] = MappingProxyType({}),
     years: Mapping[str, range] = MappingProxyType({}),
 ) -> FakeGraph:
-    """WEO's GDP StatVar, carrying both codes, with a facet per unit `_WEO_UNITS` names at
-    each place, over the years `years` gives its unit, 2020 to 2022 by default, and at each
-    place of `others` a facet of each (provenance, unit) it lists, with more observations
-    than WEO's, so an election by coverage prefers it."""
+    """`others` facets have more observations than WEO's, so an election by coverage prefers them."""
     arcs = {
         "name": {"nodes": [{"value": "Gross domestic product"}]},
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -2523,9 +2242,6 @@ def _weo_answer(
     years: Mapping[str, range] = MappingProxyType({}),
     time_text: str | None = None,
 ):
-    """The answer to GDP under `code` at `places`, stating `unit_text` and `time_text`,
-    through the parsed door, with each place's national currency loaded and the facets of
-    other provenances `others` names beside WEO's, over `years` (`_weo_graph`)."""
     from dfo_apis.search.retrieval.units.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
@@ -2662,10 +2378,7 @@ def _weo_answer(
 def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
     code, places, unit_text, binding, served, gaps, monkeypatch
 ):
-    """WEO's GDP StatVar carries NGDP and NGDPD, so neither shares its variable in the unit
-    it pins: the part binds the unit facet to the pin, serves each place in it unconverted,
-    and its Spec marks the code exact. A place with no facet in its own currency is left
-    out, and the answer departs `entity_unavailable` naming it."""
+    """WEO's GDP `StatVar` is filed as NGDP in national currency and NGDPD in US dollars."""
     answer = _weo_answer(code, places, monkeypatch, unit_text)
 
     assert answer.status == "definite", answer
@@ -2712,9 +2425,6 @@ def test_a_code_pinning_a_unit_answers_in_it_and_stands_for_its_series(
 def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
     code, places, unit_text, reason, unit_words, monkeypatch
 ):
-    """A stated unit naming another currency than the code's pin refuses, naming the
-    code's unit, and never converts. A code whose places hold no facet in its pinned unit
-    refuses as no data in that unit. A pinned part never reads the default base year."""
     import search.engine.region.phase_place_materialise as phase
 
     def _unread(*args, **kwargs):
@@ -2732,9 +2442,6 @@ def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
 
 @pytest.mark.parametrize("asked", ["2020", "2016"])
 def test_a_code_pin_states_its_own_unit_s_years_for_a_window_outside_them(asked, monkeypatch):
-    """Kenya's GDP runs 2017 to 2019 in US dollars and 2020 to 2022 in shillings. NGDPD
-    reads only the US dollar series, so a year outside it answers the window gap, naming
-    the years it runs, whether the shilling series holds that year or not."""
     years = {"CurrencyUSD": range(2017, 2020), "CurrencyKES": range(2020, 2023)}
     answer = _weo_answer("NGDPD", ["Kenya"], monkeypatch, years=years, time_text=asked)
 
@@ -2750,10 +2457,6 @@ _DAC1 = "provenance/OECDDAC1"
 
 @pytest.mark.parametrize("place", ["country/KEN", "country/USA", "Earth"])
 def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(place):
-    """NGDP's pin holds Search's facet reads to each place's national currency
-    (`pipeline._unit_hold`, `admit_facets`), and a Datasets mint of the identity's
-    national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
-    United States and World the two keep the same facets, which are none at World."""
     from dfo_apis.search.binding.source_code import SeriesCodeMembers
     from dfo_apis.search.retrieval.units.conversion_catalogue import (
         ConversionCatalogue,
@@ -2801,9 +2504,6 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
 
 @pytest.mark.parametrize("code", ["NGDPD", "NGDP"])
 def test_a_code_part_reads_only_its_own_source(code, monkeypatch):
-    """A part naming a code and no source reads only the provenance that files the code, as
-    one naming that source does, and its identity binds that provenance: another source's
-    facet of the code's StatVar, in the pinned unit and with more data, never serves it."""
     others = {"country/KEN": [(_DAC1, "CurrencyUSD"), (_DAC1, "CurrencyKES")]}
     answer = _weo_answer(code, ["Kenya"], monkeypatch, others=others)
 
@@ -2814,9 +2514,6 @@ def test_a_code_part_reads_only_its_own_source(code, monkeypatch):
 
 
 def test_a_code_pin_answers_unit_text_whose_currency_the_deployment_default_fills(monkeypatch):
-    """Unit text stating only a price basis leaves its currency to the deployment default,
-    which states nothing against the pin: "NGDPD at current prices" answers in US dollars
-    on a deployment whose default currency is the euro."""
     import dfo_apis.search.runtime.config as config
 
     monkeypatch.setattr(
@@ -2829,9 +2526,7 @@ def test_a_code_pin_answers_unit_text_whose_currency_the_deployment_default_fill
 
 
 def test_a_national_currency_pin_on_another_role_binds_no_hold():
-    """A national-currency pin naming a role other than the subject's binds no hold, and so
-    reads no conversion catalogue, of which none is loaded here: the shape phase refuses it
-    (`pipeline._phase_unit_hold_shape`)."""
+    """No conversion catalogue is loaded here, so reading one would fail."""
     code = SeriesCodeMembers(
         code="NGDP",
         provenance=_WEO,
@@ -2846,7 +2541,7 @@ def test_a_national_currency_pin_on_another_role_binds_no_hold():
     ("members", "held", "scope", "roles", "failed"),
     [
         (("A", "B"), ("A", "B"), False, None, ["reads 2 variables"]),
-        # A mint counts the resolved members, so one holding no facet still counts.
+        # A mint counts the resolved members, so one with no facet still counts.
         (("A", "B"), ("A",), False, None, ["reads 2 variables"]),
         (("A",), ("A",), True, None, ["reads over a default place scope"]),
         (("A",), ("A",), False, SimpleNamespace(), ["binds roles beyond observationAbout"]),
@@ -2857,10 +2552,6 @@ def test_a_national_currency_pin_on_another_role_binds_no_hold():
 def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
     members, held, scope, roles, failed
 ):
-    """`facets.national_currency_unservable` names each condition the plan fails and no
-    other, so a scope-defaulted read of one variable never reads "reads 1 variables". The
-    detail is the one place the conditions are stated. `held` are the members holding a
-    facet in the read."""
     from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
     from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
     from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
@@ -2922,10 +2613,7 @@ def test_a_national_currency_refusal_states_only_the_conditions_its_plan_fails(
 def test_a_unit_pin_refuses_a_shape_its_hold_does_not_reach(
     unit, declared_roles, refused, monkeypatch
 ):
-    """A hold admits facets by place, which a role-bearing read does not reach through, so a
-    part whose code pins a unit refuses `facet_binding_unsupported` on a role-bearing shape,
-    or under a national-currency pin naming a role other than the subject's
-    (`pipeline._phase_unit_hold_shape`). A subject-only shape under either pin reads on."""
+    """A hold admits facets by place, which a role-bearing read does not reach through."""
     calls: list[tuple[str, str]] = []
 
     def _record(_state, code, *, pointer, **_kwargs):
@@ -2954,10 +2642,9 @@ def test_a_unit_pin_refuses_a_shape_its_hold_does_not_reach(
 def test_a_unit_pin_judges_emptied_places_by_the_candidate_it_answers_for(
     candidate_places, emptied
 ):
-    """A part whose code pins a unit refuses `facet_not_available` when the pin emptied
-    every place it reads (`ResolveState.emptied_by_unit_pin`), and for a candidate those are
-    the candidate's places: the hold emptied Ghana and kept Kenya, the elected shape reads
-    Kenya, and a candidate reading Ghana alone was emptied."""
+    """The hold emptied Ghana and kept Kenya: the elected shape reads Kenya, and a candidate reading
+    Ghana alone was emptied.
+    """
     from dfo_data_tools.indexes.binding.catalogue import (
         bound_catalogue,
         note_unit_emptied,

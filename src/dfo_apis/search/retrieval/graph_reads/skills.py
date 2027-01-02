@@ -1,8 +1,4 @@
-"""Project a resolved Spec onto the graph dcids its shape, bound slots, and
-selected provenance name, and match those dcids against the shared skills index.
-
-Pure and dcid-keyed like ``dfo_data_tools.indexes.skills_index.match``. Graph access belongs to the skills index.
-"""
+"""Match the graph dcids a resolved Spec names against the shared skills index."""
 
 from __future__ import annotations
 
@@ -21,24 +17,9 @@ _PROJECTED_AXES: frozenset[Axis] = frozenset({"what", "how"})
 
 
 def project_spec_dcids(spec: Spec) -> set[str]:
-    """Return the Spec's five shape anchors, its bound constraint slots' dcids, and
-    its selected provenance.
+    """The Spec's five shape anchors, bound constraint slot dcids and selected provenance.
 
-    For a value or set binding on `what` or `how`, add the slot's constraint
-    property and its bound `enum_value` dcids if the slot has a constraint property.
-    Slots on ``where``, ``when``, and ``source`` add nothing, even when a
-    constraint property backs them, and neither does an unbound slot.
-    The provenance facet adds its ``ref``, the shared provenance across all served groups, or a composite's component tables in its place
-    (``dfo_data_tools.indexes.code_index.model.composites.provenance_datasets``), which match skills attached
-    on ``skillAppliesToProvenance``.
-    A provenance facet selected per observation group, and every other facet axis, add
-    nothing. ``expansion.added``, entities, and the resolved statistical variables add
-    nothing either. Every Spec ``with_skills`` reaches is projected this way,
-    candidates and no_data specs included, so each includes its selected
-    provenance too. A spec bound to a code therefore reaches skills attached at
-    or above that code through the index's downward reach, and none attached
-    only beneath it. Equivalent readings are projected separately by calling
-    this function on each twin.
+    `where`, `when` and `source` slots, per-group provenance, other facets and entities add nothing.
     """
     dcids: set[str] = set()
     shape = spec.resolved.shape
@@ -74,5 +55,4 @@ def project_spec_dcids(spec: Spec) -> set[str]:
 
 
 def match_spec_skills(spec: Spec, *, index: SkillsIndex) -> list[str]:
-    """Return skill ids matching the Spec's projected dcids, in index order."""
     return match_dcids(project_spec_dcids(spec), index=index)

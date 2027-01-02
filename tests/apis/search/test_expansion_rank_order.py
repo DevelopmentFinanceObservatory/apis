@@ -1,4 +1,4 @@
-"""Checks topic-expansion rank order, score clamping, and bind-menu admission."""
+"""Topic-expansion rank order, score clamping and bind-menu admission."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
-from search.engine.events import Event, FrameEvent
 from search.engine.region import phase_rank_bind, source_choice
 from search.engine.region.phase_rank_bind import (
     _declined_terminal,
@@ -52,8 +51,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# derive_shapes: expansion rank stamping and pool order
-
 _STRONG_ROOT = "dc/topic/Strong"
 _WDI = "dc/base/WorldDevelopmentIndicators"
 _EUROSTAT = "dc/base/EurostatData_GDP"
@@ -62,14 +59,12 @@ _WEAK_ROOT = "dc/topic/Weak"
 
 @pytest.fixture
 def _every_topic_root_qualifies(search_settings: pytest.MonkeyPatch) -> None:
-    """Ensures both fixture Topics expand so tests can compare their ranks."""
+    """Both fixture Topics must expand so their ranks compare."""
     search_settings(topic_expand_margin=1.0)
 
 
 def _two_root_graph(weak_population: str = "Household") -> FakeGraph:
-    """Builds two topic groups with distinct populations and two recalled candidates. With
-    `weak_population` "Country" both roots reach one five-tuple, so one group holds their
-    leaves together."""
+    """With `weak_population` "Country" both roots reach one five-tuple."""
     nodes: dict = {
         _STRONG_ROOT: {
             "arcs": {
@@ -132,20 +127,16 @@ def _shape_with(shapes: list[ShapeDraft], sv_dcid: str) -> ShapeDraft:
 
 
 def _members(shapes: list[ShapeDraft]) -> list[set[str]]:
-    """Return derived groups in pool order."""
     return [set(s.sv_arc_facts or {}) for s in shapes]
 
 
 class TestExpansionRankStamp:
-    """Expansion-only groups rank by their root score, capped below the best recall."""
-
     def test_expansion_only_groups_carry_no_representative_score(self):
         shapes = _derive_two_roots()
         strong = _shape_with(shapes, "StrongExpanded_1")
         weak = _shape_with(shapes, "WeakExpanded_1")
         assert strong.representative_score is None
         assert weak.representative_score is None
-        # Every member of each group reached it through its own topic only.
         assert set(strong.sv_arc_facts or {}) == {"StrongExpanded_1", "StrongExpanded_2"}
         assert set(weak.sv_arc_facts or {}) == {"WeakExpanded_1", "WeakExpanded_2"}
 
@@ -171,14 +162,12 @@ class TestExpansionRankStamp:
         assert _shape_with(shapes, "WeakExpanded_1").rank_score == 0.5
 
     def test_groups_hold_their_expansion_rank_across_their_own_members(self):
-        """Every group member carries its root's expansion rank."""
         shapes = _derive_two_roots()
         assert _shape_with(shapes, "StrongExpanded_2").expansion_rank_score == (
             _shape_with(shapes, "StrongExpanded_1").expansion_rank_score
         )
 
     def test_pool_order_interleaves_expansion_groups_by_root_rank(self):
-        """Groups interleave with recalled candidates by root score: 0.9, 0.8, 0.7, then 0.5."""
         shapes = _derive_two_roots()
         assert _members(shapes) == [
             {"RecallHigh_SV"},
@@ -188,7 +177,6 @@ class TestExpansionRankStamp:
         ]
 
     def test_inflated_root_still_ranks_below_the_best_recalled_candidate(self):
-        """A 1.0 topic self-match stays below the best recalled candidate."""
         shapes = _derive_two_roots(strong_root_score=1.0)
         strong = _shape_with(shapes, "StrongExpanded_1")
         assert strong.expansion_rank_score == 0.9 - EXPANSION_RANK_EPSILON
@@ -201,9 +189,6 @@ class TestExpansionRankStamp:
         ]
 
 
-# _phase_prune_and_rank: the capped bind menu
-
-
 def _shape(
     shape_id: str,
     *,
@@ -214,8 +199,7 @@ def _shape(
     declared_roles: tuple[str, ...] = ("observationAbout",),
     root: str | None = None,
 ) -> ShapeDraft:
-    """A shape. `root` is the topic root an unscored shape was reached through; its root
-    score is `rank`."""
+    """`root` is the topic root an unscored shape came through; `rank` is its score."""
     return ShapeDraft(
         shape_id=shape_id,
         label=shape_id,
@@ -234,12 +218,10 @@ def _shape(
 
 
 def _scored(count: int, *, start: float = 0.9) -> list[ShapeDraft]:
-    """`count` scored shapes `s0` onwards, each 0.01 under the one before, from `start`."""
     return [_shape(f"s{i}", score=start - i / 100) for i in range(count)]
 
 
 def _leaves(count: int, root_score: float) -> list[ShapeDraft]:
-    """`count` leaves `leaf0` onwards of one root recalled at `root_score`."""
     return [
         _shape(f"leaf{i}", score=None, rank=root_score, root=_STRONG_ROOT) for i in range(count)
     ]
@@ -248,10 +230,7 @@ def _leaves(count: int, root_score: float) -> list[ShapeDraft]:
 def _state(
     shapes_found: list[ShapeDraft], *, variable: str = "total population of Kenya"
 ) -> ResolveState:
-    """A minimal ResolveState carrying only what _phase_prune_and_rank reads,
-    following test_bind_slot_reserve.py's `_state` convention. entities
-    non-empty and no place set that expands together skip the
-    sibling-availability probe, leaving the graph field unused."""
+    """Non-empty `entities` and no expanding place set skip the sibling probe, so `graph` is unused."""
     return ResolveState(
         identity_version="spec1",
         variable=variable,
@@ -269,11 +248,8 @@ def _state(
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -294,11 +270,8 @@ def _run_prune(
 
 
 class TestMenuSeatsWholeRoots:
-    """Eight scored shapes and two topic roots of two leaves each compete for `bind_top_k`.
-
-    The 0.85 root stands behind the 0.90 shape and seats both leaves, five more scored
-    shapes fill the menu, and the 0.15 root is never reached. All scores stay above the
-    unknown-score threshold.
+    """The 0.85 root seats both leaves behind the 0.90 shape; the 0.15 root is never reached. All
+    scores stay above the unknown-score threshold.
     """
 
     def _menu(self) -> list[ShapeDraft]:
@@ -336,10 +309,9 @@ class TestMenuSeatsWholeRoots:
             assert leaf.expansion_rank_score is not None
 
     def test_a_refused_scored_shape_caps_no_root(self):
-        """The ceiling on a root's rank is the best admissible scored shape. "HIV
-        prevalence" refuses the incidence count at 0.80 on its measure class, so the root at
-        0.75, ranked 0.7999 by derive, sits behind the prevalence series at 0.70. The
-        ranked list the menu is seated from stays in rank order."""
+        """The ceiling on a root's rank is the best admissible scored shape: "HIV prevalence"
+        refuses the 0.80 incidence count on measure class.
+        """
         shapes = [
             dataclasses.replace(
                 _shape("incidence", score=0.80), pop_type_name="Number of new HIV infections"
@@ -354,9 +326,7 @@ class TestMenuSeatsWholeRoots:
         assert [s.shape_id for s in state.ranked_shapes] == ["topic_leaf", "prevalence"]
 
     def test_the_not_electable_list_lists_a_root_whole_or_not_at_all(self):
-        """Every reading refused on a form: the flow and its ratio are listed with the
-        small root between them, and the nine leaves of the large root, which rank order
-        alone lists ahead of the flow, are left out."""
+        """The large root, which rank order alone would list ahead of the flow, is left out."""
         large = [_shape(f"large{i}", score=None, rank=0.6254, root=_STRONG_ROOT) for i in range(9)]
         small = [_shape(f"small{i}", score=None, rank=0.60, root=_WEAK_ROOT) for i in range(2)]
         refused = [
@@ -408,21 +378,9 @@ class TestMenuSeatsWholeRoots:
     def test_a_part_seating_nothing_ends_as_a_part_its_prunes_left_no_reading(
         self, monkeypatch, scenario, outcome
     ):
-        """A part whose admissible readings are only the leaves of a root larger than the
-        menu offers none, so it holds nothing they read and ends as the same part with
-        those leaves below the score floor: field for field, frame event for frame event.
-
-        "aid to Kenya, not imputed" refuses its flow on a code, so the menu is empty, the
-        flow is the not-electable list and bind runs. With nothing refused the part
-        refuses `variable_not_resolved`. A part whose named source removed a reading
-        refuses `qualifier_not_bound` naming the source (`_declined_terminal`). A part
-        whose exclusion removed a reading refuses on the exclusion before bind, with one
-        frame event and the scope marked as settling the answer, whether or not another
-        reading was refused. It holds what its eligible readings read, an in-scope reading
-        that lost the family election to the excluded one included. An exclusion that
-        removes only a leaf of the root that seats nothing took no reading the menu would
-        have seated, so the part refuses `variable_not_resolved` and the scope settles
-        nothing, as with no exclusion."""
+        """A part whose admissible readings are only the leaves of a root larger than the menu ends,
+        field for field, as one with those leaves below the score floor.
+        """
         refuses = scenario in ("refused", "excluded-and-refused")
         excluded_shape = "leaf0" if scenario == "excluded-leaf" else "outside"
         excludes = scenario.startswith("excluded") and excluded_shape == "outside"
@@ -443,8 +401,7 @@ class TestMenuSeatsWholeRoots:
             monkeypatch.setattr(phase_rank_bind, "judge_pinned_parts", refusing_the_flow)
         outside = [_shape("outside", score=0.9)] if scenario == "scoped" or excludes else []
         if scenario == "excluded-and-outranked":
-            # An in-scope reading with a vocabulary of its own, which the excluded reading
-            # beats in the five-tuple election.
+            # An in-scope reading the excluded one beats in the five-tuple election.
             sector = SlotKeyDraft(axis="how", property_dcid="economicSector", label="sector")
             outside.append(dataclasses.replace(_shape("inside", score=0.7), slot_keys=(sector,)))
             elect = phase_rank_bind.elect_five_tuple_family
@@ -460,7 +417,7 @@ class TestMenuSeatsWholeRoots:
         if outside or scenario == "excluded-leaf":
             scope = part_scope(named=dataset) if scenario == "scoped" else None
             scope = scope or part_scope(excluded=[dataset])
-            # The scope holds every shape but `outside`, and its exclusion is not idle.
+            # The scope has every shape but `outside`, so its exclusion is not idle.
             monkeypatch.setattr(
                 phase_rank_bind,
                 "_dataset_candidates",
@@ -470,12 +427,12 @@ class TestMenuSeatsWholeRoots:
             )
             monkeypatch.setattr(phase_rank_bind, "with_idle_exclusions", lambda given, _: given)
 
-        # Ten leaves where the exclusion takes one, so nine are left and still seat nothing.
+        # Ten leaves where the exclusion takes one, so nine still seat nothing.
         leaves = 10 if scenario == "excluded-leaf" else 9
-        seating_nothing, result, sent = self._pruned(
+        seating_nothing, result = self._pruned(
             [*outside, *flow, *self._oversized_root(leaves=leaves)], scope
         )
-        floored, floored_result, sent_floored = self._pruned(
+        floored, floored_result = self._pruned(
             [*outside, *flow, *self._oversized_root(root_score=0.60, leaves=leaves)], scope
         )
 
@@ -485,22 +442,18 @@ class TestMenuSeatsWholeRoots:
             assert result is None
             refused = seating_nothing.interpretations.refused_on_pinned
             assert [i.shape.shape_id for i in refused] == ["flow"]
-            assert len(sent) == 1
         else:
             assert result is not None
             assert (result.status, result.no_data_reason) == ("no_data", outcome)
-            assert len(sent) == (1 if excludes else 0)
             assert seating_nothing.scope_settled is excludes
-        assert sent == sent_floored
+        assert seating_nothing.frame == floored.frame
         if scenario != "scoped":
             assert (result is None) == (floored_result is None)
             if result is not None and floored_result is not None:
                 assert result.no_data_reason == floored_result.no_data_reason
-        # Left out: the shapes, recall and clients the parts are given; the judgement of
-        # each shape, which the leaves pass here and miss on the floor there, with the codes
-        # read in the vocabularies the pinned parts are judged in and the memo of each
-        # judged shape's codes; and the clock.
-        given = {"shapes_found", "rcl", "llm", "binder", "coverage", "emit"}
+        # Left out: what the parts are given, per-shape judgements, which differ by construction,
+        # and the clock.
+        given = {"shapes_found", "rcl", "llm", "binder", "coverage"}
         per_shape = {
             "interpretations",
             "measure_verdicts",
@@ -591,21 +544,10 @@ class TestMenuSeatsWholeRoots:
     def test_a_declining_bind_settles_only_an_exclusion_that_removed_an_offered_reading(
         self, monkeypatch, bind_catalogue, shapes, excluded, removed, binds
     ):
-        """A menu of eight over scored readings and the leaves of one root. The exclusion
-        removed a reading when the menu would have offered it without the exclusion and
-        does not offer it with it (`ResolveState.scope_removed_readings`). The part then
-        refuses on the exclusion, before bind where what is left seats nothing and else
-        when bind declines what is left: settled, with the UN pass skipped under a scope
-        allowing a UN System Data Commons source. Where the exclusion removed nothing the
-        part refuses `variable_not_resolved`, unsettled, and the UN pass runs.
-
-        Of nine scored readings the ninth is offered neither way, so excluding it removed
-        nothing. The first and the eighth are offered, as is a leaf of a root seated
-        whole. A nine-leaf root seats nothing beside eight scored readings; losing two
-        leaves it seats, and displaces seven readings the part was offered, so the
-        exclusion removed those. A nine-leaf root alone seats nothing: losing one leaf
-        gives the part a menu and costs it nothing, and losing every leaf leaves it as it
-        was with no exclusion."""
+        """The exclusion removed a reading when the menu would offer it without the exclusion and
+        not with it (`ResolveState.scope_removed_readings`). Only then does the part refuse on
+        the exclusion, settled, with the UN pass skipped.
+        """
         un_source = "undata/p/Agency"
         bind_catalogue(FakeCatalogue(provenances={un_source: provenance_row(un_source, UN_SYSTEM)}))
         dataset = next(iter(get_index().datasets))
@@ -619,7 +561,7 @@ class TestMenuSeatsWholeRoots:
         )
         monkeypatch.setattr(phase_rank_bind, "with_idle_exclusions", lambda given, _: given)
 
-        state, result, _sent = self._pruned(list(shapes), scope)
+        state, result = self._pruned(list(shapes), scope)
 
         assert state.scope_removed_readings is removed
         assert excluded.isdisjoint(s.shape_id for s in state.capped_shapes)
@@ -634,30 +576,21 @@ class TestMenuSeatsWholeRoots:
 
     def _pruned(
         self, shapes: list[ShapeDraft], scope=None
-    ) -> tuple[ResolveState, RegionResult | None, list[FrameEvent]]:
-        """The state `_phase_prune_and_rank` leaves for `shapes`, its result, and the frame
-        events it sent."""
-        events: list[Event] = []
-
-        async def collect(event: Event) -> None:
-            events.append(event)
-
+    ) -> tuple[ResolveState, RegionResult | None]:
         state = _state(shapes)
         state.rcl = Recall(candidates=[], resolutions={})
         state.scope = scope
-        state.emit = collect
         result = asyncio.run(_phase_prune_and_rank(state))
-        return state, result, [event for event in events if isinstance(event, FrameEvent)]
+        return state, result
 
 
 @pytest.mark.parametrize(("noise_score", "idle"), [(0.60, True), (0.90, False)])
 def test_an_exclusion_publishing_only_shapes_below_the_floor_removes_nothing(
     monkeypatch, noise_score, idle
 ):
-    """ "ODA" recalls ozone shapes that the World Bank's datasets publish. Below the score
-    floor they rank nothing, so leaving the World Bank out removes nothing and its mention
-    is idle, as for "official development assistance", which recalls none of them. A shape
-    the excluded dataset publishes above the floor keeps the mention applied."""
+    """ "ODA" recalls ozone shapes of the World Bank below the score floor; leaving the World Bank
+    out removes nothing.
+    """
     dataset = next(iter(get_index().datasets))
     scope = part_scope(excluded=[dataset])
     assert scope is not None
@@ -669,23 +602,19 @@ def test_an_exclusion_publishing_only_shapes_below_the_floor_removes_nothing(
     monkeypatch.setattr(source_choice, "_may_publish", lambda shape, *_: shape.shape_id == "noise")
     shapes = [_shape("answer", score=0.90), _shape("noise", score=noise_score)]
 
-    state, _, _ = TestMenuSeatsWholeRoots()._pruned(shapes, scope)
+    state, _ = TestMenuSeatsWholeRoots()._pruned(shapes, scope)
 
     assert state.scope is not None
     assert (state.scope.idle == frozenset({0})) is idle
 
 
 def _judged(state) -> list[str]:
-    """The shapes past the score floor, which the admissibility rules judged."""
     return [i.shape.shape_id for i in state.interpretations.interpretations]
 
 
 class TestScoreFloorReadsTopicRootScore:
-    """An expansion-only shape meets `unknown_score_threshold` on its topic root's recall score.
-
-    Its expansion rank is capped below the best admitted recall and only orders the menu. Live
-    "tuberculosis incidence rate in Ethiopia" recalls `dc/topic/sdg_3.3.2` at 0.8405, and with
-    the withheld CDC count gone the cap puts `sdg/SH_TBS_INCD` at 0.6483 under a 0.6484 recall.
+    """The expansion rank is capped below the best recall and only orders the menu, so the floor
+    reads the root's score.
     """
 
     def test_strong_root_passes_the_floor_under_a_low_cap(self):
@@ -765,16 +694,8 @@ class TestScoreFloorReadsTopicRootScore:
         assert (roots["New_Leaf"], ranks["New_Leaf"]) == (_STRONG_ROOT, 0.8)
 
 
-# _phase_prune_and_rank: measure-class check
-
-
 class TestMeasureClassConflictLeavesTheMenu:
-    """A shape whose population type's name names another measure class than the query never
-    reaches the menu.
-
-    Recorded "HIV prevalence" recalls `dc/topic/HIV`, which reaches the SDG 3.3.1 incidence
-    series above the floor, beside a CDC count whose population type's name names no class.
-    """
+    """A population type naming another measure class than the query keeps a shape off the menu."""
 
     def _shapes(self) -> list[ShapeDraft]:
         return [
@@ -819,15 +740,11 @@ class TestMeasureClassConflictLeavesTheMenu:
         assert result.no_data_reason == "variable_not_resolved"
 
 
-# _phase_prune_and_rank: cross-population menu admission
-
 _ROLE_BEARING = ("financingProvider", "financingRecipient")
 
 
 class TestCrossPopulationExpansionStays:
-    """An unscored shape from another population than the top-ranked scored shape stays on
-    the menu whatever the query's wording: no prune reads flow or aid words, and the model
-    elects among the readings admissibility leaves."""
+    """No prune reads flow or aid words; the model elects among admissible readings."""
 
     def _anchor(self) -> ShapeDraft:
         return _shape(
@@ -872,8 +789,6 @@ class TestCrossPopulationExpansionStays:
 
 
 class TestRankKeyOrder:
-    """The ranked-shape sort key breaks score ties by breadth."""
-
     def test_the_broader_shape_sorts_first_on_a_score_tie(self):
         from search.engine.region.phase_rank_bind import _rank_key
 
@@ -882,7 +797,6 @@ class TestRankKeyOrder:
         broad = dataclasses.replace(broad, sv_arc_facts={key: {} for key in ["a", "b", "c"]})
         narrow = dataclasses.replace(narrow, sv_arc_facts={key: {} for key in ["a"]})
 
-        # Breadth breaks the rank tie.
         assert min([narrow, broad], key=_rank_key) is broad
 
     @pytest.mark.parametrize(
@@ -896,8 +810,7 @@ class TestRankKeyOrder:
     def test_country_breadth_breaks_only_an_exact_score_tie(
         self, bind_catalogue, regional_score, expected
     ):
-        """Two readings of one sentence: the one with data in more countries leads on an
-        exact tie, and a higher score still leads whatever its breadth."""
+        """A higher score leads whatever its breadth."""
         from search.engine.region.phase_rank_bind import _rank_key
 
         bind_catalogue(
@@ -934,14 +847,13 @@ class TestRankKeyOrder:
         assert [s.shape_id for s in ranked] == expected
 
 
-# Two roots clamped to the SAME ceiling must keep their own relative order
+# Two roots clamped to the same ceiling must keep their relative order.
 
 _ROOT_A = "dc/topic/RootA"
 _ROOT_B = "dc/topic/RootB"
 
 
 def _two_clamped_roots_graph() -> FakeGraph:
-    """Both topic roots, scored 0.90 and 0.85, exceed the 0.80 recalled candidate."""
     nodes: dict = {
         _ROOT_A: {
             "arcs": {
@@ -965,10 +877,7 @@ def _two_clamped_roots_graph() -> FakeGraph:
 
 
 class TestMultipleClampedRootsKeepTheirOwnOrder:
-    """Roots at 0.90 and 0.85 both exceed the 0.80 recall ceiling.
-
-    The clamp must preserve their order or `shape_id` can rank the weaker group first.
-    """
+    """The clamp must preserve their order or `shape_id` can rank the weaker first."""
 
     def _derive(self) -> list[ShapeDraft]:
         return derive_shapes(
@@ -991,8 +900,6 @@ class TestMultipleClampedRootsKeepTheirOwnOrder:
         assert strong.expansion_rank_score > weak.expansion_rank_score
 
     def test_neither_root_outranks_the_real_candidate_that_set_the_ceiling(self):
-        """The clamp's own invariant survives: clamped or not, no expansion
-        member outranks the real recall candidate."""
         shapes = self._derive()
         strong = _shape_with(shapes, "RootAExpanded_1")
         weak = _shape_with(shapes, "RootBExpanded_1")
@@ -1002,7 +909,7 @@ class TestMultipleClampedRootsKeepTheirOwnOrder:
         assert weak.expansion_rank_score < 0.80
 
 
-# Uses recorded detection and node fixtures for tuberculosis expansion families.
+# Recorded detection and node fixtures.
 
 
 def _derive_real_tb_pool() -> list[ShapeDraft]:
@@ -1037,11 +944,8 @@ def _run_prune_over(shapes_found: list[ShapeDraft], *, variable: str) -> list[Sh
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -1056,10 +960,8 @@ def _run_prune_over(shapes_found: list[ShapeDraft], *, variable: str) -> list[Sh
 
 
 class TestTuberculosisIncidenceRateRegression:
-    """The expected SDG shape and a medical-condition false friend have topic-root scores of
-    0.8405 and 0.8168. Both exceed the 0.80 recall ceiling, so clamping must preserve their order.
-
-    The fixture tests both query wordings, with and without "rate".
+    """Both roots (0.8405 and 0.8168) exceed the 0.80 ceiling, so clamping must preserve their
+    order.
     """
 
     def test_expected_sdg_shape_outranks_the_false_friend_sibling_without_rate_wording(self):
@@ -1071,7 +973,7 @@ class TestTuberculosisIncidenceRateRegression:
         )
 
     def test_expected_sdg_shape_outranks_the_false_friend_sibling_with_rate_wording(self):
-        """Adding "rate" removes the scored count, leaving the two clamped groups to rank."""
+        """ "rate" removes the scored count."""
         shapes = _derive_real_tb_pool()
         menu = _run_prune_over(shapes, variable="tuberculosis incidence rate")
         ids = [s.shape_id for s in menu]

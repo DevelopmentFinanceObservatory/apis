@@ -1,5 +1,3 @@
-"""The local v2 smoke uses the native public and first-party request contracts."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -10,6 +8,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from jsonschema import Draft202012Validator
+
+from tests.service_accounts import service_headers, undoing_local_accounts
 
 _LOCAL = Path(__file__).parents[2] / "scripts" / "local-stack"
 
@@ -30,7 +30,6 @@ def test_snapshot_controls_post_native_contracts_and_read_the_exact_share(smoke,
     component = "comp_" + "0" * 26
     share = "AbCd1234"
     calls = []
-    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "refresh-test")
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", "caller-test")
     monkeypatch.setattr(
         smoke,
@@ -73,7 +72,7 @@ def test_snapshot_controls_post_native_contracts_and_read_the_exact_share(smoke,
             body = json.loads(request.content)
             schema = smoke._absolute_refs(smoke.SPEC["components"]["schemas"]["StoredShareCreate"])
             assert not list(Draft202012Validator(schema, registry=smoke.REGISTRY).iter_errors(body))
-            assert request.headers["x-dfo-principal"] == "refresh-test"
+            assert request.headers.items() >= service_headers("refresh").items()
             assert body["latest"] is False and body["kind"] == "search"
             assert body["answer"]["parts"] == [
                 {"part_index": 0, "dataset": spec, "version": version}
@@ -82,7 +81,7 @@ def test_snapshot_controls_post_native_contracts_and_read_the_exact_share(smoke,
                 201, headers=headers, json={"id": share, "write_token": body["write_token"]}
             )
         if (request.method, path) == ("GET", f"/internal/presentation/shares/{share}"):
-            assert request.headers["x-dfo-principal"] == "refresh-test"
+            assert request.headers.items() >= service_headers("refresh").items()
             return httpx.Response(
                 200,
                 headers=headers,
@@ -177,7 +176,7 @@ def test_native_seed_refuses_a_mismatched_registered_id(smoke, monkeypatch):
         seed.seed(client, [reading])
 
 
-def test_local_app_enables_component_writes_only_for_the_mounted_group(monkeypatch):
+def test_local_app_mounts_the_route_groups_of_its_surfaces(monkeypatch):
     from contextlib import nullcontext
 
     from fastapi import FastAPI
@@ -188,7 +187,6 @@ def test_local_app_enables_component_writes_only_for_the_mounted_group(monkeypat
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setenv("STORAGE_EMULATOR_HOST", "http://local.invalid")
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     monkeypatch.setattr(
         module, "datasets_link", lambda: SimpleNamespace(cell=object(), running_analyses=object())
     )
@@ -212,28 +210,27 @@ def test_local_app_enables_component_writes_only_for_the_mounted_group(monkeypat
         lambda groups, **kwargs: captured.append((groups, kwargs)) or FastAPI(),
     )
     monkeypatch.setattr(module, "v2_route_groups", lambda: ("service", "datasets", "components"))
-    module.create_app()
+    with undoing_local_accounts():
+        module.create_app()
     assert module.RouteGroup.COMPONENTS in captured[0][0]
-    assert captured[0][1]["component_writes"] is True
     monkeypatch.setattr(module, "v2_route_groups", lambda: ("service", "datasets"))
-    module.create_app()
-    assert captured[1][1]["component_writes"] is False
+    with undoing_local_accounts():
+        module.create_app()
+    assert module.RouteGroup.COMPONENTS not in captured[1][0]
 
 
 def test_the_local_launcher_mounts_the_routes_its_seed_and_smoke_use(monkeypatch):
-    from dfo_apis.app import datasets_link, v2_route_groups
-    from dfo_apis.v2.mount import RouteGroup, build_v2_app
-
+    monkeypatch.syspath_prepend(str(_LOCAL))
+    spec = importlib.util.spec_from_file_location("local_stack_app", _LOCAL / "local_app.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
     launcher = (_LOCAL / "stack.sh").read_text()
-    flags = launcher.split("V2_SETTINGS=(", 1)[1].split(")", 1)[0].split()
-    monkeypatch.delenv("DFO_V2_IDENTITY", raising=False)
-    for name in flags:
-        monkeypatch.setenv(name, "1")
-    app = build_v2_app(
-        [RouteGroup(group) for group in v2_route_groups()],
-        datasets_deps=datasets_link().cell,
-        component_writes="DFO_V2_COMPONENT_WRITES" in flags,
-    )
+    for line in (_LOCAL / "local.env").read_text().splitlines():
+        name, _, value = line.partition("=")
+        if name.endswith("_SURFACE"):
+            monkeypatch.setenv(name, value)
+    app = module.build_local_v2(module.datasets_link())
     offered = {
         (method, route.path) for route in app.state.offered_routes for method in route.methods
     }

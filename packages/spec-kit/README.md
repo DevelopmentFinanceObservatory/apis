@@ -1,34 +1,5 @@
 # dfo-spec-kit (Python)
 
-Executable form of the platform's shared contracts: dataset-spec models, identity canonicalisation, and unit typing (`dfo_spec_kit.units`, which reads a unit ref into a typed value from the bundled `registries/units.json` mirror). See the [repo README](../../README.md) for what this package is and how it fits with the rest of `dfo-spec-kit`.
+The executable form of the platform's shared contracts, imported as `dfo_spec_kit`: dataset-spec identity (`dfo_spec_kit.identity`), typed units (`dfo_spec_kit.units`) and the shared registries (`dfo_spec_kit.registry`). [EXPORTS.md](EXPORTS.md) lists the public names and their stability. The [contract README](../../contract/README.md) says how to install it and how it fits with the other packages.
 
-## Installation
-
-This package uses [uv](https://docs.astral.sh/uv/) for dependency management.
-
-```bash
-uv sync
-```
-
-## Development
-
-```bash
-# Run tests
-uv run pytest
-
-# Lint
-uv run ruff check .
-
-# Format
-uv run ruff format .
-
-# Type check
-uv run ty check src/dfo_spec_kit
-```
-
-## Pre-commit hooks
-
-```bash
-pre-commit install
-pre-commit run --all-files
-```
+`src/dfo_spec_kit/registry/` and `units/units.json` are copies. Edit the files in [`contract/registries/`](../../contract/registries/README.md) and copy them here.

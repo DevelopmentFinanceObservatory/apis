@@ -1,7 +1,4 @@
-"""The keys a verb leaves out of its result, and the years each key it keeps has.
-
-A key is the members one line of a frame names, a `(column, member)` pair for each column
-(`common.KeyPairs`)."""
+"""The keys a verb leaves out, and the years each kept key has."""
 
 from __future__ import annotations
 
@@ -26,7 +23,6 @@ __all__ = [
 
 
 def keys_of(table: pa.Table, columns: Sequence[str]) -> tuple[KeyPairs, ...]:
-    """The distinct keys of `columns` in `table`, sorted. None without columns."""
     if not columns:
         return ()
     groups = group_rows(table, columns)
@@ -36,11 +32,9 @@ def keys_of(table: pa.Table, columns: Sequence[str]) -> tuple[KeyPairs, ...]:
 
 @dataclass(frozen=True, slots=True)
 class YearsHeld:
-    """How much of the years behind a step's values its rows have: the years `asked`, how many of
-    them any row is in (`present`), and the sorted keys with a row in only some of those
-    (`short`). A year no row is in counts against no key. Where a year without a row counts as zero
-    (`MissingYears.lines`), `zeros` are the sorted keys that have such a year, and it is one of the years
-    they have."""
+    """A year no row is in counts against no key. Where a missing year counts as zero, `zeros` are
+    the keys that have one, and it counts as a year they have.
+    """
 
     asked: int
     present: int
@@ -49,17 +43,15 @@ class YearsHeld:
 
 
 type YearsOfLines = Mapping[KeyPairs, frozenset[int]]
-"""The years without a row that count as zero for each line that has any, by the line's cells."""
 
 
 @dataclass(frozen=True, kw_only=True)
 class MissingYears:
-    """How a step reads the years that have no row (`run.missing_years.reading`).
+    """How a step reads years with no row (`run.missing_years.reading`).
 
-    `rows` are the rows of zero to read beside those of its input, `None` for none, and `at_zero`
-    the sorted keys they are for by year. `lines` has the years to count beside those with a row,
-    and `window` the first and last year asked for, `None` where the rows say them. `added` are the
-    years, sorted, that a sum covers, or a mean counts for every line, though no row is in them."""
+    `window` is `None` where the rows say it. `added` are years that a sum covers, or a mean counts
+    for every line, though no row is in them.
+    """
 
     rows: pa.Table | None = None
     at_zero: Mapping[str, tuple[KeyPairs, ...]] = field(default_factory=dict)
@@ -68,7 +60,6 @@ class MissingYears:
     added: tuple[str, ...] = ()
 
     def by_key(self, columns: Sequence[str]) -> dict[KeyPairs, list[str]]:
-        """The years of `lines` by their key of `columns`, a year once for each line."""
         found: dict[KeyPairs, list[str]] = {}
         for line, years in self.lines.items():
             found.setdefault(on_columns(line, columns), []).extend(map(str, sorted(years)))
@@ -76,7 +67,6 @@ class MissingYears:
 
 
 def on_columns(line: KeyPairs, columns: Sequence[str]) -> KeyPairs:
-    """The key of `columns` that `line` is under."""
     cells = dict(line)
     return tuple((column, cells[column]) for column in columns)
 
@@ -88,9 +78,7 @@ def years_held(
     window: tuple[int, int] | None,
     zeros: YearsOfLines | None = None,
 ) -> YearsHeld:
-    """The years the rows of `table` have, for each key of `columns`. The years asked for are those
-    of `window`, both ends included, or without one every year from the first a row is in to the
-    last. `zeros` are the years without a row that count as zero, by line."""
+    """Years asked for are `window` inclusive, else first to last year of any row."""
     names = tuple(columns)
     cells = group_rows(table, (*names, TIME_PERIOD_COLUMN)).keys
     years = [period[:4] for period in cast("list[str]", cells[TIME_PERIOD_COLUMN].to_pylist())]

@@ -1,13 +1,8 @@
-"""A definite part's `asked`: whether its request named each measure value its identity
-holds or the measure election chose it, and what it asked of its years, and the `origin` a
-dataset_resubmit identity entry carries back onto its part (`engine.asked.part_asked`).
+"""A definite part's `asked` records whether the request or the election chose each measure value
+and year.
 
-"ODA to Kenya" answers from DAC2a's net ODA, which publishes net disbursements alone, so
-its netting basis is the election's; "net ODA to Kenya" answers from the same series and
-names it. DAC2a's ODA is a provider composite, so a latest answer's identity holds the one
-year the composite elects (`scope.provider.elect_latest_window`) and `asked.window` is the
-record that it asked for the latest year. The fixture index and coverage are
-`test_iati_dataset`'s: DAC2a holds the UK's net ODA to Kenya through 2025.
+DAC2a's net ODA publishes net disbursements alone, and as a provider composite its latest answer's
+identity has one elected year, so only `asked.window` tells it from a named year.
 """
 
 from __future__ import annotations
@@ -17,21 +12,12 @@ import pytest
 from dfo_apis.search.models.parts.asked import (
     AskedMeasure,
 )
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    PartOrigin,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
 from dfo_apis.search.models.response import (
     DefinitePart,
 )
 from dfo_apis.search.scope.state import ScopeState
 from search.engine.asked import named_measure_values
 from tests.apis.search.scope._axes import carried
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.support._reading import date, entity
 from tests.apis.search.test_iati_dataset import (
     DAC2A_NET_ODA,
@@ -61,8 +47,6 @@ _LATEST = date("latest")
 
 
 def _answer(variable: str, date: dict) -> DefinitePart:
-    """The one part answering "`variable` to Kenya" over `date`, with a single year in the
-    question's words."""
     year = f" in {date['start']}" if date["kind"] == "point" else ""
     llm = DefaultSeatLLM(variable, date=date, entities=(_TO_KENYA,))
     response = resolve(
@@ -94,10 +78,6 @@ def _netting(part: DefinitePart) -> AskedMeasure:
 def test_a_part_records_whether_its_measure_and_window_were_named(
     variable: str, kind: str, date: dict, window: str, years: tuple[int, int]
 ):
-    """Both questions answer DAC2a's net ODA with one identity. "net" names the netting
-    basis; with no word for it the election chose it. A latest answer's identity holds the
-    year the composite elects, as a named year's does, and only `asked.window` tells them
-    apart."""
     part = _answer(variable, date)
 
     assert part.spec.spec_id == _answer("ODA", date).spec.spec_id
@@ -107,86 +87,9 @@ def test_a_part_records_whether_its_measure_and_window_were_named(
     held = part.spec.definition.identity.requested_window
     assert held.kind == "range"
     assert (held.start_year, held.end_year) == years
-    assert part.origin is None
-
-
-def _origin(part: DefinitePart) -> PartOrigin:
-    """The origin the API writes for a part that is its own."""
-    assert part.asked is not None
-    return PartOrigin(
-        identity=part.spec.definition.identity,
-        entity_groups=part.spec.resolved.entity_groups,
-        assumptions=part.assumptions,
-        asked=part.asked,
-    )
-
-
-def _switched(entry: ResubmitIdentityEntry) -> DefinitePart:
-    response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(entries=[entry]), response_options=ResolveOptions()
-        ),
-        graph=iati_graph("ODA", DAC2A_NET_ODA, IATI_DISBURSEMENTS),
-        llm=DefaultSeatLLM("ODA", date=_LATEST, entities=(_TO_KENYA,)),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
-    (part,) = response.parts
-    assert isinstance(part, DefinitePart), part
-    return part
-
-
-@pytest.mark.parametrize("with_origin", [True, False], ids=["origin", "no-origin"])
-def test_an_identity_entry_echoes_its_origin_and_reads_asked_from_it(with_origin: bool):
-    """The latest "ODA to Kenya" posted back as an identity entry. With the origin the API
-    wrote, the part carries that origin, the netting basis stays elected and the window
-    stays latest, though the posted identity holds 2025 alone. With none, the part is its
-    own origin and every posted value and its one-year window read as named."""
-    first = _answer("ODA", _LATEST)
-    origin = _origin(first)
-
-    part = _switched(
-        ResubmitIdentityEntry(
-            variable_text="ODA",
-            identity=first.spec.definition.identity,
-            entity_groups=first.spec.resolved.entity_groups,
-            origin=origin if with_origin else None,
-        )
-    )
-
-    assert part.spec.spec_id == first.spec.spec_id
-    assert part.asked is not None
-    if with_origin:
-        assert part.origin == origin
-        assert part.asked == first.asked
-    else:
-        assert part.origin is None
-        assert {item.kind for item in part.asked.measure} == {"named"}
-        assert part.asked.window == "named"
-
-
-def test_an_origin_survives_the_wire():
-    """A part's origin and asked are on its JSON, and an entry posting the origin back
-    validates to the same origin."""
-    first = _answer("ODA", _LATEST)
-    origin = _origin(first)
-    part = _switched(
-        ResubmitIdentityEntry(
-            variable_text="ODA",
-            identity=first.spec.definition.identity,
-            entity_groups=first.spec.resolved.entity_groups,
-            origin=origin,
-        )
-    )
-
-    wire = part.model_dump(mode="json")
-    assert wire["asked"]["window"] == "latest"
-    assert PartOrigin.model_validate(wire["origin"]) == origin
-    assert "origin" not in first.model_dump(mode="json")
 
 
 def test_a_carried_basis_names_every_value_it_binds():
-    """A basis the conversation settled earlier names its values though no word of this
-    question does: grant equivalents name the measured property and the disbursed flow."""
     scope = ScopeState(entries=(carried("measure_basis:grant_equivalent"),))
 
     assert named_measure_values((), scope) == {

@@ -1,5 +1,3 @@
-"""Construction, lifespan ownership, and OpenAPI schema tests for `graph_surface`."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -30,11 +28,10 @@ _GRAPH_ENV_VARS = (
 
 
 def test_graph_surface_constructs_under_an_empty_environment(monkeypatch: pytest.MonkeyPatch):
-    """Surface construction needs no `GRAPH_*` settings; the lifespan reads them."""
     for var in _GRAPH_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
 
-    surface = graph_surface(with_doors=False, graph=FakeGraphNodeReader())
+    surface = graph_surface(graph=FakeGraphNodeReader())
 
     assert surface.name == "graph"
     assert surface.prefix == "/api/graph"
@@ -43,10 +40,8 @@ def test_graph_surface_constructs_under_an_empty_environment(monkeypatch: pytest
 def test_lifespan_closes_owned_reader_when_dcp_executor_construction_fails(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """If executor construction fails, the lifespan closes its owned reader.
-
-    `node_pool_size=0` raises `ValueError` after reader construction and
-    before resolver acquisition or executor creation.
+    """`node_pool_size=0` raises `ValueError` after reader construction and before resolver
+    acquisition or executor creation.
     """
     monkeypatch.setenv("GRAPH_DCP_BASE_URL", "https://graph.example.org/core/api")
     close_calls: list[None] = []
@@ -66,7 +61,7 @@ def test_lifespan_closes_owned_reader_when_dcp_executor_construction_fails(
     monkeypatch.setattr(app_module, "build_graph_client", _SpyGraphClient)
     monkeypatch.setattr(app_module, "acquire_shared", _spy_acquire_shared)
 
-    surface = graph_surface(with_doors=False, node_pool_size=0)
+    surface = graph_surface(node_pool_size=0)
     app = create_app([surface])
 
     with pytest.raises(ValueError), TestClient(app, raise_server_exceptions=True):
@@ -79,7 +74,6 @@ def test_lifespan_closes_owned_reader_when_dcp_executor_construction_fails(
 def test_lifespan_shuts_down_dcp_executor_and_closes_reader_when_resolver_acquisition_fails(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Resolver acquisition failure shuts down the executor, then closes the reader."""
     monkeypatch.setenv("GRAPH_DCP_BASE_URL", "https://graph.example.org/core/api")
     reader_close_calls: list[None] = []
     built_executors: list[object] = []
@@ -110,7 +104,7 @@ def test_lifespan_shuts_down_dcp_executor_and_closes_reader_when_resolver_acquis
     monkeypatch.setattr(app_module, "acquire_shared", _raising_acquire_shared)
     monkeypatch.setattr(app_module, "DcpReadExecutor", _SpyThreadPoolExecutor)
 
-    surface = graph_surface(with_doors=False)
+    surface = graph_surface()
     app = create_app([surface])
 
     with (
@@ -129,9 +123,6 @@ class _InertResolver:
 
 
 class _InertShared:
-    """Stand-in for the shared resolver: the lifespan publishes its membership policy and
-    follows release swaps."""
-
     policy = MembershipPolicy([])
 
     def prepare(self, release: object) -> None:
@@ -139,7 +130,6 @@ class _InertShared:
 
 
 def test_lifespan_reentry_with_injected_deps_keeps_serving(monkeypatch: pytest.MonkeyPatch):
-    """Re-entering the lifespan leaves injected dependencies open and serving."""
     for var in _GRAPH_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
 
@@ -159,9 +149,7 @@ def test_lifespan_reentry_with_injected_deps_keeps_serving(monkeypatch: pytest.M
 
 
 def test_lifespan_reentry_rebuilds_and_closes_owned_deps(monkeypatch: pytest.MonkeyPatch):
-    """Each lifespan entry builds and closes a reader and acquires and releases
-    the shared resolver once. Spies avoid rebuilding resolvekit here.
-    """
+    """Spies avoid rebuilding resolvekit."""
     monkeypatch.setenv("GRAPH_DCP_BASE_URL", "https://graph.example.org/core/api")
 
     reader_constructions: list[None] = []
@@ -225,7 +213,6 @@ def test_lifespan_reentry_rebuilds_and_closes_owned_deps(monkeypatch: pytest.Mon
 def test_lifespan_builds_the_real_shared_resolver_covering_both_packs(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The lifespan resolver resolves Kenya from the geo pack and AfDB from `dfo_graph`."""
     for var in _GRAPH_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
 
@@ -251,8 +238,6 @@ def test_lifespan_builds_the_real_shared_resolver_covering_both_packs(
 def test_lifespan_passes_the_shared_generation_provider_to_the_entity_resolver_and_registers_it(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The lifespan registers the resolver cache and the source document cache with its shared
-    generation provider."""
     for var in _GRAPH_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
     for var in _GENERATION_ENV_VARS:
@@ -302,8 +287,8 @@ def test_lifespan_passes_the_shared_generation_provider_to_the_entity_resolver_a
             "graph_api.schema_search",
         )
 
-    # `graph` is injected here, so there is no real DCP base URL to
-    # cross-check the generation source's own service urls against.
+    # `graph` is injected, so there is no real DCP base URL to cross-check the generation source's
+    # service urls against.
     assert acquire_calls == [None]
     assert release_calls == [sentinel_generation]
     assert sentinel_generation.registered_names() == ()
@@ -312,7 +297,6 @@ def test_lifespan_passes_the_shared_generation_provider_to_the_entity_resolver_a
 def test_unconfigured_generation_environment_still_serves_resolve_normally(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """With neither generation setting, the provider is unknown and resolve serves."""
     for var in _GRAPH_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
     for var in _GENERATION_ENV_VARS:
@@ -342,10 +326,6 @@ class TestProfileWiring:
     def test_live_lifespan_keys_the_reader_on_the_generation_and_acquires_the_shared_profiles(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        """The generation is acquired before the reader, which is keyed on it and reads UN
-        availability from the UN root. The surface reads facet profiles from the process's
-        shared cache, acquired over the DCP root for graph and SDMX reads, the UN root, the
-        DCP token and the generation. Teardown releases the cache, then closes the reader."""
         monkeypatch.setenv("GRAPH_DCP_BASE_URL", "https://mixer.example.org/core/api")
         monkeypatch.setenv("GRAPH_DCP_TOKEN", "secret")
         monkeypatch.setenv("UN_GRAPH_BASE_URL", "https://un.example.org/core/api")
@@ -469,8 +449,6 @@ _CACHE_OPTIONS = (
 
 
 class _InertResolverStats:
-    """Stand-in for the live resolver: registration needs its stats and clear hooks."""
-
     def stats(self) -> dict[str, int]:
         return {}
 

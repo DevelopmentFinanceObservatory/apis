@@ -1,12 +1,3 @@
-"""Tests how `reshape_frame` uses the injected `CodeIndex` to handle absent members in groupby
-sums.
-
-A source declaring absence as zero permits a missing member. An undeclared source or mixed
-provenance refuses. A dataset of reporting organisations reads a missing member as zero only
-in the years its reporting organisation holds, and a total of two of them warns
-`reporters_summed`.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -74,8 +65,6 @@ _DECLARATIONS = (
         absent_reading="not_declared",
         plain_name="sector",
     ),
-    # This summable axis is absent from the fixture.
-    # Naming it in `by` leaves other axes free to collapse.
     CodeSystemDeclaration(
         code_system="crsCooperationModality",
         hierarchical=False,
@@ -138,10 +127,6 @@ _TABLE_COLUMNS = (
     "provenance",
 )
 
-# `SV_malaria` is resolved (named in `resolved_stat_var_refs` below) but
-# contributes zero rows to the table at all -- the same "entirely absent
-# member" shape `test_render_groupby_population.py`'s own
-# `test_zero_row_resolved_member_refuses_and_names_it` refuses on HEAD.
 _TABLE = Table(
     columns=_TABLE_COLUMNS,
     rows=(("dcid:SV_health", "country/USA", "country/KEN", "2022", 10.0, "USD", _CRS_PROVENANCE),),
@@ -157,9 +142,6 @@ def _options() -> MintOptions:
     return MintOptions(groupby=GroupbyOptions(by=["crsCooperationModality"], op="sum"))
 
 
-# --- A declared-zero source sums and publishes -----------------------------
-
-
 def test_a_zero_row_member_from_a_declared_zero_source_sums_and_publishes():
     reshaped = reshape_frame(
         _TABLE,
@@ -173,16 +155,11 @@ def test_a_zero_row_member_from_a_declared_zero_source_sums_and_publishes():
     )
 
     assert reshaped.warnings == ()
-    # The declared zero reading permits the absent malaria member. Health is the only
-    # contributor, so the full collapse restores its StatVar id.
     assert "stat_var_crsPurpose" not in reshaped.table.columns
     stat_var_pos = reshaped.table.columns.index("stat_var")
     value_pos = reshaped.table.columns.index("value")
     assert [row[stat_var_pos] for row in reshaped.table.rows] == ["dcid:SV_health"]
     assert [row[value_pos] for row in reshaped.table.rows] == [10.0]
-
-
-# --- The same frame under an undeclared provenance still refuses -----------
 
 
 def test_the_same_zero_row_member_under_an_undeclared_provenance_still_refuses():
@@ -204,11 +181,7 @@ def test_the_same_zero_row_member_under_an_undeclared_provenance_still_refuses()
         raise AssertionError("expected RollupNotSummableError")
 
 
-# --- Two provenance refs on one frame refuse before picking one ------------
-
-
 def test_two_distinct_provenance_refs_refuse_before_any_declaration_lookup():
-    # A complete population isolates the provenance disagreement from missing-member errors.
     complete_table = Table(
         columns=_TABLE_COLUMNS,
         rows=(
@@ -235,8 +208,6 @@ def test_two_distinct_provenance_refs_refuse_before_any_declaration_lookup():
         raise AssertionError("expected RollupNotSummableError")
 
 
-# --- Two member provenances of one dataset agree ----------------------------
-
 _LEDGER = "dataset/Ledger"
 _NORTH = "provenance/LedgerNorth"
 _SOUTH = "provenance/LedgerSouth"
@@ -249,10 +220,6 @@ def _ledger_index(
     dataset: str = _LEDGER,
     flows: bool = False,
 ) -> CodeIndex:
-    """`_index`'s members under `dataset`, whose series two member provenances hold,
-    reading an absent observation as zero when `absent_zero`, and declaring its members
-    reporting organisations unless `reporters` is false. With `flows` the series count money that
-    was given in a year."""
     base = _index(declares_crs_zero=False)
     measure = {"population_type": "FinancialFlow", "stat_type": "measuredValue"} if flows else {}
     return CodeIndex(
@@ -277,9 +244,6 @@ def _ledger_index(
 
 
 def test_rows_of_two_member_provenances_of_one_dataset_sum_to_one_total():
-    """Each member's row carries the dataset's id, as the mint writes it
-    (`dfo_data_tools.materialise.frames.columnar.dataset_cells`), so the sum neither refuses
-    `provenance_disagreement` nor `facet_homogeneity`, and the total cites the dataset."""
     table = Table(
         columns=_TABLE_COLUMNS,
         rows=(
@@ -308,8 +272,6 @@ def test_rows_of_two_member_provenances_of_one_dataset_sum_to_one_total():
 
 
 def _reported(*rows: tuple[str, str, float, str]) -> Table:
-    """A Ledger frame of `(StatVar, year, value, reporting organisation)` rows, each from the
-    USA to Kenya, as the mint writes a member's row (`dfo_data_tools.materialise.frames.columnar.dataset_cells`)."""
     return Table(
         columns=(*_TABLE_COLUMNS, "reporting_organisation"),
         rows=tuple(
@@ -343,8 +305,6 @@ def _sum_ledger(
 
 
 def _ledger_coverage(*series: tuple[str, str, str, Sequence[int]]) -> CoverageIndex:
-    """The release coverage of the Ledger `series`, each a `(StatVar, recipient, member
-    provenance, years)` from the USA, a facet per member provenance."""
     return build_coverage_index(
         [
             (stat_var, f"facet{member.removeprefix('provenance/')}", "country/USA", to, years)
@@ -385,9 +345,6 @@ def _totals(reshaped) -> dict[str, float]:
 def test_a_total_of_two_reporting_organisations_rows_warns_reporters_summed(
     reporters: bool, malaria_by: str, warned: bool
 ):
-    """A total adding North's and South's rows of a dataset declaring its members reporting
-    organisations warns. A total of North's rows alone does not, nor does the
-    same total under a dataset that declares nothing of its members."""
     table = _reported(("SV_health", "2022", 10.0, _NORTH), ("SV_malaria", "2022", 4.0, malaria_by))
 
     reshaped = _sum_ledger(table, index=_ledger_index(reporters=reporters))
@@ -397,8 +354,7 @@ def test_a_total_of_two_reporting_organisations_rows_warns_reporters_summed(
     assert summed == ([reporters_summed_message()] if warned else [])
 
 
-# North files health to Kenya in 2021 and 2023 and health to Uganda in 2022, so it holds 2021
-# to 2023 across its series; South files malaria to Kenya from 2021 to 2024.
+# North has 2021 to 2023 across its series; South files malaria to Kenya from 2021 to 2024.
 _HELD_COVERAGE = _ledger_coverage(
     ("SV_health", "country/KEN", _NORTH, [2021, 2023]),
     ("SV_health", "country/UGA", _NORTH, [2022]),
@@ -424,10 +380,9 @@ _HELD_COVERAGE = _ledger_coverage(
 def test_a_reporters_missing_row_reads_zero_only_in_years_it_holds(
     reporters: bool, last_year: int, totals: dict[str, float] | None
 ):
-    """North's health row is missing in 2022 and 2024. North holds 2022 in another series, so
-    the 2022 total reads the missing row as zero; it holds nothing in 2024, so a total that
-    year is unknown and the sum refuses. A dataset that declares nothing of its members keeps
-    reading every missing row as zero."""
+    """North has 2022 in another series, so its missing health row reads zero there; it has nothing
+    in 2024.
+    """
     table = _reported(
         ("SV_health", "2021", 10.0, _NORTH),
         ("SV_health", "2023", 10.0, _NORTH),
@@ -461,9 +416,9 @@ _SPLIT_COVERAGE = _ledger_coverage(
     ],
 )
 def test_a_missing_series_is_judged_by_the_member_filing_it_whatever_the_window(rows):
-    """South files the malaria series and holds nothing in 2022, so Kenya's 2022 total, which
-    lacks it, is unknown whether or not the window reaches South's 2021 row. North's rows
-    alone hold 2022, and the absent series is South's."""
+    """South files the malaria series and has nothing in 2022, so Kenya's 2022 total is unknown
+    whether or not the window reaches South's 2021 row.
+    """
     with pytest.raises(RollupNotSummableError) as refused:
         _sum_ledger(
             _reported(*rows), index=_ledger_index(absent_zero=True), coverage=_SPLIT_COVERAGE
@@ -473,8 +428,6 @@ def test_a_missing_series_is_judged_by_the_member_filing_it_whatever_the_window(
 
 
 def test_a_collapse_reads_the_release_coverage_once():
-    """The check and its year reading share one coverage read, so one collapse judges every
-    absent member against one release."""
     reads: list[CoverageIndex] = []
 
     def index() -> CoverageIndex:
@@ -499,8 +452,7 @@ def test_a_collapse_reads_the_release_coverage_once():
 
 
 def test_a_series_filed_outside_the_pinned_members_is_not_missing():
-    """A pin to North sums North's accounts, so South's malaria series, unheld in 2022, adds
-    nothing to Kenya's 2022 total and leaves it known."""
+    """A pin to North sums North's accounts alone."""
     reshaped = _sum_ledger(
         _reported(("SV_health", "2022", 10.0, _NORTH)),
         index=_ledger_index(absent_zero=True),
@@ -519,9 +471,6 @@ def test_a_series_filed_outside_the_pinned_members_is_not_missing():
 def test_a_never_published_series_is_judged_by_the_totals_reporters(
     north_years: list[int], totals: dict[str, float] | None
 ):
-    """No member files the malaria series, so its absence from Kenya's 2022 total reads zero
-    where North, whose row the total holds, holds data in 2022, and unknown where it does
-    not."""
     coverage = _ledger_coverage(
         ("SV_health", "country/KEN", _NORTH, north_years),
         ("SV_health", "country/UGA", _NORTH, [2020]),
@@ -537,7 +486,6 @@ def test_a_never_published_series_is_judged_by_the_totals_reporters(
     assert _totals(_sum_ledger(table, index=index, coverage=coverage)) == totals
 
 
-# The Ledger family's identity, as Search resolves it from `_ledger_index`.
 _LEDGER_IDENTITY = BaseIdentity.model_validate(
     {
         "identity_version": "spec1",
@@ -554,8 +502,6 @@ _LEDGER_IDENTITY = BaseIdentity.model_validate(
 
 @pytest.mark.parametrize("last_year", [2023, 2024], ids=["held-years", "unheld-year"])
 def test_search_reads_a_ledger_sum_summable_exactly_where_the_collapse_sums(last_year: int):
-    """North files nothing in 2024, so a sum to 2024 reads its missing health row as unknown
-    and refuses; Search reads the same window not summable. To 2023 both sum."""
     table = _reported(
         ("SV_health", "2021", 10.0, _NORTH),
         ("SV_health", "2023", 10.0, _NORTH),
@@ -583,11 +529,8 @@ def test_search_reads_a_ledger_sum_summable_exactly_where_the_collapse_sums(last
     assert slot.summable is sums
 
 
-# --- Declaration lookup uses the injected index -----------------------------
-
-
 def test_declaration_follows_the_injected_index_even_when_the_singleton_disagrees():
-    # The served index carries the opposite declaration. A fallback to it changes the result.
+    # The served index has the opposite declaration, so a fallback to it changes the result.
     with serving_index(_index(declares_crs_zero=False)):
         reshaped = reshape_frame(
             _TABLE,
@@ -620,5 +563,4 @@ def test_declaration_follows_the_injected_index_even_when_the_singleton_disagree
         else:
             raise AssertionError("expected RollupNotSummableError")
 
-        # Confirms both calls ran while the served index held the opposite declaration.
         assert get_index().absent_observation(_CRS_PROVENANCE) == "zero"

@@ -1,5 +1,3 @@
-"""A guest page retains its frozen frame when the account takes it over."""
-
 from __future__ import annotations
 
 import pytest
@@ -23,7 +21,6 @@ pytestmark = write_fixtures.pytestmark
 def test_guest_snapshot_keeps_its_own_saved_frame_on_account_move(
     store, presentation, copies, tmp_path, monkeypatch, operation
 ):
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     mint = install_signer(tmp_path, monkeypatch)
     guest = {
         **mint(tier="guest", sub=GUEST, scope="components", adr=ADDRESS),

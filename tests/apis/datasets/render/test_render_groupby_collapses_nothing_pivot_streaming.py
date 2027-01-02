@@ -1,14 +1,7 @@
-"""A groupby that collapses no axis can still stream into a pivot.
-
-The no-summable-axis refusal depends on distinct StatVars collected across chunks.
-Tests compare streamed results with `reshape_frame` over concatenated rows.
-"""
-
 from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions, PivotOptions
 from dfo_apis.datasets.render import reshape as render_module
 from dfo_apis.datasets.render.render_and_store import (
@@ -34,7 +27,7 @@ from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 
 _GRAPH = FakeMintGraphReader()
 _STAMP = IndexStamp(
@@ -58,9 +51,8 @@ def _statvar(dcid: str) -> StatVarRow:
     )
 
 
-# No code system is declared summable at all, so `declared_axes_present`
-# is empty regardless of `by` -- the "collapses nothing" case this test
-# targets, distinct from `by` merely naming every declared axis.
+# No code system is declared summable, so this collapses nothing whatever `by` says, which differs
+# from `by` naming every declared axis.
 _INDEX_TWO_CONTRIBUTORS = CodeIndex(
     stamp=_STAMP,
     declarations=(),
@@ -150,8 +142,9 @@ def test_two_contributors_with_no_summable_axis_refuses_the_same_way_streamed():
     ids=["stored_single_chunk", "fresh_multi_chunk"],
 )
 def test_no_summable_axis_refuses_before_a_stored_pivot_cap_on_every_chunking(bounds):
-    """The stored profile says the pivot is over the cell cap. The first chunk of the fresh mint
-    carries one StatVar, so only a read of every chunk sees the second and refuses first."""
+    """The first chunk has one `StatVar`, so only a read of every chunk sees the second and refuses
+    before the stored pivot cap.
+    """
     over_cap = PivotFeasibility(
         index="recipient",
         columns="time_period",
@@ -194,8 +187,6 @@ def test_no_summable_axis_refuses_before_a_stored_pivot_cap_on_every_chunking(bo
     ids=["bare", "noop_groupby"],
 )
 def test_a_duplicate_key_pivot_names_the_varying_column_with_or_without_a_groupby(groupby):
-    """A one-StatVar frame whose key repeats under two units refuses `pivot_not_unique` naming
-    `unit`, whether the stored profile supplies it or the fold finds it."""
     columns = (*_COLUMNS[:-1], "unit", "value")
     rows = (
         ("dcid:SV_A", "country/KEN", "2020", "USD", 10.0),
@@ -277,8 +268,6 @@ def test_one_contributor_with_no_summable_axis_pivots_successfully_and_matches_w
 def test_render_and_store_never_builds_a_concatenated_frame_chunks_for_this_combination(
     monkeypatch,
 ):
-    """A patched `from_chunks` raises if rendering uses the concatenation fallback."""
-
     def _refuse(*_args: object, **_kwargs: object) -> ConcatenatedFrameChunks:
         raise AssertionError(
             "a groupby-collapses-nothing-then-pivot request must never build a "
@@ -294,7 +283,6 @@ def test_render_and_store_never_builds_a_concatenated_frame_chunks_for_this_comb
         spec={"spec_id": "collapses-nothing-pivot-e2e"},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=FakeArtifactStore(),
         entity_columns=("recipient",),
@@ -303,7 +291,6 @@ def test_render_and_store_never_builds_a_concatenated_frame_chunks_for_this_comb
         resolved_stat_var_refs=("dcid:SV_A",),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     assert rendered.artifact.artifact_digest.startswith("sha256:")

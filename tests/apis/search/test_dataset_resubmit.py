@@ -1,76 +1,30 @@
-"""End-to-end tests for multi-entry `dataset_resubmit` requests and their shared envelope.
-Requests use offline fixtures and fake model clients.
+"""A described dataset end to end (`entry.described_dataset`), and described datasets answered
+together.
 """
 
 from __future__ import annotations
 
-import asyncio
-import dataclasses
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
-)
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    Operation,
-    ParsedEntity,
-    ParsedInput,
-    ParsedPart,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-    ResubmitParsedEntry,
-    ResubmitPlaceholderEntry,
-)
-from dfo_apis.search.models.response import (
-    Unsupported,
-)
-from dfo_apis.search.models.spec.scope import (
-    ChoiceOrigin,
-    Option,
-    OptionAvailability,
-    SlotBinding,
-)
-from dfo_apis.search.models.spec.scope import Entry as ScopeEntry
+from dfo_apis.search.models.spec.scope import Option, OptionAvailability, SlotBinding
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
-from dfo_apis.search.models.terms.entity import (
-    EntityGroup,
-)
-from dfo_apis.search.models.terms.grammar import (
-    RequestedWindow,
-    Slot,
-    TimeWindow,
-)
-from dfo_apis.search.models.terms.identity import (
-    BaseIdentity,
-)
+from dfo_apis.search.models.terms.entity import EntityGroup
+from dfo_apis.search.models.terms.grammar import RequestedWindow, Slot, TimeWindow
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
-from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope.axes.region import region_groups
 from dfo_apis.search.scope.tables import AxisTable
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-from search.engine.core import resolve_events
-from search.engine.enrichment import _launch_trailing_tasks
-from search.engine.entry import dataset_resubmit as _dataset_resubmit_mod
-from search.engine.entry.dataset_entries import _build_candidates_region
-from search.engine.region import pipeline as _pipeline_mod
-from search.engine.region import relaunch as _relaunch_mod
-from search.engine.region.facet_probe import facet_probe
-from search.engine.region.observations import dispatch as _observations_dispatch_mod
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
+from search.engine.entry import described_dataset
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -81,21 +35,22 @@ from tests.apis.search.support._base_identity import (
 from tests.apis.search.support._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM
 from tests.apis.search.support._builders import sv_arcs as _sv_arcs
 from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._described import describe_request, described
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import (
-    DEADLINE_TIMEOUT_S,
-    frozen_monotonic_clock,
-    make_request,
-    offline_resolve,
-    walk_options,
+from tests.apis.search.support._harness import make_request, offline_resolve, walk_options
+from tests.apis.search.support._merged import answered_together
+from tests.apis.search.test_parts_shape import (
+    MIDDLE_FAILS_QUERY,
+    MIDDLE_FAILS_VARIABLES,
+    llm_with_reading,
 )
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
-from tests.fixtures import FakeGraph, FakeLLM, _load_json, fixture_provenance_names, make_resolver
+from tests.fixtures import FakeGraph, fixture_provenance_names
 
-# Most entries here resolve several parts concurrently, so the parts' reads interleave and
-# repeat in an order that varies between runs; the distinct reads are compared.
+# Parts read concurrently here, so reads interleave in varying order; the distinct reads are
+# compared.
 pytestmark = [
     pytest.mark.usefixtures(
         "_held_families_read_off_the_loop",
@@ -109,11 +64,8 @@ pytestmark = [
     pytest.mark.unordered_requests,
 ]
 
-_PROBE = facet_probe(["sv"], {"observationAbout": ["country/KEN"]}, years=None)
-
 _INDIA = "country/IND"
 _USA = "country/USA"
-_KEN = "country/KEN"
 
 _ACTIVITY_SOURCE_SLOT = Slot.model_validate(
     {
@@ -134,145 +86,51 @@ def _listed_catalogue(bind_catalogue, serve_catalogue) -> None:
     serve_catalogue(catalogue)
 
 
-def _parse_sse(body: str) -> list[tuple[str, dict]]:
-    frames: list[tuple[str, dict]] = []
-    event_type: str | None = None
-    for line in body.splitlines():
-        if line.startswith(":"):
-            continue
-        if line.startswith("event:"):
-            event_type = line[len("event:") :].strip()
-        elif line.startswith("data:") and event_type is not None:
-            frames.append((event_type, json.loads(line[len("data:") :].strip())))
-            event_type = None
-    return frames
+def gdp_identity(entity_dcid: str) -> BaseIdentity:
+    return make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=[subject_entity(entity_dcid)])
 
 
-def _wire_request(entries: list, *, raw_query: str | None = None) -> dict:
-    input_body: dict = {
-        "kind": "dataset_resubmit",
-        "entries": [e.model_dump(mode="json") for e in entries],
-    }
-    if raw_query is not None:
-        input_body["raw_query"] = raw_query
-    return {"input": input_body, "response_options": {}}
-
-
-def gdp_entry(entity_dcid: str, variable_text: str) -> ResubmitIdentityEntry:
-    """Build a GDP identity entry; its StatVar declares `activitySource`."""
-    entities = [subject_entity(entity_dcid)]
-    identity = make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], entities=entities)
-    return ResubmitIdentityEntry(
-        variable_text=variable_text,
-        identity=identity,
-    )
-
-
-def identity_entry_from_spec(
-    spec, variable_text: str, *, separate: bool = False
-) -> ResubmitIdentityEntry:
-    """Build an identity entry from a resolved or candidate spec."""
-    return ResubmitIdentityEntry(
-        variable_text=variable_text,
-        identity=spec.definition.identity,
-        separate=separate,
-    )
-
-
-def _candidates_entry_from_part(
-    part, *, candidates, variable_text: str, separate: bool = False
-) -> ResubmitCandidatesEntry:
-    return ResubmitCandidatesEntry(
-        variable_text=variable_text,
-        ordering=part.candidates.ordering,
-        truncated=part.candidates.truncated,
-        candidates=[
-            ResubmitCandidate(
-                identity=spec.definition.identity,
-            )
-            for spec in candidates
-        ],
-        separate=separate,
-    )
-
-
-def _spec_with_sv(part, ref: str):
-    """Return the candidate spec containing the requested StatVar."""
-    (spec,) = [
-        spec
-        for spec in part.candidates.specs
-        if ref in {sv.ref.ref for sv in spec.resolved.members}
-    ]
-    return spec
-
-
-_CRUDE_BIRTH_RATE = "Count_BirthEvent_LiveBirth_AsFractionOf_Count_Person"
-_FERTILITY_RATE = "FertilityRate_Person_Female"
-
-
-# ---------------------------------------------------------------------------
-# 1. One input, N entries -> one envelope composed over all N parts.
-# ---------------------------------------------------------------------------
-
-
-def test_n_part_envelope_composes_sentence_over_every_part():
-    """A three-entry request composes one sentence across identity, placeholder, and candidates."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    assert birth_rate_part.status == "candidates"
-
-    entries = [
-        gdp_entry(_INDIA, "GDP"),
-        ResubmitPlaceholderEntry(
-            variable_text="unemployment rate",
-            status="no_data",
-            reason="variable_not_resolved",
-        ),
-        _candidates_entry_from_part(
-            birth_rate_part,
-            candidates=birth_rate_part.candidates.specs,
-            variable_text="birth rate candidates",
-        ),
-    ]
+def test_a_mixed_answer_composes_one_sentence_over_every_part():
     result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+        make_request(MIDDLE_FAILS_QUERY),
+        llm=KeyedBindReplyLLM(
+            BIRTH_RATE_CANDIDATES,
+            delegate=llm_with_reading(MIDDLE_FAILS_VARIABLES, ["Ethiopia"]),
+        ),
     )
 
     assert result.status == "mixed"
     assert [p.status for p in result.parts] == ["definite", "no_data", "candidates"]
     assert result.rendered_sentence
     assert result.sentence_plan
-    part_indices = {t.part_index for t in result.sentence_plan}
-    assert {0, 1, 2} <= part_indices
+    assert {0, 1, 2} <= {t.part_index for t in result.sentence_plan}
 
 
-def test_a_resubmit_drops_a_label_only_group_and_states_a_spec_sentence_without_departures():
-    """C134: a posted group naming no graph node drops from the rebuilt part's Spec, since
-    nothing ties its label to the role's entities, and the spec sentence holds heading and
-    byline tokens only, the same sentence a fresh render of the spec states."""
-    group = EntityGroup(ref=None, label="South Asia's largest economy")
-    entities = [subject_entity(_INDIA)]
-    _spec_id, identity = build_spec_identity(
-        GDP_SHAPE,
-        [_ACTIVITY_SOURCE_SLOT],
+def test_a_resubmit_drops_a_label_only_group():
+    """Nothing ties a label naming no graph node to the role's entities, so the group drops."""
+    graph = FakeGraph()
+    region = resolve_definition(
         identity_version="spec1",
-        entities=entities,
-        open_roles=(),
+        inp=DefinitionPayload(
+            identity=gdp_identity(_INDIA),
+            entity_groups={
+                "observationAbout": EntityGroup(ref=None, label="South Asia's largest economy")
+            },
+        ),
+        graph=graph,
+        sdmx=FakeSdmxClient(),
+        coverage=empty_coverage_snapshot(),
+        options=walk_options(graph),
     )
-    entry = ResubmitIdentityEntry(
-        variable_text="GDP",
-        identity=identity,
-        entity_groups={"observationAbout": group},
-    )
+    assert region.status == "definite"
+    assert region.spec.resolved.entity_groups is None
 
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
+
+def test_a_described_dataset_states_a_spec_sentence_without_departures():
+    result = offline_resolve(describe_request(gdp_identity(_INDIA)))
 
     (part,) = result.parts
     assert part.status == "definite"
-    assert part.spec.resolved.entity_groups is None
     plan = part.spec.resolved.sentence_plan
     assert plan
     assert {token.segment for token in plan} <= {"heading", "byline"}
@@ -281,79 +139,14 @@ def test_a_resubmit_drops_a_label_only_group_and_states_a_spec_sentence_without_
     assert result.rendered_sentence.startswith(part.spec.resolved.rendered_sentence)
 
 
-def test_every_entry_kind_echoes_its_posted_operations_onto_its_part():
-    """Identity, placeholder, candidates, and parsed entries each carry their own
-    operations back, a parsed entry through its `part`."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    rank = Operation(verb="rank", phrase="top 5", over="place")
-    growth = Operation(verb="growth", phrase="change in", over="year")
-    explain = Operation(verb="explain", phrase="why did")
-    forecast = Operation(verb="forecast", phrase="in 2030", over="year")
-
-    identity = gdp_entry(_INDIA, "GDP").model_copy(update={"operations": [rank]})
-    placeholder = ResubmitPlaceholderEntry(
-        variable_text="unemployment rate",
-        status="no_data",
-        reason="no_observations",
-        operations=[growth],
-    )
-    candidates = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=birth_rate_part.candidates.specs,
-        variable_text="birth rate candidates",
-    ).model_copy(update={"operations": [explain]})
-    parsed = ResubmitParsedEntry(
-        part=ParsedPart(
-            variable_text="fertility rate",
-            entities=[ParsedEntity(text="Kenya")],
-            operations=[forecast],
-        )
-    )
-    entries = [identity, placeholder, candidates, parsed]
-
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=entries)),
-    )
-
-    assert [p.status for p in result.parts] == ["definite", "no_data", "candidates", "definite"]
-    assert [p.operations for p in result.parts] == [[rank], [growth], [explain], [forecast]]
-
-
-def test_entries_posted_without_operations_rebuild_parts_without_them():
-    entry = ResubmitPlaceholderEntry(
-        variable_text="unemployment rate", status="no_data", reason="no_observations"
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert result.parts[0].operations == []
-
-
-# ---------------------------------------------------------------------------
-# 2. The headline case: promoting a birth-rate candidate re-hoists Ethiopia
-#    and source once both parts are definite and agree.
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# 3. Fold: two same-shape identities that fail the fold gate as posted
-#    (a window disagreement) resolve UNFOLDED; editing one to agree resolves
-#    FOLDED, with binding_folded on the later part. This is built from two
-#    identities sharing one shape and differing only in gender (a single
-#    "value" slot) plus, initially, their requested window.
-# ---------------------------------------------------------------------------
-
+# Identities differing in gender fold where their windows agree.
 _GENDER_ENTITY = "country/IND"
 FEMALE_SV = "Count_Person_Female"
 MALE_SV = "Count_Person_Male"
 
 
 def gender_fold_graph() -> FakeGraph:
-    """Build female and synthetic male population nodes.
-    Both carry India observations for 2001-2021.
-    """
+    """The male population nodes are synthetic."""
     fixtures_dir = Path(__file__).parents[2] / "fixtures"
     nodes = json.loads((fixtures_dir / "graph_nodes.json").read_text())
     obs = json.loads((fixtures_dir / "graph_obs.json").read_text())
@@ -381,13 +174,12 @@ def gender_fold_graph() -> FakeGraph:
     return FakeGraph(nodes=nodes, obs=obs)
 
 
-def gender_entry(
+def gender_identity(
     gender: str,
-    sv_dcid: str,
     *,
     window: RequestedWindow | None,
     places: Sequence[str] = (_GENDER_ENTITY,),
-) -> ResubmitIdentityEntry:
+) -> BaseIdentity:
     entities = [subject_entity(place) for place in places]
     gender_slot = _value_slot("how", "gender", "gender", gender, gender)
     _, identity = build_spec_identity(
@@ -398,22 +190,17 @@ def gender_entry(
         requested_window=window,
         open_roles=(),
     )
-    return ResubmitIdentityEntry(
-        variable_text="count",
-        identity=identity,
-    )
+    return identity
 
 
 def test_window_disagreement_blocks_fold_editing_to_agree_enables_it():
     graph = gender_fold_graph()
     sdmx = FakeSdmxClient(observations={}, availability={})
-    female_entry = gender_entry("Female", FEMALE_SV, window=None)
+    female = gender_identity("Female", window=None)
 
-    misaligned_male = gender_entry(
-        "Male", MALE_SV, window=TimeWindow(start_year=2001, end_year=2010)
-    )
-    unfolded = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[female_entry, misaligned_male])),
+    misaligned_male = gender_identity("Male", window=TimeWindow(start_year=2001, end_year=2010))
+    unfolded = answered_together(
+        [female, misaligned_male],
         graph=graph,
         sdmx=sdmx,
     )
@@ -421,9 +208,9 @@ def test_window_disagreement_blocks_fold_editing_to_agree_enables_it():
     assert unfolded.parts[0].spec.spec_id != unfolded.parts[1].spec.spec_id
     assert not any(w.code == "binding_folded" for p in unfolded.parts for w in p.warnings)
 
-    aligned_male = gender_entry("Male", MALE_SV, window=None)
-    folded = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[female_entry, aligned_male])),
+    aligned_male = gender_identity("Male", window=None)
+    folded = answered_together(
+        [female, aligned_male],
         graph=graph,
         sdmx=sdmx,
     )
@@ -444,376 +231,14 @@ def test_window_disagreement_blocks_fold_editing_to_agree_enables_it():
     }
 
 
-# ---------------------------------------------------------------------------
-# 4. A `candidates` entry comes back in posted order, always -- proven
-#    non-vacuously by posting the reverse of the order a fresh broadest_first
-#    re-sort would produce.
-# ---------------------------------------------------------------------------
-
-
-def test_candidates_entry_preserves_posted_order_even_reversed():
-    """A reversed birth-rate/fertility-rate pair returns in posted order, not member-count
-    order."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    natural_order = list(birth_rate_part.candidates.specs)
-    assert len(natural_order) == 2
-    reversed_order = list(reversed(natural_order))
-
-    entry = _candidates_entry_from_part(
-        birth_rate_part, candidates=reversed_order, variable_text="birth rate"
-    )
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-    )
-    assert result.status == "candidates"
-    part = result.parts[0]
-    assert part.status == "candidates"
-    resolved_svs = [[sv.ref.ref for sv in spec.resolved.members] for spec in part.candidates.specs]
-    posted_svs = [[sv.ref.ref for sv in spec.resolved.members] for spec in reversed_order]
-    # A fresh sort would reproduce natural_order; asserting against that
-    # (rather than only against posted_svs) makes a regression to re-sorting
-    # actually fail this test.
-    assert resolved_svs == posted_svs
-    assert resolved_svs != [[sv.ref.ref for sv in spec.resolved.members] for spec in natural_order]
-    assert part.candidates.ordering == birth_rate_part.candidates.ordering
-    assert part.candidates.max_candidates == birth_rate_part.candidates.max_candidates
-    assert part.candidates.truncated == birth_rate_part.candidates.truncated
-
-
-# ---------------------------------------------------------------------------
-# 5. Each entry kind, end to end.
-# ---------------------------------------------------------------------------
-
-
-def test_identity_entry_resolves_definite():
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[gdp_entry(_INDIA, "GDP")]))
-    )
+def test_a_described_dataset_resolves_definite():
+    result = offline_resolve(describe_request(gdp_identity(_INDIA)))
     assert result.status == "definite"
     assert result.parts[0].status == "definite"
 
 
-def test_candidates_entry_resolves_candidates():
-    """The full birth-rate candidate set resubmits as candidates."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    entry = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=birth_rate_part.candidates.specs,
-        variable_text="birth rate",
-        separate=True,
-    )
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-    )
-    assert result.status == "candidates"
-    assert result.parts[0].status == "candidates"
-    assert len(result.parts[0].candidates.specs) == 2
-    assert result.parts[0].separate is True
-    assert result.parts[0].model_dump(mode="json")["separate"] is True
-
-    repeated_part = result.parts[0]
-    repeated = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    _candidates_entry_from_part(
-                        repeated_part,
-                        candidates=repeated_part.candidates.specs,
-                        variable_text=repeated_part.variable_text,
-                        separate=repeated_part.separate,
-                    )
-                ]
-            )
-        )
-    )
-    assert repeated.parts[0].separate is True
-
-
-def test_candidates_entry_round_trips_a_raw_text_part_without_collapsing():
-    """An unedited candidate set keeps its status and candidates after resubmission."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    assert birth_rate_part.status == "candidates"
-    entry = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=birth_rate_part.candidates.specs,
-        variable_text="birth rate",
-    )
-
-    result = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-    )
-
-    assert result.status == "candidates"
-    assert result.status == birth_rate_part.status
-    part = result.parts[0]
-    assert part.status == birth_rate_part.status
-    assert len(part.candidates.specs) == len(birth_rate_part.candidates.specs)
-    assert not any(
-        w.code in ("candidates_collapsed_definite", "candidates_collapsed_no_data")
-        for w in part.warnings
-    )
-
-
-def test_collapsed_candidates_entry_carries_the_warning_on_the_wire():
-    """When only the fertility-rate candidate has data, the response is definite with
-    `candidates_collapsed_definite` so clients can identify the collapse.
-    """
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    survivor = _spec_with_sv(birth_rate_part, _FERTILITY_RATE)
-    no_data_entry = gdp_entry(_USA, "GDP-USA")
-    entry = ResubmitCandidatesEntry(
-        variable_text="birth rate",
-        ordering=birth_rate_part.candidates.ordering,
-        truncated=birth_rate_part.candidates.truncated,
-        candidates=[
-            ResubmitCandidate(
-                identity=survivor.definition.identity,
-            ),
-            ResubmitCandidate(
-                identity=no_data_entry.identity,
-            ),
-        ],
-    )
-
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-
-    assert result.status == "definite"
-    part = result.parts[0]
-    assert part.status == "definite"
-    warning = next(w for w in part.warnings if w.code == "candidates_collapsed_definite")
-    assert warning.message == (
-        "2 candidates were posted; 1 still resolves to a definite answer, so the part "
-        "is reported as that answer and not as the posted candidate set."
-    )
-
-
-_RESTATED_WARNING = Warning(
-    code="query_qualifier_dropped",
-    severity="degraded",
-    message='The requested exclusion "the World Bank" was not applied.',
-    params={"exclusion": "the World Bank"},
-)
-
-
-def test_placeholder_entry_no_data_restates_stub_with_warning_and_reason():
-    """A restated placeholder states the warnings its entry carries, the part's own, and
-    adds none, so a verbatim replay reproduces the part."""
-    entry = ResubmitPlaceholderEntry(
-        variable_text="unemployment rate",
-        status="no_data",
-        reason="no_observations",
-        separate=True,
-        warnings=[_RESTATED_WARNING],
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert result.status == "no_data"
-    part = result.parts[0]
-    assert part.status == "no_data"
-    assert part.no_data.reason == "no_observations"
-    assert part.separate is True
-    assert part.model_dump(mode="json")["separate"] is True
-    assert part.warnings == entry.warnings
-
-
-def test_placeholder_entry_unsupported_restates_stub_with_warning_and_code():
-    entry = ResubmitPlaceholderEntry(
-        variable_text="GDP in PPP dollars",
-        status="unsupported",
-        code="unit_request_unsupported",
-        separate=True,
-        warnings=[_RESTATED_WARNING],
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert result.status == "unsupported"
-    part = result.parts[0]
-    assert part.status == "unsupported"
-    assert part.unsupported.code == "unit_request_unsupported"
-    assert part.separate is True
-    assert part.model_dump(mode="json")["separate"] is True
-    assert part.warnings == entry.warnings
-
-
-def test_parsed_entry_resolves_through_the_shared_per_part_pipeline():
-    """Reuses "fertility rate"/"Kenya", the same variable+entity text
-    test_parsed_pipeline.py's own single-part golden exercises, so this
-    entry hits the exact same recall()/bind_universal FakeLLM fixture --
-    no new prompt is minted."""
-    entry = ResubmitParsedEntry(
-        part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert result.status == "definite"
-    part = result.parts[0]
-    assert part.status == "definite"
-    assert part.variable_text == "fertility rate"
-    assert part.spec.definition.identity.entities == {"observationAbout": ["country/KEN"]}
-
-
-@pytest.mark.parametrize(
-    "entries, graph, expect_error, check_result",
-    [
-        pytest.param(
-            [
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Congo", dcid="country/COD")],
-                    )
-                ),
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Congo", dcid="country/COG")],
-                    )
-                ),
-            ],
-            FakeGraph(
-                obs={
-                    **_load_json("graph_obs.json"),
-                    "FertilityRate_Person_Female|country/COD": [
-                        {"earliestDate": "1960", "latestDate": "2023", "obsCount": 64}
-                    ],
-                    "FertilityRate_Person_Female|country/COG": [],
-                }
-            ),
-            None,
-            lambda result: (
-                result.parts[0].status == "definite"
-                and result.parts[0].spec.definition.identity.entities
-                == {"observationAbout": ["country/COD"]}
-                and result.parts[1].status == "no_data"
-                and result.parts[1].no_data.reason == "no_observations"
-            ),
-            id="per_part_pins_resolve_to_different_places",
-        ),
-        pytest.param(
-            [
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Kenya", dcid="country/DOES_NOT_EXIST")],
-                    )
-                )
-            ],
-            None,
-            ("invalid_role_ref", 422, "/input/entries/0/part/entities/0/dcid"),
-            None,
-            id="unconfirmable_dcid_refuses_invalid_role_ref",
-        ),
-        pytest.param(
-            [
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="aid from Congo",
-                        entities=[
-                            ParsedEntity(text="Congo", role_text="from", members=True),
-                            ParsedEntity(text="Congo", role_text="from"),
-                        ],
-                    )
-                )
-            ],
-            None,
-            ("request_invalid", None, "/input/entries/0/part/entities"),
-            None,
-            id="one_text_both_members_values_on_one_end_refuses_request_invalid",
-        ),
-    ],
-)
-def test_parsed_entry_dcid_pins(entries, graph, expect_error, check_result):
-    """Two entries pin "Congo" to COD and COG independently. Only COD has observations.
-    A text-keyed pins map would let the first pin win for both entries.
-    Unconfirmable or conflicting pins, and one text posted with both `members` values on
-    one end, refuse the request.
-    Errors use `/input/entries/{i}/part/...`, even after other entry kinds.
-    """
-    request = ResolveRequest(input=DatasetResubmitInput(entries=entries))
-    if expect_error:
-        code, status, pointer = expect_error
-        with pytest.raises(EngineInputError) as exc_info:
-            offline_resolve(request, graph=graph or FakeGraph())
-        assert exc_info.value.code == code
-        if status is not None:
-            assert exc_info.value.status == status
-        assert exc_info.value.pointer == pointer
-    else:
-        result = offline_resolve(request, graph=graph)
-        assert check_result(result), result
-
-
-def test_parsed_entry_pin_pointer_uses_entries_index_not_parsed_sublist_position():
-    """The offending parsed entry sits at index 1 of `inp.entries` (a
-    placeholder entry occupies index 0) -- confirm_part_pins's own
-    pointer_prefixes are built from each entry's `inp.entries` position, not
-    from its position among parsed entries alone, so the pointer must still
-    read entries/1, not entries/0."""
-    entries = [
-        ResubmitPlaceholderEntry(
-            variable_text="unemployment rate", status="no_data", reason="no_observations"
-        ),
-        ResubmitParsedEntry(
-            part=ParsedPart(
-                variable_text="fertility rate",
-                entities=[ParsedEntity(text="Kenya", dcid="country/DOES_NOT_EXIST")],
-            )
-        ),
-    ]
-    with pytest.raises(EngineInputError) as exc_info:
-        offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=entries)))
-    assert exc_info.value.code == "invalid_role_ref"
-    assert exc_info.value.pointer == "/input/entries/1/part/entities/0/dcid"
-
-
-def test_parsed_entry_warns_when_variable_text_names_an_entity():
-    """Parsed entries warn when variable text also names an entity."""
-    entry = ResubmitParsedEntry(part=ParsedPart(variable_text="fertility rate in France"))
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    warnings = {w.code: w for w in result.parts[0].warnings}
-    assert "variable_text_entity_like" in warnings
-    assert "France" in warnings["variable_text_entity_like"].message
-
-
-def test_parsed_entry_structured_entities_suppress_the_entity_like_warning():
-    # The same variable_text as the no-entities case above (so detect_svs
-    # misses its fixture and degrades gracefully either way, never reaching a
-    # bind call this test would need its own LLM fixture for) -- only
-    # entities differs, isolating what suppresses the warning.
-    entry = ResubmitParsedEntry(
-        part=ParsedPart(
-            variable_text="fertility rate in France", entities=[ParsedEntity(text="France")]
-        )
-    )
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert not any(w.code == "variable_text_entity_like" for w in result.parts[0].warnings)
-
-
-# ---------------------------------------------------------------------------
-# 6. The three-class refusal contract, plus N=1.
-# ---------------------------------------------------------------------------
-
-
-def test_resolution_outcome_is_a_200_part_siblings_unaffected():
-    """A promote that naturally resolves no_data (a valid entity with no
-    GDP observations in this offline fixture bank) is a resolution outcome,
-    not a malformed request: the whole response is 200, and the sibling
-    entry's own definite outcome is untouched."""
-    entries = [gdp_entry(_INDIA, "GDP-India"), gdp_entry(_USA, "GDP-USA")]
-    result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=entries)))
+def test_an_outcome_leaves_the_other_parts_unaffected():
+    result = answered_together([gdp_identity(_INDIA), gdp_identity(_USA)])
     assert result.status == "mixed"
     india_part, usa_part = result.parts
     assert india_part.status == "definite"
@@ -821,929 +246,29 @@ def test_resolution_outcome_is_a_200_part_siblings_unaffected():
     assert usa_part.no_data.reason == "no_observations"
 
 
-def test_n_equals_1_resolves_like_a_single_resubmit():
-    """A one-entry dataset_resubmit request is routed through the same
-    `assemble_region` single-part shortcut a bare identity request hits, and
-    must carry the identical posted identity."""
-    entry = gdp_entry(_INDIA, "GDP")
-    dataset_result = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
-    assert dataset_result.status == "definite"
-    assert len(dataset_result.parts) == 1
+def test_a_describe_answers_the_spec_its_identity_resolves_to():
+    identity = gdp_identity(_INDIA)
+    part = described(identity)
+    assert part.status == "definite"
 
-    plain_input = ResubmitIdentityPayload(
-        identity=entry.identity,
-    )
-    plain_region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=plain_input,
+        inp=DefinitionPayload(identity=identity),
         graph=FakeGraph(),
         sdmx=FakeSdmxClient(),
         coverage=empty_coverage_snapshot(),
         options=walk_options(FakeGraph()),
     )
-    assert plain_region.status == "definite"
-    assert dataset_result.parts[0].spec.spec_id == plain_region.specs[0].spec_id
-
-
-def _record_parsed_boundary_raise(monkeypatch) -> list[str]:
-    """Record `TimeoutError` raised by the parsed-entry fan-out."""
-    real = _dataset_resubmit_mod.resolve_parsed_entries
-    raised: list[str] = []
-
-    async def _recording(*args, **kwargs):
-        try:
-            return await real(*args, **kwargs)
-        except TimeoutError as exc:
-            raised.append(str(exc))
-            raise
-
-    monkeypatch.setattr(_dataset_resubmit_mod, "resolve_parsed_entries", _recording)
-    return raised
-
-
-# ---------------------------------------------------------------------------
-# 7. A parsed entry's trailing tasks: this door maps
-#    enrichment._launch_trailing_tasks over every region, including a
-#    parsed entry's own RegionResult (region/pipeline.py) -- which, unlike a
-#    promote region (region/resubmit_promote.py), already carries a LIVE
-#    slot_options_task/observations_task from its own eager streaming launch,
-#    alongside the same relaunch closure a promote region uses to defer that
-#    launch. _launch_trailing_tasks' own `is None` guard keeps a parsed
-#    region's live task handle from being relaunched: without it, mapping the
-#    helper over a parsed region would call the relaunch closure a second
-#    time, launching a duplicate probe, overwriting the task handle, and
-#    orphaning the original outside handle()'s own finally-block cleanup.
-# ---------------------------------------------------------------------------
-
-
-def test_launch_trailing_tasks_guards_against_relaunching_a_live_parsed_task():
-    """A parsed region with live task handles keeps them and does not relaunch probes."""
-    calls: list[str] = []
-    spec = SimpleNamespace(spec_id="spec-id", resolved=SimpleNamespace(slot_options=["options"]))
-
-    def relaunch_slot(*args):
-        calls.append("slot")
-        return "new-slot-task"
-
-    def relaunch_observations(*args):
-        calls.append("observations")
-        return "new-observations-task"
-
-    already_running_slot_task = object()
-    already_running_observations_task = object()
-    region = RegionResult(
-        variable_text="fertility",
-        status="definite",
-        specs=(spec,),
-        no_data_reason=None,
-        warnings=(),
-        timing_by_step={},
-        facet_probe=_PROBE,
-        slot_options_task=already_running_slot_task,
-        observations_task=already_running_observations_task,
-        slot_options_relaunch=relaunch_slot,
-        observations_relaunch=relaunch_observations,
-    )
-
-    launched = _launch_trailing_tasks(region, launch_slot_options=True, launch_observations=True)
-
-    assert calls == [], f"expected no relaunch calls for a region with a live task, got {calls}"
-    assert launched.slot_options_task is already_running_slot_task
-    assert launched.observations_task is already_running_observations_task
-
-
-@pytest.mark.unrecorded_requests
-def test_failing_request_cancels_and_awaits_live_parsed_trailing_tasks(
-    monkeypatch, search_settings
-):
-    """Phase three (the promote gather) fails AFTER the
-    parsed fan-out already returned success, so the failure surfaces from
-    `_await_bounded(_gather_all())`, not from `resolve_parsed_entries`. The
-    parsed entry's own RegionResult still carries LIVE slot_options_task/
-    observations_task handles at that point (region/pipeline.py's eager
-    streaming launch) -- `handle`'s own cleanup on a failing exit must
-    cancel and await both rather than leaving them to outlive the request.
-
-    The deadline is driven through `dfo_apis.search.runtime.budgets.deadline.await_bounded`,
-    the one seam that bounds the promote gather: the door's own imported
-    name for it raises `asyncio.TimeoutError` without the promote ever
-    running out a real budget. That name is called exactly once per request
-    -- the promote gather -- since the parsed fan-out's own pre-resolution
-    pass binds its own copy.
-
-    Asserted from inside the running loop: a `finally`/except cleanup that
-    fires during this generator's own teardown is invisible once
-    `asyncio.run` has already returned and torn the loop down (that would
-    hide exactly the leak this test guards against)."""
-    search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
-
-    bounded_calls: list[float] = []
-
-    async def _timeout_the_promote_gather(coro, *, deadline):
-        bounded_calls.append(deadline)
-        coro.close()
-        raise TimeoutError("promote gather exceeded the pipeline deadline")
-
-    monkeypatch.setattr(_dataset_resubmit_mod, "await_bounded", _timeout_the_promote_gather)
-
-    slot_tasks: list[asyncio.Task] = []
-    obs_tasks: list[asyncio.Task] = []
-    real_launch_slot_options = _relaunch_mod._launch_slot_options_task
-    real_launch_observations = _observations_dispatch_mod._launch_observations_task
-
-    async def _held_open(task: asyncio.Task):
-        # The probe's handle stays live until the request's cleanup cancels it, however
-        # soon the probe's own read finishes, so the test does not race the read.
-        result = await task
-        await asyncio.Event().wait()
-        return result
-
-    def _counting_launch_slot_options(*args, **kwargs):
-        task = create_owned_task(_held_open(real_launch_slot_options(*args, **kwargs)))
-        slot_tasks.append(task)
-        return task
-
-    def _counting_launch_observations(*args, **kwargs):
-        task = create_owned_task(_held_open(real_launch_observations(*args, **kwargs)))
-        obs_tasks.append(task)
-        return task
-
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _counting_launch_slot_options)
-    monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _counting_launch_observations
-    )
-
-    entries = [
-        gdp_entry(_INDIA, "GDP"),
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-        ),
-    ]
-    request = ResolveRequest(
-        input=DatasetResubmitInput(entries=entries),
-        response_options=ResolveOptions(include_option_coverage=True, include_observations=True),
-    )
-
-    async def _drain() -> None:
-        graph = FakeGraph()
-        raised: BaseException | None = None
-        try:
-            async for _ev in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            ):
-                pass
-        except TimeoutError as exc:
-            raised = exc
-        assert raised is not None, "expected the stalled promote gather to time the request out"
-        assert len(bounded_calls) == 1, (
-            f"expected the promote gather to be the only bounded await, got {len(bounded_calls)}"
-        )
-        assert len(slot_tasks) == 1, (
-            f"expected exactly one slot-options probe, got {len(slot_tasks)}"
-        )
-        assert len(obs_tasks) == 1, f"expected exactly one observations probe, got {len(obs_tasks)}"
-        assert slot_tasks[0].done() and slot_tasks[0].cancelled(), (
-            "the slot-options probe must be cancelled by the failing exit"
-        )
-        assert obs_tasks[0].done() and obs_tasks[0].cancelled(), (
-            "the observations probe must be cancelled by the failing exit"
-        )
-
-    asyncio.run(_drain())
-
-
-def test_successful_streaming_request_keeps_parsed_trailing_tasks_alive_after_response(
-    monkeypatch,
-):
-    """The cleanup for a failing exit must
-    NOT also sweep a successful request's own parsed trailing tasks -- those
-    handles are load-bearing, consumed downstream by `_launch_trailing_tasks`
-    and the streaming combiner. Matters as much as the leak test above: a
-    blanket cancel-on-every-exit would pass that test while quietly breaking
-    every request that streams option coverage or observations for a parsed
-    entry."""
-    slot_tasks: list[asyncio.Task] = []
-    obs_tasks: list[asyncio.Task] = []
-    real_launch_slot_options = _relaunch_mod._launch_slot_options_task
-    real_launch_observations = _observations_dispatch_mod._launch_observations_task
-
-    def _counting_launch_slot_options(*args, **kwargs):
-        task = real_launch_slot_options(*args, **kwargs)
-        slot_tasks.append(task)
-        return task
-
-    def _counting_launch_observations(*args, **kwargs):
-        task = real_launch_observations(*args, **kwargs)
-        obs_tasks.append(task)
-        return task
-
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _counting_launch_slot_options)
-    monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _counting_launch_observations
-    )
-
-    # A single parsed entry, same isolation
-    # test_parsed_entry_streaming_launches_exactly_one_slot_options_and_observations_probe
-    # uses: a sibling identity/candidates entry also fires
-    # `_launch_observations_task` through its own `_launch_trailing_tasks`
-    # relaunch, which would conflate that (already load-bearing, unrelated)
-    # call with the one this test is pinning.
-    entries = [
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-        ),
-    ]
-    request = ResolveRequest(
-        input=DatasetResubmitInput(entries=entries),
-        response_options=ResolveOptions(include_option_coverage=True, include_observations=True),
-    )
-
-    async def _drain() -> list[str]:
-        graph = FakeGraph()
-        kinds = [
-            ev.kind
-            async for ev in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            )
-        ]
-        assert len(slot_tasks) == 1, (
-            f"expected exactly one slot-options probe, got {len(slot_tasks)}"
-        )
-        assert len(obs_tasks) == 1, f"expected exactly one observations probe, got {len(obs_tasks)}"
-        assert slot_tasks[0].done() and not slot_tasks[0].cancelled(), (
-            "a successful request must not cancel the parsed entry's slot-options task"
-        )
-        assert obs_tasks[0].done() and not obs_tasks[0].cancelled(), (
-            "a successful request must not cancel the parsed entry's observations task"
-        )
-        return kinds
-
-    kinds = asyncio.run(_drain())
-    assert "response" in kinds
-
-
-def test_parsed_entry_streaming_launches_exactly_one_slot_options_and_observations_probe(
-    monkeypatch,
-):
-    """End-to-end proof, through dataset_resubmit.handle itself (via
-    resolve_events), that a streamed parsed entry launches exactly one
-    slot-options probe and one observations probe, both fully awaited by the
-    time the request completes. Wraps the actual probe launchers
-    (region/option_coverage.py's _launch_slot_options_task, called through
-    region/relaunch.py's _relaunch_slot_options;
-    region/observations/dispatch.py's _launch_observations_task), exercising
-    the real eager-launch-plus-relaunch-closure shape a parsed RegionResult
-    carries (see _launch_trailing_tasks' own docstring)."""
-    slot_tasks: list[asyncio.Task] = []
-    obs_tasks: list[asyncio.Task] = []
-    real_launch_slot_options = _relaunch_mod._launch_slot_options_task
-    real_launch_observations = _observations_dispatch_mod._launch_observations_task
-
-    def _counting_launch_slot_options(*args, **kwargs):
-        task = real_launch_slot_options(*args, **kwargs)
-        slot_tasks.append(task)
-        return task
-
-    def _counting_launch_observations(*args, **kwargs):
-        task = real_launch_observations(*args, **kwargs)
-        obs_tasks.append(task)
-        return task
-
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _counting_launch_slot_options)
-    monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _counting_launch_observations
-    )
-
-    entry = ResubmitParsedEntry(
-        part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-    )
-    request = ResolveRequest(
-        input=DatasetResubmitInput(entries=[entry]),
-        response_options=ResolveOptions(include_option_coverage=True, include_observations=True),
-    )
-
-    async def _drain() -> list[str]:
-        graph = FakeGraph()
-        kinds = [
-            ev.kind
-            async for ev in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            )
-        ]
-        return kinds
-
-    kinds = asyncio.run(_drain())
-
-    assert "response" in kinds
-    assert len(slot_tasks) == 1, f"expected exactly one slot-options probe, got {len(slot_tasks)}"
-    assert len(obs_tasks) == 1, f"expected exactly one observations probe, got {len(obs_tasks)}"
-    assert slot_tasks[0].done(), "slot-options task left un-awaited after the request completed"
-    assert obs_tasks[0].done(), "observations task left un-awaited after the request completed"
-
-
-# ---------------------------------------------------------------------------
-# 8. Refusal precedence: static (no I/O) before dynamic (needs a live
-#    resolve), lowest entry index within each class. The placeholder `code`
-#    registry check runs ahead of every entry kind's own task creation, so a
-#    bad code fails before paying for any real graph calls or losing a race
-#    to a lower-index entry's own I/O-bound refusal.
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# 9. Region-lifetime owner: a future exit path cannot escape trailing-task
-#    cleanup either, proven at two seams where a leak is easy to reintroduce.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.unrecorded_requests
-def test_region_assembly_failure_still_cancels_live_parsed_trailing_tasks(monkeypatch):
-    """`_placeholder_region` is faulted directly here, standing in for any
-    future exception the region-assembly loop could raise, to prove the
-    request's own concurrency scope (`dfo_apis.search.runtime.budgets.concurrency`, opened by
-    `core.resolve_events`) -- not a patch keyed to one specific raise site --
-    cancels a parsed entry's already-live trailing tasks on any failure in
-    that loop, regardless of which local variable in `handle`'s own body was
-    holding the region.
-
-    A real trailing probe against this repo's fake clients could complete
-    on its own fast enough to mask a leak, so the launched slot-options/
-    observations tasks are substituted with a long-running stand-in and
-    asserted `cancelled()` -- proof of an actual cancel, not of eventual
-    completion. The stand-ins register with `create_owned_task` (rather than
-    a bare `asyncio.create_task`) so they reach the same request scope the
-    real launchers do."""
-
-    def _boom(entry, index):
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr("search.engine.entry.dataset_resubmit._placeholder_region", _boom)
-
-    slot_tasks: list[asyncio.Task] = []
-    obs_tasks: list[asyncio.Task] = []
-
-    def _stalling_launch_slot_options(*args, **kwargs):
-        task = create_owned_task(asyncio.sleep(5.0))
-        slot_tasks.append(task)
-        return task
-
-    def _stalling_launch_observations(*args, **kwargs):
-        task = create_owned_task(asyncio.sleep(5.0))
-        obs_tasks.append(task)
-        return task
-
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _stalling_launch_slot_options)
-    monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _stalling_launch_observations
-    )
-
-    entries = [
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-        ),
-        ResubmitPlaceholderEntry(
-            variable_text="unemployment rate", status="no_data", reason="no_observations"
-        ),
-    ]
-    request = ResolveRequest(
-        input=DatasetResubmitInput(entries=entries),
-        response_options=ResolveOptions(include_option_coverage=True, include_observations=True),
-    )
-
-    async def _drain() -> None:
-        graph = FakeGraph()
-        raised: BaseException | None = None
-        try:
-            async for _ev in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            ):
-                pass
-        except RuntimeError as exc:
-            raised = exc
-        assert raised is not None and str(raised) == "boom"
-        assert slot_tasks, "expected the parsed entry to launch a slot-options probe"
-        assert obs_tasks, "expected the parsed entry to launch an observations probe"
-        for task in (*slot_tasks, *obs_tasks):
-            assert task.cancelled(), f"trailing task leaked past the failing request: {task}"
-
-    asyncio.run(_drain())
-
-
-@pytest.mark.unrecorded_requests
-def test_parsed_fanout_timeout_cancels_a_completed_sibling_parsed_trailing_tasks(
-    monkeypatch, search_settings
-):
-    """`resolve_parsed_entries` itself raises `asyncio.TimeoutError` after
-    `out.regions` is already populated -- one parsed leg (fertility rate)
-    completed, its sibling (GDP growth) still pending -- but before it
-    builds the {index: RegionResult} dict `handle`'s own
-    `parsed_regions_by_index` would otherwise be populated from:
-    `parsed_regions_by_index` stays `{}` on this failing exit, so the
-    completed sibling's own live trailing tasks are reachable only through
-    `owned_regions`, populated inside `resolve_parsed_entries` itself rather
-    than from this function's return value.
-
-    A real trailing probe against this repo's fake clients could finish on
-    its own fast enough to mask the leak (see the previous test's own
-    docstring on why), so the launched slot-options/observations tasks are
-    substituted with a long-running stand-in here too, asserted
-    `cancelled()` from inside the running loop -- a `finally`/except cleanup
-    that fires during this generator's own teardown is invisible once
-    `asyncio.run` has already returned and torn the loop down.
-
-    The deadline passes on the fake clock once the completed leg has launched
-    both stand-ins, so the leg's own work never races it. The request runs on
-    an empty process code index, as after `tests/data_tools/indexes/code_index/model/test_shared.py`
-    reset it, so the leg parses the index (about 0.2 s) before it launches."""
-    clock = frozen_monotonic_clock(monkeypatch)
-    search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
-
-    real_resolve_variable = _pipeline_mod.resolve_variable
-
-    async def _resolve_variable_stall_second_leg(variable, *args, **kwargs):
-        if variable == "GDP growth":
-            await asyncio.sleep(5.0)
-            raise AssertionError(
-                "unreachable -- the deadline cancels this task first"
-            )  # pragma: no cover
-        return await real_resolve_variable(variable, *args, **kwargs)
-
-    monkeypatch.setattr("search.engine.fanout.resolve_variable", _resolve_variable_stall_second_leg)
-
-    slot_tasks: list[asyncio.Task] = []
-    obs_tasks: list[asyncio.Task] = []
-
-    def _pass_the_deadline_once_both_launched() -> None:
-        if slot_tasks and obs_tasks:
-            clock.now += DEADLINE_TIMEOUT_S * 10
-
-    def _stalling_launch_slot_options(*args, **kwargs):
-        task = asyncio.create_task(asyncio.sleep(5.0))
-        slot_tasks.append(task)
-        _pass_the_deadline_once_both_launched()
-        return task
-
-    def _stalling_launch_observations(*args, **kwargs):
-        task = asyncio.create_task(asyncio.sleep(5.0))
-        obs_tasks.append(task)
-        _pass_the_deadline_once_both_launched()
-        return task
-
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _stalling_launch_slot_options)
-    monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _stalling_launch_observations
-    )
-
-    entries = [
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-        ),
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="GDP growth", entities=[ParsedEntity(text="Kenya")])
-        ),
-    ]
-    request = ResolveRequest(
-        input=DatasetResubmitInput(entries=entries),
-        response_options=ResolveOptions(include_option_coverage=True, include_observations=True),
-    )
-
-    async def _drain() -> None:
-        graph = FakeGraph()
-        raised: BaseException | None = None
-        try:
-            async for _ev in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            ):
-                pass
-        except TimeoutError as exc:
-            raised = exc
-        assert raised is not None, "expected the stalled parsed leg to time the request out"
-        assert slot_tasks, "expected the completed parsed leg to launch a slot-options probe"
-        assert obs_tasks, "expected the completed parsed leg to launch an observations probe"
-        for task in (*slot_tasks, *obs_tasks):
-            assert task.cancelled(), f"trailing task leaked past the failing request: {task}"
-
-    asyncio.run(_drain())
-
-
-@pytest.mark.unrecorded_requests
-def test_parsed_fanout_infra_error_cancels_a_completed_sibling_parsed_trailing_tasks(
-    monkeypatch,
-):
-    """`run_parts` itself raises the `EngineInfraError` a
-    failing leg's `resolve_variable` call raised (`fanout._stream_one_variable`
-    routes ANY `EngineInfraError` straight to a `_TaskFailed` marker, never
-    degrading it to a no_data placeholder even under `degrade_on_error=True`)
-    -- after every leg has finished, one (GDP growth) via that error, its
-    sibling (fertility rate) via a real `RegionResult`. `run_parts`
-    raises before ever reaching its own `out.regions` assignment, so the
-    completed sibling's already-live trailing tasks are reachable to no
-    caller at all: the fan-out cancels them itself on that exit -- see its
-    own docstring.
-
-    A real trailing probe against this repo's fake clients could finish on
-    its own fast enough to mask the leak (see the two tests above), so the
-    launched slot-options/observations tasks are substituted with a
-    long-running stand-in here too, asserted `cancelled()` from inside the
-    running loop."""
-    real_resolve_variable = _pipeline_mod.resolve_variable
-
-    async def _resolve_variable_second_leg_infra_error(variable, *args, **kwargs):
-        if variable == "GDP growth":
-            raise GraphInfraError("simulated graph transport failure")
-        return await real_resolve_variable(variable, *args, **kwargs)
-
-    monkeypatch.setattr(
-        "search.engine.fanout.resolve_variable", _resolve_variable_second_leg_infra_error
-    )
-
-    slot_tasks: list[asyncio.Task] = []
-    obs_tasks: list[asyncio.Task] = []
-
-    def _stalling_launch_slot_options(*args, **kwargs):
-        task = asyncio.create_task(asyncio.sleep(5.0))
-        slot_tasks.append(task)
-        return task
-
-    def _stalling_launch_observations(*args, **kwargs):
-        task = asyncio.create_task(asyncio.sleep(5.0))
-        obs_tasks.append(task)
-        return task
-
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _stalling_launch_slot_options)
-    monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _stalling_launch_observations
-    )
-
-    entries = [
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-        ),
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="GDP growth", entities=[ParsedEntity(text="Kenya")])
-        ),
-    ]
-    request = ResolveRequest(
-        input=DatasetResubmitInput(entries=entries),
-        response_options=ResolveOptions(include_option_coverage=True, include_observations=True),
-    )
-
-    async def _drain() -> None:
-        graph = FakeGraph()
-        raised: BaseException | None = None
-        try:
-            async for _ev in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            ):
-                pass
-        except GraphInfraError as exc:
-            raised = exc
-        assert raised is not None, "expected the injected graph infra error to fail the request"
-        assert slot_tasks, "expected the completed parsed leg to launch a slot-options probe"
-        assert obs_tasks, "expected the completed parsed leg to launch an observations probe"
-        for task in (*slot_tasks, *obs_tasks):
-            assert task.cancelled(), f"trailing task leaked past the failing request: {task}"
-
-    asyncio.run(_drain())
-
-
-@pytest.mark.unrecorded_requests
-def test_request_scope_cleanup_survives_a_self_cancellation_landing_on_the_first_await(
-    monkeypatch,
-):
-    """The request's own concurrency scope (`dfo_apis.search.runtime.budgets.concurrency`,
-    opened by `core.resolve_events`) cancels every registered task in one
-    synchronous pass, then awaits them in a second, not interleaved (see
-    `scoped_concurrency`'s own docstring). An interleaved cancel-then-await
-    loop (cancel task N, await task N, cancel task N+1, await task N+1, ...)
-    composes fine against an ordinary raise, but not against the one exit
-    the request controls least: the client disconnecting mid-stream, which
-    cancels the task driving this generator. That cancellation is delivered
-    at the very next `await` -- which, in an interleaved loop, is the
-    awaiting half of the first task's own cleanup. It lands there, aborts
-    the loop, and every later task leaks.
-
-    Two parsed entries both resolve `definite` here (no stall needed), so
-    both regions carry LIVE slot_options_task/observations_task handles,
-    each registered with the request scope the moment it was created,
-    before the door ever reaches its combiner. `_stream_combined_regions` --
-    the next thing `handle` calls -- is replaced with a stand-in that
-    self-cancels the current task (simulating the disconnect) and then
-    raises synchronously, so the cancellation is pending, undelivered, at
-    the moment the scope's own cleanup starts: the very scenario this test
-    exercises.
-
-    Against an interleaved loop, the pending cancellation lands inside the
-    first task's own awaiting half, leaving the other three still running.
-    The cancel-first pass is pure `task.cancel()` calls with no `await` in
-    it at all, so it cannot be interrupted -- every one of the four stand-in
-    tasks is told to stop before the (now separately interruptible) awaiting
-    pass even starts.
-
-    Asserted from inside the running loop, after draining the self-delivered
-    cancellation and giving the event loop one more turn to let the
-    now-cancelled stand-in tasks actually finish transitioning to
-    `cancelled()`: a `finally`/except cleanup that fires during this
-    generator's own teardown is invisible once `asyncio.run` has already
-    returned and torn the loop down."""
-    slot_tasks: list[asyncio.Task] = []
-    obs_tasks: list[asyncio.Task] = []
-
-    def _stalling_launch_slot_options(*args, **kwargs):
-        task = create_owned_task(asyncio.sleep(5.0))
-        slot_tasks.append(task)
-        return task
-
-    def _stalling_launch_observations(*args, **kwargs):
-        task = create_owned_task(asyncio.sleep(5.0))
-        obs_tasks.append(task)
-        return task
-
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _stalling_launch_slot_options)
-    monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _stalling_launch_observations
-    )
-
-    def _boom_stream_combined_regions(*args, **kwargs):
-        # Simulates a client disconnect landing right here: the current
-        # task's own cancellation becomes pending (no CancelledError is
-        # thrown until the next await), then this raises synchronously, so
-        # the door-level `except BaseException` block starts its cleanup
-        # with that cancellation still undelivered.
-        asyncio.current_task().cancel()
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(
-        "search.engine.entry.dataset_resubmit._stream_combined_regions",
-        _boom_stream_combined_regions,
-    )
-
-    entries = [
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
-        ),
-        ResubmitParsedEntry(
-            part=ParsedPart(variable_text="population", entities=[ParsedEntity(text="Kenya")])
-        ),
-    ]
-    request = ResolveRequest(
-        input=DatasetResubmitInput(entries=entries),
-        response_options=ResolveOptions(include_option_coverage=True, include_observations=True),
-    )
-
-    async def _drain() -> None:
-        graph = FakeGraph()
-        raised: BaseException | None = None
-        try:
-            async for _ev in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=graph,
-                resolver=make_resolver(graph),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            ):
-                pass
-        except asyncio.CancelledError as exc:
-            raised = exc
-        assert raised is not None, "expected the self-cancellation to surface as CancelledError"
-        assert len(slot_tasks) == 2, f"expected two slot-options probes, got {len(slot_tasks)}"
-        assert len(obs_tasks) == 2, f"expected two observations probes, got {len(obs_tasks)}"
-        # One extra turn of the event loop for the now-`cancel()`ed stand-in
-        # tasks to actually finish raising CancelledError internally and
-        # reach `cancelled() == True` -- calling `.cancel()` only requests
-        # it.
-        await asyncio.gather(*slot_tasks, *obs_tasks, return_exceptions=True)
-        for task in (*slot_tasks, *obs_tasks):
-            assert task.cancelled(), f"trailing task leaked past the failing request: {task}"
-
-    asyncio.run(_drain())
-
-
-# ---------------------------------------------------------------------------
-# 10. The candidates shrink rule's one-survivor and zero-survivor branches
-#     (dataset_entries._build_candidates_region), otherwise uncovered.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("repeats", "resolves"),
-    [
-        pytest.param(
-            0, "2 candidates were posted; 1 still resolves to a definite answer", id="one"
-        ),
-        pytest.param(
-            1, "3 candidates were posted; 2 still resolve and rebuild to 1 reading", id="repeated"
-        ),
-    ],
-)
-def test_build_candidates_region_one_survivor_collapses_to_definite(repeats: int, resolves: str):
-    """A candidate set where exactly one reading survives to `definite`
-    collapses to that survivor's own RegionResult, re-stamped with the
-    entry's own variable_text/timing/earliest_index -- not a one-element
-    `candidates` part, which CandidateSet.specs' own min_length=2 has no
-    wire shape for. A repeat of the survivor counts as resolving and
-    rebuilds to the same reading."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    survivor_spec = _spec_with_sv(birth_rate_part, _CRUDE_BIRTH_RATE)
-    other_spec = _spec_with_sv(birth_rate_part, _FERTILITY_RATE)
-    entry = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=[survivor_spec] * (1 + repeats) + [other_spec],
-        variable_text="birth rate",
-        separate=True,
-    )
-    survivor = RegionResult(
-        variable_text="ignored",
-        status="definite",
-        specs=(survivor_spec,),
-        no_data_reason=None,
-        warnings=(),
-        timing_by_step={"recall": 5},
-    )
-    promoted = [
-        survivor,
-        *[dataclasses.replace(survivor, timing_by_step={}) for _ in range(repeats)],
-        RegionResult(
-            variable_text="ignored",
-            status="no_data",
-            specs=(),
-            no_data_reason="no_observations",
-            warnings=(),
-            timing_by_step={"recall": 3},
-        ),
-    ]
-
-    region = _build_candidates_region(entry, promoted, index=2)
-
     assert region.status == "definite"
-    assert region.spec is survivor_spec
-    assert region.variable_text == "birth rate"
-    assert region.earliest_index == 2
-    assert region.separate is True
-    # The survivor is a posted Spec, which a same-shape merge keeps whole.
-    assert region.posted_identity is True
-    assert region.timing_by_step == {"recall": 8}
-    warning = next(w for w in region.warnings if w.code == "candidates_collapsed_definite")
-    assert warning.message == (
-        f"{resolves}, so the part is reported as that answer and not as the posted candidate set."
-    )
+    assert part.spec.spec_id == region.specs[0].spec_id
 
 
-def test_build_candidates_region_zero_survivors_collapses_to_no_data():
-    """A candidate set where every promote fails to `definite` collapses to
-    `no_data`, preferring the first (posted-order) promote's own reason when
-    it has one -- CandidateSet.specs' own min_length=2 has no
-    "unsupported candidates" wire shape to fall back to either, so a mix of
-    no_data/unsupported promotes collapses the same way regardless of which
-    reason(s) the individual promotes carried."""
-    ethiopia = offline_resolve(
-        make_request("population and birth rate in Ethiopia"),
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
-    )
-    birth_rate_part = ethiopia.parts[1]
-    spec_a = _spec_with_sv(birth_rate_part, _CRUDE_BIRTH_RATE)
-    spec_b = _spec_with_sv(birth_rate_part, _FERTILITY_RATE)
-    entry = _candidates_entry_from_part(
-        birth_rate_part,
-        candidates=[spec_a, spec_b],
-        variable_text="birth rate",
-        separate=True,
-    )
-    promoted = [
-        RegionResult(
-            variable_text="ignored",
-            status="no_data",
-            specs=(),
-            no_data_reason="no_observations",
-            warnings=(),
-            timing_by_step={},
-        ),
-        RegionResult(
-            variable_text="ignored",
-            status="unsupported",
-            specs=(),
-            no_data_reason=None,
-            warnings=(),
-            timing_by_step={},
-            unsupported=Unsupported(
-                code="unit_request_unsupported", pointer="", detail="x", definition={}
-            ),
-        ),
-    ]
-
-    region = _build_candidates_region(entry, promoted, index=1)
-
-    assert region.status == "no_data"
-    assert region.no_data_reason == "no_observations"
-    assert region.specs == ()
-    assert region.unsupported is None
-    assert region.separate is True
-    warning = next(w for w in region.warnings if w.code == "candidates_collapsed_no_data")
-    assert warning.message == (
-        "2 candidates were posted; none resolves, so the part is reported as no_data "
-        "and not as the posted candidate set."
-    )
+SOURCE_A = "sector:1"
+SOURCE_B = "sector:2"
 
 
-@pytest.mark.unrecorded_requests
-def test_identity_resubmit_round_trips_comparison_without_folding():
-    """A parsed comparison stays separate through identity-only resubmits."""
-    initial = offline_resolve(
-        ResolveRequest(
-            input=ParsedInput(
-                parts=[
-                    ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Kenya")],
-                    ),
-                    ParsedPart(
-                        variable_text="fertility rate",
-                        entities=[ParsedEntity(text="Nigeria")],
-                        separate=True,
-                    ),
-                ]
-            )
-        )
-    )
-    assert [part.separate for part in initial.parts] == [False, True]
-
-    def resubmit(parts):
-        return offline_resolve(
-            ResolveRequest(
-                input=DatasetResubmitInput(
-                    entries=[
-                        identity_entry_from_spec(
-                            part.spec, part.variable_text, separate=part.separate
-                        )
-                        for part in parts
-                    ]
-                )
-            )
-        )
-
-    first = resubmit(initial.parts)
-    second = resubmit(first.parts)
-    for result in (first, second):
-        assert [part.separate for part in result.parts] == [False, True]
-        assert result.parts[0].spec.spec_id != result.parts[1].spec.spec_id
-        assert not any(
-            warning.code == "binding_folded" for part in result.parts for warning in part.warnings
-        )
-
-
-# ---------------------------------------------------------------------------
-# Scope entries: an identity entry posting scope_entries compiles them over its base.
-# ---------------------------------------------------------------------------
-
-_SOURCE_A = "sector:1"
-_SOURCE_B = "sector:2"
-
-
-def _activity_source_rule(base, record, facts) -> AxisTable:
-    """A synthetic axis over the GDP identity's activitySource slot, which the base holds
-    on its first option."""
+def activity_source_rule(base, record, facts) -> AxisTable:
+    """The base has its first option on the GDP identity's `activitySource` slot."""
     return AxisTable(
         axis="sector",
         options=tuple(
@@ -1753,108 +278,62 @@ def _activity_source_rule(base, record, facts) -> AxisTable:
                 binding=SlotBinding(slot="activitySource", state="value", refs=[ref]),
                 availability=OptionAvailability(status="available"),
             )
-            for option_id, ref in ((_SOURCE_A, "SourceA"), (_SOURCE_B, "SourceB"))
+            for option_id, ref in ((SOURCE_A, "SourceA"), (SOURCE_B, "SourceB"))
         ),
-        preference=(_SOURCE_A, _SOURCE_B),
-        held=_SOURCE_A,
-        rules={_SOURCE_A: "test_activity_source"},
-    )
-
-
-def _scope_entry(option_id: str, *, choice_id: str = "c") -> ScopeEntry:
-    return ScopeEntry(
-        axis="sector",
-        option_id=option_id,
-        provenance="explicit",
-        origin=ChoiceOrigin(choice_id=choice_id),
-    )
-
-
-def _scoped_entry(identity, scope_entries) -> ResubmitIdentityEntry:
-    return ResubmitIdentityEntry(
-        variable_text="GDP", identity=identity, scope_entries=scope_entries
+        preference=(SOURCE_A, SOURCE_B),
+        held=SOURCE_A,
+        rules={SOURCE_A: "test_activity_source"},
     )
 
 
 @pytest.mark.parametrize("live_axis", [False, True], ids=["no-live-axis", "synthetic-axis"])
-def test_a_served_identity_resubmitted_with_its_own_scope_entries_keeps_its_spec_id(
-    live_axis, monkeypatch
-):
-    """The no-op switch: a served identity posted as its own base with the entries that
-    settled it resolves to the same spec_id, and the part states its scope."""
+def test_a_described_dataset_states_its_own_scope_under_its_own_id(live_axis, monkeypatch):
     if live_axis:
-        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": _activity_source_rule})
-    first = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[gdp_entry(_INDIA, "GDP")]))
-    )
-    served = first.parts[0].spec
-    entries = [_scope_entry(_SOURCE_A, choice_id=f"{served.spec_id}:sector")] if live_axis else []
+        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": activity_source_rule})
+    identity = gdp_identity(_INDIA)
+    part = described(identity)
 
-    again = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(entries=[_scoped_entry(served.definition.identity, entries)])
-        )
-    )
-
-    spec = again.parts[0].spec
-    scope = spec.resolved.scope_choices
-    assert served.resolved.scope_choices is None
-    assert spec.spec_id == served.spec_id
+    scope = part.spec.resolved.scope_choices
     assert scope is not None
-    assert (scope.id, scope.base.spec_id, scope.compiled.spec_id) == (served.spec_id,) * 3
-    assert [(c.axis, c.active, c.provenance) for c in scope.choices] == (
-        [("sector", _SOURCE_A, "explicit")] if live_axis else []
+    assert (scope.id, scope.base.spec_id, scope.compiled.spec_id) == (part.spec.spec_id,) * 3
+    assert [(c.axis, c.active) for c in scope.choices] == (
+        [("sector", SOURCE_A)] if live_axis else []
     )
-    assert scope.entries == entries
+    assert scope.entries == []
 
 
 class _Captured(Exception):
-    """Stops a resubmit at its resolve, once the payload it posts is captured."""
+    """Stops a describe at its resolve, once the payload it posts is captured."""
 
 
-@pytest.mark.parametrize("onto_composite", [True, False], ids=["onto-composite", "off-composite"])
-def test_a_scope_switch_onto_or_off_a_composite_restates_the_region_group(
-    monkeypatch, onto_composite
-):
-    """A posted group naming the OECD's registry group, on scope entries that compile to the
-    graph region's members, is restated as the graph region in the payload the part resolves,
-    whether the switch leaves the identity a provider-inclusive composite, read as its
-    bilateral table identity, or takes it off one."""
+@pytest.mark.parametrize("composite", [True, False], ids=["composite", "table"])
+def test_a_region_s_members_are_posted_as_the_graph_region(monkeypatch, composite):
+    """A group naming the OECD's registry group over the members is restated as the graph region
+    too.
+    """
     row = next(row for row in REGION_READINGS if row.region == "SubSaharanAfrica")
     total = get_index().parties[row.total]
     assert total.totals is not None
     held = shared_membership_policy().places(row.region)
-    members = sorted(held)
-    compiled = education_aid_identity(
-        source="provenance/ONEBilateralAndImputedMultilateral" if onto_composite else None
+    document = education_aid_identity(
+        source="provenance/ONEBilateralAndImputedMultilateral" if composite else None
     )
-    compiled["entities"] = {"origin": ["country/FRA"], "destination": members}
-    compiled_identity = BaseIdentity.model_validate(compiled)
-    posted = education_aid_identity(
-        source=None if onto_composite else "provenance/ONEBilateralAndImputedMultilateral"
-    )
-    posted["entities"] = {"origin": ["country/FRA"], "destination": ["country/KEN"]}
-    scope = SimpleNamespace(
-        compiled=SimpleNamespace(identity=compiled_identity, spec_id="spec_compiled")
-    )
-    monkeypatch.setattr(_dataset_resubmit_mod, "_compiled_scope", lambda *a, **k: scope)
+    document["entities"] = {"origin": ["country/FRA"], "destination": sorted(held)}
+    identity = BaseIdentity.model_validate(document)
     seen = []
 
     def _capture(*, inp, **_kwargs):
         seen.append(inp)
         raise _Captured
 
-    monkeypatch.setattr(_dataset_resubmit_mod, "resolve_spec_resubmit", _capture)
-    entry = ResubmitIdentityEntry(
-        variable_text="education aid",
-        identity=BaseIdentity.model_validate(posted),
-        scope_entries=[],
-        entity_groups={"destination": EntityGroup(label=row.name, group_id=total.totals)},
-    )
+    monkeypatch.setattr(described_dataset, "resolve_definition", _capture)
 
     with pytest.raises(_Captured):
-        offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
+        described(identity)
 
     (payload,) = seen
-    assert payload.entity_groups == {"destination": EntityGroup(ref=row.region, label=row.name)}
+    region = {"destination": EntityGroup(ref=row.region, label=row.name)}
+    assert payload.entity_groups == region
     assert (payload.identity.facets or {}).get("provenance") is None
+    posted = {"destination": EntityGroup(label=row.name, group_id=total.totals)}
+    assert region_groups(posted, identity, index=get_index()) == region

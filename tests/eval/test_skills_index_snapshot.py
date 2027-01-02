@@ -1,5 +1,3 @@
-"""Pins ``skills_index_snapshot``: the one skills index build an eval run serves."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -7,7 +5,6 @@ from typing import Any
 import search.eval.live_clients as live_clients
 from search.eval.live_clients import skills_index_snapshot
 
-# Stand-in for the graph client: the patched build reads nothing from it.
 _GRAPH: Any = "graph-stub"
 
 

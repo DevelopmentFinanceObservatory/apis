@@ -1,14 +1,7 @@
 name: Deploy production
 
-# Reconciles the production apis service, its datasets worker, and its jobs
-# to the pushed or dispatched commit on main. The steps live in deploy.yml,
-# which deploy-dev.yml shares; this file chooses the triggers and the
-# `production` GitHub Environment.
-#
-# A push deploys the pushed commit when its image inputs differ from what the
-# service is serving. A dispatch always deploys the dispatched commit, for
-# example to re-run the migration jobs, or with rollback selected the ancestor
-# its target_sha names, with the dispatched commit's steps and scripts.
+# Deploys main to production through deploy.yml. A push deploys when its image inputs differ from
+# what the service serves, and a dispatch always deploys.
 
 on:
   push:
@@ -32,9 +25,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Same reasoning as deploy-dev.yml: every deploy mutates the same service
-  # and jobs, a run stopped mid-way leaves them on different images, and a
-  # queued dispatch must not be cancelled by the next one.
+  # Every deploy mutates the same service and jobs, a run stopped mid-way leaves them on different
+  # images, and a queued dispatch must not be cancelled by the next one.
   group: deploy-production
   cancel-in-progress: false
   queue: max

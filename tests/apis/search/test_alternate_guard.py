@@ -1,7 +1,4 @@
-"""Test alternate admissibility and its pipeline effects.
-
-Unit cases cover refused and legitimate shape pairs, asserting the refusal's reason code.
-Pipeline cases check model-nominated and near-neighbour alternatives against offline graph
+"""Alternate admissibility: unit cases over shape pairs, and pipeline cases over offline graph
 fixtures.
 """
 
@@ -60,11 +57,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Unit tests use observed tuples where FakeGraph has arcs.
-
-
 def _code(reason: str) -> str:
-    """The reason code a refusal opens with, such as `pin:normalisation`."""
     return reason.partition(": ")[0]
 
 
@@ -94,8 +87,6 @@ def _shape(
         declared_roles=roles,
     )
 
-
-# Corpus reproductions captured from the bind call.
 
 REJECT_CASES = [
     pytest.param(
@@ -339,10 +330,7 @@ def test_repro_nomination_rejected(golden_id, variable, elected, alt, expected_c
 
 
 def test_rwanda_twin_is_exempt_from_narrowing_check():
-    """The registered electricity twin passes before its urbanisation members are judged.
-
-    Its member set includes both registry-cluster and non-cluster variants.
-    """
+    """The twin's members include both registry-cluster and non-cluster variants."""
     elected = _shape(
         "Access to electricity (% of population)",
         "Electricity",
@@ -377,8 +365,6 @@ def test_rwanda_twin_is_exempt_from_narrowing_check():
         == {}
     )
 
-
-# Cross-population false friends.
 
 _CRS_BIODIVERSITY = (
     "Official development assistance grant equivalents for biodiversity "
@@ -476,7 +462,6 @@ R5_CASES = [
 def test_cross_population_false_friend_rejected(
     query, elected_spec, elected_members, alt_spec, alt_members
 ):
-    """The cross-population SDG alternate to the elected CRS flow is refused (#902)."""
     elected = _r5_shape(elected_spec, elected_members)
     alt = _r5_shape(alt_spec, alt_members)
     result = inadmissible_alternates(
@@ -487,7 +472,6 @@ def test_cross_population_false_friend_rejected(
 
 
 def test_same_population_sibling_admitted():
-    """A same-population CRS sibling with a different measure and qualifier is admitted."""
     elected = _r5_shape(
         _CRS_BIODIVERSITY,
         (
@@ -524,7 +508,6 @@ def test_same_population_sibling_admitted():
 
 
 def test_cross_population_registry_twin_still_exempt():
-    """The registered electricity twin passes despite its cross-population signature."""
     elected = _shape(
         "Access to electricity (% of population)",
         "Electricity",
@@ -556,8 +539,6 @@ def test_cross_population_registry_twin_still_exempt():
     )
 
 
-# The GDP and per-capita sibling tuples.
-
 _GDP_PLAIN = (
     "Nominal gross domestic product",
     "EconomicActivity",
@@ -587,7 +568,6 @@ def _r6_pair() -> tuple[ShapeDraft, ShapeDraft]:
 
 
 def test_per_capita_alternate_rejected_on_bare_phrase():
-    """The per-capita sibling specialises a bare GDP question (#692)."""
     elected, per_capita = _r6_pair()
     result = inadmissible_alternates(
         query_pins("GDP", quantity=quantity_requirement(["GDP"])), elected, [(0, per_capita)]
@@ -601,7 +581,6 @@ def test_per_capita_alternate_rejected_on_bare_phrase():
     ids=["per-capita", "per-person", "per-head", "per-inhabitant"],
 )
 def test_per_capita_alternate_kept_when_phrase_names_the_framing(variable):
-    """The alternate stands when the query names per-capita framing."""
     elected, per_capita = _r6_pair()
     assert (
         inadmissible_alternates(
@@ -619,7 +598,6 @@ def test_per_capita_alternate_kept_when_phrase_names_the_framing(variable):
         ("GDP per 1,000 live births", "specialisation:normalisation"),
         ("GDP per year", "specialisation:normalisation"),
         ("GDP per cent", "specialisation:normalisation"),
-        # `percent` names a share, which an amount per person is not.
         ("GDP percent", "pin:normalisation"),
     ],
     ids=["per-thousand-live-births", "per-year", "per-cent", "percent"],
@@ -627,7 +605,6 @@ def test_per_capita_alternate_kept_when_phrase_names_the_framing(variable):
 def test_per_capita_alternate_rejected_when_phrase_names_no_per_capita_framing(
     variable, expected_code
 ):
-    """Only phrases naming per-capita framing select that alternate (#954)."""
     elected, per_capita = _r6_pair()
     result = inadmissible_alternates(
         query_pins(variable, quantity=quantity_requirement([variable])), elected, [(0, per_capita)]
@@ -637,7 +614,6 @@ def test_per_capita_alternate_rejected_when_phrase_names_no_per_capita_framing(
 
 
 def test_per_capita_elected_with_plain_alternate_not_rejected():
-    """The plain-total sibling stands when the per-capita shape is elected."""
     elected, per_capita = _r6_pair()
     assert (
         inadmissible_alternates(
@@ -648,7 +624,6 @@ def test_per_capita_elected_with_plain_alternate_not_rejected():
 
 
 def test_count_person_denominator_alternate_is_per_capita():
-    """A `Count_Person` denominator is per person, so it specialises a bare GDP question."""
     elected, _ = _r6_pair()
     fraction_of_population = _shape(
         "Nominal gross domestic product as a fraction of population",
@@ -666,8 +641,6 @@ def test_count_person_denominator_alternate_is_per_capita():
     )
     assert _code(result[0]) == "specialisation:normalisation", result
 
-
-# A StatVar denominator classified from its own arcs.
 
 _ADULTS = "Count_Person_15OrMoreYears"
 _GNI = "Amount_EconomicActivity_GrossNationalIncome"
@@ -701,8 +674,6 @@ class _CountingGraph(FakeGraph):
 
 
 def test_read_denominators_reads_statvar_denominators_in_one_batch():
-    """Schema terms are not read; each StatVar denominator is read once, for its kind, its
-    graph name and its five-tuple pairs and constraint values."""
     graph = _CountingGraph()
     reads = read_denominators(
         [_ADULTS, "Count_Person", _GNI, "PerCapita", "area", "Area_Land", _ADULTS, "Unloaded"],
@@ -726,8 +697,7 @@ def test_read_denominators_reads_statvar_denominators_in_one_batch():
 
 
 def test_read_denominators_names_a_denominator_a_lone_every_arc_read_leaves_unnamed():
-    """The dev mixer leaves the `name` arc of some named nodes out of a `->*` read naming one
-    dcid; a denominator read alone through the graph client still carries its name."""
+    """The dev mixer leaves the `name` arc of some named nodes out of a `->*` read naming one dcid."""
     graph = lone_name_client({_GNI: "Gross national income"})
 
     assert read_denominators([_GNI], graph=graph)[_GNI].name == "Gross national income"
@@ -746,11 +716,9 @@ def test_read_denominators_skips_the_read_with_no_statvar_denominator():
         (_GNI, {_GNI: "other"}, "series"),
         ("Area_Land", {"Area_Land": "area"}, "per_area"),
         ("Unloaded", {"Unloaded": "unknown"}, "unknown"),
-        # A denominator missing from the map follows the dcid rule.
         (_ADULTS, {}, "series"),
         ("Count_Person", {}, "per_person"),
         ("area", {}, "per_area"),
-        # A schema term outranks a map entry.
         ("Count_Person", {"Count_Person": "unknown"}, "per_person"),
     ],
     ids=[
@@ -781,15 +749,15 @@ def test_an_amount_of_aid_is_no_share(measured):
     ids=["per-capita-provisional", "count-person-provisional", "dcid-less"],
 )
 def test_an_unresolved_denominator_arc_reads_its_schema_term(denominator, expected):
-    """Base Data Commons holds `PerCapita` as a ProvisionalNode: its dcid still names the
-    per-person base. An arc with no dcid says nothing of its base."""
+    """Base Data Commons has `PerCapita` as a ProvisionalNode, so its dcid still names the
+    per-person base.
+    """
     shape = _shape("x", "EconomicActivity", "amount", "measuredValue", None, denominator)
     shape = dataclasses.replace(shape, meas_denom_unresolved=True)
     assert normalisation_class(shape) == expected
 
 
 _GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
-# The registered twin of `_GDP` (`equivalent_series.json`).
 _GDP_TWIN = (
     "ValueAdded_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_Nominal"
 )
@@ -804,7 +772,6 @@ _GDP_TWIN = (
             "matches",
             None,
         ),
-        # A registered twin of the named denominator matches, in either direction.
         (
             _shape("x", "Debt", "amount", "measuredValue", None, _GDP),
             NamedDenominator(ref=GraphRef(ref=_GDP_TWIN, label="GDP"), base_words="GDP"),
@@ -823,7 +790,6 @@ _GDP_TWIN = (
             "refused",
             f"the query names the denominator {_GDP},",
         ),
-        # "None of these" is no match, which proves nothing about the arc.
         (
             _shape("x", "Debt", "amount", "measuredValue", None, _GNI),
             NamedDenominator(ref=None, base_words="exports"),
@@ -836,7 +802,6 @@ _GDP_TWIN = (
             "refused",
             f"the query names the denominator {_GDP},",
         ),
-        # A series whose base only its name states passes unverified.
         (
             _shape("x", "Debt", "value", "measuredValue", None, None),
             NamedDenominator(ref=None, base_words="exports"),
@@ -849,14 +814,12 @@ _GDP_TWIN = (
             "unverified",
             None,
         ),
-        # The ProvisionalNode `PerCapita` states its base as `Count_Person` does.
         (
             _shape("x", "Debt", "amount", "measuredValue", None, "PerCapita", unresolved=True),
             NamedDenominator(ref=GraphRef(ref=_GDP, label="GDP"), base_words="GDP"),
             "refused",
             f"the query names the denominator {_GDP},",
         ),
-        # A level divides by nothing, whichever base the question names.
         (
             _shape("x", "Debt", "amount", "measuredValue", None, None),
             NamedDenominator(ref=GraphRef(ref=_GDP, label="GDP"), base_words="GDP"),
@@ -885,8 +848,6 @@ _GDP_TWIN = (
     ],
 )
 def test_check_denominator_holds_the_shape_to_the_named_denominator(shape, named, expected, asked):
-    """A refused alternate's reason names the denominator the question names: its dcid when
-    listed, else the question's own words for it."""
     assert check_denominator(shape, named) == expected
     elected = _shape("x", "Debt", "amount", "measuredValue", None, _GDP)
     reason = inadmissible_reason(QueryPins(named_denominator=named), elected, shape)
@@ -901,7 +862,6 @@ def test_check_denominator_holds_the_shape_to_the_named_denominator(shape, named
     [
         ("debt to GDP", "rate", {"rate"}),
         ("debt to GDP", None, set()),
-        # A form a phrase names outranks the one the model states.
         ("debt to GDP ratio", "per_person", {"rate"}),
     ],
     ids=["model-form-joins", "no-form-stated", "phrase-form-wins"],
@@ -922,8 +882,8 @@ def test_with_stated_form_joins_only_when_no_phrase_names_a_form(variable, state
             True,
         ),
         ("population density", _shape("x", "Person", "count", "measuredValue", None, None), False),
-        # "Incidence per capita" names a rate and a per-person form; a rate series that is
-        # not per person honours only the rate.
+        # "Incidence per capita" names a rate and a per-person form; a rate series that is not per
+        # person honours only the rate.
         (
             "incidence per capita",
             _shape("x", "Event", "incidence", "measuredValue", None, None),
@@ -948,7 +908,6 @@ def test_serves_every_form_holds_every_named_form(variable, shape, expected):
 
 
 def test_person_count_denominator_alternate_honours_per_capita():
-    """Alcohol consumption per adult is per capita once its denominator's arcs are read."""
     elected = _shape(
         "Alcohol consumption",
         "Consumption",
@@ -979,8 +938,6 @@ def test_person_count_denominator_alternate_honours_per_capita():
 
 
 def test_alternate_compared_with_the_request_when_the_election_fulfils_it():
-    """A share of the population honours "percent of population"; a per-person amount
-    of the same class beside it does not, and the pin refuses it."""
     share = _shape(
         "Share of the population that is urban",
         "Person",
@@ -1004,9 +961,6 @@ def test_alternate_compared_with_the_request_when_the_election_fulfils_it():
     )
     result = inadmissible_alternates(pins, share, [(0, income_per_person)])
     assert _code(result[0]) == "pin:normalisation", result
-
-
-# An unrequested per-area (density) alternate of a bare count.
 
 
 def _r7_pair() -> tuple[ShapeDraft, ShapeDraft]:
@@ -1033,7 +987,6 @@ def _r7_pair() -> tuple[ShapeDraft, ShapeDraft]:
 
 
 def test_per_area_alternate_rejected_on_bare_count_phrase():
-    """The density series specialises "population of Kenya"."""
     elected, density = _r7_pair()
     result = inadmissible_alternates(
         query_pins("population of Kenya", quantity=quantity_requirement(["population of Kenya"])),
@@ -1046,7 +999,6 @@ def test_per_area_alternate_rejected_on_bare_count_phrase():
 @pytest.mark.parametrize(
     "variable",
     [
-        # A token that starts with the `dens` stem.
         "population density of Kenya",
         "Population Density of Kenya",
         "population-density",
@@ -1057,7 +1009,6 @@ def test_per_area_alternate_rejected_on_bare_count_phrase():
         "densest country",
         "pop. dens.",
         "bone density",
-        # A unit that names an area on its own, with any wording around it.
         "population per ha",
         "people/ha",
         "hospitals/ha noi",
@@ -1074,7 +1025,6 @@ def test_per_area_alternate_rejected_on_bare_count_phrase():
         "people per 10 000 ha",
         "people per 1000ha",
         "hectares of forest",
-        # A square marker before each length unit.
         "population per sq km",
         "people per sq kms",
         "population per square kilometre",
@@ -1102,28 +1052,23 @@ def test_per_area_alternate_rejected_on_bare_count_phrase():
         "population per square meter",
         "population per square meters",
         "people per squared kilometre",
-        # Separators between the marker and the unit.
         "population per sq. km",
         "population per square-kilometre",
         "people per sq_km",
         "people per  square   mile",
         "PEOPLE PER SQ. KM",
-        # A square marker with no `per` before it.
         "people a square kilometre",
         "population in each square kilometre",
         "people/sq mi",
         "land area in sq. km",
-        # A square marker after the length unit.
         "people per km sq",
         "people per mi sq.",
         "people per kilometre square",
         "population per kilometre squared",
-        # A square marker written against its unit.
         "people per sqkm",
         "people per squaredkm",
         "people per sqm",
         "people per squaremile",
-        # A length unit then the exponent `2` or `²`.
         "population per km2",
         "People per KM2",
         "population per km²",
@@ -1141,7 +1086,6 @@ def test_per_area_alternate_rejected_on_bare_count_phrase():
         "people per-km2",
         "population\tper\tkm2",
         "population per\u00a0km2",
-        # `area` or `areas`, wherever it stands.
         "population per area",
         "wells per areas",
         "per-area population",
@@ -1162,7 +1106,6 @@ def test_per_area_alternate_rejected_on_bare_count_phrase():
     ],
 )
 def test_per_area_alternate_kept_when_phrase_names_the_framing(variable):
-    """The density alternate stands when the phrase holds an area token."""
     elected, density = _r7_pair()
     assert (
         inadmissible_alternates(
@@ -1173,9 +1116,6 @@ def test_per_area_alternate_kept_when_phrase_names_the_framing(variable):
 
 
 def test_per_area_alternate_refused_when_the_phrase_also_names_a_per_person_form():
-    """ "area per person" frames an area and names a per-person form. A density honours the
-    area alone, so the guard refuses it as the materialise gate refuses an elected shape
-    that does not honour every form named."""
     elected, density = _r7_pair()
     variable = "area per person"
     result = inadmissible_alternates(
@@ -1187,15 +1127,11 @@ def test_per_area_alternate_refused_when_the_phrase_also_names_a_per_person_form
 @pytest.mark.parametrize(
     "variable",
     [
-        # No framing at all.
         "population per year",
         "deaths per 100,000",
-        # Wording with no area token.
         "how crowded is Kenya",
         "sparsely populated countries",
-        # A word that only begins with `area`.
         "spend per areawide programme",
-        # A length unit with no square marker or exponent is a distance.
         "road deaths per mile driven",
         "cost per km of road",
         "emissions per km",
@@ -1203,32 +1139,27 @@ def test_per_area_alternate_refused_when_the_phrase_also_names_a_per_person_form
         "spend/mi",
         "urban/km",
         "people per m",
-        # The exponent token must equal `2` and must follow the unit.
         "water per m3",
         "water per km3",
         "people per km20",
         "people per km12",
         "roads per 2 km",
-        # A square marker must sit next to the length unit.
         "population per square",
         "town square markets",
         "town square 2 km away",
         "m/square",
         "people per square nautical mile",
-        # A unit spelling inside a longer word.
         "population per kmart store",
         "and/sql users",
         "yield/harvest",
         "population per hamlet",
         "crops per acreage",
         "sqmap users",
-        # The `dens` stem inside a longer word, and a shorter stem.
         "condenser production",
         "dental visits",
     ],
 )
 def test_per_area_alternate_rejected_when_phrase_names_no_density_framing(variable):
-    """The density alternate specialises phrases that hold no area token."""
     elected, density = _r7_pair()
     result = inadmissible_alternates(
         query_pins(variable, quantity=quantity_requirement([variable])), elected, [(0, density)]
@@ -1238,7 +1169,6 @@ def test_per_area_alternate_rejected_when_phrase_names_no_density_framing(variab
 
 
 def test_per_area_alternate_rejected_when_phrase_names_a_share():
-    """`percent of population` names a share, which a density does not honour."""
     elected, density = _r7_pair()
     result = inadmissible_alternates(
         query_pins(
@@ -1248,9 +1178,6 @@ def test_per_area_alternate_rejected_when_phrase_names_a_share():
         [(0, density)],
     )
     assert _code(result[0]) == "pin:normalisation", result
-
-
-# Legitimate corpus candidate pairs must survive in either election order.
 
 
 def _T(
@@ -1270,14 +1197,14 @@ NON_REJECT_PAIRS = [
     (
         "forest-area-compare/ethiopia",
         "compare forest cover in Kenya and Tanzania",
-        # FakeGraph has no arcs here. Use the observed SDG tuple convention.
+        # FakeGraph has no arcs here, so this follows the observed SDG tuple convention.
         _T("Proportion of forest area", "SDG_AG_LND_FRST", "value", "measuredValue", None, None),
         _T("Forest area (national)", "SDG_AG_LND_FRSTN", "value", "measuredValue", None, None),
     ),
     (
         "renewable-energy-share",
         "share of renewable energy in total energy",
-        # FakeGraph has no arcs. Use the observed World Bank tuple convention.
+        # FakeGraph has no arcs, so this follows the observed World Bank tuple convention.
         _T(
             "Renewable energy share of total final energy consumption",
             "SDG_EG_FEC_RNEW",
@@ -1452,14 +1379,12 @@ NON_REJECT_PAIRS = [
             "Annual",
             None,
         ),
-        # FakeGraph has no arcs. Use the observed SDG tuple convention.
+        # FakeGraph has no arcs, so this follows the observed SDG tuple convention.
         _T("Total CO2 emissions", "SDG_EN_ATM_CO2", "value", "measuredValue", None, None),
     ),
     (
         "dq-crs-003",
         "aid from Japan",
-        # A grant equivalent is another measure of the same flow on the declared
-        # `measuredProperty` axis, and a level of it divides nothing.
         _T(
             "Gross disbursements of ODA",
             "FinancialFlow",
@@ -1480,7 +1405,6 @@ NON_REJECT_PAIRS = [
     (
         "subj-education-data",
         "What education data do you have?",
-        # A ratio whose numerator is another quantity does not divide the elected count.
         _T(
             "Count Of Civic Structure: Education Facility",
             "CivicStructure",
@@ -1517,9 +1441,6 @@ def test_legitimate_pair_never_rejected(golden_ids, variable, a, b):
     )
     assert a_elected == {}, f"{golden_ids}: rejected b when a elected: {a_elected}"
     assert b_elected == {}, f"{golden_ids}: rejected a when b elected: {b_elected}"
-
-
-# Measure class, read from query phrases and recorded labels.
 
 
 @pytest.mark.parametrize(
@@ -1585,8 +1506,8 @@ def _family(pop_type_name: str | None, label: str = "label") -> ShapeDraft:
         ),
         pytest.param(_family("MortalityEvent"), "mortality", id="camel-case-mortality-event"),
         pytest.param(_family("Death"), None, id="singular-death"),
-        # Recall reaching only the influenza pediatric mortality member labels the family
-        # with that member's name, which speaks for no other member.
+        # Recall reaching only the influenza pediatric mortality member labels the family with its
+        # name, which speaks for no other member.
         pytest.param(
             _family(
                 "MedicalConditionIncident", label="Count of pediatric mortality Influenza incidents"
@@ -1604,8 +1525,6 @@ def _family(pop_type_name: str | None, label: str = "label") -> ShapeDraft:
 def test_shape_measure_class_reads_the_population_type_name(shape, expected):
     assert shape_measure_class(shape) == expected
 
-
-# Pipeline tests cover guard rejections and near-neighbour warning outcomes.
 
 _TSTLAND = {"country/TST": {"label": "Testland", "type": "Country"}}
 
@@ -1651,8 +1570,6 @@ def _facet() -> dict:
 
 
 class _FixedBindLLM:
-    """Return fixed shape and alternate indices for slot-free candidates."""
-
     def __init__(self, *, chosen_shape_index: int, also_plausible: list[int] | None):
         self._chosen_shape_index = chosen_shape_index
         self._also_plausible = also_plausible
@@ -1709,11 +1626,6 @@ def _run(
     )
 
 
-# An unresolved per-capita winner beside a plain-total alternate.
-
-
-# The pin reads the leg's quantity requirement, so a sidecar phrase naming the framing pins
-# it as the variable does.
 @pytest.mark.parametrize(
     "query,qualifiers",
     [
@@ -1756,9 +1668,6 @@ def test_pipeline_r1_contradicted_denominator_rejected(query, qualifiers):
     assert _sv_refs(result.specs[0]) == {elected_sv}
 
 
-# A ratio query beside an alternate raw count: the normalisation pin refuses the count.
-
-
 def test_pipeline_r2_normalised_vs_raw_count_rejected():
     elected_sv, alt_sv = "Test_MortalityRatio", "Test_MortalityCount"
     result = _run(
@@ -1789,11 +1698,8 @@ def test_pipeline_r2_normalised_vs_raw_count_rejected():
     assert _sv_refs(result.specs[0]) == {elected_sv}
 
 
-# A rural alternate that narrows a general query: residence specialisation refuses it.
-
-
 def test_pipeline_r3_population_narrowing_rejected():
-    # Distinct measuredProperty values keep derive_shapes from merging these shapes.
+    # Distinct measuredProperty values keep `derive_shapes` from merging these shapes.
     elected_sv, alt_sv = "Test_Access_National", "Test_Access_Rural"
     result = _run(
         query="access to something in Testland",
@@ -1821,9 +1727,6 @@ def test_pipeline_r3_population_narrowing_rejected():
     assert result.status == "definite"
     assert len(result.specs) == 1
     assert _sv_refs(result.specs[0]) == {elected_sv}
-
-
-# An alternate that differs from the winner in both denominator and qualifier.
 
 
 def test_pipeline_r4_qual_and_denom_delta_rejected():
@@ -1858,9 +1761,6 @@ def test_pipeline_r4_qual_and_denom_delta_rejected():
     assert _sv_refs(result.specs[0]) == {elected_sv}
 
 
-# A model-nominated density series beside a plain count query: normalisation specialisation drops it.
-
-
 def test_pipeline_r7_density_nomination_rejected():
     elected_sv, alt_sv = "Test_Count_Person", "Test_Count_Person_PerArea"
     result = _run(
@@ -1886,10 +1786,6 @@ def test_pipeline_r7_density_nomination_rejected():
     assert result.status == "definite"
     assert len(result.specs) == 1
     assert _sv_refs(result.specs[0]) == {elected_sv}
-
-
-# A query naming density holds a plain count off the menu, so bind elects the density;
-# the judge keeps the density nomination itself (`test_per_area_alternate_kept_when_phrase_names_the_framing`).
 
 
 def test_pipeline_r7_density_query_never_elects_a_plain_count():
@@ -1920,8 +1816,6 @@ def test_pipeline_r7_density_query_never_elects_a_plain_count():
 
 
 def _flow_amount(label: str, prop: str, value: str | None) -> ShapeDraft:
-    """A FinancialFlow amount with one member and no slot, holding `value` on `prop` when
-    given."""
     arcs: dict = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "populationType": {"nodes": [{"dcid": "FinancialFlow"}]},
@@ -1990,14 +1884,6 @@ def _flow_amount(label: str, prop: str, value: str | None) -> ShapeDraft:
 def test_the_guard_admits_a_stray_value_exactly_where_the_ledger_judges_it_met(
     prop, elected, stray, held, measured, admitted
 ):
-    """The bind drafted `stray` on `prop`, which the elected amount has no slot for: its
-    one member holds no value there, or holds `elected` at a fixed value. An alternate
-    member is admitted exactly when its value applies the stray (`applies_value`), as a
-    binding of the stray reads, whatever the elected reading holds and whichever family the
-    alternate measures: purpose 120's descendant 121 applies it, education 110, the sibling
-    122 and a member with no value on `prop` do not, and a member holding Female does not
-    apply Male. The ledger judges the stray met on exactly the members the guard admits,
-    and every other member is pinned out on `prop`."""
     variable = "aid"
     pins = query_pins(
         variable, stray_values=[(prop, stray)], quantity=quantity_requirement([variable])
@@ -2025,11 +1911,6 @@ def test_the_guard_admits_a_stray_value_exactly_where_the_ledger_judges_it_met(
 
 
 def test_the_guard_passes_a_mixed_alternate_on_the_members_that_meet_the_stray():
-    """The bind drafted Male on gender, which the elected amount has no slot for. An
-    alternate whose members hold Male and Female passes on the Male member, the one member
-    that applies the stray, and is offered whole (`AlternateJudge.offered`), as a question
-    electing it settles its bindings on the whole shape. The ledger judges the stray met
-    on the Male member alone."""
     variable = "aid"
     stray = ("gender", "Male")
     pins = query_pins(variable, stray_values=[stray], quantity=quantity_requirement([variable]))
@@ -2079,12 +1960,6 @@ def test_the_guard_passes_a_mixed_alternate_on_the_members_that_meet_the_stray()
     ],
 )
 def test_the_guard_and_the_ledger_read_a_stray_set_by_membership(prop, drafted, held, admitted):
-    """The bind drafted the set `drafted` on `prop`, which the elected amount has no slot
-    for, and the ledger holds it as one requirement. A reading is admitted exactly when
-    every member holds a value in the set (`applies_one_of`), as a set bound on a slot
-    reads, and the ledger judges the requirement met on exactly those readings: a reading
-    of Female members, of Male members or of both applies Female and Male, and a member
-    with no value on `prop`, or with a code outside the set, does not."""
     variable = "aid"
     pins = query_pins(
         variable,
@@ -2119,10 +1994,6 @@ def test_the_guard_and_the_ledger_read_a_stray_set_by_membership(prop, drafted, 
 
 
 def test_a_value_word_naming_two_properties_is_not_read_as_a_set():
-    """Membership is the rule for a set the bind drafts on one missing slot. A word of the
-    question naming a value on two properties (origin ``value``) is met by an answer every
-    member of which holds one same pair, so members split between the two properties leave
-    it unmet."""
     requirement = Requirement(
         term=ResolvedQualifier(text="female", named=[], disposition="no_vocabulary"),
         origin="value",
@@ -2141,10 +2012,6 @@ def test_a_value_word_naming_two_properties_is_not_read_as_a_set():
 
 
 def test_the_guard_and_the_ledger_hold_a_reading_to_each_stray_property():
-    """The bind drafted Female on `gender` and purpose 120 on `crsPurpose`, neither a slot
-    of the elected amount: two requirements, one per property. A member holding both is
-    admitted and meets both; a member holding one is pinned out on the other and leaves
-    its requirement unmet."""
     strays = [("gender", "Female"), ("crsPurpose", "CRSPurposeCode120")]
     pins = query_pins("aid", stray_values=strays, quantity=quantity_requirement(["aid"]))
     requirements = [
@@ -2178,10 +2045,6 @@ def test_the_guard_and_the_ledger_hold_a_reading_to_each_stray_property():
 
 
 def test_a_stray_value_is_held_by_values_alone_and_not_by_a_members_name():
-    """A member named "Adult female literacy rate" whose arcs hold no value on `gender`
-    does not apply a Female the bind drafted on `gender`: the guard pins it out, and the
-    ledger leaves the stray unmet, since a stray value is judged by values alone. A word
-    requirement for the same "female" is still met by the name."""
     alternate = _flow_amount("named", "gender", None)
     ((dcid, arcs),) = (alternate.sv_arc_facts or {}).items()
     named = dataclasses.replace(
@@ -2207,8 +2070,6 @@ def test_a_stray_value_is_held_by_values_alone_and_not_by_a_members_name():
 
 
 def _drafted_set(prop: str, values: tuple[str, ...]) -> list[Requirement]:
-    """The ledger entries of `values` drafted together on `prop`, a slot the elected reading
-    lacks: the set, and each value disclosed on its own (`_stray_requirements`)."""
     named = [GraphRef(ref=value, label=value) for value in values]
     return [
         Requirement(
@@ -2232,9 +2093,6 @@ def _drafted_set(prop: str, values: tuple[str, ...]) -> list[Requirement]:
 
 
 def test_an_answer_reading_each_value_of_a_drafted_set_discloses_none():
-    """An answer whose members hold Female and Male, read without a binding on gender, meets
-    the set and each of its values: a value of a drafted set is met when some selected
-    member holds it, so nothing departs."""
     female, male = (
         _flow_amount("female", "gender", "Female"),
         _flow_amount("male", "gender", "Male"),
@@ -2250,8 +2108,6 @@ def test_an_answer_reading_each_value_of_a_drafted_set_discloses_none():
 
 
 def test_a_value_word_and_a_drafted_value_of_one_phrase_depart_once():
-    """The request's word "male" (origin ``value``) and the drafted label "Male" are one
-    phrase once case-folded, so an answer holding only Female departs it once."""
     word = Requirement(
         term=ResolvedQualifier(text="male", named=[], disposition="no_vocabulary"),
         origin="value",
@@ -2268,8 +2124,9 @@ def test_a_value_word_and_a_drafted_value_of_one_phrase_depart_once():
 
 
 def test_the_price_basis_vocabulary_cache_holds_no_measure_index():
-    """A measure index a release swap replaces must be freeable, so the memo keys on the
-    qualifier rows' text. A key holding the index adds a reference to it."""
+    """A measure index that a release swap replaces must be freeable, so the memo keys on the
+    qualifier rows' text.
+    """
     index = dataclasses.replace(get_measure_index(), nouns=())
     before = sys.getrefcount(index)
 
@@ -2280,9 +2137,7 @@ def test_the_price_basis_vocabulary_cache_holds_no_measure_index():
 
 
 def test_index_member_readings_follow_the_rows_they_read():
-    """Two unstamped shapes of one five-tuple can read different families' rows
-    (`shape_family`), so the per-index readings of one family's rows never answer for the
-    other's."""
+    """Two unstamped shapes of one five-tuple can read different families' rows (`shape_family`)."""
     index = get_index()
     families = next(
         families

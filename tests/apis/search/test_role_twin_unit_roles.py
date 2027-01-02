@@ -1,9 +1,5 @@
-"""Test that a unit decision on an IDS-style twin shape hands SDMX the survivors' roles.
-
-The total declares `financingRecipient`; its by-creditor twin declares
-`financingProvider` and `financingRecipient`. The shape carries the union, but a
-query that binds only the recipient resolves to the total, so SDMX must see
-`("financingRecipient",)`.
+"""A query binding only the recipient of a twin shape resolves to the total, so SDMX must see
+`("financingRecipient",)`, not the shape's union of roles.
 """
 
 from __future__ import annotations
@@ -37,10 +33,10 @@ from search.engine.region import candidate_grounding
 from search.engine.region.candidate_grounding import _prepare_candidate_context
 from search.engine.region.candidates import _Candidate
 from search.engine.region.convertibility import survivor_declared_roles
+from search.engine.region.definition_ground import _decide_unit_convertibility
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.phase_answer import _decide_bound_unit_convertibility
 from search.engine.region.place_context import PlaceContext, place_context
-from search.engine.region.promote_ground import _decide_unit_convertibility
-from search.engine.region.promote_state import _PromoteState
 from search.engine.region.state import ResolveState
 from tests.apis.search.support._builders import flow_place_roles, place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -73,7 +69,6 @@ _TOTAL_ROLES = ("financingRecipient",)
 
 
 def _served_context(shape, roles, **kwargs):
-    """`place_context` over every StatVar `shape` holds, the members a mint serves for it."""
     return place_context(shape, roles, stat_vars=list(shape.sv_arc_facts or {}), **kwargs)
 
 
@@ -82,7 +77,6 @@ class _StopAfterRequest(Exception):
 
 
 def _destination_place(shape: ShapeDraft) -> PlaceContext:
-    """The place context of a resubmit posting `_DESTINATION` as its one destination."""
     return _served_context(
         shape,
         flow_place_roles(shape, destination=[_DESTINATION]),
@@ -97,8 +91,6 @@ def unit_request() -> IdentityUnitRequest:
 
 @pytest.fixture
 def captured(monkeypatch: pytest.MonkeyPatch) -> list[MaterialisationRequest]:
-    """Capture requests reaching `decide_group_unit` from the one unit decision
-    (`convertibility.decide_spec_unit`), which the candidate fan-out calls too."""
     requests: list[MaterialisationRequest] = []
 
     def _capture(group: Sequence[MaterialisationRequest], _probes: object, **_: object) -> None:
@@ -116,7 +108,6 @@ def twin_shape() -> ShapeDraft:
 
 @pytest.fixture
 def total_result(twin_shape: ShapeDraft) -> Materialised:
-    """Resolve the twin shape with only the recipient bound, which admits the total."""
     result = materialise(
         twin_shape,
         [],
@@ -129,7 +120,6 @@ def total_result(twin_shape: ShapeDraft) -> Materialised:
     )
     assert isinstance(result, Materialised)
     assert result.sv_dcids == [TOTAL]
-    # The shape's union differs from what the survivor declares.
     assert twin_shape.declared_roles == ("financingProvider", "financingRecipient")
     return result
 
@@ -141,7 +131,6 @@ def _resolve_state(shape: ShapeDraft, unit_request: IdentityUnitRequest) -> Reso
     return ResolveState(
         identity_version="spec1",
         variable="debt",
-        # One undirected place, which binds to the twin shape's one required role.
         entities=["Kenya"],
         place_sets=place_sets({"Kenya": _DESTINATION}),
         date_request=None,
@@ -156,11 +145,8 @@ def _resolve_state(shape: ShapeDraft, unit_request: IdentityUnitRequest) -> Reso
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=cast(Any, object()),
         materialise_sdmx=cast(Any, object()),
@@ -218,16 +204,14 @@ def test_promote_path_unit_decision_hands_sdmx_the_survivors_roles(
     inp = SimpleNamespace(
         identity=SimpleNamespace(facets={"unit": IdentityFacetValueRequest(request=unit_request)})
     )
-    state = _PromoteState(
+    state = _DefinitionState(
         identity_version="spec1",
         inp=cast(Any, inp),
         graph=cast(Any, None),
         sdmx=cast(Any, None),
         deadline=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         materialise_graph=cast(Any, object()),
         materialise_sdmx=cast(Any, object()),
         coverage=empty_coverage_snapshot(),
@@ -275,8 +259,6 @@ def test_candidate_unit_decision_binds_the_candidates_own_probe_places(
     total_result: Materialised,
     unit_request: IdentityUnitRequest,
 ) -> None:
-    """A candidate's unit election binds the places its own context probes, not those of the
-    shape in play."""
     seen: list[dict[str, list[str]]] = []
 
     def _capture(sv_dcids, *, role_bindings: dict[str, list[str]], **_: object):
@@ -309,12 +291,9 @@ _DEBT_PROVENANCE = "dc/base/RoleTwinUnitRolesSrc"
 def _role_currency_decision(
     monkeypatch: pytest.MonkeyPatch, currency_role: Literal["origin", "destination"]
 ) -> tuple[Mapping[str, MaterialisationError], FakeGraphReader]:
-    """Run the candidate path's unit election over the twin's elected total for a role-shaped
-    currency request, and return the candidate's refusals and the materialise graph.
-
-    Facet selection is stubbed to the total's one USD facet. The conversion decision is the
-    real one, over a graph that maps both the debtor and the creditor to a national currency,
-    so a currency read could succeed for either role."""
+    """Facet selection is stubbed; the conversion decision is real, over a graph mapping both debtor
+    and creditor to a currency, so either role's read could succeed.
+    """
     graph = FakeGraphReader(
         arcs={
             TOTAL: dict(CONVERTIBLE_STAT_VAR_ARCS),
@@ -394,9 +373,6 @@ def _role_currency_decision(
 def test_candidate_role_currency_decision_admits_a_role_the_elected_class_declares(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Control: the debtor's currency is a role the elected total declares, so the candidate's
-    election converts. The decision reads no national currency; conversion reads it from the
-    rows the elected members serve."""
     refusals, graph = _role_currency_decision(monkeypatch, "destination")
     assert refusals == {}
     assert graph.calls["node_subjects"] == 0
@@ -405,11 +381,9 @@ def test_candidate_role_currency_decision_admits_a_role_the_elected_class_declar
 def test_candidate_role_currency_decision_refuses_a_role_only_the_unelected_class_declares(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The role-class election runs before the role-currency read. The creditor's currency is
-    a role only the by-creditor twin declares, and the shape's union holds it, but a query
-    binding the debtor alone elects the total. Its election refuses the role from the total's
-    declared roles before any `nationalCurrencyOf` read, and keeps the refusal for the
-    candidates door's answer."""
+    """The creditor's currency is a role only the by-creditor twin declares, so the total's election
+    refuses it before any `nationalCurrencyOf` read.
+    """
     refusals, graph = _role_currency_decision(monkeypatch, "origin")
     assert list(refusals) == [TOTAL]
     refusal = refusals[TOTAL]

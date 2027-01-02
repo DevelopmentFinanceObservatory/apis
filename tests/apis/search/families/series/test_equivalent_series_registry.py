@@ -1,5 +1,3 @@
-"""Tests registry schema conformance and rejection of malformed data."""
-
 from __future__ import annotations
 
 import json
@@ -30,7 +28,6 @@ _EVAL_FIXTURE_DIR = Path(__file__).resolve().parents[4] / "fixtures" / "origin_c
 
 @pytest.fixture(scope="module")
 def eval_catalogue(tmp_path_factory: pytest.TempPathFactory) -> CatalogueSnapshot:
-    """The committed dev catalogue build."""
     return load_catalogue(stage_fixture(_EVAL_FIXTURE_DIR, tmp_path_factory.mktemp("eval")))
 
 
@@ -59,10 +56,9 @@ def test_shipped_registry_validates_against_schema():
 def test_no_cluster_names_a_superseded_or_excluded_variable(
     eval_catalogue: CatalogueSnapshot,
 ) -> None:
-    """A superseded provenance and an excluded UN series serve nothing, so neither's
-    variable is an equivalent reading. The control: each cluster member of an agency that
-    succeeds a base provenance names, through the registry's id rule, a base variable the
-    build shows to be superseded, so the build can see what the check looks for."""
+    """The control: cluster members of UN agencies that succeed a base provenance name superseded
+    base variables, so the build can see what the check looks for.
+    """
     members = equivalent_series.CLUSTER_BY_MEMBER
     refused = sorted(
         member

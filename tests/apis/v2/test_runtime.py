@@ -1,5 +1,3 @@
-"""`dfo_apis.v2.runtime`: capacity and live storage wiring."""
-
 import asyncio
 import json
 import threading
@@ -20,7 +18,7 @@ from dfo_apis.stores.artifacts.store import Tier as StorageTier
 from dfo_apis.stores.database.errors import DatasetStoreError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2 import runtime as v2_runtime
-from dfo_apis.v2.runtime import OpenWaits, _GcsVersionFiles, idle_settings
+from dfo_apis.v2.runtime import OpenWaits, _GcsVersionFiles
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from tests.apis.stores.artifacts.conftest import FakeGCSClient, RecordingArtifactInventory
 
@@ -233,30 +231,3 @@ def test_inline_builds_read_versions_from_both_storage_tiers(monkeypatch):
             assert cell.get().buckets is cell.buckets
 
     asyncio.run(read_built_files())
-
-
-_IDLE = ("DFO_V2_COMPONENT_WRITES", "DFO_V2_LIVE_SLOT_PASS", "DFO_V2_KEEPING")
-
-
-@pytest.mark.parametrize(
-    ("on", "components_mounted", "idle"),
-    [
-        ((), False, []),
-        (("DFO_V2_COMPONENT_WRITES",), True, []),
-        (("DFO_V2_COMPONENT_WRITES",), False, ["DFO_V2_COMPONENT_WRITES"]),
-        (("DFO_V2_LIVE_SLOT_PASS", "DFO_V2_KEEPING"), False, []),
-        (("DFO_V2_LIVE_SLOT_PASS",), True, ["DFO_V2_LIVE_SLOT_PASS"]),
-        (
-            ("DFO_V2_COMPONENT_WRITES", "DFO_V2_LIVE_SLOT_PASS"),
-            False,
-            ["DFO_V2_COMPONENT_WRITES", "DFO_V2_LIVE_SLOT_PASS"],
-        ),
-    ],
-)
-def test_a_setting_that_does_nothing_is_named(monkeypatch, on, components_mounted, idle):
-    for name in _IDLE:
-        monkeypatch.delenv(name, raising=False)
-    for name in on:
-        monkeypatch.setenv(name, " True ")
-    found = idle_settings(components_mounted=components_mounted)
-    assert [line.split(" ", 1)[0] for line in found] == idle

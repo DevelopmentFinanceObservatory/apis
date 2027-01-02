@@ -1,19 +1,6 @@
-"""The slot schedules: a slot switch (`slot_pass.switch_slot`) and a share replace (the shares
-door's kept write and settle) over a stepped dataset store, against the dataset store and
-Presentation's database, beside a settle, a takedown of B and a publication of C.
-
-The named schedules park a switch before its final fence while a takedown or a publication
-runs, and replace a share whose slot serves a withdrawn frame. The generated family runs, for each slot state and ordered pair
-(A, B) with A an operation that takes the slot's lock, A parked before each transaction it
-opens with B run to completion there, and both orders one after the other. A is never parked
-under the slot's lock before a B that takes it. Every schedule reads invariant 10
-(`invariants.slot_violations`), invariant 12 over the world's live references
-(`invariants.gate_sound`) and the lock order of A's transactions.
-
-The cited-frames schedules backfill a switched slot: with the slot pass on, a switch, the
-share's delete, the component's `pins.release_pin` and both expiry passes then end every `hold` row; with it
-off, or with a card frame the slot pass does not keep, `reconcile-slot-holds` ends the slot's
-holds and the gate still passes every pair.
+"""Slot switches (`slot_pass.switch_slot`) beside a settle, a takedown of B and a publication of C,
+and cited-frames backfills of switched slots. A is never parked under the slot's lock before a B
+that takes it.
 """
 
 from __future__ import annotations
@@ -48,10 +35,9 @@ from tests.apis.presentation.shares.test_slot_pass_live import (
     _DATASET,
     _O,
     World,
-    _KeepingPins,
 )
 from tests.apis.retention.invariants import gate_sound, slot_violations
-from tests.apis.retention.operations import SLOT_OPERATIONS, Refusal, SlotEnv
+from tests.apis.retention.operations import SLOT_OPERATIONS, SlotEnv
 from tests.apis.retention.stepping import PARK_TIMEOUT_SECONDS, Actor, Step, run_on_thread
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -69,8 +55,6 @@ pytestmark = [
 
 
 def _slot_on_a(world: World) -> tuple[str, Job]:
-    """One live slot switched from O to A, with B published as the head and its pass not run.
-    Returns the slot's holder and B's pass job."""
     [holder] = world.live_slots(1)
     pass_a = world.publish(_A, minutes=1).pass_job
     assert pass_a is not None and world.run(pass_a).completed
@@ -84,7 +68,6 @@ def _on_a_head_b(world: World) -> str:
 
 
 def _on_b(world: World) -> str:
-    """One live slot switched from O to A and then to B, the head."""
     holder, pass_b = _slot_on_a(world)
     assert world.run(pass_b).completed
     assert world.checks()[holder] == (_B, "current")
@@ -92,8 +75,6 @@ def _on_b(world: World) -> str:
 
 
 def _unsettled(world: World) -> str:
-    """One live share created on O, the head, with its slot's `hold` row on O and no check,
-    as the shares door's create leaves it before it settles the slot."""
     card = world.card("Malaria grants, unsettled")
     share = world.shares.create_share(
         kind="card",
@@ -118,9 +99,6 @@ STATES: dict[str, Callable[[World], str]] = {
 
 @dataclass
 class SlotOutcome:
-    """What one slot schedule did: each step, what each operation returned, the step A parked
-    at, the invariants it broke, and how many pairs the gate passed that invariant 12 read."""
-
     schedule: str
     steps: list[Step] = field(default_factory=list)
     results: dict[str, object] = field(default_factory=dict)
@@ -154,8 +132,6 @@ def run_slot_schedule(
     schedule: str = "",
     before: SlotOutcome | None = None,
 ) -> SlotOutcome:
-    """Run slot operation `a` on a thread, parked at the first step `park_when` admits, with
-    `b` run to completion there, or after `a` when it never parks; then read invariant 10."""
     outcome = SlotOutcome(schedule, steps=list(before.steps) if before is not None else [])
     log = outcome.steps
     share_id = holder.rpartition(":")[0]
@@ -192,24 +168,13 @@ def run_slot_schedule(
 
 
 def before_the_fence(env: SlotEnv, steps: list[Step]) -> bool:
-    """The open of the switch's fence transaction: the keep has registered its names (the
-    commit that takes the version write lock) and committed once more (`mark_kept`), and the
-    next transaction is the fence."""
+    """The keep has taken the version write lock and marked the version kept; the next transaction
+    is the fence.
+    """
     registered = [s.index for s in steps if s.kind == "commit" and "write" in s.detail]
     if not registered or steps[-1].kind != "open":
         return False
     return sum(1 for s in steps if s.kind == "commit" and s.index > registered[0]) == 1
-
-
-def before_the_replace_fence(env: SlotEnv, steps: list[Step]) -> bool:
-    """The open of the replace's fence transaction: its keep has committed under the version
-    row lock (`keeping.keep`), and no transaction has taken the retention lock yet."""
-    commits = [s.detail for s in steps if s.kind == "commit"]
-    return (
-        steps[-1].kind == "open"
-        and any("version" in locks for locks in commits)
-        and not any("retention" in locks for locks in commits)
-    )
 
 
 @pytest.mark.parametrize(
@@ -234,57 +199,15 @@ def test_slot_schedule(world: World, b: str, expected: Switch):
     assert outcome.results["switch"] == expected, outcome.trace()
     assert not outcome.violations, outcome.trace()
     assert world.checks()[holder] == (_A, "current"), outcome.trace()
-    # The slot's own hold keeps A, the frame it serves, so the gate passes A and reads it.
     assert outcome.gate_reads > 0, outcome.trace()
 
 
-@pytest.mark.parametrize(
-    "paused",
-    [
-        pytest.param(False, id="f6-replace-after-takedown-of-the-served-frame-then-settle"),
-        pytest.param(True, id="f6-replace-paused-before-its-fence-then-takedown"),
-    ],
-)
-def test_a_replace_whose_served_frame_is_withdrawn_moves_the_slot_to_its_cards_frame(
-    world: World, paused: bool
-):
-    """The slot serves B, B is withdrawn (before the replace, or between its keep of
-    B and its write), and the replace keeps the card's frame O. The write puts the check on O,
-    the history shows O, and the settle leaves the slot's one hold on O."""
-    holder = _on_b(world)
-    before = None
-    if not paused:
-        before = run_slot_schedule(world, holder, "takedown", None, schedule="takedown")
-
-    outcome = run_slot_schedule(
-        world,
-        holder,
-        "replace",
-        "takedown" if paused else None,
-        park_when=before_the_replace_fence if paused else None,
-        schedule="replace",
-        before=before,
-    )
-
-    assert (outcome.parked is not None) == paused, outcome.trace()
-    assert not isinstance(outcome.results["replace"], Refusal), outcome.trace()
-    assert not outcome.violations, outcome.trace()
-    assert world.checks()[holder] == (_O, "stale"), outcome.trace()
-    assert world.holds()[holder] == [_O], outcome.trace()
-
-
 def before_the_settle_fence(env: SlotEnv, steps: list[Step]) -> bool:
-    """The open of the settle's fenced transaction (`_check_current`): its keep, the transaction
-    that reads the slot's other holds (`_end_other_holds`) and the one that reads the head have
-    committed. In the unsettled state the keep finds the slot's hold and commits twice, and the
-    other two once each."""
     commits = [s for s in steps if s.kind == "commit"]
     return steps[-1].kind == "open" and len(commits) == 4
 
 
 def test_settle_paused_before_its_check_write_then_takedown(world: World):
-    """The settle of a new slot keeps O, the head, and a takedown of O commits before the
-    settle writes the slot's first check: the slot is left with no check, on O, held."""
     holder = _unsettled(world)
 
     outcome = run_slot_schedule(
@@ -304,36 +227,7 @@ def test_settle_paused_before_its_check_write_then_takedown(world: World):
     assert world.holds()[holder] == [_O], outcome.trace()
 
 
-def after_the_replace_write(env: SlotEnv, steps: list[Step]) -> bool:
-    """The open of the first transaction after the replace's fenced write committed: the
-    settle that follows it has not yet kept anything."""
-    commits = [s for s in steps if s.kind == "commit"]
-    return steps[-1].kind == "open" and any("retention" in s.detail for s in commits)
-
-
-def test_replace_with_a_new_card_whose_frame_is_taken_down_before_its_settle(world: World):
-    """The slot holds A; a replace puts a new card on O there and commits, and O
-    is taken down before the replace's settle. The settle's keep of O is refused, and it still
-    ends the slot's hold on A: the slot holds O alone, the frame its card names."""
-    holder = _on_a_head_b(world)
-
-    outcome = run_slot_schedule(
-        world,
-        holder,
-        "replace_new_card",
-        "takedown_served",
-        park_when=after_the_replace_write,
-        schedule="replace_new_card/takedown_served",
-    )
-
-    assert outcome.parked is not None, outcome.trace()
-    assert not outcome.violations, outcome.trace()
-    assert world.holds()[holder] == [_O], outcome.trace()
-
-
 def test_a_switch_whose_draw_fails_writes_no_check_on_a_withdrawn_frame(world: World):
-    """The slot serves A, A is taken down, and a switch to B whose draw fails
-    writes no stale check on A: the slot keeps the check it had, from before the takedown."""
     holder = _on_a_head_b(world)
     before = world.check(holder)
 
@@ -348,14 +242,12 @@ def test_a_switch_whose_draw_fails_writes_no_check_on_a_withdrawn_frame(world: W
     assert world.check(holder) == before, outcome.trace()
 
 
-# Past every transaction a slot operation opens in these states, which `a-first` checks. A
-# point where A opens none skips.
+# Past every transaction a slot operation opens in these states, which `a-first` checks.
 _MAX_POINT = 16
 _POINTS = ["b-first", "a-first", *range(1, _MAX_POINT + 1)]
 
 
-# The operations that meet a takedown only: each pairs with the two takedowns alone.
-_TAKEDOWN_ONLY = {"switch_failing_draw", "replace_new_card", "takedown_served"}
+_TAKEDOWN_ONLY = {"switch_failing_draw", "takedown_served"}
 
 
 def _pairs(state: str) -> list[tuple[str, str]]:
@@ -412,8 +304,6 @@ def test_slot_family(world: World, state: str, a: str, b: str, point: str | int)
 
 
 def _citers(world: World) -> list[CitingReference]:
-    """The live references of this world's shares and their cards, read from Presentation's
-    database as the commands read them. Other tests' shares in that database are left out."""
     components = {world.component(holder) for holder in world.holders}
     served = {(_DATASET, _O)} | {
         (check.frame.spec_id, check.frame.content_version)
@@ -440,8 +330,6 @@ def _gate_sound(world: World) -> tuple[list[str], int]:
 
 
 def _backfill(world: World) -> CitedFrameBackfill:
-    """Backfill the cited frames of this world's live slots, settling a slot's holder through
-    the command's own settle (`cited_frames.settle_share_holder`)."""
     pinned = DirectoryObjects(world.copies.target.root, tier="pinned")
     backfill = backfill_cited_frames(
         world.store,
@@ -473,12 +361,6 @@ def _live_holds(world: World) -> list[tuple[str, str, str]]:
 def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_both_expiry_passes(
     world: World,
 ):
-    """A slot switched from its card's frame to A cites A under its holder, which already
-    keeps it, and its card's frame, which a read draws `stale`, under the card's component. The
-    backfill keeps the card's frame for the component, and the gate passes both. Every `hold`
-    row it placed has an end: after a switch to B, the share's delete, `pins.release_pin`'s
-    end of the component's hold and both expiry passes, no version of the dataset has a live
-    `hold` row, and each kept one is marked for delete."""
     [holder] = world.live_slots(1)
     component = Holder(kind="component", id=world.component(holder))
     job = world.publish(_A, minutes=1).pass_job
@@ -496,8 +378,7 @@ def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_bot
     assert world.holds()[holder] == [_B]
     share_id, _, slot = holder.rpartition(":")
     world.shares.delete_share(share_id=share_id)
-    assert settle_slot(share_id, int(slot), world.deps.slots) is None
-    # The component's hold ends as `pins.release_pin` ends it.
+    assert settle_slot(share_id, int(slot), world.deps.slots).job is None
     keeping.release(world.store, version_id=_O, holder=component)
     with world.store.transaction() as tx:
         tx.execute(
@@ -523,21 +404,16 @@ def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_bot
     assert kept == []
 
 
-@pytest.mark.parametrize("unkept", ["setting-off", "v1-card-frame"])
 def test_a_slot_the_slot_pass_does_not_keep_stays_passed_after_reconcile_slot_holds(
-    world: World, monkeypatch: pytest.MonkeyPatch, unkept: str
+    world: World, monkeypatch: pytest.MonkeyPatch
 ):
-    """A settle ends every hold of a slot's holder when the slot pass does not keep the slot:
-    with the setting off, or a card frame the slot pass reads as no v2 version. The slot's
-    served frame is then cited under no holder of its own and kept for `cited-frames`. After
-    `reconcile-slot-holds` ends the slot's holds, the gate still passes every pair."""
+    """A settle ends every hold of a slot the pass does not keep, so its served frame is cited under
+    no holder and kept for `cited-frames`.
+    """
     [holder] = world.live_slots(1)
     job = world.publish(_A, minutes=1).pass_job
     assert job is not None and world.run(job).completed
-    if unkept == "setting-off":
-        monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "0")
-    else:
-        monkeypatch.setattr(share_holds, "is_v2_version", lambda store, **frame: False)
+    monkeypatch.setattr(share_holds, "is_v2_version", lambda store, **frame: False)
 
     backfill = _backfill(world)
 
@@ -548,7 +424,6 @@ def test_a_slot_the_slot_pass_does_not_keep_stays_passed_after_reconcile_slot_ho
         copies=world.copies,
         task_client=FakeTaskClient(),
         presentation=world.presentation,
-        pins=lambda: _KeepingPins(world),
         job_store=world.jobs,
     )
     assert world.holds()[holder] == []
@@ -557,9 +432,6 @@ def test_a_slot_the_slot_pass_does_not_keep_stays_passed_after_reconcile_slot_ho
 
 
 def test_the_backfill_settles_a_slot_that_lacks_its_hold_and_the_hold_arrives(world: World):
-    """A slot the slot pass keeps on A has lost its `hold` row. The backfill settles it through
-    the command's settle (`slot_pass.settle_slot`), which keeps A for the slot's holder, and the
-    gate passes A."""
     [holder] = world.live_slots(1)
     job = world.publish(_A, minutes=1).pass_job
     assert job is not None and world.run(job).completed

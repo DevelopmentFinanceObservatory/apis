@@ -1,12 +1,27 @@
-"""An external approval change invalidates a tree-only success record."""
+import re
 
 import pytest
 
 from tests.ci.test_passed_tree import _JOBS, _LOOKUP, passed_tree
 
 
+def test_ci_replays_only_a_bank_recorded_on_v2():
+    steps = [
+        step
+        for job in _JOBS.values()
+        for step in job.get("steps", [])
+        if "SEARCH_BANK" in str(step)
+    ]
+    settings = set(re.findall(r"vars\.(SEARCH_BANK\w*)", str(steps)))
+
+    assert settings == {"SEARCH_BANK_V2_URL", "SEARCH_BANK_V2_SHA256"}
+    assert [
+        "--api-version 2" in step["run"] for step in steps if "bank_cli replay" in step["run"]
+    ] == [True]
+
+
 def test_external_bank_forces_test_shards(monkeypatch):
-    assert _JOBS[_LOOKUP]["env"]["SEARCH_BANK_SHA256"] == "${{ vars.SEARCH_BANK_SHA256 }}"
+    assert _JOBS[_LOOKUP]["env"]["SEARCH_BANK_SHA256"] == "${{ vars.SEARCH_BANK_V2_SHA256 }}"
     for key in ("REPO", "REPO_ID", "BRANCH", "RUN_ATTEMPT"):
         monkeypatch.setenv(key, "1")
     monkeypatch.setenv("SEARCH_BANK_SHA256", "a" * 64)

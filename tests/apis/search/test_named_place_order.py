@@ -1,9 +1,7 @@
 """An answer naming several places is the same whatever order the query names them in.
 
-Places are stated in dcid order (`place_roles.place_order`), and every probe, re-election
-and cache warm reads the whole named set, so "in Kenya and Ghana" and "in Ghana and Kenya"
-elect, serve and request alike, and an answer holding data at Kenya alone serves Kenya
-although Ghana sorts first.
+Places are stated in dcid order, and every probe, re-election and cache warm reads the whole named
+set, so data at Kenya alone still serves Kenya although Ghana sorts first.
 """
 
 from __future__ import annotations
@@ -94,7 +92,6 @@ _NODES = {
 
 
 def _at_kenya(*stat_vars: str) -> dict[str, list[dict]]:
-    """Each of `stat_vars` holds five points at Kenya, 2018 to 2022, and none at Ghana."""
     years = [str(year) for year in range(2018, 2023)]
     return {
         f"{sv}|{_KEN}": [
@@ -118,8 +115,7 @@ class _Bind:
 
 
 class _RecordingGraph(FakeGraph):
-    """A `FakeGraph` logging each graph request by method name, in call order. A request the
-    fake serves through another counts once."""
+    """A request the fake serves through another counts once."""
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -144,11 +140,8 @@ class _RecordingGraph(FakeGraph):
 
 
 _CASES = {
-    # The elected count holds data at Kenya.
     "elected": ((_MORT,), (0.9,), _at_kenya(_MORT), False),
-    # The elected count holds none; its estimated sibling holds Kenya's and is re-elected.
     "sibling": ((_MORT, _EST), (0.9, 0.85), _at_kenya(_EST), False),
-    # Named as origins, two siblings hold Kenya's data and are offered together.
     "directed_menu": (
         (_MORT, _EST, _PROJ),
         (0.9, 0.85, 0.82),
@@ -196,7 +189,6 @@ def _answer(case: str, names: tuple[str, str]) -> tuple[RegionResult, list[str]]
 
 
 def _without_timings(value: Any) -> Any:
-    """`value` without the step timings (`ms`) a trace records."""
     if isinstance(value, dict):
         return {k: _without_timings(v) for k, v in value.items() if k != "ms"}
     if isinstance(value, list):
@@ -228,10 +220,6 @@ def test_naming_order_does_not_change_the_answer(case: str, status: str) -> None
             assert {e.ref for series in observations.series for e in series.entities} == {_KEN}
 
 
-# ---------------------------------------------------------------------------
-# Role-bearing shapes: the same destinations and origins in any order.
-# ---------------------------------------------------------------------------
-
 _NOR, _FRA = "country/NOR", "country/FRA"
 _FLOW = role_bearing.SV_DCID
 _PLACE_NAMES = {"Kenya": _KEN, "Ghana": _GHA, "Norway": _NOR, "France": _FRA}
@@ -241,8 +229,6 @@ _FLOW_YEARS = [2018, 2019, 2020]
 def _flow_answer(
     monkeypatch, search_settings, *, destinations, origins, bulk: bool
 ) -> tuple[RegionResult, list[list[tuple[str, str]]]]:
-    """Debt flows to `destinations`, from `origins` when named and from every creditor
-    otherwise, with each SDMX request the preview makes."""
     search_settings(obs_preview_max_pairs=1 if bulk else 120)
     pairs = [(creditor, debtor) for creditor in (_NOR, _FRA) for debtor in (_KEN, _GHA)]
     index = patch_coverage(
@@ -319,8 +305,6 @@ def _flow_answer(
 def test_naming_order_does_not_change_a_role_bearing_answer(
     monkeypatch, search_settings, origins: tuple[str, ...], bulk: bool
 ) -> None:
-    """Destinations and origins named in either order give one answer: the same entities in
-    dcid order on each axis, the same warnings and the same preview requests."""
     answers = [
         _flow_answer(
             monkeypatch, search_settings, destinations=destinations, origins=named, bulk=bulk

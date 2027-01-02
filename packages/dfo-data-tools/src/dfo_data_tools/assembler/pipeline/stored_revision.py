@@ -9,8 +9,7 @@ from dfo_data_tools.assembler.core.ports import EditConflict, RevisionRecord, Re
 
 
 def without_title(record: RevisionRecord) -> RevisionRecord:
-    """`record` with no title in its stored intent, so a rendering of it states the title built
-    from the data it draws."""
+    """`record` with no stored title, so a rendering titles itself from the data it draws."""
     intent = {name: value for name, value in record.stored_intent.items() if name != "title"}
     return dataclasses.replace(record, stored_intent=intent)
 
@@ -20,12 +19,10 @@ def read_stored_revision(
 ) -> RevisionRecord:
     """Return revision `revision` of `component_id`.
 
-    The head is read only when the revision is missing, to name it in the refusal.
-
     Raises:
-        DraftNotFound: The store has no such component.
-        RevisionNotFound: The component has a head and no revision with that number.
-        EditConflict: The component has no head.
+        DraftNotFound: no such component.
+        RevisionNotFound: the head exists but not that revision.
+        EditConflict: the component has no head.
     """
     record = revision_store.read_revision(component_id=component_id, revision=revision)
     if record is not None:

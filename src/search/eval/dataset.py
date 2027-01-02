@@ -1,8 +1,4 @@
-"""Build eval requests and Langfuse item ids from cases.
-
-`resubmit_identity` builds a dataset_resubmit case's identity, which the runner posts.
-`item_id_for_case` names a case's Langfuse dataset item.
-"""
+"""Build eval requests and Langfuse item ids from cases."""
 
 from __future__ import annotations
 
@@ -36,10 +32,7 @@ from search.eval.cases import Case, Resubmit
 
 
 def _requested_window(slots: Iterable[Slot]) -> TimeWindow | None:
-    """Return the window a bound ``when`` slot includes, or None when it names none.
-
-    Identity hashing excludes the ``when`` axis. The window rides on ``requested_window``.
-    """
+    """Identity hashing excludes the `when` axis, so the window rides on `requested_window`."""
     for slot in slots:
         binding = slot.binding
         if (
@@ -52,12 +45,8 @@ def _requested_window(slots: Iterable[Slot]) -> TimeWindow | None:
 
 
 def resubmit_identity(resubmit: Resubmit) -> BaseIdentity:
-    """Build a dataset_resubmit case's identity.
-
-    Subject entities key under `observationAbout`. A case naming origins keys its
-    entities under `destination` and its origins under `origin`. A bound ``when`` slot's
-    window becomes the identity's ``requested_window``. A case opens no role. Raises ``ValueError`` when a
-    what or how slot includes a literal or time-window value absent from the identity.
+    """Raises:
+    ValueError: a slot includes a literal or time window the identity lacks.
     """
     slots, explicit_facets = _legacy_slots_with_provenance(resubmit.slots, resubmit.facets)
     entities: list[Entity] = []
@@ -76,7 +65,6 @@ def resubmit_identity(resubmit: Resubmit) -> BaseIdentity:
             for dcid in dcids
         )
     try:
-        # Cases post to `/api`.
         with admitting("spec1"):
             _spec_id, identity = build_spec_identity(
                 resubmit.shape.model_dump(mode="json", exclude_unset=True),
@@ -95,7 +83,7 @@ def resubmit_identity(resubmit: Resubmit) -> BaseIdentity:
 
 
 def _directional(axis: Literal["destination", "origin"]) -> EntityRoleDirectional:
-    """A directional role named by its axis, as legacy cases have no role names."""
+    """Legacy cases have no role names."""
     return EntityRoleDirectional(role=GraphRef(ref=axis, label=axis), axis=axis)
 
 
@@ -103,13 +91,10 @@ def _legacy_slots_with_provenance(
     slots: list[Slot],
     facets: Mapping[str, IdentityFacetBinding] | None,
 ) -> tuple[list[Slot], dict[str, IdentityFacetBinding] | None]:
-    """Move legacy ``facets.provenance`` onto the canonical source slot.
+    """`build_spec_identity` hashes provenance only from the source slot.
 
-    ``build_spec_identity`` hashes provenance only from a source-axis wire Slot. A legacy
-    case can include both forms, so this applies the same single-channel rule before minting.
-    A bound source slot beside a provenance facet is a contradiction and raises
-    ``ValueError``. An unbound source slot takes the provenance, and a record with no source
-    slot gets one appended. ``measurementMethod`` and ``unit`` stay explicit facets.
+    Raises:
+        ValueError: a bound source slot sits beside a provenance facet.
     """
     provenance = (facets or {}).get("provenance")
     explicit_facets = {
@@ -156,5 +141,5 @@ def _legacy_slots_with_provenance(
 
 
 def item_id_for_case(case: Case, dataset_name: str) -> str:
-    """Return a case's item id, scoped by dataset name because Langfuse ids are global."""
+    """Scoped by dataset name because Langfuse ids are global."""
     return f"{dataset_name}:search-case-{case.id}"

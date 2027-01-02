@@ -1,12 +1,3 @@
-"""The named regression schedules of the retention design, each by a stable id, over the
-dataset-side operations. The schedules of a slot switch and a share replace are in
-`test_slot_schedules`.
-
-The schedules from `s1` to `s7` cover a pin migration that stages its files in the working
-bucket, stores the version unkept with its map row (`keeping.store_in_place`), then keeps it
-(`keeping.keep`): each pending state it can stop in has an owner, and the end state each
-names holds beside every invariant."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -41,13 +32,11 @@ pytestmark = [
 
 
 def after_last_commit_before_first_pinned_write(steps: list[Step]) -> int:
-    """The parkable step after A's last commit before its first pinned write."""
     first = next(s.index for s in steps if s.kind in ("create", "copy") and "pinned:" in s.detail)
     return max(s.index for s in steps if s.kind == "commit" and s.index < first and s.parkable)
 
 
 def first_parkable_after_last_pinned_write(steps: list[Step]) -> int:
-    """The first parkable step after A's last pinned write: placement done, claim not yet."""
     last = max(s.index for s in steps if s.kind in ("create", "copy") and "pinned:" in s.detail)
     return min(s.index for s in steps if s.index > last and s.parkable)
 
@@ -57,22 +46,16 @@ def first_commit(steps: list[Step]) -> int:
 
 
 def first_pinned_write(steps: list[Step]) -> int:
-    """A's first pinned write, a copy or a create: the copy of a keep under way."""
     return min(s.index for s in steps if s.kind in ("create", "copy") and "pinned:" in s.detail)
 
 
 def after_staging(steps: list[Step]) -> int:
-    """The first parkable step after A's last working write: its files are staged, and the
-    version row is not yet stored."""
     last = max(s.index for s in steps if s.kind == "create" and "working:" in s.detail)
     return min(s.index for s in steps if s.index > last and s.parkable)
 
 
 @dataclass(frozen=True)
 class Probe:
-    """What a park or crash point is chosen from: A's steps when it runs alone, and a run of A
-    alone that stops at the first commit after which a query returns a row."""
-
     world: World
     tmp_path: Path
     a: str
@@ -83,7 +66,6 @@ class Probe:
 
 
 def stored_and_mapped(probe: Probe) -> int:
-    """A's commit that writes the pair's map row, which stores the version with it."""
     return probe.commit_where(
         "SELECT 1 FROM datasets.pinned_version_map WHERE old_dataset = %s AND old_version = %s",
         *probe.world.pair,
@@ -91,7 +73,6 @@ def stored_and_mapped(probe: Probe) -> int:
 
 
 def first_hold(probe: Probe) -> int:
-    """A's first commit after which the target has a live `hold` row."""
     return probe.commit_where(
         "SELECT 1 FROM datasets.hold WHERE version_id = %s AND released_at IS NULL "
         "AND holder_id <> 'cmp_fixture'",
@@ -146,8 +127,6 @@ def _retention(outcome: Outcome, actor: str) -> TargetRetention:
 
 
 def delete_skipped_for_the_hold(checker: Checker, outcome: Outcome) -> list[str]:
-    """The delete of marked versions ran while a live `hold` row was all that kept the target
-    from it, and deleted nothing."""
     found = []
     if not (retention := _retention(outcome, "target_retention")).held_alone:
         found.append(f"control: the hold is not all that keeps the target: {retention}")
@@ -157,8 +136,6 @@ def delete_skipped_for_the_hold(checker: Checker, outcome: Outcome) -> list[str]
 
 
 def held_by_the_backfill_then_kept_or_released(checker: Checker, outcome: Outcome) -> list[str]:
-    """The migration's keep failed, the backfill's failed keep left its live `hold` row, and
-    the end state is kept or holds nothing (`kept_or_released`)."""
     found = []
     migration = outcome.results.get("migrate#1")
     if not isinstance(migration, PinMigration) or {
@@ -188,7 +165,6 @@ def mapped_and_revoked(checker: Checker, outcome: Outcome) -> list[str]:
 
 
 def no_hold_ended(checker: Checker, outcome: Outcome) -> list[str]:
-    """Neither command ended a `hold` row: every one on the target is live, and it is kept."""
     target = checker.world.target
     ended = checker.rows(
         "SELECT holder_kind, holder_id FROM datasets.hold WHERE version_id = %s "
@@ -202,8 +178,6 @@ def no_hold_ended(checker: Checker, outcome: Outcome) -> list[str]:
 
 
 def deleted_then_kept_with_every_file(checker: Checker, outcome: Outcome) -> list[str]:
-    """The delete of marked versions removed the target's old pinned objects before the keep's
-    `hold`, and the keep then left the target kept with every file it records."""
     target = checker.world.target
     found = [] if _deletes(outcome) else ["control: the pinned delete deleted nothing"]
     if not _kept(checker, target):
@@ -217,8 +191,6 @@ def deleted_then_kept_with_every_file(checker: Checker, outcome: Outcome) -> lis
 
 
 def refused_with_the_head_moved(checker: Checker, outcome: Outcome) -> list[str]:
-    """The refusal after the takedown refused the target and moved its dataset's head to it,
-    so its transaction wrote `latest_version`: the move clears the takedown's `stale_at`."""
     if not isinstance(outcome.results.get("refusal#after"), Refused):
         return [f"control: the refusal returned {outcome.results.get('refusal#after')!r}"]
     world = checker.world
@@ -231,11 +203,6 @@ def refused_with_the_head_moved(checker: Checker, outcome: Outcome) -> list[str]
 
 @dataclass(frozen=True)
 class Named:
-    """A named schedule: the fixture state, A, what runs while A is parked or after it
-    crashed, and where A parks or crashes, as a function of A's steps when it runs alone. A
-    crashed A runs again unless `rerun` is false; `after` runs once A is done, and `expect`
-    names the end state the schedule must reach."""
-
     id: str
     state: str
     a: str
@@ -355,8 +322,8 @@ NAMED = [
             expect=deleted_then_kept_with_every_file,
         )
     ),
-    # A build that computed the target after its takedown is refused, and the refusal moves
-    # the head (`publication.refuse_withdrawn`); the daily delete then runs on the dataset.
+    # The refusal moves the head (`publication.refuse_withdrawn`); the daily delete then runs on the
+    # dataset.
     _named(
         Named(
             "takedown-then-refusal-then-definition-expiry",
@@ -396,10 +363,7 @@ def test_named_schedule(named: Named, tmp_path: Path):
 def test_s6_a_keep_failed_for_differing_bytes_then_a_backfill_keep_failed_once_then_expiry(
     tmp_path: Path,
 ):
-    """A migration's keep fails for other bytes under a kept name in the pinned bucket. The
-    pin's references go, the backfill keeps the pair for the conversation that cites it, and
-    that keep's copies fail, so its `hold` stays. The row expires, and `recover` either
-    finishes the keep or ends its `hold` with a refund: no command but `recover` owns it."""
+    """No command but `recover` owns the keep the failed backfill leaves."""
     world = build_world("mapped_expired", tmp_path / "world")
 
     outcome = run_sequence(

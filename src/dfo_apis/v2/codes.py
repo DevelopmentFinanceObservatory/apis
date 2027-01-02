@@ -1,25 +1,7 @@
-"""v1 problem codes as `/v2` problems: the code table of `appendix-c-codes.md` and the problem
-a refusal or a failed job answers.
+"""The problem a refusal or a failed job answers, the same problem for both.
 
-The build core classifies a refusal with v1's `datasets.mint` codes, and a failed job's row
-stores the body the worker wrote (`doors.worker.v2_jobs.job_problem`) or one the job store
-writes itself. `v2_code` gives such a code its `/v2` code: a code of the table, `V1_TO_V2`,
-takes its v2 code, and a code only `/v2` registers, such as `version_replaced`, stays. A retired
-code the build core still raises (`RETIRED_BUILD_CODES`) takes the v2 code of its condition: a
-size ceiling `too_many_rows`, a file reshape or disabled capability `request_invalid`, and a
-definition whose roles the graph does not declare `role_signature_incompatible`. Any other
-code answers `internal_error` and logs the code at ERROR, so a gap in the table shows in the
-logs.
-
-A derive step's refusal, each code of `DERIVE_STEP_CODES`, answers `derive_step_invalid`
-with the step's code as its `cause`, so a client reads one code for every step a definition
-or a build refuses and the cause says which.
-
-`stored_problem` is the problem for a stored or classified body: the v2 code with its detail,
-pointer, cause, params, `retry_after` and `next`. Route 8 raises it for a refusal and a failed
-job, and route 12 renders it as the job's `problem`, so a failed job has the problem the
-synchronous call would have returned. A `dataset_unknown` problem always names
-`POST /v2/datasets`, a template whose body the caller writes as a `DatasetCreateRequest`.
+A job failed by an earlier build can have a code the contract does not have. The handling for those
+can go once no `datasets.operation.problem` and no `datasets.v2_dataset.head_refused` has one.
 """
 
 from __future__ import annotations
@@ -30,7 +12,7 @@ from typing import Any
 
 from dfo_analysis_engine.refusal import RefusalCode
 from dfo_apis.contract import code_rules
-from dfo_apis.datasets.shared_amounts import SharedAmountsCause
+from dfo_apis.datasets.wire.codes.derive_steps import DERIVE_STEP_CODES, derive_step_problem
 from dfo_apis.v2.problems import ProblemError, check_next_request, next_request, problem_body
 
 logger = logging.getLogger(__name__)
@@ -39,115 +21,39 @@ FALLBACK_CODE = "internal_error"
 DEFINITION_POST: Mapping[str, Any] = next_request(
     "POST", "/v2/datasets", body_schema="DatasetCreateRequest"
 )
-DERIVE_STEP = "derive_step_invalid"
 
-# The refusals of a derive step: the engine's codes except a request fault and a size ceiling,
-# the runner's `several_members`, and the causes of a step that counts the same amounts twice,
-# which `/v2` alone checks for. Each answers `derive_step_invalid` with itself as the cause.
-DERIVE_STEP_CODES: frozenset[str] = frozenset(
-    {
-        *(
-            code.value
-            for code in RefusalCode
-            if code not in {RefusalCode.OP_SPEC_INVALID, RefusalCode.FRAME_TOO_LARGE}
-        ),
-        *SharedAmountsCause,
-        "several_members",
-    }
-)
-
-# Every current code the code table keeps or renames, with its v2 code.
-V1_TO_V2: Mapping[str, str] = {
-    **dict.fromkeys(DERIVE_STEP_CODES, DERIVE_STEP),
-    "allowance_exhausted": "allowance_exhausted",
-    "artifact_expired": "version_expired",
-    "binding_invalid": "binding_invalid",
-    "caller_over_share": "rate_limited",
-    "code_not_found": "not_found",
+EARLIER_JOB_CODES: Mapping[str, str] = {
+    "capability_unavailable": "request_invalid",
     "collection_probe_ceiling": "scope_too_broad",
-    "conflicting_requested_options": "conflicting_requested_options",
-    "constraint_violation": "constraint_violation",
-    "default_facet_undefined": "default_facet_undefined",
-    "edit_conflict": "edit_conflict",
+    "definition_not_reproducible": "role_signature_incompatible",
+    "excel_illegal_character": "request_invalid",
     "excel_limit": "too_many_rows",
-    "excluded_by_registry": "excluded_by_registry",
-    "facet_binding_unsupported": "facet_binding_unsupported",
-    "facet_not_available": "facet_not_available",
-    "facet_probe_ceiling": "scope_too_broad",
-    "frame_too_large": "too_many_rows",
-    "frame_unavailable": "version_expired",
     "identity_collision": "internal_error",
-    "identity_quarantined": "identity_quarantined",
-    "internal_error": "internal_error",
-    "invalid_role_ref": "invalid_role_ref",
-    "licence_not_redistributable": "licence_not_redistributable",
-    "member_not_resolvable": "member_not_resolvable",
     "members_not_held": "member_not_resolvable",
-    "method_not_allowed": "method_not_allowed",
-    "no_member_asserts_bound_properties": "no_member_asserts_bound_properties",
-    "no_member_has_data_at_place": "no_member_has_data_at_place",
-    "node_not_held": "not_found",
-    "not_found": "not_found",
-    "only_alternate_has_data": "only_alternate_has_data",
-    "op_spec_invalid": "request_invalid",
-    "open_role_unavailable": "open_role_unavailable",
-    "operation_not_found": "not_found",
-    "option_target_invalid": "request_invalid",
+    "over_ceiling": "too_many_rows",
     "parquet_size_bound": "too_many_rows",
-    "payload_too_large": "payload_too_large",
-    "population_empty": "population_empty",
-    "provenance_unavailable": "provenance_unavailable",
-    "query_too_long": "request_invalid",
-    "rate_coverage_gap": "rate_coverage_gap",
-    "recipe_not_declared": "recipe_not_declared",
-    "request_invalid": "request_invalid",
-    "requested_option_unavailable": "requested_option_unavailable",
-    "resource_exhausted": "resource_exhausted",
-    "role_incompatible": "role_incompatible",
-    "role_signature_incompatible": "role_signature_incompatible",
-    "rollup_not_summable": "rollup_not_summable",
-    "schema_invalid": "request_invalid",
-    "scope_too_broad": "scope_too_broad",
-    "service_unavailable": "service_unavailable",
-    "snapshot_not_found": "version_unknown",
-    "snapshot_revoked": "version_withdrawn",
-    "spec_id_mismatch": "request_invalid",
     "spec_not_exportable": "population_empty",
     "spec_not_found": "dataset_unknown",
     "timeout": "deadline_exceeded",
-    "unit_request_unsupported": "unit_request_unsupported",
-    "upstream_error": "upstream_error",
-    "upstream_version_changed": "upstream_version_changed",
-    "write_refused": "forbidden",
-    "write_token_invalid": "forbidden",
-    "write_token_required": "unauthenticated",
 }
-
-# The retired codes the build core still classifies, with the v2 code of their condition. A
-# build reads no pivot or column selection, so those codes are request faults if one reaches it.
-RETIRED_BUILD_CODES: Mapping[str, str] = {
-    "capability_unavailable": "request_invalid",
-    "column_not_droppable": "request_invalid",
-    "column_unknown": "request_invalid",
-    "definition_not_reproducible": "role_signature_incompatible",
-    "excel_illegal_character": "request_invalid",
-    "over_ceiling": "too_many_rows",
-    "pivot_not_homogeneous": "request_invalid",
-    "pivot_not_unique": "request_invalid",
-    "pivot_over_cell_cap": "too_many_rows",
-    "pivot_over_column_cap": "too_many_rows",
-}
+_ENGINE_CODES = DERIVE_STEP_CODES | {code.value for code in RefusalCode}
 
 
-def v2_code(code: str) -> str:
-    """The `/v2` code of `code`, as the module docstring describes."""
-    mapped = V1_TO_V2.get(code) or RETIRED_BUILD_CODES.get(code)
-    if mapped is not None:
-        return mapped
-    if code in code_rules():
-        return code
-    logger.error("v2: problem code %r has no v2 code; it answers %s", code, FALLBACK_CODE)
-    return FALLBACK_CODE
+def _code_and_cause(stored: Mapping[str, object]) -> tuple[str, str | None] | None:
+    """`None` for a body with no code that maps to a `/v2` one."""
+    raw = _text(stored, "code")
+    if raw is None:
+        return None
+    cause = _text(stored, "cause")
+    if raw in code_rules():
+        return raw, cause
+    if raw in _ENGINE_CODES:
+        step = derive_step_problem(raw)
+        return step["code"], step.get("cause", cause)
+    if raw in EARLIER_JOB_CODES:
+        return EARLIER_JOB_CODES[raw], cause
+    logger.error("v2: problem code %r has no v2 code; it answers %s", raw, FALLBACK_CODE)
+    return None
 
 
 def _text(stored: Mapping[str, object], key: str) -> str | None:
@@ -158,9 +64,9 @@ def _text(stored: Mapping[str, object], key: str) -> str | None:
 def _next_requests(
     stored: Mapping[str, object], *, job_id: str | None
 ) -> list[Mapping[str, Any]] | None:
-    """The stored `next` items that pass `check_next_request`. The writers store only
-    `NextRequest`'s members, so an item that fails the check is left out and logged with
-    `job_id`."""
+    """The writers store only `NextRequest`'s members, so an item that fails the check is left out
+    and logged.
+    """
     value = stored.get("next")
     if not isinstance(value, list):
         return None
@@ -184,18 +90,11 @@ def _params(stored: Mapping[str, object]) -> Mapping[str, Any] | None:
 def stored_problem(
     stored: Mapping[str, object] | None, *, job_id: str | None = None
 ) -> ProblemError:
-    """The `/v2` problem for a stored or classified problem body, as the module docstring
-    describes. A body with no code, or one whose code falls back, answers `internal_error`
-    with none of the body's members. `job_id` names the job whose row holds the body in the
-    log line of a `next` item left out."""
+    """A body with no code, or an unknown one, answers `internal_error` with none of its members."""
     stored = stored or {}
-    raw = _text(stored, "code")
-    code = FALLBACK_CODE if raw is None else v2_code(raw)
-    if code == FALLBACK_CODE and raw != FALLBACK_CODE:
+    if (found := _code_and_cause(stored)) is None:
         return ProblemError(FALLBACK_CODE, detail="The build failed.")
-    cause = _text(stored, "cause")
-    if code == DERIVE_STEP and raw != DERIVE_STEP:
-        cause = raw
+    code, cause = found
     retry_after = stored.get("retry_after")
     next_requests = _next_requests(stored, job_id=job_id)
     if code == "dataset_unknown" and not next_requests:
@@ -212,7 +111,6 @@ def stored_problem(
 
 
 def error_body(problem: ProblemError) -> dict[str, Any]:
-    """The problem object of `problem`, as a failed job's `problem` has it."""
     return problem_body(
         problem.code,
         detail=problem.detail,
@@ -227,12 +125,8 @@ def error_body(problem: ProblemError) -> dict[str, Any]:
 
 __all__ = [
     "DEFINITION_POST",
-    "DERIVE_STEP",
-    "DERIVE_STEP_CODES",
+    "EARLIER_JOB_CODES",
     "FALLBACK_CODE",
-    "RETIRED_BUILD_CODES",
-    "V1_TO_V2",
     "error_body",
     "stored_problem",
-    "v2_code",
 ]

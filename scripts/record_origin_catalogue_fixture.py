@@ -64,8 +64,7 @@ def record_sample() -> None:
 
 
 def record_eval(catalogue_root: Path) -> None:
-    """Replaces the eval build with the one `catalogue_root` publishes, leaving the lease
-    and state files the job keeps beside `current.json` behind."""
+    """Leaves the job's lease and state files behind."""
     snapshot = load_catalogue(
         catalogue_root.resolve().as_uri(), max_resident_bytes=DEFAULT_MAX_RESIDENT_BYTES
     )

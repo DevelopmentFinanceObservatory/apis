@@ -1,13 +1,10 @@
-"""Every write of a slot's check or served frame by the slot pass or the shares door's kept
-write runs inside a dataset store transaction fenced by `slot_pass.unservable`.
+"""Every write of a slot's check or served frame by the slot pass or the shares door's kept write
+runs inside a transaction fenced by `slot_pass.unservable`. The guard reads the source: the call
+must follow `unservable(<tx>, ...)` inside that transaction's `with` block.
 
-The guard reads the source of `presentation/shares` and `presentation/store`. A call of a
-fenced writer must sit inside a `with <store>.transaction() as <tx>:` block that calls
-`unservable(<tx>, ...)` on an earlier line. The fenced writers are the share store's two slot
-pass check writes, and the `write` callable `_kept_write` runs, which stores a replace's checks
-(`ShareStore.replace_share` with `held`) and its revision's served frames. The read-time check
-writes (`record_slot_check`, `claim_slot_check`, `record_served`) are outside the rule: no read
-writes a check for a slot the pass keeps."""
+`record_served` is outside the rule, since no read writes a check, or history for a slot the pass
+keeps.
+"""
 
 from __future__ import annotations
 
@@ -16,8 +13,7 @@ from pathlib import Path
 
 import dfo_apis.presentation as presentation
 
-# The writer each function may call only under the fence, by enclosing function; `None`
-# applies in every function.
+# The writer each function may call only under the fence; `None` applies in every function.
 _FENCED: dict[str, str | None] = {
     "set_slot_check": None,
     "switch_slot_check": None,
@@ -35,8 +31,6 @@ def _name(call: ast.Call) -> str | None:
 
 
 def _fenced_tx(node: ast.With, before: int) -> bool:
-    """Whether `node` opens a `transaction()` as a name it passes to `unservable` before
-    line `before`."""
     names = {
         item.optional_vars.id
         for item in node.items
@@ -56,8 +50,6 @@ def _fenced_tx(node: ast.With, before: int) -> bool:
 
 
 def unfenced_writes(source: str, *, path: str = "<source>") -> list[str]:
-    """Each call of a fenced writer in `source` outside a fenced transaction, as
-    `path:line function -> writer`."""
     found: list[str] = []
 
     def visit(node: ast.AST, stack: list[ast.AST]) -> None:

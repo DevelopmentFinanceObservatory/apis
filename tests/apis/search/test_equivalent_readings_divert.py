@@ -1,7 +1,4 @@
-"""Tests when registered twin StatVars move from candidates to `equivalent_readings`.
-
-Offline scenarios use hand-built graph and LLM doubles with registry dcids.
-"""
+"""When registered twin StatVars move from candidates to `equivalent_readings`."""
 
 from __future__ import annotations
 
@@ -38,22 +35,19 @@ pytestmark = pytest.mark.usefixtures(
 
 _KEN_NODE = {"country/KEN": {"label": "Kenya", "type": "Country"}}
 
-# The registry's electricity-access cluster (families/series/equivalent_series.py):
-# exactly two members, used for the plain divert/no-divert scenarios below.
+# The registry's two-member electricity-access cluster.
 ELEC_WB = "worldBank/EG_ELC_ACCS_ZS"
 ELEC_SDG = "undata/sdg/EG_ACS_ELEC"
 
-# The registry's under-five mortality cluster: its only three-member cluster.
+# The registry's only three-member cluster.
 MORT_WB = "worldBank/SH_DYN_MORT"
 MORT_SDG = "undata/sdg/SH_DYN_MORT.AGE--Y0T4"
 _MORT_DFO = "MortalityRate_Person_Upto4Years_AsFractionOf_Count_BirthEvent_LiveBirth"
 
-# The registry's maternal mortality cluster: two UN publishers' copies of one series, the
-# SDG Global Database's preferred.
+# Two UN publishers' copies of one series, the SDG database's preferred.
 _MMR_UNICEF = "undata/unicef/MNCH_MMR.SEX--F"
 _MMR_SDG = "undata/sdg/SH_STA_MORT.SEX--F"
 
-# An unregistered StatVar serves as a competing alternate.
 _UNRELATED_SV = "Count_Person_Employed"
 
 
@@ -75,10 +69,8 @@ def node(pop_type: str, meas_prop: str) -> dict:
     }
 
 
-# Every SV used below gets its own five-tuple (a distinct populationType/
-# measuredProperty pair) so each becomes a structurally distinct shape --
-# real cross-vocabulary twins are exactly this: different source vocabularies
-# assert different five-tuple arcs for the same real-world indicator.
+# Each SV has a distinct five-tuple, so each is a distinct shape, as real cross-vocabulary twins
+# are.
 _NODES = {
     **_KEN_NODE,
     ELEC_WB: node("Household", "electricityAccessWorldBank"),
@@ -93,10 +85,6 @@ _NODES = {
 
 
 class _CandidateBindLLM:
-    """Elects `chosen_shape_index` and flags `also_plausible` -- the model's
-    own ambiguity signal -- for the universal choose+bind call. No
-    constraint slots on any candidate shape here."""
-
     def __init__(self, *, chosen_shape_index: int, also_plausible: list[int] | None):
         self._chosen_shape_index = chosen_shape_index
         self._also_plausible = also_plausible
@@ -174,9 +162,7 @@ def _warning_codes(result) -> set[str]:
 def _placeless(
     monkeypatch: pytest.MonkeyPatch, svs: list[str], obs: dict, *, unsettled: frozenset[str]
 ):
-    """`svs` resolved with no place named, the first elected and the rest nominated, each
-    over its own default scope, `unsettled` of them by a countries fallback this request
-    alone took."""
+    """`unsettled` of them are scoped by a countries fallback this request alone took."""
     read = default_presence.read_default_presence
 
     def reading(**kwargs):
@@ -220,8 +206,6 @@ def _placeless(
 def test_a_twin_read_over_an_unsettled_scope_keeps_the_answer_uncached(
     monkeypatch: pytest.MonkeyPatch, unsettled: bool
 ) -> None:
-    """With no place named, the twin diverted into `equivalent_readings` is read over its
-    own default scope. A countries fallback there holds for this request only."""
     result = _placeless(
         monkeypatch,
         [ELEC_WB, ELEC_SDG],
@@ -242,11 +226,9 @@ def test_a_twin_read_over_an_unsettled_scope_keeps_the_answer_uncached(
 def test_an_equivalent_passed_over_on_an_unsettled_scope_keeps_the_answer_uncached(
     monkeypatch: pytest.MonkeyPatch, unsettled: bool
 ) -> None:
-    """The elected series has no data, so its equivalents stand in, in menu order
-    (`_reelect_zero_observation_sibling`). The SDG copy, read over its own default scope,
-    shows none, and the DFO series answers: the SDG copy's scope decided the choice. The
-    DFO series' member walk settles nothing here, a lost read either way, so the test reads
-    the scopes the part consulted."""
+    """The SDG copy's scope decided the choice. The member walk settles nothing here, so the test
+    reads the scopes consulted.
+    """
     with recording_degraded_reads() as lost:
         result = _placeless(
             monkeypatch,
@@ -258,9 +240,6 @@ def test_an_equivalent_passed_over_on_an_unsettled_scope_keeps_the_answer_uncach
     assert result.status == "definite", result
     assert sv_refs(result.specs[0]) == {_MORT_DFO}
     assert lost.unsettled == ({MORT_SDG} if unsettled else set())
-
-
-# A genuine twin diverts: definite, with the twin named in equivalent_readings.
 
 
 def test_genuine_twin_diverts_to_definite():
@@ -301,7 +280,6 @@ def test_same_provenance_split_does_not_divert():
 
 
 def test_missing_provenance_does_not_divert():
-    """The gate requires distinct provenance. Missing ids keep both candidates."""
     result = run(
         svs=[ELEC_WB, ELEC_SDG],
         scores=[0.90, 0.85],
@@ -316,8 +294,7 @@ def test_missing_provenance_does_not_divert():
     assert len(result.specs) == 2
 
 
-# The under-five mortality triplet: two non-elected members both survive and
-# both divert -- this is what equivalent_readings's list type exists for.
+# Both non-elected members divert, which is why `equivalent_readings` is a list.
 
 
 def test_mortality_triplet_diverts_both_twins():
@@ -342,9 +319,7 @@ def test_mortality_triplet_diverts_both_twins():
 
 
 def test_an_elected_publisher_copy_answers_with_the_preferred_series():
-    """The model elects UNICEF's maternal mortality ratio and nominates the SDG series, the
-    same estimates. The SDG series, the cluster's preferred member, answers, and UNICEF's
-    copy is listed as its equivalent reading."""
+    """The SDG series, the cluster's preferred member, answers, though UNICEF's is elected."""
     result = run(
         svs=[_MMR_UNICEF, _MMR_SDG],
         scores=[0.90, 0.85],
@@ -361,9 +336,6 @@ def test_an_elected_publisher_copy_answers_with_the_preferred_series():
     twins = served.resolved.equivalent_readings
     assert twins is not None
     assert [sv_refs(t) for t in twins] == [{_MMR_UNICEF}]
-
-
-# A diverted twin leaves the candidate set and is listed on the elected spec.
 
 
 def test_a_diverted_twin_leaves_the_candidate_set():
@@ -385,7 +357,7 @@ def test_a_diverted_twin_leaves_the_candidate_set():
     assert twins is not None and sv_refs(twins[0]) == {ELEC_SDG}
 
 
-# A twin with data answers for an elected shape with no observations.
+# A twin with data answers for an elected shape with none.
 
 
 @pytest.mark.parametrize(
@@ -406,15 +378,13 @@ def test_a_diverted_twin_leaves_the_candidate_set():
     ],
 )
 def test_elected_no_data_twin_answers(svs, obs, status):
-    """The twin reads the elected indicator, so it answers definite and names the elected
-    shape's empty read in an info warning. It lists nothing, since the elected shape holds
-    nothing to read. An unrelated alternate stays the no-data answer's alternate match."""
+    """The elected shape has nothing to read, so it is not listed."""
     result = run(
         svs=svs,
         scores=[0.90, 0.85],
         chosen_shape_index=0,
         also_plausible=[1],
-        # No entry for the elected StatVar: confirmed structurally, zero observations.
+        # No entry for the elected StatVar: zero observations.
         obs=obs,
         binder=ReplyBinder(),
     )
@@ -454,13 +424,12 @@ def test_divert_under_tightest_candidate_budget(search_settings):
     assert sv_refs(twins[0]) == {ELEC_SDG}
 
 
-# A diverted shape becomes an `equivalent_readings` annotation, so the candidate warning would be inaccurate.
+# The candidate warning would be inaccurate once the shape is an annotation.
 
 
 def test_gate_fires_on_diverted_shape_suppresses_warning():
     result = run(
-        # The 0.01 margin is below the 0.025 threshold. The query names neither label,
-        # so the gate fires without a model ambiguity signal.
+        # The 0.01 margin is below the 0.025 threshold, and the query names neither label.
         svs=[ELEC_WB, ELEC_SDG],
         scores=[0.90, 0.89],
         chosen_shape_index=0,
@@ -480,7 +449,6 @@ def test_gate_fires_on_diverted_shape_suppresses_warning():
 
 
 def test_diverted_gate_twin_clears_confidence_and_ordering_state():
-    """A gated twin leaves elected and unrelated candidate confidence unchanged."""
     result = run(
         svs=[ELEC_WB, ELEC_SDG, _UNRELATED_SV],
         scores=[0.90, 0.89, 0.85],
@@ -503,8 +471,7 @@ def test_diverted_gate_twin_clears_confidence_and_ordering_state():
     assert unrelated.resolved.confidence == "high"
 
 
-# An unrelated reading nobody nominated is no rival, however close its score: the answer is
-# the elected reading with its nominated twin listed as an equivalent reading.
+# A reading nobody nominated is no rival, however close its score.
 
 
 def test_an_unnominated_close_scorer_is_no_rival_beside_a_diverted_twin():
@@ -542,11 +509,7 @@ def test_a_nominated_twin_with_data_lists_on_a_definite_answer():
     assert elected.resolved.equivalent_readings is not None
 
 
-# A twin carries no rendered sentence and no facet_options, even when
-# include_option_coverage is on for the request: with_sentence (search.engine.assemble) only ever renders
-# interpretations[0]/extras/candidates/nearest_real/flagged_match, and the
-# facet_options probe (_attach_candidate_facet_options, region/pipeline.py)
-# only ever runs on post-divert survivors -- a twin is neither.
+# A twin has no rendered sentence and no `facet_options`, even with `include_option_coverage` on.
 
 
 def test_diverted_twin_carries_no_sentence_or_facet_options_with_both_flags_on():
@@ -573,9 +536,7 @@ def test_diverted_twin_carries_no_sentence_or_facet_options_with_both_flags_on()
     )
 
     elected = response.parts[0].spec
-    # Prove both flags actually took effect on the elected spec itself -- a
-    # test that passed because they'd silently defaulted off would prove
-    # nothing about the twin below.
+    # Proves both flags took effect, so the assertions about the twin are not vacuous.
     assert elected.resolved.rendered_sentence is not None
     assert elected.resolved.sentence_plan is not None
     assert elected.resolved.facet_options != []

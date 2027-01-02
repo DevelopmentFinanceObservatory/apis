@@ -1,6 +1,6 @@
-"""The identity rules files only move forward: the cutover taxonomy is frozen, the working
-taxonomy only grows, and the alias table keeps every row with its first name and keys no
-first name."""
+"""The identity rules files only move forward: the cutover taxonomy is frozen, the working one only
+grows, and the alias table keeps every row and first name.
+"""
 
 import copy
 import gzip
@@ -46,8 +46,7 @@ def test_an_added_later_name_is_listed_for_the_graph_read():
     ids=["five-tuple-member", "property", "dataset", "member-provenance", "fixed-binding"],
 )
 def test_an_added_key_the_working_taxonomy_states_is_refused(small_taxonomy, key):
-    """A name the taxonomy states is a node some stored identity can name, now or since the
-    graph dropped it, so it can never become a later name."""
+    """A name the taxonomy states may be in a stored identity, so it can never become a later name."""
     stated = copy.deepcopy(small_taxonomy)
     family = stated["families"][0]
     family.update(
@@ -107,8 +106,6 @@ def test_a_new_family_or_a_recompressed_file_passes(small_taxonomy):
 
 
 def _stated(taxonomy: dict) -> dict:
-    """`taxonomy` with its first family stating one of every kind of name the alias check
-    collects (`taxonomy_names`)."""
     stated = copy.deepcopy(taxonomy)
     stated["families"][0].update(
         datasets=["dc/base/Survey"],
@@ -146,8 +143,7 @@ _REMOVALS = {
 
 @pytest.mark.parametrize("kind", list(_REMOVALS))
 def test_a_working_file_that_drops_a_name_the_alias_check_collects_is_refused(small_taxonomy, kind):
-    """Every kind of name the alias check collects survives a working file the check passes,
-    so its list only grows."""
+    """The list of names the alias check collects only grows."""
     base = _stated(small_taxonomy)
     head = _REMOVALS[kind](base)
     collected = check.taxonomy_names
@@ -180,8 +176,6 @@ def test_a_working_file_that_changes_an_expansion_is_refused(small_taxonomy):
 
 @pytest.fixture
 def checkout(tmp_path, small_taxonomy) -> Path:
-    """A git checkout of the rules files and the tool, with one commit."""
-
     def git(*args: str) -> None:
         subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
 

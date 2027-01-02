@@ -17,10 +17,6 @@ from dfo_apis.search.models.terms.entity import is_none
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.vocab import RoleAxis
 
-# ---------------------------------------------------------------------------
-# Coverage arms
-# ---------------------------------------------------------------------------
-
 
 class BreadthDim(StrictModel):
     """One breadth dimension with its cardinality."""
@@ -122,9 +118,7 @@ class CoverageExact(StrictModel):
             "graph's facet index and no observation series was delivered for this spec in "
             "this payload. 'observed': a preview series was delivered for this spec in this "
             "payload, and observation_count is still the facet-index count, now backed by "
-            "fetchable data. A streaming response's `response` event ships before any "
-            "observation fetch, so it always carries 'facet_metadata'; its trailing "
-            "`observations` event carries the series. dfo-apis wire field outside the "
+            "fetchable data. dfo-apis wire field outside the "
             "spec-kit contract."
         ),
     )
@@ -178,7 +172,6 @@ Coverage = Annotated[
 
 
 type PartiesByYear = Mapping[int, Mapping[RoleAxis, frozenset[str]]]
-"""The parties with data on each flow axis, by calendar year."""
 
 
 class HeadlineYear(StrictModel):
@@ -246,8 +239,7 @@ class Headline(StrictModel):
             "least half as many series hold as the fullest of the three, and with several "
             "variables the newest year any of them elects. When the preview finds no row in "
             "that year and serves the newest period across the read, it is that period's "
-            "year, the counts are its series' and `recent_years` end at it; a streamed "
-            "answer states that headline in its trailing observations event. A bulk preview "
+            "year, the counts are its series' and `recent_years` end at it. A bulk preview "
             "in the `fixed` order reads no other period, so there the elected year stays "
             "unconfirmed: the preview serves nothing and coverage `evidence` is not "
             "`observed`. For a named window it is the "
@@ -329,7 +321,8 @@ class Headline(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Left unannotated for the reason `PartSource._serialize` gives.
+        # Unannotated, so that pydantic does not publish the return type as the serialisation
+        # schema.
         data = handler(self)
         if self.recent_parties is not None and info.context and info.context.get(ROW_IDENTITY):
             data["recent_parties"] = {
@@ -345,7 +338,6 @@ class Headline(StrictModel):
 
     @model_validator(mode="after")
     def _year_inside_the_named_window(self) -> Headline:
-        """The counted year is one the answer read, so it lies inside the window named."""
         window = self.named_window
         if window is not None and not (
             (window.start_year is None or window.start_year <= self.year)
@@ -421,7 +413,6 @@ class YearsWithData(StrictModel):
 
 
 def coverage_is_empty(coverage: Coverage) -> bool:
-    """Return true when an exact count is zero or ``has_data`` is false."""
     return (isinstance(coverage, CoverageExact) and coverage.observation_count == 0) or (
         not coverage.has_data
     )

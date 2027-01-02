@@ -1,5 +1,4 @@
-"""Test `deploy_warm.sh` against a local server standing in for the service and the IAM
-Credentials API, with a stub `gcloud`."""
+"""Test `deploy_warm.sh` against a local server, with a stub `gcloud`."""
 
 from __future__ import annotations
 
@@ -35,10 +34,7 @@ _STATED_SCOPE = "/api/search/stated-scope"
 _REVISION = "dfo-dev-apis-00002-bbb"
 
 
-# The staged revision's environment: the v2 service mount off (other settings only) or on.
 def _revision(*containers: list[dict]) -> dict:
-    """A revision as `gcloud run revisions describe --format=json` prints it, one container
-    per env list; with more than one, the first declares the port."""
     listed = [{"env": env} for env in containers]
     if len(listed) > 1:
         listed[0]["ports"] = [{"containerPort": 8080}]
@@ -48,21 +44,19 @@ def _revision(*containers: list[dict]) -> dict:
 _MOUNT_OFF = _revision([{"name": "DFO_V2_MOUNT_DATASETS", "value": "true"}])
 _MOUNT_ON = _revision([{"name": "DFO_V2_MOUNT_SERVICE", "value": "true"}])
 
-# A 503 the script retries: `Retry-After: 0` keeps the retry immediate.
+# `Retry-After: 0` keeps the retry immediate.
 _BUILDING = (503, {"Retry-After": "0"})
 
 
 def _id_token(audience: str) -> str:
-    """An unsigned JWT whose payload carries `audience` as its `aud` claim."""
     payload = base64.urlsafe_b64encode(json.dumps({"aud": audience}).encode()).rstrip(b"=")
     return f"eyJhbGciOiJSUzI1NiJ9.{payload.decode()}.sig"
 
 
 class _Server:
-    """Answers each path from its scripted statuses in order, repeating the last, and records
-    every request. A 200 from the mint path carries an ID token for the requested audience,
-    or for `audience` when set. A status of 0 answers nothing for 3 s, past the script's
-    per-attempt timeout under a 2 s deadline."""
+    """Answers each path from its scripted statuses, repeating the last. A status of 0 answers
+    nothing for 3 s, past the script's per-attempt timeout under a 2 s deadline.
+    """
 
     def __init__(self, replies: dict[str, list[tuple[int, dict[str, str]]]]) -> None:
         self.replies = replies
@@ -131,11 +125,6 @@ def _fake_gcloud(
     describe_exit: int = 0,
     revision: dict | None = None,
 ) -> None:
-    """A PATH shim for `gcloud auth print-access-token`, `gcloud run services describe`, which
-    prints the service as JSON: its URL, the serving revision, and a traffic entry tagged
-    `candidate` on `tag_revision` at `tagged_url`, or none when `tag_revision` is None; and
-    `gcloud run revisions describe`, which prints a revision whose container has
-    `revision`, or fails when it is None."""
     traffic: list[dict] = [{"percent": 100, "revisionName": "dfo-dev-apis-00001-aaa"}]
     if tag_revision is not None:
         traffic.append({"revisionName": tag_revision, "tag": "candidate", "url": tagged_url})
@@ -171,11 +160,11 @@ echo "{url}"
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
 
 
-def _target(root: Path, *, v1: bool) -> Path:
-    """A checkout with the v2 readiness module, and with `v1` the `/api` packages."""
+def _target(root: Path, *, v1: bool, reads_mounts: bool = True) -> Path:
     package = root / "src/dfo_apis"
     package.mkdir(parents=True, exist_ok=True)
     (package / "readiness.py").touch()
+    (package / "app.py").write_text("v2_mount_service: bool = False\n" if reads_mounts else "")
     if v1:
         (package / "skills").mkdir(exist_ok=True)
     return root
@@ -193,9 +182,6 @@ def _run_warm(
     revision: dict | None = _MOUNT_OFF,
     cwd: Path | None = None,
 ) -> tuple[subprocess.CompletedProcess, str]:
-    """Runs the script against `server` as the service and the IAM Credentials API. The
-    candidate answers at `tagged_url`, which defaults to `server` too. `cwd` is the checkout
-    of the staged image, by default one that has the `/api` routes and v2 readiness."""
     if cwd is None:
         cwd = _target(tmp_path / "target", v1=True)
     bin_dir = tmp_path / "bin"
@@ -264,7 +250,6 @@ def test_every_path_answering_200_warms_with_the_deployers_id_token(serve, tmp_p
 def test_a_revision_that_mounts_the_service_must_answer_v2_with_200(
     serve, tmp_path: Path, reply, deadline: int, status: str
 ):
-    """Slow or forbidden is an error for `/v2` even on dev, where other routes only warn."""
     server = serve(_ok() | {"/v2": [reply]})
 
     result, output = _run_warm(server, tmp_path, deadline=deadline, revision=_MOUNT_ON)
@@ -279,7 +264,6 @@ def test_a_revision_that_mounts_the_service_must_answer_v2_with_200(
 def test_a_probe_that_cannot_read_a_mounted_v2_is_an_error_on_dev(
     serve, tmp_path: Path, fault: str
 ):
-    """Without the mount these end as a warning on dev (`test_outcomes`)."""
     server = serve(_ok() | ({_MINT_PATH: [(403, {})]} if fault == "mint-forbidden" else {}))
 
     result, output = _run_warm(
@@ -323,7 +307,6 @@ def test_a_mount_the_script_cannot_settle_is_an_error(serve, tmp_path: Path, rev
 
 
 def test_the_serving_container_decides_beside_a_sidecar(serve, tmp_path: Path):
-    """The sidecar, listed first, has the mount off; the container with the port has it on."""
     revision = _revision(
         [{"name": "DFO_V2_MOUNT_SERVICE", "value": "true"}],
         [{"name": "DFO_V2_MOUNT_SERVICE", "value": "false"}],
@@ -337,44 +320,42 @@ def test_the_serving_container_decides_beside_a_sidecar(serve, tmp_path: Path):
     assert "/v2" in server.paths()
 
 
-# Each row is read by the app's settings and by the deploy's reader; both must agree.
-_MOUNT_VALUES = [
-    ("DFO_V2_MOUNT_SERVICE", "true"),
-    ("DFO_V2_MOUNT_SERVICE", "1"),
-    ("DFO_V2_MOUNT_SERVICE", "TRUE"),
-    ("DFO_V2_MOUNT_SERVICE", " true"),
-    ("DFO_V2_MOUNT_SERVICE", "true\n"),
-    ("DFO_V2_MOUNT_SERVICE", "\t1 "),
-    ("DFO_V2_MOUNT_SERVICE", "false"),
-    ("DFO_V2_MOUNT_SERVICE", "0"),
-    ("DFO_V2_MOUNT_SERVICE", "yes"),
-    ("DFO_V2_MOUNT_SERVICE", "on"),
-    ("DFO_V2_MOUNT_SERVICE", ""),
-    ("DFO_V2_MOUNT_SERVICE", "t rue"),
-    ("dfo_v2_mount_service", "true"),
-    ("Dfo_V2_Mount_Service", "1"),
-    ("DFO_V2_MOUNT_SERVICES", "true"),
+_SURFACE_VALUES = [
+    ("DFO_DATASETS_SURFACE", "true"),
+    ("DFO_DATASETS_SURFACE", "1"),
+    ("DFO_DATASETS_SURFACE", "TRUE"),
+    ("DFO_DATASETS_SURFACE", " true"),
+    ("DFO_DATASETS_SURFACE", "true\n"),
+    ("DFO_DATASETS_SURFACE", "\t1 "),
+    ("DFO_DATASETS_SURFACE", "false"),
+    ("DFO_DATASETS_SURFACE", "0"),
+    ("DFO_DATASETS_SURFACE", "yes"),
+    ("DFO_DATASETS_SURFACE", "on"),
+    ("DFO_DATASETS_SURFACE", ""),
+    ("DFO_DATASETS_SURFACE", "t rue"),
+    ("dfo_datasets_surface", "true"),
+    ("Dfo_Datasets_Surface", "1"),
+    ("DFO_DATASETS_SURFACES", "true"),
 ]
 
 
-@pytest.mark.parametrize(("name", "value"), _MOUNT_VALUES)
-def test_the_deploy_reads_the_mount_as_the_app_does(
+@pytest.mark.parametrize(("name", "value"), _SURFACE_VALUES)
+def test_the_deploy_reads_a_surface_as_the_app_does(
     monkeypatch: pytest.MonkeyPatch, name: str, value: str
 ):
     from dfo_apis.app import _SurfaceFlags
 
     for key in list(os.environ):
-        if key.lower() == "dfo_v2_mount_service":
+        if key.lower() == "dfo_datasets_surface":
             monkeypatch.delenv(key)
     monkeypatch.setenv(name, value)
-    app_reads = _SurfaceFlags().v2_mount_service
+    app_reads = _SurfaceFlags().datasets_surface
 
     revision = _revision([{"name": name, "value": value}])
-    assert _revision_flag().flag_is_on(revision, "DFO_V2_MOUNT_SERVICE") is app_reads
+    assert _revision_flag().flag_is_on(revision, "DFO_DATASETS_SURFACE") is app_reads
 
 
 def _revision_flag() -> types.ModuleType:
-    """The deploy's reader, loaded without writing bytecode beside the deploy scripts."""
     path = _SCRIPT.parent / "revision_flag.py"
     module = types.ModuleType("revision_flag")
     exec(compile(path.read_text(), str(path), "exec"), module.__dict__)
@@ -404,17 +385,13 @@ def test_an_unreadable_revision_environment_is_an_error(serve, tmp_path: Path):
 @pytest.mark.parametrize(
     ("replies", "deadline", "status", "annotation"),
     [
-        # Slowness past the bound warns: the build runs on for the next request.
         ({"/api/skills": [_BUILDING]}, 1, "slow", "::warning::"),
         ({"/api/skills": [(504, {"Retry-After": "0"})]}, 1, "slow", "::warning::"),
         ({"/api/skills": [(502, {"Retry-After": "0"})]}, 1, "slow", "::warning::"),
-        # The grants are not applied yet.
         ({_MINT_PATH: [(403, {})]}, 30, "forbidden", "::warning::"),
         ({"/api/skills": [(403, {})]}, 30, "forbidden", "::warning::"),
-        # The service answers an error.
         ({"/api/graph/schema": [(500, {})]}, 30, "error", "::error::"),
         ({"/api/skills": [(404, {})]}, 30, "error", "::error::"),
-        # A later refusal ends probing but keeps an earlier error.
         ({"/api/skills": [(500, {})], "/api/graph/schema": [(403, {})]}, 30, "error", "::error::"),
     ],
 )
@@ -491,7 +468,8 @@ def test_a_revision_without_its_tagged_url_is_an_error_and_nothing_is_probed(
     serve, tmp_path: Path, tag_revision, required
 ):
     """The service URL reaches the serving revision, so probing it proves nothing about the
-    candidate."""
+    candidate.
+    """
     server = serve(_ok())
 
     result, output = _run_warm(
@@ -504,7 +482,6 @@ def test_a_revision_without_its_tagged_url_is_an_error_and_nothing_is_probed(
 
 
 def test_each_route_has_its_own_deadline(serve, tmp_path: Path):
-    """A route slow to its deadline leaves the next route its full budget."""
     server = serve(
         _ok()
         | {"/api/skills": [(503, {"Retry-After": "1"})]}
@@ -528,8 +505,6 @@ def test_a_token_for_another_audience_is_an_error(serve, tmp_path: Path):
 
 
 def test_a_route_that_never_answers_ends_the_probe_as_an_error(serve, tmp_path: Path):
-    """A revision that answers no request within its deadline has hung, so dev does not move traffic to it after
-    waiting out every route."""
     server = serve(_ok() | {"/api/skills": [(0, {})]})
 
     _, output = _run_warm(server, tmp_path, deadline=2)
@@ -555,7 +530,6 @@ def test_the_token_mint_retries_a_transient_failure(serve, tmp_path: Path):
         ({_MINT_PATH: [(500, {"Retry-After": "0"})]}, "true", "error"),
         ({"/api/skills": [(401, {})]}, "true", "error"),
         ({"/api/skills": [(401, {})]}, "false", "forbidden"),
-        # A route that never answers 200 within its deadline.
         ({_STATED_SCOPE: [_BUILDING]}, "true", "error"),
         ({_STATED_SCOPE: [_BUILDING]}, "false", "slow"),
         ({"/api/skills": [(502, {"Retry-After": "0"})]}, "true", "error"),
@@ -564,7 +538,6 @@ def test_the_token_mint_retries_a_transient_failure(serve, tmp_path: Path):
 def test_require_probe_turns_an_unprobed_revision_into_an_error(
     serve, tmp_path: Path, replies, required, status
 ):
-    """Production requires every route to answer 200."""
     server = serve(_ok() | replies)
 
     result, output = _run_warm(server, tmp_path, deadline=1, extra_env={"REQUIRE_PROBE": required})
@@ -587,7 +560,6 @@ def test_an_unreadable_service_url_is_an_error_when_the_probe_is_required(serve,
         (_UN_TERMS, {"cause": {"code": "origin_not_served"}}, "warm"),
         (_UN_TERMS, {"cause": {"code": "node_not_held"}}, "error"),
         (_UN_TERMS, {}, "error"),
-        # Only the UN terms route answers `origin_not_served`.
         (_STATED_SCOPE, {"cause": {"code": "origin_not_served"}}, "error"),
     ],
 )
@@ -604,8 +576,6 @@ def test_a_404_origin_not_served_skips_the_un_terms_route_and_any_other_404_fail
 
 
 def _dockerfile_env_names(text: str) -> set[str]:
-    """The names every `ENV` instruction in a Dockerfile sets, in `KEY=value` or `KEY value`
-    form, across continued lines."""
     joined = re.sub(r"\\\n", " ", text)
     names: set[str] = set()
     for line in joined.splitlines():
@@ -620,15 +590,13 @@ def _dockerfile_env_names(text: str) -> set[str]:
 
 
 def test_the_image_sets_no_mount_flag_the_deploy_could_not_read():
-    """The warm probe reads the mount from the revision's environment alone, so the image
-    sets no surface or v2 flag of its own."""
     from dfo_apis.app import _SurfaceFlags
 
     names = {name.upper() for name in _dockerfile_env_names(_DOCKERFILE.read_text())}
     flags = {f"DFO_{field.upper()}" for field in _SurfaceFlags.model_fields}
 
     assert "DFO_BUILD_COMMIT" in names
-    assert "DFO_V2_MOUNT_SERVICE" in flags
+    assert "DFO_DATASETS_SURFACE" in flags
     assert not {name for name in names if name.startswith("DFO_V2_")} | (names & flags)
 
 
@@ -738,3 +706,69 @@ def test_an_image_without_the_v1_routes_is_never_probed_at_one(
     )
     assert output == f"status={status}\n", result.stdout
     assert server.paths() == ([] if probed is None else [_MINT_PATH, *probed])
+
+
+@pytest.mark.parametrize(
+    ("surfaces", "probed"),
+    [
+        (("DATASETS", "GRAPH"), _V2_READINESS),
+        (("DATASETS",), ("/v2",)),
+        (("GRAPH",), ("/v2",)),
+        ((), ("/v2",)),
+    ],
+)
+def test_an_image_without_the_mount_settings_is_probed_by_its_surfaces(
+    serve, tmp_path: Path, surfaces, probed
+):
+    server = serve({_MINT_PATH: [(200, {})]} | {path: [(200, {})] for path in _V2_READINESS})
+    result, output = _run_warm(
+        server,
+        tmp_path,
+        revision=_revision(
+            [
+                {"name": "DFO_V2_MOUNT_SERVICE", "value": "false"},
+                {"name": "DFO_V2_MOUNT_GRAPH", "value": "true"},
+                *({"name": f"DFO_{name}_SURFACE", "value": "true"} for name in surfaces),
+            ]
+        ),
+        cwd=_target(tmp_path / "fixed", v1=False, reads_mounts=False),
+    )
+    assert output == "status=warm\n", result.stdout
+    assert server.paths() == [_MINT_PATH, *probed]
+
+
+def test_an_unsettled_surface_fails_before_any_probe(serve, tmp_path: Path):
+    server = serve(_ok())
+    result, output = _run_warm(
+        server,
+        tmp_path,
+        revision=_revision(
+            [{"name": "DFO_GRAPH_SURFACE", "valueFrom": {"secretKeyRef": {"key": "1"}}}]
+        ),
+        cwd=_target(tmp_path / "fixed", v1=False, reads_mounts=False),
+    )
+    assert output == "status=error\n", result.stdout
+    assert server.paths() == []
+
+
+def test_the_checkout_of_this_image_states_no_mount_setting():
+    app = Path(__file__).resolve().parents[2] / "src/dfo_apis/app.py"
+
+    assert "v2_mount_service" not in app.read_text()
+    assert 'grep -q "v2_mount_service"' in _SCRIPT.read_text()
+
+
+def test_a_rollback_to_an_image_from_before_v2_reads_its_v1_routes(serve, tmp_path: Path):
+    package = tmp_path / "pre-v2/src/dfo_apis"
+    package.mkdir(parents=True)
+    (package / "app.py").touch()
+    server = serve(_ok())
+    result, output = _run_warm(
+        server,
+        tmp_path,
+        revision=_MOUNT_OFF,
+        cwd=tmp_path / "pre-v2",
+        extra_env={"ROLLBACK": "true"},
+    )
+    assert output == "status=warm\n", result.stdout
+    assert server.paths() == [_MINT_PATH, *_WARM_PATHS]

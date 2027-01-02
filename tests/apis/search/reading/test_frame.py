@@ -1,13 +1,5 @@
-"""The frame each door builds for one part (`dfo_apis.search.reading.frame`).
-
-The two text doors ask the place-set world (`_place_set_world`) one selection each; the
-event tests ask the fixture CRS index for "aid flows to Kenya".
-"""
-
 from __future__ import annotations
 
-import asyncio
-import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -28,9 +20,8 @@ from dfo_apis.search.reading.frame import Frame, door_frame, with_recall
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.core import resolve_events
-from search.engine.events import FrameEvent, InterpretationEvent, ShapeEvent, serialize_sse
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.support._place_set_world import (
     AID,
     WHO,
@@ -62,22 +53,6 @@ def _llm() -> OpenFlowAndSectorBindLLM:
     )
 
 
-def _events(request: ResolveRequest) -> list[Any]:
-    async def collect() -> list[Any]:
-        return [
-            event
-            async for event in resolve_events(
-                request,
-                identity_version="spec1",
-                graph=e2e_graph_for(_VARIABLE),
-                llm=_llm(),
-                sdmx=_EMPTY_SDMX,
-            )
-        ]
-
-    return asyncio.run(collect())
-
-
 def _without_stated_by(value: Any) -> Any:
     if isinstance(value, dict):
         return {k: _without_stated_by(v) for k, v in value.items() if k != "stated_by"}
@@ -93,7 +68,6 @@ def doors(monkeypatch: pytest.MonkeyPatch) -> Doors:
 
 @contextmanager
 def _built_frames() -> Iterator[list[Frame]]:
-    """Every frame the text doors complete after recall, in the order they are built."""
     frames: list[Frame] = []
 
     def recalled(*args: Any, **kwargs: Any) -> Frame:
@@ -136,9 +110,6 @@ def test_one_selection_gives_one_frame_through_both_text_doors(
     listed: tuple[str, ...],
     posted: tuple[ParsedEntity, ...],
 ):
-    """A selection asked through raw_text and its parsed form builds one frame after
-    recall. The reading states the raw_text door's fields, its part listing the `listed`
-    member axes, and the caller the parsed door's."""
     with _built_frames() as frames:
         doors.raw_text(query, stat_var, *extracted, members=listed)
         doors.first_answer(stat_var, *posted)
@@ -155,25 +126,20 @@ def test_one_selection_gives_one_frame_through_both_text_doors(
     ]
 
 
-def test_the_frame_event_follows_the_interpretation_and_precedes_the_shape():
-    """The interpretation fires once for the request at entry, and each part's completed
-    frame fires after its recall, before its shape."""
-    events = _events(
-        ResolveRequest(
-            input=RawTextInput(query="aid flows to Kenya"), response_options=ResolveOptions()
+def test_a_request_with_one_part_completes_one_frame():
+    with _built_frames() as frames:
+        offline_resolve(
+            ResolveRequest(
+                input=RawTextInput(query="aid flows to Kenya"), response_options=ResolveOptions()
+            ),
+            graph=e2e_graph_for(_VARIABLE),
+            llm=_llm(),
+            sdmx=_EMPTY_SDMX,
         )
-    )
-    kinds = [
-        event.kind
-        for event in events
-        if isinstance(event, InterpretationEvent | FrameEvent | ShapeEvent)
-    ]
-    assert kinds == ["interpretation", "frame", "shape"]
-    (frame_event,) = [event for event in events if isinstance(event, FrameEvent)]
-    sent = json.loads(serialize_sse(frame_event).split("data: ", 1)[1])
-    assert sent["variable_index"] == 0
-    assert sent["frame"]["variable"] == {"value": _VARIABLE, "stated_by": "extraction"}
-    assert sent["frame"]["normalisation"]["form"] == {"value": ["level"], "stated_by": "default"}
+    (frame,) = frames
+    sent = frame.model_dump(mode="json")
+    assert sent["variable"] == {"value": _VARIABLE, "stated_by": "extraction"}
+    assert sent["normalisation"]["form"] == {"value": ["level"], "stated_by": "default"}
 
 
 def _completed(variable: str, *, date_request: DateRequest | None = None) -> Frame:
@@ -228,8 +194,6 @@ def _completed(variable: str, *, date_request: DateRequest | None = None) -> Fra
 def test_a_field_the_question_leaves_unstated_carries_its_default(
     variable, date_request, stat_type, form, window
 ):
-    """The statType is measuredValue unless a measure word states another, the form a
-    level unless the words name one, and the window every year unless one is named."""
     frame = _completed(variable, date_request=date_request)
     assert frame.measure is not None
     assert frame.normalisation is not None
@@ -241,9 +205,6 @@ def test_a_field_the_question_leaves_unstated_carries_its_default(
 
 
 def test_the_stat_type_words_are_the_code_index_s_declaration(monkeypatch):
-    """The frame reads the words that state a statType from the code index
-    (`CodeIndex.stat_type_words`): an index declaring none leaves "GDP growth" at the
-    default."""
     monkeypatch.setattr(get_index(), "stat_type_words", ())
     frame = _completed("GDP growth", date_request=None)
     assert frame.measure is not None

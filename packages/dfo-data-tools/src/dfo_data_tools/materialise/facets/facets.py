@@ -1,18 +1,8 @@
 """Probes and selects materialisation facets.
 
-Subject-only statistical variables use one graph batch across bound entities. A subject-only request that
-binds no entity is probed at its default place scope, every place where it has data or its
-countries with data (`dfo_data_tools.materialise.reads.place_scope`), and the probe returns those places for the
-fetch to name. Members probed together are each probed and fetched at their places, so a
-member's scope does not depend on its companions. Role-bearing statistical variables, one-role ones
-included, use a caller-supplied `CoverageIndex` because `/v2/observation` filters subject
-entities, and an unbound role covers every entity in the index. Uncovered statistical variables have no
-candidates. Each axis resolves from the shared candidate set. Bound refs must match an
-available candidate. A graph-declared default serves where a candidate includes it, and
-otherwise the axis falls back to the deployment ranking. Deployment fallback ranks a whole
-candidate after narrowing by bound axes, currency-native preference and the requested year range. Cross-axis
-compatibility is checked after per-axis selection. Axis failures are raised separately and
-aggregated by the pipeline.
+Role-bearing variables probe the `CoverageIndex`, because `/v2/observation` filters subject entities
+and an unbound role covers every entity. A member's probe does not depend on its companions. Axis
+failures are raised separately and aggregated by the pipeline.
 """
 
 from __future__ import annotations
@@ -97,9 +87,7 @@ logger = logging.getLogger(__name__)
 
 
 def currency_native_matches(candidates: Sequence[Facet], axis: str, currency: str) -> list[Facet]:
-    """Candidates whose unit is denominated in `currency`: the `Currency<T>` ones when any
-    exist, else those whose unit the registry reads as nominal money in it
-    (`nominal_currency`)."""
+    """The `Currency<T>` candidates when any exist, else those in nominal money of `currency`."""
     exact_ref = f"Currency{currency}"
     exact = [c for c in candidates if facet_axis_value(c, axis) == exact_ref]
     if exact:
@@ -110,9 +98,6 @@ def currency_native_matches(candidates: Sequence[Facet], axis: str, currency: st
 def series_breadth(
     by_series: Mapping[str, Sequence[Facet]], *, window: RequestedWindow | None
 ) -> SeriesCounts:
-    """How many of `by_series`' observation group each facet id has a point at inside `window`
-    (`overlaps_window`), and how many any of several does. A facet absent from the result
-    has none."""
     held_by_series = [
         frozenset(
             f.facet_id
@@ -145,30 +130,14 @@ def probe_facets(
     deadline: float | None = None,
     presence: DefaultPresence | None = None,
 ) -> MemberProbe:
-    """Probes candidates for the request's bound entities. The pipeline calls this once per
-    generation and shares candidates across all three axes.
+    """Probe candidates for the request's bound entities, shared by all three axes.
 
-    Subject-only statistical variables use one `graph.variable_facets_batch` call across all entities,
-    which reads each facet's dates under a range `window` (`reads_dates`), so the election
-    judges a facet by the points it has in the window (`overlaps_window`) as Search's dated
-    read does.
-    Results merge by `facet_id`, summing counts and widening date
-    ranges, and the probe records the places each facet id was admitted at. A subject-only
-    request with no `role_bindings` and no `bound_entities` is probed at its default place
-    scope (`place_scope.read_default_presence`, read through `availability`), and the probe
-    returns those places as `places`. A mint passes `settle=True`, so its scope does not depend
-    on how busy the settle pool is. Search passes `settle=False` and answers fast. A caller
-    probing several members reads their scopes in one `presence` first, so the request waits
-    one window for all of them. Use a scope already in `presence` without another read.
-    Role-bearing statistical variables require
-    `role_bindings` and `coverage` because `/v2/observation` filters subject entities, and an
-    unbound role covers every entity in the index. Missing inputs raise
-    `MaterialisationUsageError`. An uncovered `StatVar` does not return any candidates without an SDMX call.
-
-    Only plain DCID bindings contribute. A subject-only `ContainedIn` binding has no known
-    expansion and does not return any candidates under an empty place admission. A probe of one bound
-    place includes its variable's whole breadth (`read_variable_breadths`). Graph and
-    availability reads receive `deadline`, and their errors propagate."""
+    A mint passes `settle=True`, so its default place scope does not depend on how busy the settle
+    pool is; Search passes `False` to answer fast. Callers probing several members read one
+    `presence` first, so the request waits one window. Missing role inputs raise
+    `MaterialisationUsageError`. Only plain DCID bindings contribute: `ContainedIn` gives no
+    candidates. Graph and availability errors propagate.
+    """
     if declared_roles == SUBJECT_ROLE_ONLY:
         if not bound_entities:
             if role_bindings:
@@ -178,8 +147,8 @@ def probe_facets(
                     graph=graph,
                     availability=availability,
                     stat_vars=[stat_var],
-                    # A mint's probe rests on this scope. Search's decision probes it, so a
-                    # read past the per-request cap takes the countries.
+                    # A mint's probe rests on this scope. Search's does not, so a slow read takes
+                    # the countries.
                     consulted=[stat_var] if settle else (),
                     deadline=deadline,
                     settle=settle,
@@ -223,7 +192,6 @@ def probe_facets(
 def _scoped_probe(
     by_entity: Mapping[str, Sequence[Facet]], scope: DefaultPlaceScope
 ) -> MemberProbe:
-    """`subject_probe` at a default place scope's places, with the scope."""
     return replace(
         subject_probe(by_entity, scope.places),
         places=scope.places,
@@ -238,12 +206,11 @@ def probe_from_candidates(
     declared_roles: tuple[str, ...],
     bound_entities: Sequence[str],
 ) -> MemberProbe:
-    """A member probe for candidates a caller already read for one request, admitting rows by
-    the rule `probe_facets` applies: a subject-only `StatVar`'s candidates, read at its one
-    bound place, admit their facet ids there (`subject_probe`); a role-bearing `StatVar`'s come
-    from coverage and serve unmasked (`CoverageAdmission`). A subject-only request binding
-    other than one place raises `MaterialisationUsageError`, since its candidates cannot say
-    where each facet was admitted."""
+    """A member probe from candidates already read for one request.
+
+    A subject-only request must bind exactly one place, as the candidates cannot say where each
+    facet was admitted; otherwise it raises `MaterialisationUsageError`.
+    """
     if declared_roles != SUBJECT_ROLE_ONLY:
         return MemberProbe(candidates=tuple(candidates), admission=CoverageAdmission())
     if len(bound_entities) != 1:
@@ -257,11 +224,7 @@ def probe_from_candidates(
 def subject_probe(
     by_entity: Mapping[str, Sequence[Facet]], bound_entities: Sequence[str]
 ) -> MemberProbe:
-    """Merges a subject-only probe's per-entity facets, keeps the bound places each facet id
-    was admitted at, and counts the places each facet has a point at under a window
-    (`series_breadth`). A facet without an id never dispatches, so it admits no row. A mint
-    builds its probe here, and a Search read plan each member's from the facets it read at
-    the places an answer names."""
+    """A facet without an id never dispatches, so it admits no row."""
     places_by_facet: dict[str, set[str]] = {}
     by_place = {entity: tuple(by_entity.get(entity, ())) for entity in bound_entities}
     for entity, facets in by_place.items():
@@ -289,14 +252,11 @@ def probe_collection_facets(
     coverage: CoverageIndex | None = None,
     deadline: float | None = None,
 ) -> CollectionFacetProbe:
-    """Probes a request group and returns its candidates and provenance refresh dates. After the
-    probe it fetches distinct provenance dates in one `node_arcs_many` call. That method has no
-    `deadline` parameter. Empty `requests` returns empty candidates and refresh dates without
-    network calls. For grouping and refusals, see `probe_collection_candidates`.
+    """Probe a request group, then fetch distinct provenance dates in one read without a deadline.
 
-    The probe runs under its `recording_un_blocked_places` record and returns what that
-    record had as `un_unserved`. A UN read that fails beside a read of our variables
-    therefore joins `un_unserved` and leaves the UN members without candidates."""
+    A UN read that fails beside a read of our variables joins `un_unserved` and leaves the UN
+    members without candidates.
+    """
     with recording_un_blocked_places() as un_record:
         members = probe_collection_candidates(
             requests,
@@ -331,46 +291,18 @@ def probe_collection_candidates(
     coverage: CoverageIndex | None = None,
     deadline: float | None = None,
 ) -> tuple[MemberProbe, ...]:
-    """Returns one member probe per request, in input order. Members with the same declared
-    roles and entity scope (`request_scope_key`) share one probe. Subject-only groups make one
-    graph batch across distinct statistical variables and entities. Role-bearing groups look up coverage,
-    where an unbound role covers every entity in the index. Missing `RoleNames` yields no
-    candidates. Results are merged per member and include only that member's bound entities.
-    The members of a group binding one place include their variables' whole breadth, read once
-    for the group (`read_variable_breadths`).
+    """One member probe per request, in input order.
 
-    Subject-only members that bind no entity take their scopes from one presence read for all
-    of them (`place_scope.read_default_presence`, read through `availability`, settling with
-    `settle`, as `probe_facets` does). Each member's scope covers every place where it
-    has data or its countries with data (`DefaultPresence.scope` of that `StatVar` alone).
-    Members are probed at their places, with one graph batch per distinct place list
-    (`probe_at_own_places`), and each member's probe includes its places
-    (`MemberProbe.places`), so a member of a group gets the scope,
-    candidates, rows and `content_version` it gets alone.
-
-    Empty requests do not return any members. A subject-only group whose bindings name no plain
-    dcid does not get any candidates under an empty place admission and does not make any call. `ContainedIn`
-    bindings are skipped because expansion requires a graph read. A subject-only group's
-    graph batches read dates when any of its members asks for a range window
-    (`reads_dates`), as `probe_facets` does.
-
-    Before probing, role-bearing groups require `coverage` or raise `MaterialisationUsageError`.
-    The cap counts `len(group_stat_vars) * len(group_entities)` across subject-only groups that
-    bind entities, so coverage members count nothing, plus each distinct `StatVar`'s places
-    for members that bind none, after the presence read resolves them. Totals above
-    `MAX_COLLECTION_PROBE_PAIRS` raise `CollectionProbeCeilingExceededError`, whose detail
-    names the remedy, and no member's scope shrinks to fit.
-
-    Graph and availability reads receive `deadline`. `GraphDeadlineExceededError` or transport
-    errors fail the probe at the first failing group in first-seen order. Coverage lookups have
-    no deadline. This function reads no revision or refresh data. `probe_collection_facets`
-    adds both."""
+    Members with the same roles and entity scope share a probe, and each member gets the scope,
+    candidates, rows and `content_version` it gets alone. Role-bearing groups require `coverage` or
+    raise `MaterialisationUsageError`. Totals above `MAX_COLLECTION_PROBE_PAIRS` raise
+    `CollectionProbeCeilingExceededError`, and no scope shrinks to fit. Graph errors fail the probe
+    at the first failing group.
+    """
     if not requests:
         return ()
 
     member_specs: list[tuple[str, tuple[str, ...]]] = []
-    # Members sharing a key share their declared roles and bindings, so the first one's stand
-    # for the group.
     groups: dict[tuple[object, ...], list[int]] = {}
     for index, request in enumerate(requests):
         bare_stat_var = request.stat_var.removeprefix(STAT_VAR_REF_PREFIX)
@@ -385,7 +317,6 @@ def probe_collection_candidates(
             "candidates require a coverage index; none was given"
         )
 
-    # Every subject-only member that binds no entity shares one key, so one group has them.
     scopes: dict[str, DefaultPlaceScope] = {}
     group_plans: list[tuple[list[int], list[str], list[str]]] = []
     total_pairs = 0
@@ -395,15 +326,15 @@ def probe_collection_candidates(
         group_entities = list(
             dict.fromkeys(dcid for index in indices for dcid in member_specs[index][1])
         )
-        # Coverage filtering does not scale with entity count. The cap bounds graph batches.
+        # Coverage filtering does not scale with entity count, so the cap bounds graph batches only.
         if binds_no_place(first.role_bindings, first.declared_roles):
             presence = read_default_presence(
                 graph=graph,
                 availability=availability,
                 stat_vars=group_stat_vars,
-                # A mint's probe rests on each member's scope. A probe that does not settle
-                # reads them under the per-request cap, so the hundreds of members in an available family
-                # do not each have a settle thread and GET slot reserved for consulted reads.
+                # A mint's probe rests on each member's scope. Otherwise the per-request cap
+                # applies, so a large family does not reserve a settle thread and GET slot per
+                # member.
                 consulted=group_stat_vars if settle else (),
                 deadline=deadline,
                 settle=settle,
@@ -460,7 +391,6 @@ def probe_collection_candidates(
                     variable_breadth=breadths.get(bare_stat_var),
                 )
             continue
-        # Missing `RoleNames` yields no candidates.
         # The earlier group check guarantees `coverage` is present.
         assert coverage is not None
         resolved = role_bearing_probes(
@@ -473,9 +403,6 @@ def probe_collection_candidates(
 
 
 def _withheld_projection(candidate: Facet, *, window: RequestedWindow | None) -> bool:
-    """Whether the candidate's values are projections (`member_folds.is_projection`) that
-    `window` does not opt in to, so a read of it serves none of its rows
-    (`columnar.held_back_mask`). A request with no window withholds nothing."""
     return (
         window is not None
         and "projected" not in window.include
@@ -484,13 +411,10 @@ def _withheld_projection(candidate: Facet, *, window: RequestedWindow | None) ->
 
 
 def overlaps_window(candidate: Facet, *, window: RequestedWindow | None) -> bool:
-    """Whether a read of `window` can serve a point of the candidate. A projection the window
-    does not opt in to has none (`_withheld_projection`). Any other candidate has one when it
-    has a point in the window's range: one of its `dates` when it
-    includes them all (`dates_complete`), else its span (`spans_window`), so a facet with a
-    gap across the window does not overlap it when its dates are known. An undated candidate
-    counts as with a point when its span reaches the window. Every election narrows its
-    pool by this (`narrow_to_window`), and a read plan decides which observation group it serves by it."""
+    """Whether a read of `window` can serve a point of the candidate.
+
+    A projection the window does not opt in to has none. Incomplete dates are judged by the span.
+    """
     if _withheld_projection(candidate, window=window):
         return False
     if window is None or window.kind != "range":
@@ -501,11 +425,7 @@ def overlaps_window(candidate: Facet, *, window: RequestedWindow | None) -> bool
 
 
 def spans_window(candidate: Facet, *, window: RequestedWindow | None) -> bool:
-    """Whether the candidate's `[earliest_date, latest_date]` span reaches the window's range.
-
-    Only a `range` window with a year bound can exclude a candidate. `all`, `latest` and
-    `None` admit every candidate. An unknown date bound never excludes, so a candidate with no
-    `earliest_date` reaches the window when its `latest_date` reaches the window start."""
+    """Only a `range` window can exclude a candidate, and an unknown date bound never does."""
     if window is None or window.kind != "range":
         return True
     earliest = leading_year(candidate.earliest_date)
@@ -516,16 +436,11 @@ def spans_window(candidate: Facet, *, window: RequestedWindow | None) -> bool:
 
 
 def years_in_window(candidate: Facet, *, window: RequestedWindow | None) -> int:
-    """The window years the candidate's span covers, the measure every election ranks by
-    under a range: the years from the later of the span's and the window's starts to the
-    earlier of their ends.
+    """The window years the candidate's span covers, gaps included.
 
-    It reads `earliest_date` and `latest_date` alone, which a graph facet read with or
-    without dates, a coverage candidate and a bulk candidate all include, so a search answer
-    and a mint or datasets read of its Spec rank the same candidates alike. A facet with a
-    gap inside its span counts the gap's years. Zero for a span that misses the window
-    (`spans_window`) and for `all`, `latest` and `None`, which rank by count alone. A bound
-    unknown on both the span and the window takes the other end's year."""
+    It reads the span alone, which every kind of candidate has, so Search and a mint rank alike.
+    Zero for a span that misses the window and for `all`, `latest` and `None`.
+    """
     if window is None or window.kind != "range" or not spans_window(candidate, window=window):
         return 0
     starts = [
@@ -540,13 +455,7 @@ def years_in_window(candidate: Facet, *, window: RequestedWindow | None) -> int:
 
 
 def narrow_to_window(candidates: Sequence[Facet], *, window: RequestedWindow | None) -> list[Facet]:
-    """Keeps the candidates known to have a point in `window` (`overlaps_window`), or all of
-    them when none does.
-
-    Deployment fallback applies this before ranking and before `dfo_precedence`, so the window
-    changes which facet wins and the selection reasons describe the narrowed pool. A window no
-    candidate reaches leaves the pool whole, and the lifetime ranking picks the facet as it
-    would without a window."""
+    """Keeps all candidates when none has a point in `window`."""
     overlapping = [c for c in candidates if overlaps_window(c, window=window)]
     return overlapping or list(candidates)
 
@@ -557,15 +466,11 @@ def fallback_pool(
     *,
     window: RequestedWindow | None,
 ) -> list[Facet]:
-    """The pool a deployment-fallback axis ranks: `candidates` including every declared default
-    in `declared` (axis to resolved ref), then narrowed to `window` (`narrow_to_window`).
+    """Candidates with every declared default, then narrowed to `window`.
 
-    A declared default wins before window narrowing, so a fallback axis takes its value from a
-    facet that includes the declared refs, never from one the window reaches but the declared
-    default excludes. When no candidate includes them all, the whole pool stays and the
-    caller's joint-coherence check refuses. A declared facet with no point in the window keeps
-    its place, as `narrow_to_window` keeps a pool no candidate reaches. Member and group
-    selection both rank this pool."""
+    The default is applied first, so the window never moves an axis off a declared default. When no
+    candidate has them all, the pool stays whole and the caller's joint-coherence check refuses.
+    """
     consistent = [
         c for c in candidates if all(facet_axis_value(c, a) == ref for a, ref in declared.items())
     ]
@@ -575,10 +480,7 @@ def fallback_pool(
 def declared_default_policies(
     bindings: Mapping[str, FacetBinding], *, graph: GraphReader, stat_var: str
 ) -> dict[str, FacetDefaultPolicy | None]:
-    """Each axis `bindings` leaves to selection (unbound, or a unit request), mapped to its
-    graph-declared default policy or `None`, a provenance default naming a member provenance
-    read as its dataset (`member_folds.dataset_policies`). Bound axes are absent. One read per
-    axis, shared by every axis's `select_facet` call."""
+    """Bound axes are absent. A member provenance default is read as its dataset."""
     return dataset_policies(
         {
             axis: graph.default_facet_policy(stat_var=stat_var, axis=axis)
@@ -597,51 +499,14 @@ def rank_candidates(
     variable_breadth: VariableBreadth = None,
     national_currency: bool = False,
 ) -> tuple[Facet, ...]:
-    """Orders candidates with a point in `window` first (`overlaps_window`), then those whose
-    provenance is in `precedence` (`dfo_precedence`), then by descending `breadth`, descending
-    window years covered (`years_in_window`), descending `obs_count`, descending
-    `latest_date`, descending `variable_breadth`, then a method classed estimated or
-    provisional after any other, from any source (`member_folds.status_of`), then
-    `provenance_id`, `measurement_method`, `unit`, and `facet_id`. A `None` tiebreak value
-    sorts last. Stable sorts make the total order deterministic.
+    """Rank candidates into a deterministic total order.
 
-    `breadth` maps a `facet_id` to the number of observation group the facet has a point at in
-    `window`: the places, or the role tuples, a request binds (`MemberProbe.breadth`,
-    `series_breadth`). One facet serves a variable across all of them, so the facet covering
-    the most leads, ahead of the years and the count. A mint, a datasets read, a unit
-    decision, a group selection and Search's read plans, scope and bulk elections all pass
-    it. A facet it omits counts zero. `None`, for a single observation group, skips the step.
-
-    `variable_breadth` maps a `facet_id` to the places, or role tuples, it has a point at
-    across the whole variable at its default place scope (`MemberProbe.variable_breadth`),
-    which a probe includes only when the request binds one place. There every facet's
-    `breadth` is one, so a facet that ties on years, count and latest date goes to the one
-    serving the variable most widely, as a request naming many places would elect, before
-    the unit's name decides: France alone gets WEO's US-dollar GDP (197 places) over its euro
-    observation group (25). A facet it omits counts zero. `None` skips the step. A `PendingBreadth` is
-    read only when the leading candidates tie on every earlier key and differ in provenance,
-    method or unit, so the breadth decides the axes (`_axes_breadth_decides`); otherwise it
-    reads nothing, since the breadth would not change the top. A `BreadthUnread`, or a read
-    that fails, skips the step and acts on that tie (`act_on_unread`). `dispatch_cadence`
-    does the same for the cadence.
-
-    `national_currency` is true under a unit binding to each place's national currency, where
-    a candidate counts the observation group of every facet sharing its provenance, method and cadence
-    (`ranking_groups`): one provenance's facets each have the places of one currency, and
-    together they serve all of them.
-
-    `window` is required so every ranking site states whether a requested year range applies.
-    Under a range the election is the top span-ranked facet among those known to have a
-    point in the window: the facet whose span covers more of the window's years leads, so
-    one spanning 2020 to 2022 ranks above one spanning 1970 to 2021 for a 2020 to 2022
-    request, and lifetime count breaks a tie. `None`, `all` and `latest` windows rank by
-    count. The top candidate is the top of `narrow_to_window`'s pool.
-
-    Every probe that elects under a range reads its candidates' dates (Search's answer and
-    option-coverage reads, a mint's `probe_facets` and `probe_collection_candidates`,
-    coverage's years), so a facet
-    with a gap across the whole window leaves the pool on every side. A candidate whose dates
-    are incomplete (`Facet.dates_complete`) is judged by its span."""
+    `breadth` counts the observation groups each facet covers in `window` and leads the years.
+    `variable_breadth`, set for a one-place probe, breaks a tie before the unit's name, and a
+    `PendingBreadth` is read only when it would decide the top's axes. Under `national_currency` a
+    candidate counts every facet of its provenance, method and cadence, one currency per place.
+    `window` is required so that every ranking site states whether a year range applies.
+    """
     groups = ranking_groups(
         candidates, window=window, breadth=breadth, national_currency=national_currency
     )
@@ -666,8 +531,7 @@ def rank_groups(
     variable_breadth: VariableBreadth,
     national_currency: bool,
 ) -> list[_RankingGroup]:
-    """`groups` (`ranking_groups`) in `rank_candidates`' order, reading `variable_breadth`
-    only when it decides a tie."""
+    """Reads `variable_breadth` only when it decides a tie."""
     breadth = joined_counts(groups, breadth)
     rank = partial(_ranked, groups, window=window, precedence=precedence, breadth=breadth)
     if not isinstance(variable_breadth, PendingBreadth | BreadthUnread):
@@ -690,10 +554,9 @@ def rank_groups(
 
 @dataclass(frozen=True)
 class _RankingGroup:
-    """One candidate as the ranking sees it: a facet (`lead`), the estimated facets that
-    continue its selection's observation group (`continuing`, `ranking_groups`), `joined`, the lead
-    merged with them (`merge_facets`), whose span, count and dates the ranking reads, and
-    `counted`, the facet ids whose observation group it counts together (`joined_counts`)."""
+    """A facet (`lead`), the estimated facets continuing its selection (`continuing`), their merge
+    (`joined`), and the facet ids counted together (`counted`).
+    """
 
     lead: Facet
     continuing: tuple[Facet, ...]
@@ -702,17 +565,12 @@ class _RankingGroup:
 
 
 type _SelectionKey = tuple[str | None, str | None, str | None, Cadence | None]
-"""A selection's provenance, method, unit and cadence (`_selection_key`)."""
 
 
 def _selection_key(
     facet: Facet, *, cadence_of: Mapping[str, Cadence], national_currency: bool
 ) -> _SelectionKey:
-    """The selection `facet` belongs to: the provenance, method and unit an election taking
-    it as its top would select, and the cadence its dispatch would serve. The provenance is
-    the axis value (`facet_axis_value`), a declared dataset's id for a facet of one of its
-    member provenances, so those members' facets form one selection. Under a
-    national-currency unit binding the unit is each place's currency, so it leaves the key."""
+    """Under a national-currency binding the unit is each place's currency, so it leaves the key."""
     return (
         facet_axis_value(facet, "provenance"),
         facet.measurement_method,
@@ -728,27 +586,11 @@ def ranking_groups(
     breadth: Mapping[str, int] | None = None,
     national_currency: bool = False,
 ) -> list[_RankingGroup]:
-    """`candidates` as the candidates the ranking compares under `window`, in candidate
-    order, each formed alike in any order.
+    """The candidates the ranking compares, formed alike in any order.
 
-    A selection is the facets of `candidates` that an election taking any of them as its top
-    would dispatch together: those sharing provenance, method, unit and cadence
-    (`_selection_key`). Its continuation is the one a dispatch serves (`continuation` over
-    the whole selection, with `breadth` choosing the method), so it continues each observation group
-    the selection applies beyond that observation group's end, as `continued_election`
-    continues a served set. Each of the selection's facets that has a point in `window` then ranks
-    as one candidate with those estimated facets, by the years, count and latest date of
-    both, and such an estimated facet never ranks independently. One that continues several
-    selections joins each of them, since each selection's dispatch would serve it, so the
-    candidates compare whatever their order. Every other facet, and every facet under a
-    window without an end year, is a separate candidate, so a ranking where nothing
-    continues is unchanged.
-
-    A candidate counts the observation group of its lead and continuation together. Under a
-    national-currency unit binding (`national_currency`) it counts those of its whole
-    selection too: each place has only facets in its currency
-    (`national_currency.narrow_to_national_currency`), so a provenance and method serve
-    the places of all their facets, whatever the unit."""
+    A facet of a selection ranks together with the estimated facets that a dispatch would continue
+    it with, and those never rank alone. One that continues several selections joins each.
+    """
     (cadence_of,) = cadences_by_member([candidates])
     key = partial(_selection_key, cadence_of=cadence_of, national_currency=national_currency)
     selections: dict[_SelectionKey, list[Facet]] = {}
@@ -790,10 +632,7 @@ def ranking_groups(
 def joined_counts(
     groups: Sequence[_RankingGroup], counts: Mapping[str, int] | None
 ) -> Mapping[str, int] | None:
-    """`counts` (a `breadth` or a read whole-variable breadth) with each candidate's lead
-    counting the places or observation group covered by any of its counted facets (`union_count`), since
-    the candidate serves each of them. Only a candidate counting several facets counts a
-    union."""
+    """Each candidate's lead counts the union over its counted facets, since it serves each of them."""
     if counts is None or not any(len(group.counted) > 1 for group in groups):
         return counts
     joined = dict(counts)
@@ -804,8 +643,7 @@ def joined_counts(
 
 
 def ranked_facets(ranked: Sequence[_RankingGroup]) -> tuple[Facet, ...]:
-    """The facets of `ranked`, each candidate's lead followed by its continuing facets, each
-    facet once: the leads of one selection share its continuation, which follows the first."""
+    """Each facet once, as the leads of one selection share its continuation."""
     seen: set[int] = set()
     facets: list[Facet] = []
     for group in ranked:
@@ -824,9 +662,6 @@ def _ranked(
     precedence: frozenset[str],
     breadth: Mapping[str, int] | None,
 ) -> list[_RankingGroup]:
-    """`groups` (`ranking_groups`) in `rank_candidates`' total order, each ranking on its
-    joined facet, under `breadth` and a read `variable_breadth` already joined
-    (`joined_counts`)."""
     ranked = list(groups)
     ranked.sort(key=lambda g: _none_last(g.joined.facet_id))
     ranked.sort(key=lambda g: _none_last(g.joined.unit))
@@ -835,9 +670,7 @@ def _ranked(
     ranked.sort(key=lambda g: _estimated_last(g.joined))
     if variable_breadth is not None:
         ranked.sort(key=lambda g: variable_breadth.get(g.joined.facet_id or "", 0), reverse=True)
-    # `latest_date` sorts descending (most recent first) with `None` last:
-    # treating `None` as `""`, the empty string, sorts lowest in ascending
-    # order and therefore last once the whole pass is reversed.
+    # Most recent first with `None` last: `""` sorts lowest, so the reversed sort puts it last.
     ranked.sort(key=lambda g: g.joined.latest_date or "", reverse=True)
     ranked.sort(key=lambda g: g.joined.obs_count, reverse=True)
     ranked.sort(key=lambda g: years_in_window(g.joined, window=window), reverse=True)
@@ -849,13 +682,10 @@ def _ranked(
 
 
 def _estimated_last(facet: Facet) -> bool:
-    """True when `facet`'s method is classed estimated or provisional (`status_of`), so it
-    ranks after a facet with any other method, no method included."""
     return status_of(facet.measurement_method, facet.provenance_id) in ("estimated", "provisional")
 
 
 def read_breadth(variable_breadth: PendingBreadth | BreadthUnread) -> ReadBreadth:
-    """`variable_breadth` read, for a tie it decides."""
     if isinstance(variable_breadth, PendingBreadth):
         return variable_breadth.resolve()
     return variable_breadth
@@ -868,8 +698,7 @@ def leading_keys(
     precedence: frozenset[str],
     breadth: Mapping[str, int] | None,
 ) -> tuple[object, ...]:
-    """The keys `rank_candidates` sorts on before whole-variable breadth. Two facets tie when
-    their keys are equal, and tied facets sit together in the ranking."""
+    """Facets with equal keys tie and sit together in the ranking."""
     return (
         overlaps_window(facet, window=window),
         facet.provenance_id in precedence,
@@ -888,13 +717,10 @@ def _axes_breadth_decides(
     breadth: Mapping[str, int] | None,
     national_currency: bool,
 ) -> list[str]:
-    """The facet ids of the leading candidates of `ranked` (`_ranked`, the groups the
-    ranking formed, under `breadth` joined as it ranked them), when they tie on every key
-    before whole-variable breadth (`leading_keys`) and differ in provenance, method or unit,
-    the axes an election takes from its top facet, so the breadth would have decided them.
-    Under a national-currency unit binding the unit is each place's currency, so only provenance
-    and method count. Empty otherwise. Which cadence a dispatch serves among facets including
-    those axes is `dispatch_cadence`'s decision (`cadence_breadth_decides`)."""
+    """Tied leading candidates that differ on an axis taken from the top facet, else empty.
+
+    Under a national-currency binding the unit does not count. Cadence is decided separately.
+    """
     if not ranked:
         return []
 
@@ -916,10 +742,7 @@ def _axes_breadth_decides(
 
 
 def act_on_unread(variable_breadth: BreadthUnread, decided_by_breadth: Sequence[str]) -> None:
-    """When the unread breadth would have decided between `decided_by_breadth`'s facets,
-    `BreadthUnread.UNREAD` raises a transient `VariableBreadthUnreadError`,
-    `BreadthUnread.DEFECT` one that is not, and `BreadthUnread.FALLBACK` calls the bound
-    `on_fallback` (`bound_variable_breadth`). Nothing happens otherwise."""
+    """Acts only when the unread breadth would have decided the tie."""
     if not decided_by_breadth:
         return
     if variable_breadth is not BreadthUnread.FALLBACK:
@@ -933,10 +756,6 @@ def act_on_unread(variable_breadth: BreadthUnread, decided_by_breadth: Sequence[
 
 @dataclass(frozen=True)
 class RankedPool:
-    """The fallback pool (`pool`, `fallback_pool`), the `dfo_precedence` set read on that pool,
-    the pool in deployment-policy order (`ranked`), top first, and the candidates the
-    ranking compared (`groups`, `ranking_groups`), which `ranked_values` reports."""
-
     pool: tuple[Facet, ...]
     precedence: frozenset[str]
     ranked: tuple[Facet, ...]
@@ -951,24 +770,12 @@ def continuation(
     serves: Callable[[str], bool],
     breadth: Mapping[str, int] | None = None,
 ) -> tuple[Facet, ...]:
-    """The facets of `candidates` that continue the `served` observation group past their last years,
-    or none.
+    """Estimated facets that continue the `served` observation groups past their last years.
 
-    Each observation group continues past its end, so a range window whose end year runs past the
-    end of any observation groups covered by the `served` facets, at any place or role tuple
-    (`Facet.earliest_series_end`), is continued by the facets that share the served
-    provenance and a served unit, sit at the served cadence (`serves`, by facet id), have
-    estimated values (`member_folds.status_of`), reach a later year than that observation group and
-    have a point in the window. When several estimated methods qualify, the one whose facet
-    ranks first (`rank_candidates`) serves. A served observation group that is itself estimated
-    continues with nothing, as do served observation group that all reach the window's end and any
-    window without an end year. The ranking joins a candidate to the same facets
-    (`ranking_groups`), so it counts only what a dispatch serves.
-
-    The continuation dispatches beside the served observation group, and each row keeps its
-    `measurementMethod`. A served value takes precedence in an overlapping period, and estimated rows
-    serve only the periods after an observation group's last served one
-    (`columnar.continuation_mask`), so an observation group reaching the window's end takes none."""
+    Only a range window with an end year is continued, and a served group that is itself estimated
+    is not. Served values win in overlapping periods. The ranking joins candidates to the same
+    facets, so it counts only what a dispatch serves.
+    """
     if not served:
         return ()
     head = served[0]
@@ -998,13 +805,9 @@ def continues_series(
     after: int | None,
     serves: Callable[[str], bool],
 ) -> bool:
-    """Whether `candidate` can continue an observation group under `provenance` in one of `units` that ends
-    in the year `after`, whatever window reads it: it shares the provenance (`facet_axis_value`,
-    a declared dataset's id for a facet of one of its member provenances) and a unit, sits at
-    the served cadence (`serves`, by facet id), has estimated values
-    (`member_folds.status_of`) and reaches a later year than `after`. It reads facet metadata
-    alone (`Facet.latest_date`), so it does not cost any observation read. `after` None does not set any lower
-    bound, for an observation group whose end is unknown."""
+    """Reads facet metadata alone, so it costs no observation read. `after=None` sets no lower
+    bound.
+    """
     return (
         facet_axis_value(candidate, "provenance") == provenance
         and candidate.unit in units
@@ -1025,13 +828,7 @@ def continuing_candidates(
     window: RequestedWindow | None,
     serves: Callable[[str], bool],
 ) -> list[Facet]:
-    """The `candidates` that can continue an observation group of `method` under `provenance` in one of
-    `units` that ends in the year `after` (`continuation`), in candidate order: those that
-    continue it whatever the window (`continues_series`) and have a point in the window. An
-    empty list under a window that is not a range with an end year, for an estimated `method`,
-    or when `after` reaches the window's end. A projection
-    continues only a window that opts in to it (`overlaps_window`). The units share one value except under a
-    national-currency binding, where admission keeps only the currency of each place."""
+    """A projection continues only a window that opts in to it."""
     if window is None or window.kind != "range" or window.end_year is None:
         return []
     if status_of(method, provenance) == "estimated":
@@ -1053,20 +850,11 @@ def dfo_precedence(
     groups: Sequence[_RankingGroup],
     breadth: Mapping[str, int] | None = None,
 ) -> frozenset[str]:
-    """DFO's provenances among `candidates` when the bound origin catalogue lists any of
-    `stat_vars` under both DFO and base Data Commons (its overlap set) and DFO's broadest
-    candidate has at least as many of the request's observation group as the broadest candidate of
-    any other provenance, and empty otherwise. Each candidate is measured as
-    `rank_candidates` reads it: a candidate of `groups` (`ranking_groups` over
-    `candidates`) by the observation group covered by any of its counted facets (`joined_counts`), so
-    DFO's reported observation group and the estimates continuing it count together.
+    """DFO's provenances, when the request's variables are in the catalogue's DFO and base overlap.
 
-    Admission withholds no base facet at DFO's places, so whichever origin the election
-    picks serves every place it covers, and one facet group serves the request. DFO's facet
-    leads when it covers as many places as the best other facet. A narrower DFO facet gives
-    way, so a population request for every country serves the base source's countries.
-    `None` breadth, for a single observation group, gives every facet the same breadth and DFO leads. Outside the overlap set every candidate comes from one origin and
-    the ranking is unchanged."""
+    Returns them only if DFO's broadest candidate covers at least as many observation groups as any
+    other, so that a narrower DFO facet does not displace a base source that serves more places.
+    """
     catalogue = current_catalogue()
     if not any(
         DFO in (held := catalogue.data_commons(stat_var.removeprefix(STAT_VAR_REF_PREFIX)))
@@ -1092,7 +880,6 @@ def dfo_precedence(
 
 
 def decided_by_precedence(top: Facet, viable: Sequence[Facet], precedence: frozenset[str]) -> bool:
-    """Whether `dfo_precedence` put `top` ahead of a viable candidate from another origin."""
     return top.provenance_id in precedence and any(
         c.provenance_id not in precedence for c in viable
     )
@@ -1103,22 +890,17 @@ def _none_last(value: str | None) -> tuple[bool, str]:
 
 
 def binds_national_currency(bindings: Mapping[str, FacetBinding]) -> bool:
-    """Whether `bindings` bind the unit axis to each place's national currency, under which
-    the ranking counts each provenance and method across all its units (`rank_candidates`)."""
     unit = bindings.get("unit")
     return unit is not None and unit.state == "national_currency"
 
 
 def is_iso_currency(currency: str) -> bool:
-    """Recognises three-letter uppercase ISO 4217 codes. Spec role keys use a different
-    shape. Mirrors the identity pattern without importing `search`."""
+    """Mirrors the identity pattern without importing `search`."""
     return len(currency) == 3 and currency.isalpha() and currency.isupper()
 
 
 def unit_request_ref(request: UnitRequest) -> dict[str, object]:
-    """Builds the grammar's `{currency, prices, base_year}` unit ref. ISO currencies pass
-    through. Role keys become `{"role": ...}`. Includes `base_year` only when present, as
-    current-price requests forbid it."""
+    """`base_year` is included only when present, as current-price requests forbid it."""
     currency: object = (
         request.currency if is_iso_currency(request.currency) else {"role": request.currency}
     )
@@ -1129,8 +911,7 @@ def unit_request_ref(request: UnitRequest) -> dict[str, object]:
 
 
 def require_currency_native_unit(ref: str | None) -> None:
-    """Raises `NonCurrencyUnitError` for a ref `nominal_currency` does not map to a currency.
-    Live `CurrencyUnit` validation happens downstream without another graph read here."""
+    """`CurrencyUnit` is validated downstream, so no graph read here."""
     if nominal_currency(ref) is not None:
         return
     raise NonCurrencyUnitError(
@@ -1142,9 +923,9 @@ def require_currency_native_unit(ref: str | None) -> None:
 
 @dataclass(frozen=True)
 class Cadence:
-    """The one observation period a dispatch serves (`cadences_by_member`): a stated or
-    inferred `observationPeriod` in `period`, or, for a facet id stating none without
-    bare-year evidence, that id in `facet_id`, so two such facets never share a cadence."""
+    """A facet id stating no period and lacking annual evidence forms a cadence by itself, so two
+    such facets never share one.
+    """
 
     period: str | None = None
     facet_id: str | None = None
@@ -1153,26 +934,17 @@ class Cadence:
 def at_cadence(
     facet_id: str, *, cadence: Cadence | None, cadence_of: Mapping[str, Cadence]
 ) -> bool:
-    """Whether the facet `facet_id` is at `cadence` (`cadence_of`, one member's map from
-    `cadences_by_member`). A `None` cadence, a decision with no joint match, has no facet."""
+    """A `None` cadence matches no facet."""
     return cadence is not None and cadence_of.get(facet_id) == cadence
 
 
 def cadences_by_member(members: Sequence[Iterable[Facet]]) -> tuple[dict[str, Cadence], ...]:
-    """Each member's facet ids mapped to their cadence, one map per member of `members`, each
-    member's candidates as its dispatch reads them.
+    """Each member's facet ids mapped to their cadence.
 
-    A stated `observationPeriod` applies to every member with the same facet ID (the
-    earliest in sort order should copies state different ones). An id stating none is `P1Y`
-    for a member when every copy that member has includes annual evidence
-    (`Facet.reads_annual`), and otherwise the id's cadence. Members are judged apart,
-    since one unstated id can date one variable by year and another by month: the first
-    member's copy is `P1Y` and the second's is not, so no cadence has both. Each place's
-    facet judges its dates as it is read, and a merge across places keeps the evidence
-    only when every merged facet has it, so one place dating the id by month makes it the
-    id's cadence for that member, however the merged bounds read. Members whose copies
-    have no annual evidence share the id's cadence, and the mint refuses their rows should
-    they have two grains (`errors.MixedGrainError`)."""
+    A stated `observationPeriod` applies to every member with that id. An unstated one is judged per
+    member, `P1Y` only with annual evidence in every copy, because one id can date one variable by
+    year and another by month.
+    """
     held = [list(facets) for facets in members]
     stated: dict[str, str] = {}
     for facet in (facet for facets in held for facet in facets):
@@ -1206,15 +978,11 @@ def cadence_breadth_decides(
     cadences_by_facet_id: Mapping[str, set[Cadence]],
     leading_keys: Callable[[Facet], tuple[object, ...]],
 ) -> list[str]:
-    """The facet ids whose order under whole-variable breadth would decide `dispatch_cadence`'s
-    cadence, empty when no order of them could change it.
+    """The facet ids whose breadth order would decide the cadence, else empty.
 
-    The cadence available to the most members wins first, whatever the order. Among those, the one
-    from the first-ranked eligible facet wins, then the one whose first member is
-    earliest. Breadth can only reorder facets that tie on every earlier key (`leading_keys`),
-    and can put any of them first. So the cadence is decided by breadth exactly when, in the
-    first run of tied facets with a contending cadence, two of them would elect different
-    cadences."""
+    Breadth only reorders facets tying on every earlier key, so it decides when the first tied run
+    with a contending cadence would elect two different ones.
+    """
     most = max(len(members) for members in members_at.values())
     contenders = [cadence for cadence, members in members_at.items() if len(members) == most]
     for _, run in groupby(ranked, key=leading_keys):
@@ -1236,10 +1004,9 @@ def cadence_breadth_decides(
 
 
 def facet_axis_value(facet: Facet, axis: str) -> str | None:
-    """`facet`'s value on one of `FACET_AXES`, or `None` when the facet declares none. A
-    bound ref selects the candidates whose value equals it. On the `provenance` axis a facet
-    of a declared dataset's member provenance includes the dataset's id once read
-    (`read_as_datasets`), so its members' facets share one value."""
+    """A member provenance of a declared dataset reads as the dataset once `read_as_datasets` has
+    run.
+    """
     if axis == "provenance" and facet.dataset_id is not None:
         return facet.dataset_id
     return getattr(facet, AXIS_FIELDS[axis])

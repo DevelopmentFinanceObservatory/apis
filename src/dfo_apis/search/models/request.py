@@ -2,41 +2,26 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Collection, Sequence
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal
 
 from pydantic import (
     Field,
-    InstanceOf,
     ValidationInfo,
     field_validator,
     model_validator,
 )
 
-from dfo_apis.search.models.parts.asked import PartAsked
-from dfo_apis.search.models.parts.assumption import Assumption
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.scope import Entry, OptionId
 from dfo_apis.search.models.terms.base import StrictModel
-from dfo_apis.search.models.terms.dataset_ref import OfferedRef
-from dfo_apis.search.models.terms.entity import EntityGroup
-from dfo_apis.search.models.terms.identity import IdentityString, WireIdentity
 from dfo_apis.search.models.terms.vocab import (
     SCHEMA_VERSION,
-    EntityRoleKey,
-    NoDataReason,
     OperationAxis,
     OperationVerb,
-    Ordering,
     QuantityForm,
     RoleAxis,
     SourcePolarity,
     require_schema_version_int,
 )
-from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
-
-# ---------------------------------------------------------------------------
-# Request root: three input arms, discriminated on kind
-# ---------------------------------------------------------------------------
 
 
 class RawTextInput(StrictModel):
@@ -52,18 +37,17 @@ class RawTextInput(StrictModel):
             "when true, the engine may route the question to Studio, the conversational "
             "analyst, once the first parse returns. A question that needs analysis ends as "
             "a declined answer with reason 'requires_analysis' and a `route` of mode "
-            "'auto', and a question that may need it streams a `route` event of mode "
-            "'offer' before `interpretation` and runs on, its final response carrying the "
-            "same `route`. False or absent answers as it would without routing"
+            "'auto', and a question that may need it runs on, its response carrying a "
+            "`route` of mode 'offer'. False or absent answers as it would without routing"
         ),
     )
 
     @field_validator("query")
     @classmethod
     def _encodes(cls, query: str) -> str:
-        """A query containing a lone surrogate does not encode as UTF-8, so it is refused here,
-        as pydantic refuses one in every length-bounded text field, and the text the engine
-        sends to a model, stores and echoes encodes."""
+        """Refuse a lone surrogate, which would not encode as UTF-8 for the model, the store or the
+        echo.
+        """
         try:
             query.encode("utf-8")
         except UnicodeEncodeError as exc:
@@ -71,12 +55,10 @@ class RawTextInput(StrictModel):
         return query
 
 
-# Parsed model caps mirror dfo_apis.search.runtime.config but remain local literals so
-# importing dfo_apis.search.models does not require the optional engine package. A parity
-# test checks these static values against config.py.
+# Local copies of `search.runtime.config` caps, so that importing the models does not need the
+# engine extra. A test checks parity.
 PARSED_MAX_PARTS = 6
-# The parts allowed when every part names a `source_code`, and the entries allowed in a
-# dataset resubmission when it has no candidates entry and every parsed entry names one.
+# The cap when every part names a `source_code`.
 PARSED_MAX_CODE_PARTS = 32
 PARSED_MAX_PART_ENTITIES = 16
 PARSED_MAX_VARIABLE_TEXT_CHARS = 200
@@ -89,33 +71,19 @@ PARSED_MAX_SOURCE_MENTION_CHARS = 120
 PARSED_MAX_PART_SOURCES = 8
 _PARSED_MAX_SOURCE_CODE_CHARS = 64
 PARSED_MAX_RAW_QUERY_CHARS = 2000
-# The most operations one posted part includes.
 PARSED_MAX_PART_OPERATIONS = 8
-# One declared default per identity slot (BaseIdentity.slots has at most 64), two flow
-# roles and the place scope: the most assumptions one part includes.
-_RESUBMIT_MAX_ASSUMPTIONS = 67
-# Four scope axes, each with one explicit entry and the included entries of earlier parts:
-# a bound well past the four entries one part applies.
-_RESUBMIT_MAX_SCOPE_ENTRIES = 16
-# The member provenances of every component table of the declared composites, the most a
-# part's `excluded_sources` lists (`scope.composite.composite_exclusions`). A test pins the
-# relation.
+# Must cover every component table of the declared composites; a test pins it.
 MAX_EXCLUDED_SOURCES = 32
-# The choices a conversation includes: one per axis, and on the sector axis one per concept
-# asked for, the same bound on scope entries in a resubmitted part.
+# One per axis, and on sector one per concept.
 _PARSED_MAX_CARRIED_ENTRIES = 16
-# A user's message, which can quote a pasted answer beside the question.
 _PARSED_MAX_USER_MESSAGE_CHARS = 4000
-# Equal to config's max_dropped_qualifier_length, the length a dropped qualifier keeps.
-# A test pins the relation.
+# Must equal config's `max_dropped_qualifier_length`; a test pins it.
 PARSED_MAX_OPERATION_PHRASE_CHARS = 200
 
 
-# The latest year a forecast's `target_year` names.
 MAX_FORECAST_TARGET_YEAR = 2200
 
-# Control characters (newlines among them) and the Unicode line and paragraph
-# separators, U+2028 and U+2029, which `str.splitlines` also breaks on.
+# Controls and the Unicode line and paragraph separators, which `str.splitlines` breaks on.
 _LINE_BREAKING_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
 
 
@@ -173,10 +141,9 @@ class Operation(StrictModel):
     @field_validator("phrase")
     @classmethod
     def _phrase_is_one_line(cls, phrase: str) -> str:
-        """A posted phrase reaches the bind prompt as one list line, so a newline, a
-        Unicode line or paragraph separator, or another control character would let
-        caller text start a new prompt line, and a blank phrase renders as an
-        empty one. A no-break space passes."""
+        """A phrase becomes one line of the bind prompt, so a line break would let caller text start
+        a new prompt line.
+        """
         if any(unicodedata.category(char) in _LINE_BREAKING_CATEGORIES for char in phrase):
             raise ValueError(
                 "phrase must not contain control characters, newlines or line separators"
@@ -189,10 +156,9 @@ class Operation(StrictModel):
 def asked_open_axes(
     open_axes: Collection[RoleAxis], operations: Sequence[Operation]
 ) -> frozenset[RoleAxis]:
-    """The flow axes a part asks every member of: ``open_axes``, the roles its request
-    leaves open, and each flow axis one of its ``operations`` runs over (origin or
-    destination). An operation over `place` does not ask any flow axis. Resolution leaves these axes
-    open, and the part states no open-role assumption on them."""
+    """The flow axes a part asks every member of: `open_axes` and each flow axis an operation runs
+    over.
+    """
     return frozenset(open_axes) | {
         operation.over
         for operation in operations
@@ -312,20 +278,16 @@ class ParsedEntity(StrictModel):
     @field_validator("name")
     @classmethod
     def _text_is_unnamed(cls, name: str | None, info: ValidationInfo) -> str | None:
-        """A name equal to the entity's text is the field left out."""
         return None if name == info.data.get("text") else name
 
     @model_validator(mode="after")
     def _pinned_is_unnamed(self) -> ParsedEntity:
-        """A pinned row's identity is its dcid, so a name beside it is a second one."""
         if self.dcid is not None and self.name is not None:
             raise ValueError("an entity with a dcid takes no name; the dcid is its identity")
         return self
 
     @property
     def identity(self) -> str:
-        """The entity's identity within its part: its `dcid`, else its `name`, else its
-        `text`."""
         return self.dcid or self.name or self.text
 
 
@@ -380,15 +342,13 @@ PARSED_MAX_PART_DATES = 8
 PARSED_MAX_PART_QUALIFIERS = 8
 PARSED_MAX_PART_BREAKDOWNS = 8
 PARSED_MAX_PART_PURPOSE_CODES = 8
-# An OECD CRS purpose code: three digits for a sector, five for a purpose.
 PURPOSE_CODE_PATTERN = r"^\d{3}(\d{2})?$"
 _PARSED_MAX_QUANTITY_BASE_CHARS = 120
 _PARSED_MAX_RECENT_YEARS = 100
 
 
 def _one_line(text: str, *, field: str) -> str:
-    """`text`, refused when it breaks a line or is blank: a posted phrase reaches a bind
-    prompt as one list line (`Operation._phrase_is_one_line`)."""
+    """`text`, refused when blank or multi-line, since it becomes one line of a bind prompt."""
     if any(unicodedata.category(char) in _LINE_BREAKING_CATEGORIES for char in text):
         raise ValueError(
             f"{field} must not contain control characters, newlines or line separators"
@@ -603,7 +563,6 @@ class ParsedPart(StrictModel):
             "text, appended to `sources`"
         ),
     )
-    # A dataset dcid is a source. It shares the source text's length cap.
     provenance: str | None = Field(
         default=None,
         min_length=1,
@@ -762,7 +721,6 @@ class ParsedPart(StrictModel):
 
     @model_validator(mode="after")
     def _one_form_per_member(self) -> ParsedPart:
-        """A part states its time and its unit once: structured or as text."""
         if self.dates is not None and self.time_text is not None:
             raise ValueError("post dates or time_text, not both")
         if self.unit is not None and self.unit_text is not None:
@@ -772,17 +730,15 @@ class ParsedPart(StrictModel):
     @field_validator("source_code", mode="before")
     @classmethod
     def _normalise_source_code(cls, code: object) -> object:
-        """Strip and upper-case a posted code, so both spellings of one code key, echo and
-        resolve alike. A blank code is no code."""
         if not isinstance(code, str):
             return code
         return code.strip().upper() or None
 
     @model_validator(mode="after")
     def _fold_deprecated_sources(self) -> ParsedPart:
-        """Append `provenance` and `source_text` to `sources` as included mentions, each
-        unless `sources` already contains it, so a dump posted back folds to the same list.
-        The folded list has at most `PARSED_MAX_PART_SOURCES` mentions."""
+        """Append the deprecated fields to `sources` unless already there, so a dump posted back is
+        stable.
+        """
         for mention in self._deprecated_mentions().values():
             if mention not in self.sources:
                 self.sources.append(mention)
@@ -794,7 +750,6 @@ class ParsedPart(StrictModel):
         return self
 
     def _deprecated_mentions(self) -> dict[str, SourceMention]:
-        """The mention each set deprecated field reads as, keyed by the field's name."""
         mentions: dict[str, SourceMention] = {}
         if self.provenance is not None:
             mentions["provenance"] = SourceMention(ref=self.provenance)
@@ -803,8 +758,6 @@ class ParsedPart(StrictModel):
         return mentions
 
     def mention_field(self, index: int) -> str:
-        """The posted field `sources[index]` reads from, relative to the part: the
-        deprecated field it folds from, else `sources/{index}`."""
         mention = self.sources[index]
         for field, folded in self._deprecated_mentions().items():
             if mention == folded:
@@ -915,8 +868,7 @@ class ParsedInput(StrictModel):
     @field_validator("parts")
     @classmethod
     def _uncoded_parts_capped(cls, parts: list[ParsedPart]) -> list[ParsedPart]:
-        """Refuse more than `PARSED_MAX_PARTS` parts unless every part names a source
-        code, which `max_length` caps at `PARSED_MAX_CODE_PARTS`."""
+        """`max_length` already caps coded parts at `PARSED_MAX_CODE_PARTS`."""
         uncoded = next((i for i, part in enumerate(parts) if part.source_code is None), None)
         if len(parts) > PARSED_MAX_PARTS and uncoded is not None:
             raise ValueError(
@@ -928,9 +880,6 @@ class ParsedInput(StrictModel):
 
     @model_validator(mode="after")
     def _parts_fit_kind(self) -> ParsedInput:
-        """A resolution asks for at least one part and posts its places on them. A catalogue
-        may post its topics as parts, and the other kinds, answered before resolution, post
-        none."""
         if self.target_kind == "resolution":
             if not self.parts:
                 raise ValueError("a resolution request needs at least one part")
@@ -949,107 +898,6 @@ class ParsedInput(StrictModel):
             if entry.provenance != "carried":
                 raise ValueError(f"carried_entries[{i}] has provenance {entry.provenance!r}")
         return entries
-
-
-_ENTITY_GROUPS_DESCRIPTION = (
-    "the named group each role's entities were asked for as, keyed by entity role "
-    "key. Post a prior Spec's resolved.entity_groups beside any identity derived "
-    "from that Spec. A group is kept when it posts a dcid and the graph's members "
-    "of that node are exactly the identity's entities on the role; any other group, "
-    "including one on a role the identity binds no entity on, is dropped"
-)
-
-ResubmitEntityGroups = Annotated[
-    dict[EntityRoleKey, EntityGroup] | None,
-    Field(default=None, description=_ENTITY_GROUPS_DESCRIPTION),
-]
-"""The named groups posted beside one resubmitted identity: request context for its
-roles, outside the identity and its spec_id."""
-
-
-class ResubmitIdentityPayload(StrictModel):
-    """One identity to re-materialise.
-
-    Not a request input of its own: the transport that carries it is
-    `ResubmitIdentityEntry` (inside a `DatasetResubmitInput`), and this model holds
-    that entry's identity and its entity groups for the engine to resolve.
-
-    `identity` is the complete definition. A no-op resubmit posts the
-    `Spec.definition.identity` it received byte-for-byte. The engine derives the
-    identity's StatVar members itself: from the packaged code index when it decides
-    the identity, else from the graph walk the Datasets mint runs.
-
-    `entity_groups` names the group a role's entities were asked for as. The engine
-    keeps a group the graph confirms for the identity's entities on that role
-    (`resubmit_request.resubmit_named_groups`).
-
-    `populations` maps each `entities` key of `identity` that binds a population in place
-    of names a caller posted (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`) to that
-    population. The resolver reads such a role as open within the population's members
-    (`region.resubmit.resolve_spec_resubmit`). Only the engine sets it, from a composite's
-    table or component identity, so it stays out of every dump; the part memo keys it by
-    the dataset whose population it is (`response_cache_keys.part_memo_key`).
-
-    `composite` is the composite identity whose table identity `identity` is
-    (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), when the part answers as that composite. The
-    resolver mints its Spec as the composite (`spec_build.build_spec` with a
-    `scope.composite.CompositeMint`). Only the engine sets it, so it stays out of every
-    dump, and the part memo keys it (`response_cache_keys.part_memo_key`).
-
-    `minted_as` is the identity the Spec is minted as when it is not `identity` itself: a
-    posted identity version 2 definition, whose member query (`legacy_read_identity`) is
-    `identity`, or a described stored definition (`entry.dataset_resubmit.DescribeEntry`).
-    The resolver mints its Spec under it and its spec_id, and refuses an answer whose member
-    query differs from it (`promote_ground.minted_answer`). Only the engine sets it, so it
-    stays out of every dump, and the part memo keys it.
-
-    `stored` marks a described dataset (`entry.dataset_resubmit.DescribeEntry`), whose id
-    names every year of its window (`promote_ground.keeps_every_year`), a composite included.
-    Only the engine sets it, so it stays out of every dump, and the part memo keys it.
-    """
-
-    identity: WireIdentity = Field(
-        description=(
-            "the complete identity. Post a prior Spec.definition.identity "
-            "byte-for-byte for a no-op resubmit; change nested members, including "
-            "entities.origin or entities.destination, to edit that definition"
-        )
-    )
-    entity_groups: ResubmitEntityGroups
-    populations: dict[str, InstanceOf[RolePopulation]] = Field(
-        default_factory=dict,
-        exclude=True,
-        description=(
-            "the identity's entities keys that bind a population, each read as open within "
-            "the population's members; set by the engine alone"
-        ),
-    )
-    composite: WireIdentity | None = Field(
-        default=None,
-        exclude=True,
-        description=(
-            "the composite identity whose table identity `identity` is, which the answer "
-            "is minted as; set by the engine alone"
-        ),
-    )
-    minted_as: WireIdentity | None = Field(
-        default=None,
-        exclude=True,
-        description=(
-            "the posted identity the answer is minted as, whose member query `identity` is; "
-            "set by the engine alone"
-        ),
-    )
-    stored: bool = Field(
-        default=False,
-        exclude=True,
-        description="whether the identity is a stored dataset's; set by the engine alone",
-    )
-
-
-# dataset_resubmit includes one ordered entry per response part through the shared
-# combiner. Every entry supplies variable_text for sentence composition. Parsed
-# entries include it inside ParsedPart.
 
 
 class WholeRequest(StrictModel):
@@ -1074,602 +922,10 @@ class WholeRequest(StrictModel):
         return self
 
 
-# The provenance options one Spec lists (config's max_options).
-_RESUBMIT_MAX_PUBLISHERS = 500
-# The warnings a restated placeholder part states again.
-MAX_PLACEHOLDER_WARNINGS = 32
-# The most readings of an unstated direction a `role_not_resolved` refusal offers. Two sets
-# on a shape with a role on each axis give 2, three give 6, four 14. Past this the refusal
-# offers none and its message stands.
+# The most direction readings a refusal offers; past this it offers none.
 MAX_DIRECTION_READINGS = 6
-# An entity's identity within its part (`ParsedEntity.identity`), which a placeholder's
-# choice facts name. Each must be one of its form's.
-_EntityIdentity = Annotated[str, Field(min_length=1)]
-# The spec_ids an origin's equivalent sources answer: one per declared dataset publishing
-# its quantity, at most `MAX_EXCLUDED_DATASETS`, kept across two listings.
-MAX_ORIGIN_OFFERS = 64
-
-
-class OriginPublisher(StrictModel):
-    """One publisher of a first answer's StatVars, as its Spec's provenance facet options
-    listed it."""
-
-    ref: IdentityString = Field(description="the provenance or dataset ref")
-    label: IdentityString = Field(description="its display name")
-
-
-class PartOrigin(StrictModel):
-    """The answer a part was first given, before a switch to another source rebuilt it:
-    the first answer's identity, the groups its roles were asked for as, its assumptions
-    and what its request asked of its measure and window. The API writes it into each
-    ready request that switches a part (`ResubmitIdentityEntry.origin`), and the part that
-    request rebuilds carries it back (`_PartBase.origin`), so every later switch, the way
-    back included, starts from the same first answer. A client posts it as received."""
-
-    identity: WireIdentity = Field(description="the first answer's Spec.definition.identity")
-    entity_groups: ResubmitEntityGroups
-    assumptions: list[Assumption] = Field(
-        default_factory=list,
-        max_length=_RESUBMIT_MAX_ASSUMPTIONS,
-        description="the first answer's assumptions, [] when it assumed nothing",
-    )
-    asked: PartAsked = Field(
-        description="what the first answer's request asked of its measure and window"
-    )
-    publishers: list[OriginPublisher] = Field(
-        default_factory=list,
-        max_length=_RESUBMIT_MAX_PUBLISHERS,
-        description=(
-            "the publishers of the first answer's StatVars its Spec listed in its "
-            "provenance facet_options, in their order, which a part rebuilt on one of "
-            "them lists again as its same_series sources. [] when it listed none"
-        ),
-    )
-    offers: list[Annotated[OfferedRef, Field(max_length=64)]] = Field(
-        default_factory=list,
-        max_length=MAX_ORIGIN_OFFERS,
-        description=(
-            "the spec_id each of the first answer's equivalent sources answers, as listed "
-            "beside the part, a row greyed after its identity was minted included. The "
-            "rebuilt part keeps this origin while the spec_id it answers, as it stands or "
-            "with no provenance pin, is the origin identity's or one of these; any other "
-            "answer, after an edit of the date, a place, the measure, a breakdown or the "
-            "unit, makes the part its own origin. [] when the origin lists no equivalent "
-            "source"
-        ),
-    )
-
-
-class ResubmitIdentityEntry(StrictModel):
-    """One part re-resolved from a single identity -- the payload
-    `ResubmitIdentityPayload` carries, plus the text echo and operations every
-    dataset_resubmit entry needs.
-    """
-
-    entry_kind: Literal["identity"] = Field(
-        default="identity",
-        description="discriminator for a single-identity dataset_resubmit entry",
-    )
-    variable_text: str = Field(
-        min_length=1,
-        description=(
-            "this part's variable text, echoed back onto the rebuilt part. Holds up to "
-            "caps.max_entry_variable_text_chars characters, the query cap, since a raw-text "
-            "part's text is part of its query; a longer one refuses request_invalid at the "
-            "engine"
-        ),
-    )
-    identity: WireIdentity = Field(
-        description=(
-            "the complete identity. Post a prior Spec.definition.identity "
-            "byte-for-byte for a no-op resubmit; change nested members, including "
-            "entities.origin or entities.destination, to edit that definition"
-        )
-    )
-    entity_groups: ResubmitEntityGroups
-    separate: bool = Field(
-        default=False,
-        exclude_if=is_false,
-        description=(
-            "true when this part is asked beside the others to be compared with them; "
-            "it is kept apart from same-shape sibling parts. False, the default, folds "
-            "parts that share a shape into one set answer"
-        ),
-    )
-    operations: list[Operation] = Field(
-        default_factory=list,
-        max_length=PARSED_MAX_PART_OPERATIONS,
-        description=OPERATIONS_DESCRIPTION,
-    )
-    assumptions: list[Assumption] | None = Field(
-        default=None,
-        max_length=_RESUBMIT_MAX_ASSUMPTIONS,
-        description=(
-            "the assumptions of the part this entry rebuilds, echoed as the response "
-            "gave them. For a definite part these are its assumptions. For a reading "
-            "picked from a candidates part they are that part's reading_assumptions "
-            "under the reading's spec_id. The rebuilt part states the echoed items that "
-            "still hold, each worded from the rebuilt answer: a declared_default whose "
-            "slot (binding_ref) still binds the echoed refs, an open_role whose axis the "
-            "answer still reads across every member with no entity of the identity's, "
-            "and a place_scope on an answer that still names no place. An item the echo "
-            "lacks is not stated, since the posted identity or its edit asked for it. An "
-            "edit of a defaulted slot to another value therefore drops that default, and "
-            "[], the echo of a part that stated none, states none. None, the default, "
-            "means the client echoes nothing, and the part states what a fresh request "
-            "would: no declared default, since the posted identity binds every slot, and "
-            "the open roles and place scope the answer reads. The engine cannot tell an "
-            "echoed default from one the caller writes for a slot it chose itself, and "
-            "states such an item while the slot binds its refs. An echo shapes only the "
-            "caller's own response"
-        ),
-    )
-
-    origin: PartOrigin | None = Field(
-        default=None,
-        exclude_if=is_none,
-        description=(
-            "the first answer of the part this entry switches to another source, as the "
-            "API wrote it into the ready request; post it as received. The rebuilt part "
-            "carries it back as its own origin, whatever its status, while its answer is "
-            "one of the origin's sources: the origin's identity or one of its rows', less a "
-            "provenance pin. An edit of the date, a place, the measure, a breakdown or the "
-            "unit makes the rebuilt part its own origin, keeping what `asked` echoes. None, "
-            "the default, makes the rebuilt part its own origin"
-        ),
-    )
-
-    asked: PartAsked | None = Field(
-        default=None,
-        exclude_if=is_none,
-        description=(
-            "the asked of the part this entry rebuilds (DefinitePart.asked), echoed as the "
-            "response gave it in Part.entry. A part that becomes its own origin keeps "
-            "from it the datasets its request excluded, each measure value the echo reads "
-            "as named or elected where the identity still holds it, and reads its window "
-            "from the posted identity, latest for a latest window, as Part.entry posts a "
-            "latest question's. None, the default, echoes nothing"
-        ),
-    )
-
-    excluded_sources: list[str] = Field(
-        default_factory=list,
-        exclude_if=_is_empty_list,
-        max_length=MAX_EXCLUDED_SOURCES,
-        description=(
-            "the excluded_sources of the part this entry rebuilds, echoed as the response "
-            "gave them: the provenances its sources exclude that a declared composite reads "
-            "as a component table. A scope option binding such a composite is unavailable "
-            "with source_excluded, and an identity binding one is served the table it "
-            "stacks on, as the part's own search served it. [], the default, excludes none"
-        ),
-    )
-    scope_entries: list[Entry] | None = Field(
-        default=None,
-        max_length=_RESUBMIT_MAX_SCOPE_ENTRIES,
-        description=(
-            "the part's explicit and carried scope entries, one per axis: the entries of its "
-            "resolved.scope_choices, with the entry on a switched axis replaced by the "
-            "switch, an explicit entry whose origin names the choice, posted with that "
-            "scope's base.identity as identity. An entry posted with no concept on an axis "
-            "asked for a concept takes that concept, which the response's entries echo. The engine compiles them over "
-            "identity and resolves the result, whose "
-            "resolved.scope_choices states every choice, the entries applied and the "
-            "carried entries left out. Refuses requested_option_unavailable (422) for an "
-            "explicit entry this part cannot serve and conflicting_requested_options (422) "
-            "for two that cannot hold together. None, the default, resolves identity as "
-            "posted"
-        ),
-    )
-    whole: WholeRequest | None = Field(
-        default=None,
-        description=(
-            "asks for the whole of the part identity and scope_entries compile to: the "
-            "same figure switched on one axis to the option that holds it, every other "
-            "axis held at the part's option. The response answers the whole, and "
-            "resolved.scope_choices.derived states the part beside it. Refuses "
-            "requested_option_unavailable (422) at /whole where the axis offers no whole "
-            "the part can take, the part already is its whole, or the whole serves fewer "
-            "years than the part, and conflicting_requested_options (422) where the whole "
-            "cannot hold another axis's option, each with the options that derive as "
-            "alternatives. None, the default, resolves the part"
-        ),
-    )
-
-
-class ResubmitCandidate(StrictModel):
-    """One candidate identity within a `candidates` dataset_resubmit entry. The
-    engine derives its StatVar members as it does for an identity entry."""
-
-    identity: WireIdentity = Field(description="this candidate's complete identity")
-    entity_groups: ResubmitEntityGroups
-    assumptions: list[Assumption] | None = Field(
-        default=None,
-        max_length=_RESUBMIT_MAX_ASSUMPTIONS,
-        description=(
-            "the assumptions of the reading this candidate rebuilds, echoed as the "
-            "response gave them, which are the candidates part's reading_assumptions "
-            "under the reading's spec_id. The rebuilt reading's reading_assumptions "
-            "entry states the echoed items that still hold, each worded from the "
-            "rebuilt reading by the rule ResubmitIdentityEntry.assumptions states, and "
-            "the rebuilt part's assumptions are the items every reading_assumptions "
-            "list holds alike. An item the echo lacks is not stated, so an edit of a "
-            "defaulted slot to another value drops that default, and [], the echo of a "
-            "reading that stated none, states none. None, the default, means the client "
-            "echoes nothing for this reading, which yields what a fresh request would: "
-            "no declared default, since the posted identity binds every slot, and the "
-            "open roles and place scope the reading reads"
-        ),
-    )
-    asked: PartAsked | None = Field(
-        default=None,
-        exclude_if=is_none,
-        description=(
-            "what the question asked of this reading, as the candidates part's entry gives "
-            "it: the datasets its source mentions excluded and each measure value's kind. "
-            "The rebuilt reading's pick entry (CandidatesPart.reading_entries) and a lone "
-            "surviving reading's asked keep them. None, the default, echoes nothing"
-        ),
-    )
-
-
-RESUBMIT_MAX_CANDIDATES = 50
-"""Structural ceiling of 50 candidates. The deployment-specific, environment-configurable
-``SEARCH_MAX_CANDIDATES`` limit is enforced by the engine.
-"""
-
-
-class ResubmitCandidatesEntry(StrictModel):
-    """One part re-materialised from a posted set of competing candidate
-    identities, through the promote path, in posted order, always. `ordering`
-    names the display rule this set already used, restated rather than
-    recomputed: the order rests on the bind model's election and the availability
-    reads of the first answer, which do not round-trip -- see `Ordering` and
-    `outcomes.CandidateSet`. This entry carries no
-    `max_candidates` field: `CandidateSet.max_candidates` on the response is
-    not posted back and is always server-computed, never client-supplied.
-    """
-
-    entry_kind: Literal["candidates"] = Field(
-        default="candidates",
-        description="discriminator for a candidate-set dataset_resubmit entry",
-    )
-    variable_text: str = Field(
-        min_length=1,
-        description=(
-            "this part's variable text, echoed back onto the rebuilt part. Holds up to "
-            "caps.max_entry_variable_text_chars characters, the query cap, since a raw-text "
-            "part's text is part of its query; a longer one refuses request_invalid at the "
-            "engine"
-        ),
-    )
-    ordering: Ordering = Field(
-        description=(
-            "how `candidates` below was ordered when this set was first produced; "
-            "echoed back verbatim onto the rebuilt candidates part, never recomputed"
-        )
-    )
-    truncated: bool = Field(
-        description=(
-            "echoed back verbatim onto the rebuilt candidates part -- see "
-            "CandidateSet.truncated for what this flags"
-        )
-    )
-    candidates: list[ResubmitCandidate] = Field(
-        min_length=2,
-        max_length=RESUBMIT_MAX_CANDIDATES,
-        description=(
-            "the competing candidates to re-materialise, in posted order, always -- "
-            "the rebuilt CandidateSet.specs preserves this exact order. Refused "
-            "request_invalid, at the engine rather than here, when the posted "
-            "count exceeds this deployment's own ceiling -- readable in advance as "
-            "caps.max_candidates from GET /api/search/capabilities"
-        ),
-    )
-    excluded_sources: list[str] = Field(
-        default_factory=list,
-        exclude_if=_is_empty_list,
-        max_length=MAX_EXCLUDED_SOURCES,
-        description=(
-            "the provenances the candidates part's question excluded that a declared "
-            "composite reads as a component table, as its Part.entry gives them. Each "
-            "candidate binding such a composite is served the table it stacks on, and each "
-            "rebuilt reading's pick entry (CandidatesPart.reading_entries) posts them. [], "
-            "the default, excludes none"
-        ),
-    )
-    separate: bool = Field(
-        default=False,
-        exclude_if=is_false,
-        description=(
-            "true when this part is asked beside the others to be compared with them; "
-            "it is kept apart from same-shape sibling parts. False, the default, folds "
-            "parts that share a shape into one set answer"
-        ),
-    )
-    operations: list[Operation] = Field(
-        default_factory=list,
-        max_length=PARSED_MAX_PART_OPERATIONS,
-        description=OPERATIONS_DESCRIPTION,
-    )
-
-
-class ResubmitPlaceholderEntry(StrictModel):
-    """One no_data or unsupported part the client already holds, posted back beside its
-    siblings with no model call, so their composed sentence and fold can still be computed
-    across the whole dataset. A no_data entry carrying `form` resolves again from that
-    form, its reads alone deciding the refusal; a `unit_not_resolved` or
-    `role_not_resolved` entry carrying `form` rebuilds its choice from the facts posted
-    beside it, with no read. Any other entry, and one whose rebuild no longer holds, is
-    restated as a stub. The rebuilt part states the warnings the entry carries.
-    """
-
-    entry_kind: Literal["placeholder"] = Field(
-        default="placeholder", description="discriminator for a stub dataset_resubmit entry"
-    )
-    variable_text: str = Field(
-        min_length=1,
-        description=(
-            "this part's variable text, echoed back onto the rebuilt part. Holds up to "
-            "caps.max_entry_variable_text_chars characters, the query cap, since a raw-text "
-            "part's text is part of its query; a longer one refuses request_invalid at the "
-            "engine"
-        ),
-    )
-    status: Literal["no_data", "unsupported"] = Field(
-        description="which stub outcome to restate for this part"
-    )
-    reason: NoDataReason | None = Field(
-        default=None,
-        description=(
-            "the NoData.reason to restate onto the rebuilt part; required when "
-            "status is no_data, refused when status is unsupported"
-        ),
-    )
-    code: str | None = Field(
-        default=None,
-        description=(
-            "the reason, a code from the platform registry, to restate onto the "
-            "rebuilt part's Unsupported.code; required when status is unsupported, "
-            "refused when status is no_data"
-        ),
-    )
-    separate: bool = Field(
-        default=False,
-        exclude_if=is_false,
-        description=(
-            "true when this part is asked beside the others to be compared with them; "
-            "it is kept apart from same-shape sibling parts. False, the default, folds "
-            "parts that share a shape into one set answer"
-        ),
-    )
-    operations: list[Operation] = Field(
-        default_factory=list,
-        max_length=PARSED_MAX_PART_OPERATIONS,
-        description=OPERATIONS_DESCRIPTION,
-    )
-    origin: PartOrigin | None = Field(
-        default=None,
-        exclude_if=is_none,
-        description=(
-            "the first answer a no_data part's sources mint from, which the API writes into "
-            "a ready request that restates the part as a placeholder. The rebuilt part "
-            "carries it back as `origin` and lists its sources again, its requests built "
-            "beside this response's other parts. A client posts it as received"
-        ),
-    )
-    excluded_sources: list[str] = Field(
-        default_factory=list,
-        exclude_if=_is_empty_list,
-        max_length=MAX_EXCLUDED_SOURCES,
-        description=(
-            "the provenances the restated no_data part's sources exclude that a declared "
-            "composite reads as a component table, which the rebuilt part keeps, so the "
-            "requests of its sources post them again. [], the default, excludes none"
-        ),
-    )
-    warnings: list[Warning] = Field(
-        default_factory=list,
-        exclude_if=_is_empty_list,
-        max_length=MAX_PLACEHOLDER_WARNINGS,
-        description=(
-            "the warnings the restated part stated, which the rebuilt part states again "
-            "unchanged, since it restates the outcome with no read. [], the default, "
-            "states none"
-        ),
-    )
-    restatement: ParsedPart | None = Field(
-        default=None,
-        exclude_if=is_none,
-        description=(
-            "the restated part's own Part.restatement, which the rebuilt part carries "
-            "again unchanged, so the part stays editable as a parsed entry after a click "
-            "on another part. None, the default, restates none"
-        ),
-    )
-    form: ParsedPart | None = Field(
-        default=None,
-        exclude_if=is_none,
-        description=(
-            "the restated no_data part's resolution inputs, written by the API when the "
-            "part's refusal is decided by reads alone or offers a choice. The engine resolves "
-            "a read-decided part again from them with no model call, and builds a choice "
-            "part's options from them and the facts below with no read. None, the default, "
-            "restates the part as a stub"
-        ),
-    )
-    bound_roles: list[EntityRoleKey] = Field(
-        default_factory=list,
-        exclude_if=_is_empty_list,
-        max_length=len(get_args(EntityRoleKey)),
-        description=(
-            "for a unit_not_resolved part, the roles its places were bound on when its unit "
-            "text was read, which settle a currency named beside a place. [], the default, "
-            "binds none"
-        ),
-    )
-    direction_readings: list[
-        Annotated[dict[_EntityIdentity, RoleAxis], Field(max_length=PARSED_MAX_PART_ENTITIES)]
-    ] = Field(
-        default_factory=list,
-        exclude_if=_is_empty_list,
-        max_length=MAX_DIRECTION_READINGS,
-        description=(
-            "for a role_not_resolved part, each reading it offers of the directions its "
-            "question leaves untold: each untold entity of `form`, by its identity, to one "
-            "flow axis. [], the default, offers none"
-        ),
-    )
-    untold_groups: list[
-        Annotated[list[_EntityIdentity], Field(min_length=1, max_length=PARSED_MAX_PART_ENTITIES)]
-    ] = Field(
-        default_factory=list,
-        exclude_if=_is_empty_list,
-        max_length=PARSED_MAX_PART_ENTITIES,
-        description=(
-            "for a role_not_resolved part, the identities of `form`'s entities whose direction "
-            "its question leaves untold, one list per place they name, in query order. [], the "
-            "default, names none"
-        ),
-    )
-
-    @model_validator(mode="after")
-    def _check_status_reason_code_pairing(self) -> ResubmitPlaceholderEntry:
-        if self.status == "no_data":
-            if self.reason is None:
-                raise ValueError("reason is required when status is no_data")
-            if self.code is not None:
-                raise ValueError("code must not be posted when status is no_data")
-        else:
-            if self.code is None:
-                raise ValueError("code is required when status is unsupported")
-            if self.reason is not None:
-                raise ValueError("reason must not be posted when status is unsupported")
-            if self.form is not None:
-                raise ValueError("form must not be posted when status is unsupported")
-        return self
-
-    @model_validator(mode="after")
-    def _check_choice_facts(self) -> ResubmitPlaceholderEntry:
-        """Each choice fact belongs to its reason and names only `form`'s entities."""
-        if self.bound_roles and self.reason != "unit_not_resolved":
-            raise ValueError("bound_roles is posted only for a unit_not_resolved part")
-        if (self.direction_readings or self.untold_groups) and self.reason != "role_not_resolved":
-            raise ValueError(
-                "direction_readings and untold_groups are posted only for a role_not_resolved part"
-            )
-        if self.form is None:
-            if self.bound_roles or self.direction_readings or self.untold_groups:
-                raise ValueError("a choice fact is posted only beside its form")
-            return self
-        if self.reason == "unit_not_resolved" and self.form.unit_text is None:
-            raise ValueError("a unit_not_resolved part's form states its unit_text")
-        if self.direction_readings and not self.untold_groups:
-            raise ValueError("direction_readings are posted only beside their untold_groups")
-        identities = {entity.identity for entity in self.form.entities or ()}
-        named = {text for group in self.untold_groups for text in group}
-        named |= {text for reading in self.direction_readings for text in reading}
-        if unknown := sorted(named - identities):
-            raise ValueError(f"{unknown} name no entity of form")
-        return self
-
-
-class ResubmitParsedEntry(StrictModel):
-    """One part genuinely re-resolved through the parsed door's own per-part
-    path, from a client-edited restatement of a sibling's own resolution
-    inputs (`Part.restatement`) -- re-parsed, where `placeholder` only
-    restates a stub. `part` already carries a required `variable_text` and
-    its own `operations`, so this entry needs no separate top-level echo
-    fields the way the other three kinds do. Costs one LLM bind per edit, the
-    door's one entry kind that touches the LLM client at all.
-    """
-
-    entry_kind: Literal["parsed"] = Field(
-        default="parsed",
-        description="discriminator for a re-parsed dataset_resubmit entry",
-    )
-    part: ParsedPart = Field(
-        description=(
-            "this part's resolution inputs -- normally a prior response part's "
-            "own Part.restatement, posted back verbatim or edited, and resolved "
-            "through the same per-part machinery the parsed door uses"
-        )
-    )
-
-
-ResubmitEntry = Annotated[
-    ResubmitIdentityEntry
-    | ResubmitCandidatesEntry
-    | ResubmitPlaceholderEntry
-    | ResubmitParsedEntry,
-    Field(discriminator="entry_kind"),
-]
-
-
-class DatasetResubmitInput(StrictModel):
-    """Re-resolve every part of a multi-variable result in one request, so an
-    edit to one part cannot leave the other parts' composed sentence or fold
-    stale (see `envelope.make_response` / `conjoin.combine_collapsed`, the
-    combiner every entry kind here is routed through).
-
-    `entries` supplies one entry per response part, in response part order;
-    each entry edits against its own base, never a dataset-level one. There
-    is no spec registry, so every entry carries its full identity and this
-    door reads no server-side state.
-    """
-
-    kind: Literal["dataset_resubmit"] = Field(
-        default="dataset_resubmit",
-        description="discriminator for dataset-level re-resolution across every part",
-    )
-    entries: list[ResubmitEntry] = Field(
-        min_length=1,
-        max_length=PARSED_MAX_CODE_PARTS,
-        description=(
-            "one entry per response part, in response part order; a single-entry "
-            "request whose entry is an identity re-resolves exactly that one part. At "
-            f"most {PARSED_MAX_PARTS} entries (caps.max_parts), or "
-            f"{PARSED_MAX_CODE_PARTS} (caps.max_code_parts) when no entry is a "
-            "candidates entry and every parsed entry's part names a source_code, so an "
-            "answer of that many code parts posts back whole as identity, placeholder and "
-            "parsed entries; a longer list refuses request_invalid"
-        ),
-    )
-    raw_query: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=PARSED_MAX_RAW_QUERY_CHARS,
-        description="original query text, for echo only; does not affect resolution",
-    )
-
-    @field_validator("entries")
-    @classmethod
-    def _uncoded_entries_capped(cls, entries: list[ResubmitEntry]) -> list[ResubmitEntry]:
-        """Refuse more than `PARSED_MAX_PARTS` entries when one is a candidates entry,
-        which promotes up to `RESUBMIT_MAX_CANDIDATES` identities, or a parsed entry whose
-        part names no source code. Identity entries promote at most one identity, and a
-        placeholder calls no model: its form replays within a budget of `caps.max_parts`
-        forms and `caps.max_entities` entities, past which it is restated as a stub. Both
-        count as coded."""
-        if len(entries) <= PARSED_MAX_PARTS:
-            return entries
-        for i, entry in enumerate(entries):
-            if isinstance(entry, ResubmitCandidatesEntry):
-                reason = f"entries/{i} is a candidates entry"
-            elif isinstance(entry, ResubmitParsedEntry) and entry.part.source_code is None:
-                reason = f"entries/{i}/part names no source_code"
-            else:
-                continue
-            raise ValueError(
-                f"a dataset_resubmit holds at most {PARSED_MAX_PARTS} entries, or "
-                f"{PARSED_MAX_CODE_PARTS} when it holds no candidates entry and every "
-                f"parsed entry's part names a source_code; got {len(entries)}, and {reason}"
-            )
-        return entries
-
-
 ResolveInput = Annotated[
-    RawTextInput | ParsedInput | DatasetResubmitInput,
+    RawTextInput | ParsedInput,
     Field(discriminator="kind"),
 ]
 
@@ -1684,14 +940,8 @@ class ResolveOptions(StrictModel):
             "Spec's slot_options for observation coverage (e.g. 'Kenya — 205 obs') and "
             "populates SlotOption.coverage; false/absent (the default) never fires the extra "
             "probes, so this is opt-in latency, not a hidden cost on the hot path. "
-            "Delivery differs by transport, for every input kind: over SSE "
-            "(Accept: text/event-stream), coverage arrives "
-            "via trailing slot_options/entity_options events emitted after the "
-            "response event, and the response event's own Spec.resolved.slot_options / "
-            "entity_options stay coverage=null; on the buffered JSON body, coverage "
-            "is embedded directly in the returned Spec. Spec.resolved.facet_options is "
-            "computed whether or not this is set; over SSE with this set, it arrives "
-            "in trailing facet_options events instead of the response event."
+            "Coverage is embedded directly in the returned Spec. "
+            "Spec.resolved.facet_options is computed whether or not this is set."
         ),
     )
     include_observations: bool | None = Field(
@@ -1702,12 +952,8 @@ class ResolveOptions(StrictModel):
             "full series when small enough, otherwise a bounded latest-points preview. "
             "This per-spec fetch runs only after the engine commits to a definite "
             "spec, including a promoted candidate; a multi-candidate response keeps "
-            "per-candidate metadata and coverage without fetching observations. Delivery mirrors "
-            "include_option_coverage's transport split: over SSE, observations arrive "
-            "via a trailing observations event emitted after the response event, and "
-            "the response event's own Spec.resolved.observations stays null or omitted; "
-            "on the buffered JSON body, observations are embedded directly in the "
-            "returned Spec."
+            "per-candidate metadata and coverage without fetching observations. "
+            "Observations are embedded directly in the returned Spec."
         ),
     )
     include_skills: bool | None = Field(
@@ -1740,13 +986,11 @@ class ResolveOptions(StrictModel):
         default=False,
         description=(
             "when true (the default is false), the request neither reads nor writes the "
-            "answer caches: the response cache, its dataset_resubmit part memo and the "
+            "answer caches: the response cache and the "
             "LLM memo, so it reads, recalls and binds as a first-time query does. The "
-            "graph, SDMX, rate-table and options client caches still serve it. Any "
-            "vouched user: "
-            "caller (an API-key request to POST /api/search/resolve) may set it; "
-            "any other caller is refused request_invalid (400) with pointer "
-            "/response_options/skip_cache."
+            "graph, SDMX, rate-table and options client caches still serve it. "
+            "POST /v2/search/resolve takes it from first-party callers and refuses any "
+            "other caller forbidden (403) with pointer /skip_cache."
         ),
     )
 

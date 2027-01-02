@@ -1,7 +1,4 @@
-"""Tests coverage handling with the enum returned by the engine's real graph client.
-
-Cross-enum tests catch identity comparisons. Complete and incomplete pages cover both outcomes.
-"""
+"""Coverage handling with the real graph client's enum, which catches identity comparisons."""
 
 from __future__ import annotations
 

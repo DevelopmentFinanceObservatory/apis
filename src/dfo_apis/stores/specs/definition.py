@@ -73,7 +73,6 @@ def _binding(value: Any, *, facet: bool = False) -> dict:
 
 
 def public_definition(projection: dict) -> dict:
-    """Write the canonical public names, dropping empty optional collections."""
     shape = projection["shape"]
     if shape["kind"] == "stat_var":
         public_shape = {"variable": shape["id"]}
@@ -107,7 +106,6 @@ def public_definition(projection: dict) -> dict:
 
 
 def engine_definition(doc: Mapping[str, Any]) -> dict:
-    """Expand a public definition for the existing validation and sorting rules."""
     _object(
         dict(doc),
         {

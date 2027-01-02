@@ -1,34 +1,10 @@
 """The output digest of a derived frame (`output-digest` in the client contract's rules).
 
-The digest names a frame's output alone: its values, with the variable, members, period and
-unit each belongs to. Its document is the RFC 8785 (JCS) form of
-`{"digest_version": "out2", "columns", "rows"}`, where `columns` are `stat_var`, then the
-frame's role columns in the frame's order, then `time_period`, `value` and `unit`, and each row
-has the frame row's cells in those columns. A unit cell is its JSON form with
-`recipe` dropped from every unit-request object, in the cell itself and in either part of a
-composed unit. The rows are sorted by the UTF-8 bytes of their JCS form, and a repeated row
-stays. The digest is `out_` and the first 32 hex digits of the SHA-256 of the document.
-
-The facet columns (`measurementMethod`, `provenance`) and `status` stay out, so a source
-imported again or a conversion recipe revised moves no digest while no number moves. `stat_var`
-stays in, so two frames with the same values under different variables produce different
-digests.
-
-A role cell is hashed as the frame has it. A decoded `stat_var_<code_system>` cell has the
-code's dcid (`dfo_apis.datasets.frames.decode`), so a relabelled code moves no digest, and a frame whose
-cells have labels hashes to another digest than the same frame containing dcids.
-
-`compare`, `sum_of`, `share_of` and `quotient_of` write their rows under a step-specific
-variable, spelt `dcid:` and the step's `ops_` id, which hashes the versions the step read and the
-engine that ran it. The digest reads that variable under a name built from what was computed
-(`minted_variable_names`): `mv_` and the first 32 hex digits of the SHA-256 of the JCS form
-of `{"verb": ..., <slot>: [...]}`, each frame slot of the step with the sorted names of the
-variables its input includes. A root includes its frame's `stat_var` values, `filter`,
-`aggregate`, `rank` and `growth` include their input's, `join` the union of its inputs', and a
-minting step its name. So equal computations over equal variables share a digest across
-recipes, engine releases and upstream rebuilds that move no number, and a step with its sides
-swapped produces another digest. A name is 35 characters at any depth, since a nested step's document
-has its inputs' names and not their documents.
+`out_` and 32 hex digits of the SHA-256 of the RFC 8785 form of `{"digest_version": "out2",
+"columns", "rows"}`. Facet columns, `status` and unit `recipe` stay out, so a reimport or recipe
+revision that moves no number moves no digest. `stat_var` stays in. An `ops_` variable id hashes the
+versions and engine, so it is replaced by an `mv_` name built from what was computed
+(`minted_variable_names`). Any change to the document needs a new version.
 """
 
 from __future__ import annotations
@@ -58,7 +34,6 @@ _MINTED_PREFIX = "mv_"
 
 
 def stat_vars(frame: Frame) -> frozenset[str]:
-    """The distinct `stat_var` values of `frame`."""
     # The frame grammar has no null `stat_var`.
     return frozenset(cast("list[str]", frame.table.column(STAT_VAR_COLUMN).unique().to_pylist()))
 
@@ -66,13 +41,10 @@ def stat_vars(frame: Frame) -> frozenset[str]:
 def minted_variable_names(
     tree: Mapping[str, Any], root_variables: Mapping[int, Iterable[str]]
 ) -> dict[str, str]:
-    """The name of the variable each minting step of `tree` writes its rows under, keyed by
-    the step's `ops_` id. See the module docstring.
+    """The name each minting step's `ops_` variable is hashed under.
 
     Args:
-        tree: A recipe tree as computed (`Evaluation.tree`) or stored (a recipe's `tree`):
-            each derived node with its `frame` pair, its `op_spec` verb and its `inputs`
-            slots, each root node with its `root` index.
+        tree: A recipe tree as computed (`Evaluation.tree`) or stored.
         root_variables: The `stat_var` values of each root index's frame.
     """
     names: dict[str, str] = {}
@@ -96,7 +68,6 @@ def minted_variable_names(
 
 
 def _without_recipe(unit: object) -> object:
-    """A unit cell's JSON form with `recipe` dropped from every unit-request object."""
     if not isinstance(unit, Mapping):
         return unit
     if any(part in unit for part in _COMPOSED_PARTS):
@@ -105,17 +76,13 @@ def _without_recipe(unit: object) -> object:
 
 
 def _named(stat_var: str, names: Mapping[str, str]) -> str:
-    """`stat_var`, or the name `names` gives the `ops_` id it spells."""
     if stat_var.startswith(_DCID_PREFIX):
         return names.get(stat_var.removeprefix(_DCID_PREFIX), stat_var)
     return stat_var
 
 
 def _document(role_columns: Sequence[str], rows: bytes) -> bytes:
-    """The JCS bytes of the digest document whose `rows` are `rows`: the rows' JCS forms,
-    in order, joined by `,`."""
-    # JCS orders an object's keys by their UTF-16 code units: `columns`, `digest_version`,
-    # `rows`.
+    # JCS orders an object's keys by their UTF-16 code units: `columns`, `digest_version`, `rows`.
     columns = [STAT_VAR_COLUMN, *role_columns, TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN]
     return b"".join(
         (
@@ -130,21 +97,8 @@ def _document(role_columns: Sequence[str], rows: bytes) -> bytes:
     )
 
 
-def digest_document(*, role_columns: Sequence[str], rows: Sequence[Sequence[object]]) -> bytes:
-    """The JCS bytes of the digest document over `rows`, each with a frame row's `stat_var`,
-    its cells in `role_columns`, then `time_period`, `value` and the unit cell in its JSON
-    form."""
-    texts = sorted(
-        rfc8785.dumps([*row[:-1], _without_recipe(row[-1])])  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
-        for row in rows
-    )
-    return _document(role_columns, b",".join(texts))
-
-
 def _float_text(cell: float | None) -> bytes:
-    """The JCS form of a float cell. Where `repr` writes no exponent, JCS writes the same
-    digits with a trailing `.0` dropped; `rfc8785` writes the rest, zero, NaN and the
-    infinities."""
+    """Where `repr` writes no exponent, JCS writes the same digits less a trailing `.0`."""
     if cell is None or cell == 0:
         return rfc8785.dumps(cell)
     text = repr(cell)
@@ -155,8 +109,6 @@ def _float_text(cell: float | None) -> bytes:
 
 
 def _cell_texts(column: pa.ChunkedArray, spell: Callable[[Any], bytes] = rfc8785.dumps) -> pa.Array:
-    """Each cell of `column` as `spell` writes it, called once per distinct cell, a null cell
-    spelt `spell(None)`."""
     encoded = column.combine_chunks().dictionary_encode()
     distinct = [spell(cell) for cell in encoded.dictionary.to_pylist()]
     distinct.append(spell(None))
@@ -165,15 +117,10 @@ def _cell_texts(column: pa.ChunkedArray, spell: Callable[[Any], bytes] = rfc8785
 
 
 def output_digest(frame: Frame, names: Mapping[str, str]) -> str:
-    """Return `out_` and 32 hex digits for the output of `frame`. If `names` maps an
-    `ops_` id in a `dcid:`-prefixed `stat_var` cell, hash the mapped name there."""
     role_columns = frame.columns[1 : frame.columns.index(TIME_PERIOD_COLUMN)]
     table = frame.table
-    # A row's JCS form is `[`, its cells' JCS forms joined by `,`, and `]`. Each distinct cell
-    # is spelt once, `[` rides on the `stat_var` cell and `],` on the unit cell. No row's JCS
-    # form is a proper prefix of another's, so the trailing `,` leaves the byte order of the
-    # rows as `digest_document` sorts them, and the sorted texts concatenate to the
-    # document's `rows` with one `,` left over.
+    # No row's JCS form is a proper prefix of another's, so the trailing `,` keeps the rows in the
+    # byte order the digest requires.
     unit_column = table.column(UNIT_COLUMN)
     codes = unit_codes(unit_column)
     units = [
@@ -212,7 +159,6 @@ def output_digest(frame: Frame, names: Mapping[str, str]) -> str:
 __all__ = [
     "DIGEST_PREFIX",
     "DIGEST_VERSION",
-    "digest_document",
     "minted_variable_names",
     "output_digest",
     "stat_vars",

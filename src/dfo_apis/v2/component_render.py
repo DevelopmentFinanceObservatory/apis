@@ -1,10 +1,8 @@
-"""Draw a component on its named immutable frame."""
-
 from __future__ import annotations
 
 import time
 from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -18,9 +16,9 @@ from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.price_basis import (
     NativePrices,
     priced_unit,
-    version_price_basis,
     version_prices,
 )
+from dfo_apis.datasets.serving.builds.version_units import version_units
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.versions.manifests.description_facts import reader_warnings
 from dfo_apis.presentation.components.mapped_card import draws_saved_card
@@ -44,14 +42,14 @@ from dfo_apis.presentation.store.v2_component_reads import (
     SavedDrawing,
 )
 from dfo_apis.stores.artifacts.named import ObjectMissing
-from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.pinned_map import (
     PinnedMapping,
     equivalent_frame_versions,
     pinned_versions_under,
 )
-from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import (
+    AnsweredVersion,
     Version,
     Withdrawal,
     version_title,
@@ -102,17 +100,15 @@ if TYPE_CHECKING:
     from dfo_apis.presentation.components.card_description import CardDescriber
     from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 
-# The time after which a response makes no more descriptions. Its cards share it. A card drawn after
-# it has a description only where its version stores one.
+# Cards of one response share this. One drawn after it has a description only where its version
+# stores one.
 _DESCRIPTION_READ_SECONDS = 2.0
-# The largest Parquet whose rows a card counts for a version that stores no description. The counts
-# of a larger one are unknown.
+# A card counts the rows of a Parquet no larger than this for a version with no description.
 _COUNTED_BYTES = 2 * 1024 * 1024
 
 
 class StoreOutage(ProblemError):
-    """A store did not answer a drawing. The failure says nothing of the component drawn, so it
-    fails the whole response. Any other problem of an item of a page fails that item alone."""
+    """A store did not answer, which says nothing of the component, so the whole response fails."""
 
     def __init__(self, detail: str) -> None:
         super().__init__("service_unavailable", detail=detail)
@@ -129,7 +125,6 @@ def _selection_problem(exc: SelectionRejected) -> ProblemError:
 
 @contextmanager
 def component_draw_scope() -> Generator[None]:
-    """Keep the decoded frame cache inside one component read."""
     from dfo_apis.presentation.components.chart import component_draw_scope as chart_scope
 
     with chart_scope():
@@ -153,11 +148,11 @@ def version_payload(
     revision: ComponentRevision | None = None,
     reads: DrawingReads | None = None,
 ) -> dict[str, Any]:
-    """Validate writes and render reads with the same bounded selector as live refresh. The
-    selector and a chart's drawing read the Parquet's rows as stored. The payload serves route 11's
-    JSON rows of them (`frame_rows.served_rows`, bounded on the projected rows without their
-    variable names), read once the frame reader is free. `reads` has what the drawing reads of the
-    stores, where the caller has read it."""
+    """Writes are validated and reads rendered with the same bounded selector as live refresh.
+
+    The row bound applies to the projected rows without their variable names, and the Parquet rows
+    are read once the frame reader is free.
+    """
     ordinal = holds_positions(version)
     payload = stored_payload(
         runtime,
@@ -185,13 +180,11 @@ def version_payload(
 
 
 def stating_ranks(chart: Mapping[str, Any], ordinal: bool) -> dict[str, Any]:
-    """`chart` with `ordinal` stated in its `resolved_payload`, the document it is drawn from, which
-    a client can hold without the rows."""
+    """`ordinal` is stated in `resolved_payload`, which a client can have without the rows."""
     return {**chart, "resolved_payload": {**chart["resolved_payload"], **_ordinal(ordinal)}}
 
 
 def _ordinal(ordinal: bool) -> dict[str, Any]:
-    """The member that says that the values are ranks, left out where they are not."""
     return {"ordinal": True} if ordinal else {}
 
 
@@ -206,12 +199,9 @@ def stored_payload(
     reads: DrawingReads | None = None,
     ordinal: bool = False,
 ) -> dict[str, Any]:
-    """`version_payload` before its rows are projected. It has the selected rows as the Parquet
-    stores them, a chart's drawn rows included (`row_projection.stored_rows`), and the `names` the
-    drawing gave their variables. A write reads the rows only to check that the selection draws a
-    value. A chart states the `prices` of its native units where they are given. Where `reads`
-    describes, the drawing of a `revision` also has the card's `description`, where its version has
-    one. `ordinal` says that the values are ranks (`holds_positions`)."""
+    """`version_payload` before its rows are projected. A write reads the rows only to check that
+    the selection draws a value.
+    """
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
     tier, name = file_location(version, "parquet")
@@ -236,7 +226,7 @@ def stored_payload(
             datasets=runtime.store,
             enrichment=runtime.enrichment if revision is not None else None,
             priced_unit=None if prices is None else partial(priced_unit, prices=prices),
-            price_basis=None if prices is None else version_price_basis(version),
+            units=None if prices is None else version_units(version),
             stored_selection=revision is not None,
             saved_on=saved_on(
                 revision.editing_state if revision is not None else state,
@@ -299,8 +289,6 @@ def _continuation(
 
 
 def description_deadline() -> float:
-    """When a response that starts now stops making the descriptions that its versions do not store,
-    for all its cards together."""
     return time.monotonic() + _DESCRIPTION_READ_SECONDS
 
 
@@ -310,7 +298,6 @@ def _describer(
     version: Version,
     stream: BinaryIO,
 ) -> CardDescriber:
-    """The describer of `revision`, drawn from `version`, over the `reads` of its response."""
     from dfo_apis.presentation.components.card_description import CardDescriber
     from dfo_data_tools.materialise.output.formats import read_canonical_frame
 
@@ -332,35 +319,14 @@ def _describer(
 
 
 @dataclass(frozen=True, slots=True)
-class RequestBoundStore:
-    """A wrapper of `store` whose transactions borrow within the bound request deadline
-    (`bounded_deadline`), or within the earlier `deadline` a caller names. The saved-card and
-    frame readers `LegacyFrames` reads through are shared with v1 and name no deadline, so the
-    `/v2` mount builds them over this store, and v1 keeps the plain one."""
-
-    store: DatasetStore
-
-    @property
-    def bounds(self) -> TransactionBounds:
-        """The bounds of `store`."""
-        return self.store.bounds
-
-    def transaction(self, *, deadline: float | None = None) -> AbstractContextManager[Transaction]:
-        return self.store.transaction(deadline=bounded_deadline(deadline))
-
-
-@dataclass(frozen=True, slots=True)
 class LegacyFrames:
-    """A compatibility reader that reproduces the saved card and exact frame. The `/v2` mount
-    builds its readers and `presentation` over `RequestBoundStore`."""
-
     store: FrameStore
     presentation: DatasetStore
 
     def rows(self, component: ComponentRevision, frame: FrameRef) -> list[dict[str, Any]]:
-        """The frame rows the saved card revision shows on `frame` (`component_shown_rows`),
-        in the card's order and in the Parquet's row form (`row_projection.stored_rows`), which
-        `attach_drawing` serves as route 11's rows (`frame_rows.served_rows`)."""
+        """In the card's order and the Parquet's row form, which `attach_drawing` serves as route
+        11's rows.
+        """
         from dfo_apis.presentation.store.revisions import MappedRevisionStore, SeesWithdrawn
 
         component_id = component.editing_state["legacy_component_id"]
@@ -429,18 +395,18 @@ class LegacyFrames:
 
 
 def open_legacy_frames(*, presentation: DatasetStore) -> tuple[LegacyFrames, OriginGraphClient]:
-    """Open the `/v2` component routes' reader of saved legacy cards, and return it with the graph
-    client its frame store reads. The reader has a frame store over the datasets pool
-    (`build_live_frame_store`) and `presentation`, each read through `RequestBoundStore`. Success
-    registers one datasets pool borrow, which the caller releases with the graph client. The
-    settings are read before the frame store is built, so a settings error opens neither the borrow
-    nor the graph client."""
+    """Open the reader of saved legacy cards, and return it with the graph client its frame store
+    reads.
+
+    Success registers one datasets pool borrow, which the caller releases with the graph client.
+    Settings are read first, so a settings error opens neither.
+    """
     from dfo_apis.presentation.config import PresentationSettings
     from dfo_apis.presentation.reads.live import build_live_frame_store
 
     settings = PresentationSettings.from_env()
-    live = build_live_frame_store(settings=settings, allowances=None, wrap_store=RequestBoundStore)
-    frames = LegacyFrames(store=live.frame_store, presentation=RequestBoundStore(presentation))
+    live = build_live_frame_store(settings=settings, allowances=None)
+    frames = LegacyFrames(store=live.frame_store, presentation=presentation)
     return frames, live.graph
 
 
@@ -459,8 +425,9 @@ def _legacy_frame(component: ComponentRevision, saved: ReadPageItem | None) -> F
 
 @dataclass(frozen=True, slots=True)
 class Card:
-    """A component to draw. `saved` is the item of a page that fixes its revision, and
-    `frozen_revision` draws the version its revision was made on, not the one it follows."""
+    """`saved` is the item of a page that fixes its revision, and `frozen_revision` draws the
+    version its revision was made on, not the one it follows.
+    """
 
     component: ComponentRevision
     saved: ReadPageItem | None = None
@@ -472,24 +439,22 @@ class Card:
 
     @property
     def draws(self) -> bool:
-        """Whether its body has a drawing. An older revision read by itself has none."""
+        """An older revision read by itself has none."""
         return self.component.current or self.frozen
 
     @property
     def dataset(self) -> str | None:
-        """The dataset its source names."""
         dataset = (self.component.editing_state.get("source") or {}).get("dataset")
         return dataset if isinstance(dataset, str) else None
 
     @property
     def follows(self) -> bool:
-        """Whether it draws a version of its own source where that differs from its v1 frame."""
+        """Whether it draws a version of its source where that differs from its v1 frame."""
         source = self.component.editing_state.get("source") or {}
         return self.frozen_revision or (self.saved is None and source.get("version") is None)
 
     @property
     def version_id(self) -> str | None:
-        """The version recorded for its drawing."""
         if self.saved is not None:
             return self.saved.frame_content_version or self.component.drawn_version
         return self.component.drawn_version if self.frozen_revision else self.component.drawn_on
@@ -497,17 +462,13 @@ class Card:
 
 @dataclass(frozen=True, slots=True)
 class Drawn:
-    """The stored version a card draws, where it has one, and its v1 frame, where it was mapped
-    from a v1 card."""
-
-    version: Version | None = None
+    version: AnsweredVersion | None = None
     frame: FrameRef | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class DrawingReads:
-    """What the drawings of one response read of the datasets store, read once for them all.
-    `descriptions` is `None` for a response without descriptions."""
+    """`descriptions` is `None` for a response without descriptions."""
 
     held: HeldVersions
     descriptions: DescriptionReads | None = None
@@ -520,10 +481,11 @@ def read_drawings(
     describe: bool,
     frames: Collection[tuple[str, str]] = (),
 ) -> tuple[list[Drawn | ProblemError], DrawingReads | None, dict[tuple[str, str], tuple[str, str]]]:
-    """What each of `cards` draws, in order, or the problem that its version answers; what their
-    drawings read; and the versions of `frames`, the v1 frames of a page's history. One transaction
-    reads it all, in a number of statements that does not grow with the cards. Where no card has a
-    version and `frames` is empty, no transaction is opened."""
+    """What each card draws or the problem its version answers, what their drawings read, and the
+    versions of `frames`, the v1 frames of a page's history.
+
+    One transaction reads it all, in a number of statements that does not grow with the cards.
+    """
     legacy = {
         place: frame
         for place, card in enumerate(cards)
@@ -538,7 +500,7 @@ def read_drawings(
         return [Drawn() for _ in cards], None, {}
     from dfo_apis.datasets.analysis.builds.held_versions import hold_versions
 
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         history = equivalent_frame_versions(tx, sorted(frames)) if frames else {}
         mappings = pinned_versions_under(
             tx, {(frame.spec_id, frame.content_version) for frame in legacy.values()}
@@ -572,9 +534,7 @@ def read_drawings(
 
 
 def _description_reads(runtime: DatasetsRuntime) -> DescriptionReads | None:
-    """The reads of the descriptions of a response's cards, `None` where the runtime has no labels.
-    They read a stored description by the request's own deadline, and make none after
-    `description_deadline`."""
+    """`None` where the runtime has no labels."""
     if runtime.enrichment is None:
         return None
     from dfo_apis.datasets.analysis.builds.version_descriptions import DescriptionReads
@@ -595,11 +555,7 @@ def _drawn(
     mappings: Mapping[tuple[str, str], PinnedMapping],
     states: VersionStates,
 ) -> Drawn:
-    """What `card`, whose v1 frame is `frame`, draws of the versions that were read.
-
-    Raises:
-        ProblemError: its version is not available.
-    """
+    """Raises `ProblemError` when its version is not available."""
     if not card.draws:
         return Drawn()
     dataset, version_id = card.dataset, card.version_id
@@ -628,7 +584,7 @@ def _drawn(
 
 def _available(
     states: VersionStates, dataset_id: str, version_id: str, *, recorded: bool
-) -> Version:
+) -> AnsweredVersion:
     try:
         return states.available(dataset_id=dataset_id, version_id=version_id)
     except ProblemError as exc:
@@ -643,8 +599,6 @@ def _available(
 
 @dataclass(slots=True)
 class ComponentPreview:
-    """Drawing details used by the PNG without changing the JSON payload."""
-
     continuation: Continuation | None = None
     dataset_title: str | None = None
 
@@ -659,9 +613,9 @@ def attach_drawing(
     reads: DrawingReads | None,
     preview: ComponentPreview | None = None,
 ) -> str | None:
-    """Attach to `body` exactly the rows `card` draws, which are `drawn`, and the warnings of their
-    version. Return the drawn version's cache tag, or `None` where there is no version. `reads` is
-    what `read_drawings` read, and where it describes, attach the card's `description` too."""
+    """Attach to `body` exactly the rows `card` draws, and the warnings of their version. Returns
+    the drawn version's cache tag, or `None` where there is no version.
+    """
     if not card.draws:
         return None
     component, version, frozen = card.component, drawn.version, card.frozen
@@ -717,7 +671,7 @@ def attach_drawing(
     if version is not None and drawn_on is not None and drawn_on["version"] == version.version_id:
         drawn_on.update(retention(version))
     warnings = stated_warnings(reader_warnings(version.facts)) if version is not None else []
-    # A legacy card can show rows that no stored version holds.
+    # A legacy card can show rows that no stored version has.
     keeps = is_kept(version) if version is not None else "payload" not in body
     if component.owner_kind in {None, "guest"} and not keeps:
         warning: dict[str, Any] = {
@@ -755,8 +709,7 @@ def attach_saved_history(
     start: datetime,
     versions: Mapping[tuple[str, str], tuple[str, str]],
 ) -> None:
-    """Add the served versions to a frozen item's `history` without replacing its saved drawing. A
-    version withdrawn since it was served keeps its place (`mark_withdrawn_history`)."""
+    """A version withdrawn since it was served keeps its place."""
     dataset = (body.get("source") or {}).get("dataset")
     if not drawings or not isinstance(dataset, str):
         return
@@ -796,8 +749,6 @@ def attach_saved_history(
 def marked_history(
     history: Sequence[Mapping[str, Any]], withdrawals: Iterable[Withdrawal]
 ) -> list[dict[str, Any]]:
-    """`history` with `withdrawn: true` on each entry whose version answers 410, withdrawn or
-    replaced. Every entry keeps its place."""
     withdrawn = {w.version_id for w in withdrawals}
     return [
         {**entry, "withdrawn": True} if entry["version"] in withdrawn else dict(entry)
@@ -806,12 +757,10 @@ def marked_history(
 
 
 def mark_withdrawn_history(bodies: Sequence[dict[str, Any]], *, store: DatasetStore) -> None:
-    """Mark withdrawn versions in the `history` of each component body (`marked_history`), on a
-    live component and a frozen page item alike."""
     versions = sorted({entry["version"] for body in bodies for entry in body.get("history", ())})
     if not versions:
         return
-    with store.transaction(deadline=bounded_deadline(None)) as tx:
+    with store.transaction() as tx:
         withdrawals = withdrawals_of(tx, versions)
     for body in bodies:
         if "history" in body:

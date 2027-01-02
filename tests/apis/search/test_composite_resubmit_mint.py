@@ -1,10 +1,5 @@
-"""A dataset_resubmit of a composite, and a fresh part whose read elected one, mint the Spec
-as the composite (`spec_build.build_spec` with a `scope.composite.CompositeMint`), so each
-states the composite's spec_id, warnings and counts with no restatement of the table answer
-it read.
-
-Each resubmit case answers a composite under the spec_id of its identity. A fresh answer
-equals a resubmit of its definition.
+"""A describe of a composite and a fresh part whose read elected one mint the Spec as the composite,
+so each states its spec_id, warnings and counts, and they agree.
 """
 
 from __future__ import annotations
@@ -15,33 +10,25 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
     Resolution,
 )
 from dfo_apis.search.models.spec.coverage import YearsWithData
-from dfo_apis.search.models.spec.scope import Entry
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowRange,
 )
-from dfo_data_tools.indexes.code_index.model.composites import table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import app as search_app
 from search.engine import core as search_core
-from search.engine.entry import dataset_resubmit
-from search.engine.events import ResponseEvent
-from search.engine.region.composite_answer import CompositeRelaunch
-from search.engine.region.result import RegionResult
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_events, offline_resolve, walk_arcs
+from tests.apis.search.support._harness import offline_resolve, walk_arcs
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.apis.search.test_composite_mint import headline_coverage, recorded_builds
 from tests.apis.search.test_dac2a_destination_populations import (
@@ -53,13 +40,13 @@ from tests.apis.search.test_dac2a_destination_populations import (
     VARIABLE,
     answer,
     base_identity,
+    definition_request,
     fake_sdmx,
     graph_with_parties,
     materialise,
     patched_coverage,
     resolve_fresh,
     resolve_resubmit,
-    resubmit_request,
 )
 from tests.apis.search.test_promote_shape_sample import (
     HEADLINE,
@@ -91,7 +78,6 @@ def _part(response: object) -> DefinitePart:
 
 
 def _stated(part: DefinitePart) -> dict[str, Any]:
-    """The part's Spec, what its resolved part states beyond its dump, and its warnings."""
     return {
         "spec": part.spec.model_dump(mode="json"),
         "private": part.spec.resolved.__pydantic_private__,
@@ -105,14 +91,13 @@ def dac2a(
     *,
     held: dict[tuple[str, str, str], int] = HELD,
 ) -> Callable[[], DefinitePart]:
-    """Resubmits of `identity` over the DAC2a fixture's series `held`
-    (`test_dac2a_destination_populations`)."""
+    """Resubmits of `identity` over the DAC2a fixture's series `held`."""
     patched_coverage(monkeypatch, held)
 
     def resubmitted() -> DefinitePart:
         return _part(
             offline_resolve(
-                resubmit_request(identity),
+                definition_request(identity),
                 graph=graph_with_parties(),
                 llm=ScriptedLLM(VARIABLE),
                 sdmx=fake_sdmx(held),
@@ -123,7 +108,6 @@ def dac2a(
 
 
 def _fresh_definition(monkeypatch: pytest.MonkeyPatch, scenario: str) -> BaseIdentity:
-    """The definition a fresh answer to `scenario` states over the DAC2a fixture."""
     patched_coverage(monkeypatch, HELD)
     return _part(
         offline_resolve(
@@ -141,10 +125,8 @@ def _headline(
     origin: str = USA,
     label: str = "United States",
     years: tuple[int, int] = (2015, 2020),
-    scope_entries: list[Entry] | None = None,
 ) -> Callable[[], DefinitePart]:
-    """The OECD headline from `origin` over `years`, net flows to 2017 and grant equivalents
-    from 2018."""
+    """Net flows to 2017 and grant equivalents from 2018."""
     window = {"kind": "range", "start_year": years[0], "end_year": years[1]}
     document = {
         **composites()[HEADLINE],
@@ -160,17 +142,7 @@ def _headline(
             **{row.dcid: member_node(row) for row in get_index().statvars},
         }
     )
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="official development assistance",
-                    identity=BaseIdentity.model_validate(document),
-                    scope_entries=scope_entries,
-                )
-            ]
-        )
-    )
+    request = describe_request(BaseIdentity.model_validate(document))
     return lambda: _part(
         offline_resolve(
             request,
@@ -191,8 +163,7 @@ def _headline(
         pytest.param(
             lambda mp: dac2a(mp, base_identity(DAC2A_INCLUSIVE)), id="inclusive-open-destination"
         ),
-        # The imputed line holds a recipient the bilateral table lacks, so the composite
-        # counts two recipients where its table answer counts one.
+        # The imputed line has a recipient the bilateral table lacks.
         pytest.param(
             lambda mp: dac2a(mp, base_identity(DAC2A_INCLUSIVE), held=IMPUTED_ONLY),
             id="inclusive-imputed-only-recipient",
@@ -210,47 +181,27 @@ def test_a_composite_resubmit_answers_as_the_composite(
     assert answered.spec.spec_id == identity_spec_id(answered.spec.definition.identity)
 
 
-def test_a_streamed_composite_resubmit_launches_none_of_its_table_s_probes(
+def test_a_composite_resubmit_previews_its_components_under_its_own_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The table identity a composite reads offers slot options to stream. The composite
-    launches none and reads its preview per component under its own spec_id."""
     patched_coverage(monkeypatch, HELD)
     composite = base_identity(DAC2A_INCLUSIVE)
-    document = composite.model_dump(mode="json", exclude_none=True)
-    table = BaseIdentity.model_validate(dict(table_identity(get_index(), document).identity))
-    launched: list[RegionResult] = []
-    launch = dataset_resubmit._launch_trailing_tasks
+    materialise_graph, materialise_sdmx = materialise()
+    options = ResolveOptions(include_observations=True, include_option_coverage=True)
 
-    def recording(region: RegionResult, **kwargs: bool) -> RegionResult:
-        launched.append(region)
-        return launch(region, **kwargs)
+    response = offline_resolve(
+        describe_request(composite, options),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(),
+        materialise_graph=materialise_graph,
+        materialise_sdmx=materialise_sdmx,
+    )
 
-    monkeypatch.setattr(dataset_resubmit, "_launch_trailing_tasks", recording)
-    for identity in (table, composite):
-        materialise_graph, materialise_sdmx = materialise()
-        request = resubmit_request(identity, observations=True)
-        options = request.response_options.model_copy(update={"include_option_coverage": True})
-        events = offline_events(
-            request.model_copy(update={"response_options": options}),
-            graph=graph_with_parties(),
-            llm=ScriptedLLM(VARIABLE),
-            sdmx=fake_sdmx(),
-            materialise_graph=materialise_graph,
-            materialise_sdmx=materialise_sdmx,
-            stream_slot_options=True,
-        )
-
-    read, minted = launched
-    assert read.slot_options_relaunch is not None
-    assert minted.slot_options_relaunch is None
-    assert minted.place_options_relaunch is None
-    assert isinstance(minted.observations_relaunch, CompositeRelaunch)
-    assert [(e.kind, getattr(e, "spec_id", None)) for e in events if e.kind != "sentence"] == [
-        ("response", None),
-        ("observations", identity_spec_id(composite)),
-        ("done", None),
-    ]
+    part = _part(response)
+    assert part.spec.spec_id == identity_spec_id(composite)
+    assert part.spec.resolved.observations is not None
+    assert len(part.spec.resolved.observations.series) == 2
 
 
 @pytest.mark.parametrize(
@@ -264,9 +215,6 @@ def test_a_streamed_composite_resubmit_launches_none_of_its_table_s_probes(
 def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
     scenario: str, held: dict[tuple[str, str, str], int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A fresh part reads its composite within its population and mints its Spec as the
-    composite, so it states the scope, headline, coverage, entities and warnings a resubmit
-    of its definition states."""
     patched_coverage(monkeypatch, held)
     fresh = resolve_fresh(scenario, held=held)
 
@@ -280,7 +228,6 @@ def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
 def test_a_composite_states_the_years_its_components_have_outside_its_window(
     door: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The snapshot has 2019 to 2021, also where the dataset posted back asks for 2020 alone."""
     patched_coverage(monkeypatch, HELD)
     answered = resolve_fresh("H2", held=HELD)
     if door == "dataset":
@@ -295,12 +242,9 @@ def test_a_composite_states_the_years_its_components_have_outside_its_window(
     assert years == YearsWithData(start_year=2019, end_year=2021)
 
 
-def test_a_streamed_fresh_composite_launches_none_of_its_table_s_probes(
+def test_a_fresh_composite_previews_its_components_under_its_own_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fresh part whose read elected the bilateral composite streams no slot or place
-    option of the table it read, and reads its preview per component under the composite's
-    spec_id."""
     patched_coverage(monkeypatch, HELD)
     materialise_graph, materialise_sdmx = materialise()
     request = SCENARIOS["H1"]().model_copy(
@@ -311,34 +255,24 @@ def test_a_streamed_fresh_composite_launches_none_of_its_table_s_probes(
         }
     )
 
-    events = offline_events(
+    response = offline_resolve(
         request,
         graph=graph_with_parties(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
-        stream_slot_options=True,
     )
 
-    (response,) = [e for e in events if isinstance(e, ResponseEvent)]
-    part = _part(response.response)
+    part = _part(response)
     assert (part.spec.definition.identity.facets or {}).get("provenance") is not None
-    trailing = events[events.index(response) :]
-    assert [(e.kind, getattr(e, "spec_id", None)) for e in trailing if e.kind != "sentence"] == [
-        ("response", None),
-        ("observations", part.spec.spec_id),
-        ("done", None),
-    ]
+    assert part.spec.resolved.observations is not None
+    assert part.spec.resolved.observations.series
 
 
 def test_the_oecd_headline_resubmitted_serves_net_flows_then_grant_equivalents(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The OECD headline over France from 2015 to 2020, posted at the resubmit door, is
-    minted as the composite. Its net flows component serves 2015 to 2017 and its grant
-    equivalent component 2018 to 2020, both from DAC1, and the Spec states both tables'
-    series in the years each serves."""
     minted = recorded_builds(monkeypatch)
 
     part = _headline(monkeypatch, origin=FRA, label="France")()
@@ -378,11 +312,9 @@ def test_the_oecd_headline_resubmitted_serves_net_flows_then_grant_equivalents(
 def test_the_oecd_headline_of_years_on_one_side_of_2018_is_resubmitted(
     monkeypatch: pytest.MonkeyPatch, years: tuple[int, int], active: str, component: tuple
 ) -> None:
-    """The headline of years on one side of 2018 answers as the composite, served by the one
-    component that covers them, and its choice holds that component's basis. Its years with data are
-    those of both components, and so are the variables it serves."""
+    """One component covers these years, but the years with data and variables are those of both."""
     whole = _headline(monkeypatch)().spec.resolved.served_variables
-    part = _headline(monkeypatch, years=years, scope_entries=[])()
+    part = _headline(monkeypatch, years=years)()
     assert whole is not None
     assert len(whole) == 2
     assert part.spec.resolved.served_variables == whole

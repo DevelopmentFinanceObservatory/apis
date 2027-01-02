@@ -1,5 +1,4 @@
-"""The listed-name gate (`gate.filter_listed_candidates`) folds hyphens in an organisation's
-names, on the query and the stored name alike, and compares its codes as stored."""
+"""The listed-name gate folds hyphens in an organisation's names and compares its codes as stored."""
 
 from __future__ import annotations
 

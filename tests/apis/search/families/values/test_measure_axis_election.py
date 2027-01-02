@@ -1,8 +1,3 @@
-"""Tests joint election, forced values, dropped axes, siblings, and role filtering.
-
-Synthetic axes cover constraint/basis behavior absent from the deployed CRS declarations.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -66,8 +61,6 @@ def _index(statvars: list[StatVarRow]) -> CodeIndex:
 
 
 def _shape(index: CodeIndex, *, declared_roles: tuple[str, ...] | None = None) -> ShapeDraft:
-    """The shape of the test five-tuple, with a slot key for each constraint property the
-    rows of `index` carry, as `derive_shapes` gives an index-carried shape."""
     properties = sorted({prop for row in index.statvars for prop in row.constraint_properties})
     return ShapeDraft(
         shape_id="widget",
@@ -92,8 +85,8 @@ _WARRANTY = MeasureAxis(axis="warranty", kind="constraint", role="free", prefer=
 
 
 def test_most_significant_axis_decides_over_a_later_one():
-    # SV1 wins on material (the more significant axis, listed first) but
-    # loses on finish; SV2 is the reverse. material decides regardless.
+    # SV1 wins on material, listed first and so more significant, and loses on finish; material
+    # decides regardless.
     rows = [
         _row("SV1", material="Plastic", finish="Glossy"),
         _row("SV2", material="Metal", finish="Matte"),
@@ -123,14 +116,11 @@ def test_axis_already_bound_is_not_elected():
     )
 
     assert election is not None
-    # Exclude the query-bound axis even though its matching row has a value.
     assert election.forced == (("finish", "Matte"),)
-    # Query-bound axes appear in neither result.
     assert election.dropped == ()
 
 
 def test_axis_whose_elected_partition_carries_none_yields_no_pair():
-    # Missing warranty values leave the axis open; no value can be forced.
     rows = [
         _row("SV1", material="Plastic"),
         _row("SV2", material="Metal"),
@@ -143,13 +133,10 @@ def test_axis_whose_elected_partition_carries_none_yields_no_pair():
 
     assert election is not None
     assert election.forced == (("material", "Plastic"),)
-    # warranty is reported dropped, not merely absent from forced -- and
-    # material (which was forced) does not also show up here.
     assert election.dropped == ("warranty",)
 
 
 def test_empty_populated_set_fails_open_rather_than_electing_unscoped():
-    # No matching row means no election or forced value.
     rows = [
         _row("SV1", material="Plastic", finish="Glossy"),
         _row("SV2", material="Metal", finish="Matte"),
@@ -165,7 +152,6 @@ def test_empty_populated_set_fails_open_rather_than_electing_unscoped():
 
     assert election is None
 
-    # Without the unmatched filter, the same index elects `finish`.
     unscoped = elect_measure_family(
         _shape(index), index, (_MATERIAL, _FINISH), query_for(_shape(index), {})
     )
@@ -175,7 +161,6 @@ def test_empty_populated_set_fails_open_rather_than_electing_unscoped():
 
 def test_joint_election_never_returns_a_combination_no_row_carries():
     # Axis values correlate, so independent preferences would invent Air+Pending.
-    # Joint election returns an observed pair; preference order selects Air+Delivered.
     mode = MeasureAxis(axis="packageMode", kind="constraint", role="free", prefer=("Air", "Sea"))
     status = MeasureAxis(
         axis="packageStatus", kind="constraint", role="free", prefer=("Pending", "Delivered")
@@ -195,7 +180,6 @@ def test_joint_election_never_returns_a_combination_no_row_carries():
 
 
 def test_forced_and_dropped_partition_the_open_constraint_axes_disjointly():
-    # The query binds material, finish is forced, and unpopulated warranty is dropped.
     rows = [
         _row("SV1", material="Plastic", finish="Glossy"),
         _row("SV2", material="Metal", finish="Matte"),
@@ -214,9 +198,6 @@ def test_forced_and_dropped_partition_the_open_constraint_axes_disjointly():
     assert election.dropped == ("warranty",)
     assert not (set(dict(election.forced)) & set(election.dropped))
 
-
-# Tests sibling selection on shape axes and synthetic constraint/basis axes.
-# CRS does not declare a constraint/basis axis.
 
 _POPULATION = MeasureAxis(
     axis="populationType", kind="shape", role="free", prefer=("Widget", "Gadget")
@@ -240,7 +221,6 @@ def _family_rows() -> list[StatVarRow]:
 
 
 def test_siblings_differ_only_on_free_axes_and_exclude_the_elected_partition():
-    # Widget, grade A, and preferred finish Matte form the elected partition.
     index = _index(_family_rows())
 
     election = elect_measure_family(
@@ -254,12 +234,9 @@ def test_siblings_differ_only_on_free_axes_and_exclude_the_elected_partition():
         ("finish", "Matte"),
     )
     sibling_values = {s.values for s in election.siblings}
-    # Both same-grade partitions differing only on free finish are siblings.
     assert (("populationType", "Widget"), ("grade", "A"), ("finish", "Glossy")) in sibling_values
     assert (("populationType", "Widget"), ("grade", "A"), ("finish", None)) in sibling_values
-    # A free shape axis may differ too, provided basis grade still matches.
     assert (("populationType", "Gadget"), ("grade", "A"), ("finish", "Matte")) in sibling_values
-    # A basis-grade mismatch excludes a partition, regardless of free-axis matches.
     assert (("populationType", "Widget"), ("grade", "B"), ("finish", "Matte")) not in sibling_values
     assert (("populationType", "Gadget"), ("grade", "B"), ("finish", "Matte")) not in sibling_values
     assert election.elected.values not in sibling_values
@@ -267,7 +244,6 @@ def test_siblings_differ_only_on_free_axes_and_exclude_the_elected_partition():
 
 
 def test_full_set_still_offers_the_other_measure_value_as_a_sibling():
-    # The Glossy winner retains its Matte sibling from the full candidate set.
     index = _index(_family_rows())
 
     election = elect_measure_family(
@@ -284,13 +260,7 @@ def test_full_set_still_offers_the_other_measure_value_as_a_sibling():
     assert (("populationType", "Widget"), ("grade", "A"), ("finish", "Matte")) in sibling_values
 
 
-# ---------------------------------------------------------------------------
-# Non-measure bindings and no-consistent-partition.
-# ---------------------------------------------------------------------------
-
-
 def test_a_bound_non_measure_property_removes_a_partition_outside_its_scope():
-    # Binding the non-measure `region=West` removes the East row and its sole partition.
     rows = [
         _row("SV1", finish="Matte", region="West"),
         _row("SV2", finish="Glossy", region="East"),
@@ -310,7 +280,6 @@ def test_a_bound_non_measure_property_removes_a_partition_outside_its_scope():
 
 
 def test_no_consistent_partition_yields_no_forced_pair_and_no_sibling():
-    # The shape is Widget, while every indexed row is Gadget, leaving no consistent partition.
     rows = [
         _row("SV_G_A", population_type="Gadget", grade="A"),
         _row("SV_G_B", population_type="Gadget", grade="B"),
@@ -322,13 +291,6 @@ def test_no_consistent_partition_yields_no_forced_pair_and_no_sibling():
     )
 
     assert election is None
-
-
-# ---------------------------------------------------------------------------
-# The real fixture index: 4 populated partitions, 2 siblings for the
-# default (gross nominal disbursements) election, grant equivalents never
-# among them.
-# ---------------------------------------------------------------------------
 
 
 def test_real_index_elects_gross_nominal_disbursements_with_two_siblings():
@@ -357,16 +319,9 @@ def test_real_index_elects_gross_nominal_disbursements_with_two_siblings():
     assert elected_values["measurementQualifier"] == "Nominal"
     assert elected_values["nettingBasis"] == "Gross"
     assert election.forced == (("financialFlowType", "Disbursement"), ("nettingBasis", "Gross"))
-    # financialObligationType belongs to FinancialObligation rows, never a
-    # FinancialFlow one -- no member of this family declares it at all.
     assert election.dropped == ("financialObligationType",)
     assert len(election.siblings) == 2
     assert all(dict(s.values)["measuredProperty"] != "grantEquivalent" for s in election.siblings)
-
-
-# ---------------------------------------------------------------------------
-# Role matching: a candidate row must declare the shape's own roles.
-# ---------------------------------------------------------------------------
 
 
 def test_row_declaring_different_roles_is_neither_elected_nor_a_sibling():
@@ -385,9 +340,6 @@ def test_row_declaring_different_roles_is_neither_elected_nor_a_sibling():
 
 
 def test_row_declaring_the_shapes_own_roles_is_elected():
-    # Same two rows as above, this time electing the role the shape itself
-    # carries -- the Glossy row is now the only candidate, proving the
-    # filter selects on role identity rather than merely excluding one side.
     rows = [
         _row("SV_MATCH", observation_properties=("financingRecipient",), finish="Matte"),
         _row("SV_OTHER_ROLE", observation_properties=("financingProvider",), finish="Glossy"),
@@ -403,9 +355,7 @@ def test_row_declaring_the_shapes_own_roles_is_elected():
 
 
 def test_empty_observation_properties_reads_as_observation_about():
-    # A row's own observation_properties=() is the index's spelling of a
-    # plain subject-only member -- the same ("observationAbout",) default
-    # IndexMemberFacts.read_declared_roles applies elsewhere, so a shape
+    # `observation_properties=()` is the index's spelling of a plain subject-only member, so a shape
     # declaring that role still matches it.
     rows = [_row("SV_SUBJECT", observation_properties=(), finish="Matte")]
     index = _index(rows)
@@ -418,12 +368,8 @@ def test_empty_observation_properties_reads_as_observation_about():
 
 
 def test_declared_roles_none_leaves_role_filtering_off():
-    # A ShapeDraft built outside derive_shapes (declared_roles=None) carries
-    # no role set to compare against, so rows are selected exactly as they
-    # were before roles were considered at all -- both rows here stay
-    # candidates despite declaring different roles from each other. The
-    # query binds no role and neither row is subject-only, so the family
-    # election keeps both.
+    # A shape built outside `derive_shapes` (`declared_roles=None`) has no role set to compare, so
+    # both rows stay candidates.
     rows = [
         _row("SV_PROVIDER", observation_properties=("financingProvider",), finish="Matte"),
         _row("SV_ROLE", observation_properties=("financingRecipient",), finish="Glossy"),

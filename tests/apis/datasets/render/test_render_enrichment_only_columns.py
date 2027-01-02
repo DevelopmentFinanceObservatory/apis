@@ -1,10 +1,5 @@
-"""A `columns` list that names only enrichment fields keeps every default column, decoded ones
-included, and adds the enrichments. A list that mixes a table column with an enrichment selects.
-In long output the decoded columns come with `stat_var`, and under a pivot they are selected
-like any other column.
-
-The frame carries a decoded `stat_var_crsPurpose` column and one place column, `observationAbout`.
-The whole-table path (`reshape_frame`) and the streamed bare-pivot path (`stream_bare_pivot`) agree.
+"""A `columns` list that names only enrichment fields keeps every default column and adds them; one
+that mixes in a table column selects.
 """
 
 from __future__ import annotations

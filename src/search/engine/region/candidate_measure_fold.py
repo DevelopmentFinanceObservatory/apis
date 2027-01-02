@@ -17,17 +17,11 @@ from search.engine.spec_build import measure_axis_values, partition_bound_code_l
 
 
 def _facet_provenance_ids(facets: list[Facet]) -> set[str]:
-    """Distinct provenanceIds across an observation-facet list, dropping any
-    facet the graph reported with no provenanceId."""
     return {f.provenance_id for f in facets if f.provenance_id is not None}
 
 
 def _shapes_are_measure_siblings(a: ShapeDraft, b: ShapeDraft) -> bool:
-    """Match shapes with the same subject and denominator that differ only by measure.
-
-    A denominator, declared-role, or optional-role difference keeps the shape separate. The
-    predicate uses fields present on every ``ShapeDraft``.
-    """
+    """Whether two shapes differ only by measure."""
     return (
         a.meas_prop_dcid != b.meas_prop_dcid
         and a.pop_type_dcid == b.pop_type_dcid
@@ -47,19 +41,10 @@ def _fold_measure_sibling_candidates(
 ) -> list[Spec]:
     """Fold measure-only siblings into the first surviving Spec's alternatives.
 
-    Grouping uses ``ShapeDraft`` fields, not minted identities, because alternate bindings
-    can differ. The alternative identity is the one a question electing the sibling's shape
-    under the retained Spec's bindings mints (`mint_sibling_identity` with the sibling's
-    shape): the retained Spec's bindings on the slots the sibling's shape declares, the
-    axes the sibling's ``MeasurePartition`` asserts, and the dataset the sibling's shape
-    names, in canonical form. Run before survivor-count branches, since folding can leave
-    one Spec.
-
-    Keep a sibling as a separate candidate when it lacks a partition or a matching label.
-    A folded sibling shares the retained Spec's price basis, so it is a measure option
-    (axis "what"), labelled without the price basis. A sibling of another measure basis is
-    an option too, until a scope choice offering that basis attaches to the Spec
-    (`assemble.with_scope_choices`).
+    Grouping uses `ShapeDraft` fields, not minted identities, because alternate bindings can differ.
+    The alternative's identity is what a question electing the sibling under the retained Spec's
+    bindings mints. Run before survivor-count branches, since folding can leave one Spec. A sibling
+    with no partition or matching label stays a candidate.
     """
     measure_index = get_measure_index()
     consumed: set[str] = set()

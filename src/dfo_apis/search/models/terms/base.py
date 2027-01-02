@@ -17,22 +17,15 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import SchemaSerializer, core_schema
 
 ROW_IDENTITY = "row_identity"
-"""The serialisation context key under which a dump includes the fields only the engine and
-`/v2` read: a `PartSource`'s `identity` and `spec_id`, a `ResolvedStatVars`'s
-`per_series_members` and `sums_one_component`, a `NoData`'s `search_unfinished` and `source_unsearched`, an answered
-part's `search_unfinished`, a `ResolvedScope`'s `unsettled`, a `ResolvedFacet`'s
-`chosen_by_engine` and `asked_as_declared`, a `ResolvedSpec`'s `bound_axis_facts`, a `Headline`'s
-`recent_parties`, an `UndatedText`'s `undated` and a
-`Departure`'s `total`."""
+"""The serialisation context key under which a dump includes the fields only the engine and `/v2`
+read.
+"""
 
 ROW_IDENTITY_CONTEXT = {ROW_IDENTITY: True}
-"""The serialisation context that dumps the fields `ROW_IDENTITY` names."""
-
 type _Serialize = Callable[[Any, SerializerFunctionWrapHandler, SerializationInfo], Any]
 
 
 def required_nullable_fields(cls: type[BaseModel]) -> tuple[str, ...]:
-    """The fields of `cls` that are required and whose annotation admits None."""
     return tuple(
         name
         for name, field in cls.model_fields.items()
@@ -41,7 +34,6 @@ def required_nullable_fields(cls: type[BaseModel]) -> tuple[str, ...]:
 
 
 def _admits_none(annotation: object) -> bool:
-    """Whether a field annotation accepts None: `None` itself or a union naming it."""
     if annotation is None or annotation is type(None):
         return True
     origin = typing.get_origin(annotation)
@@ -49,12 +41,11 @@ def _admits_none(annotation: object) -> bool:
 
 
 def _keep_required_nulls(cls: type[StrictModel]) -> None:
-    """Wrap `cls`'s serialiser, around any the model declares itself, so a dump under
-    `exclude_none` keeps each required, nullable field whose value is None.
+    """Keep required nullable fields in dumps under `exclude_none`.
 
-    The wrap goes on the model node of the class's core schema, which every model that
-    nests `cls` builds from, and includes the declared serialiser's return schema, so the
-    JSON schema stays as pydantic generates it."""
+    The wrap goes on the model's core schema node, which nesting models build from, and keeps the
+    JSON schema as pydantic generates it.
+    """
     names = required_nullable_fields(cls)
     if not names:
         return
@@ -86,7 +77,6 @@ def _keep_required_nulls(cls: type[StrictModel]) -> None:
 
 
 def _declared_serialize(declared: Any) -> _Serialize:
-    """The model's wrap serialiser as a call that takes info, else the handler alone."""
     if declared is None:
         return lambda value, handler, _info: handler(value)
     function = declared["function"]
@@ -150,8 +140,8 @@ class UndatedText(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Unannotated because pydantic publishes a wrap serialiser's return annotation as the
-        # model's serialisation schema.
+        # Unannotated, so that pydantic does not publish the return type as the serialisation
+        # schema.
         data = handler(self)
         if info.context and info.context.get(ROW_IDENTITY):
             for name, field in type(self).model_fields.items():

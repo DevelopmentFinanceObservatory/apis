@@ -1,7 +1,5 @@
-"""Known copies of the rules shared across surfaces.
-
-Each consolidation removes its former implementations and lowers the row's ceiling.
-A location names a definition in production code, including type aliases and constants.
+"""Known copies of rules shared across surfaces. Each consolidation removes the old implementations
+and lowers the row's ceiling.
 """
 
 import ast
@@ -27,8 +25,8 @@ _RULES = (
     ),
     Rule("year window", "dfo_data_tools.platform.vocabulary.window:in_window", 0, ()),
     Rule("five-tuple type", "dfo_data_tools.indexes.statvar_members.types:FiveTuple", 0, ()),
-    # Bulk previews adapt rank_group. The five-tuple family election picks a
-    # query interpretation before read planning.
+    # Bulk previews adapt rank_group. The five-tuple family election picks a query interpretation
+    # before read planning.
     Rule("facet election", "dfo_data_tools.materialise.facets.group_facets:elect_group", 0, ()),
     Rule("withheld recent years", "dfo_data_tools.indexes.source_facts.held_back:HeldRun", 0, ()),
     Rule("identity role keys", "dfo_data_tools.platform.vocabulary.roles:SpecRole", 0, ()),
@@ -41,21 +39,17 @@ _RULES = (
     Rule(
         "caller class",
         "dfo_apis.datasets.admission.classes:class_for_work",
-        3,
+        2,
         (
             "dfo_apis.datasets.admission.ledger:caller_class",
             "dfo_apis.datasets.admission.background_admission:HeadroomSemaphore",
-            "dfo_apis.datasets.admission.class_executor:ClassSeats",
         ),
     ),
     Rule(
         "capability refusal exemplars",
         "dfo_data_tools.platform.web.version:_render_body_exemplars",
-        2,
-        (
-            "dfo_apis.presentation.version:render_refusal_exemplars",
-            "dfo_apis.skills.version:_render_body_exemplars",
-        ),
+        0,
+        (),
     ),
 )
 
@@ -95,7 +89,6 @@ def test_rule_definitions(rule: Rule):
     ],
 )
 def test_named_rule_implementations(rule_name: str, symbol: str):
-    """Catch new local implementations even when the inventory was left unchanged."""
     rule = next(rule for rule in _RULES if rule.name == rule_name)
     expected = {
         location

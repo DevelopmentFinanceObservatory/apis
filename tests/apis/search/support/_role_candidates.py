@@ -1,5 +1,3 @@
-"""Build role-facet candidates from in-memory role tuples."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -38,20 +36,16 @@ class ListedRolePairs:
         return max(self.n_obs_by_role_tuple.values(), default=0)
 
     def year_span(self, *, first_year: int | None, last_year: int | None) -> tuple[int, int] | None:
-        """Role-pair counts carry no years, so the span is unknown."""
         return None
 
     def year_counts(
         self, *, first_year: int | None, last_year: int | None
     ) -> list[tuple[RoleTuple, tuple[tuple[int, int], ...]]]:
-        """Role-pair counts carry no years, so no tuple holds a known one."""
         return []
 
     def members_with_data(
         self, *, first_year: int | None, last_year: int | None, role: str | None = None
     ) -> frozenset[str]:
-        """Every dcid of the tuples with data on `role`, or with none on whichever role the
-        test names first."""
         return frozenset(
             dcid
             for role_tuple, n_obs in self.n_obs_by_role_tuple.items()
@@ -81,8 +75,6 @@ def role_candidate(
     scaling_factor: str | None = None,
     observation_period: str | None = None,
 ) -> RoleFacetCandidate:
-    """Build a candidate, counting each tuple once unless counts are supplied, whose latest
-    point falls on `latest_date`."""
     n_obs_by_role_tuple = (
         dict(role_tuples) if isinstance(role_tuples, Mapping) else dict.fromkeys(role_tuples, 1)
     )

@@ -1,8 +1,5 @@
-"""`CloudRunGenerationSource`/`FixedGenerationSource` parsing and failure
-behaviour: every failure this source can produce (HTTP, JSON, or ADC
-credentials/refresh) raises `GenerationSourceError`, so `GraphGeneration`'s
-refresh loop never sees an ADC exception type it would need to know about
-specifically.
+"""Every source failure raises `GenerationSourceError`, so the refresh loop never sees an ADC
+exception type.
 """
 
 from __future__ import annotations
@@ -23,7 +20,7 @@ _SERVICE = (
     "services/dfo-dev-dc-datacommons-service"
 )
 
-# Trimmed, verified-live real Cloud Run Admin API response shape.
+# A trimmed, real Cloud Run Admin API response.
 _REAL_RESPONSE_BODY = {
     "name": f"{_SERVICE}",
     "uri": "https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app",

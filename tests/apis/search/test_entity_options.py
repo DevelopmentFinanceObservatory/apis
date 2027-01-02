@@ -1,11 +1,8 @@
-"""Tests entity-option serialization and discovery on standard and role-bearing queries.
-
-Open directional axes carry role counts and, when requested, member lists (#664)."""
+"""Entity-option serialisation and discovery; open directional axes have role counts (#664)."""
 
 from __future__ import annotations
 
 import asyncio
-import json
 
 import pytest
 
@@ -16,14 +13,9 @@ from dfo_apis.search.models.request import (
 )
 from dfo_apis.search.models.spec.options import (
     EntityOptions,
-    SlotOption,
 )
 from dfo_apis.search.models.spec.resolved_facts import (
     RoleAxisFact,
-)
-from dfo_apis.search.models.terms.grammar import (
-    GraphRef,
-    SlotValue,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -67,7 +59,6 @@ _BRAZIL_FERTILITY_OBS = {
 
 
 def test_entity_options_absent_when_no_donor():
-    """A standard query with real observations has no directional entity options."""
     req = ResolveRequest(
         input=RawTextInput(query="fertility rate in Brazil"),
         response_options=ResolveOptions(include_observations=True, include_option_coverage=True),
@@ -85,41 +76,8 @@ def test_entity_options_absent_when_no_donor():
     assert spec.resolved.entity_options == []
 
 
-def test_entity_options_event_serialize_sse_roundtrip():
-    from pydantic import TypeAdapter
-
-    from search.engine.events import EntityOptionsEvent, Event, serialize_sse
-
-    ev = EntityOptionsEvent(
-        spec_id="abc123",
-        entity_ref="country/FRA",
-        role="origin",
-        options=[
-            SlotOption(
-                value=SlotValue(
-                    ref=GraphRef(ref="country/FRA", label="France"), value_kind="entity"
-                )
-            )
-        ],
-        truncated=False,
-    )
-    frame = serialize_sse(ev)
-    lines = frame.strip("\n").split("\n")
-    assert lines[0] == "event: entity_options"
-    assert lines[1].startswith("data: ")
-    payload = json.loads(lines[1][len("data: ") :])
-    assert payload["kind"] == "entity_options"
-    assert payload["entity_ref"] == "country/FRA"
-
-    # Validates through the discriminated Event union.
-    adapter = TypeAdapter(Event)
-    parsed = adapter.validate_json(ev.model_dump_json())
-    assert isinstance(parsed, EntityOptionsEvent)
-    assert parsed == ev
-
-
 def test_entity_options_round_trips_with_entity_ref_absent():
-    """An open-axis entry omits ``entity_ref`` on the wire and round-trips (#880)."""
+    """#880"""
     eo = EntityOptions(
         entity_ref=None, role="origin", options=[], truncated=True, source="observed"
     )
@@ -127,10 +85,6 @@ def test_entity_options_round_trips_with_entity_ref_absent():
     assert "entity_ref" not in dumped
     assert EntityOptions.model_validate(dumped) == eo
 
-
-# ---------------------------------------------------------------------------
-# Role-bearing: an open directional axis populates entity_options
-# ---------------------------------------------------------------------------
 
 _SV_DCID = "TESTFIXTURE/EntityOptions/Flow"
 _KEN = "country/KEN"
@@ -159,8 +113,6 @@ def _declaring_arcs() -> dict:
 
 
 class _FixedBindLLM:
-    """Elects shape 0 without bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[]), None
@@ -222,7 +174,6 @@ _ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
 
 
 def _providers_coverage_rows() -> list[tuple[str, str, str, str, list[int]]]:
-    """Returns two donor coverage rows at the bound destination, Kenya."""
     return [
         (_SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020]),
         (_SV_DCID, "f2", _USA, _KEN, [2019, 2020]),
@@ -230,10 +181,7 @@ def _providers_coverage_rows() -> list[tuple[str, str, str, str, list[int]]]:
 
 
 def test_bound_destination_open_origin_reports_the_count_without_the_list(monkeypatch):
-    """#664/#880's core case: 'aid to Kenya' names only the recipient.
-
-    Two providers (Norway, USA) reach the client as a role count and an open-origin option.
-    The member list is empty until ``include_option_coverage`` is enabled."""
+    """The member list stays empty until `include_option_coverage` is on (#664, #880)."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch, _providers_coverage_rows(), role_names={_SV_DCID: _ROLE_NAMES}
     )
@@ -257,7 +205,6 @@ def test_bound_destination_open_origin_reports_the_count_without_the_list(monkey
 
 
 def test_bound_destination_open_origin_lists_members_under_include_option_coverage(monkeypatch):
-    """With option coverage enabled, the open origin lists labelled members."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch, _providers_coverage_rows(), role_names={_SV_DCID: _ROLE_NAMES}
     )
@@ -283,7 +230,6 @@ def test_bound_destination_open_origin_lists_members_under_include_option_covera
 
 
 def test_both_axes_open_entity_options_carries_both_roles(monkeypatch):
-    """With no named entity, both discovered axes expose role counts and options."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch, _providers_coverage_rows(), role_names={_SV_DCID: _ROLE_NAMES}
     )
@@ -314,7 +260,6 @@ _ALT_ROLE_SV = "TESTFIXTURE/EntityOptions/AltFlow"
 
 
 def _alt_role_arcs() -> dict:
-    """Builds a sibling flow shape with no observations."""
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amountAlt"}]},
@@ -324,15 +269,12 @@ def _alt_role_arcs() -> dict:
 
 
 class _CollapseBindLLM:
-    """Elects shape 0 and includes the no-data sibling as plausible."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=[1]), None
 
 
 def test_candidates_single_survivor_collapse_populates_entity_options(monkeypatch):
-    """A single surviving candidate publishes entity options and option timing."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch, _providers_coverage_rows(), role_names={_SV_DCID: _ROLE_NAMES}
     )

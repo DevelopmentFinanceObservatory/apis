@@ -1,5 +1,3 @@
-"""Builds graph releases in the bucket layout from rows given in code."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -44,15 +42,12 @@ from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.data_tools.release.recorded import platform_parts
 
 ENTITIES_FIXTURE = Path(__file__).parents[2] / "fixtures" / "entity_resolution" / "entities.json"
-"""The recorded `entities` part the suite's releases carry (`dfo_data_tools.indexes.entity_resolution.pack.entities`)."""
-
 TEST_EXECUTION = "test-import-execution"
 TEST_REVISION = "test-dc-revision"
 TEST_READ_AT = "2026-10-19T00:00:00+00:00"
 
 
 def sample_tables() -> dict[str, pa.Table]:
-    """Ten rows of each platform part, unsorted, over two provenances."""
     variables = [f"Var_{n}" for n in (3, 1, 4, 0, 2)]
     series = pa.table(
         {
@@ -149,12 +144,8 @@ def build_test_release(
     declarations_hash: str = "test-declarations-hash",
     hold: bool = False,
 ) -> Manifest:
-    """Stages `tables` and the serialised `blobs` as parts, publishes them under `root_uri`
-    through `publish_release`, holds the release when `hold`, and returns
-    the manifest. Raises `AssertionError` when a held pointer refuses it.
-
-    `series` is written one file per facet provenance, so it needs `facets`.
-    `edges` is written one file per its own `provenance` column.
+    """Publishes through `publish_release`; raises `AssertionError` when a held pointer refuses.
+    `series` is split by facet provenance, so it needs `facets`.
     """
     with tempfile.TemporaryDirectory() as staging:
         staging_dir = Path(staging)
@@ -204,18 +195,12 @@ def build_test_release(
 
 
 def build_fixture_index_release(root_uri: str) -> Manifest:
-    """Publishes a release under `root_uri` whose only part is the code index, the
-    recorded index document (`INDEX_FIXTURE`) byte for byte."""
     return build_test_release(
         root_uri, tables={}, blobs={"code_index_blocks": INDEX_FIXTURE.read_bytes()}
     )
 
 
 def view_release_parts() -> tuple[dict[str, pa.Table], dict[str, bytes]]:
-    """The tables and blobs of a release whose views build: the recorded index document
-    (`INDEX_FIXTURE`) as its code index part, the recorded slice's platform parts and the
-    declarations as the parts its coverage view reads (`tests.data_tools.release.recorded`), and the
-    recorded entity records (`ENTITIES_FIXTURE`)."""
     blobs = {
         "code_index_blocks": INDEX_FIXTURE.read_bytes(),
         "declarations": DECLARATIONS.declarations_json(),
@@ -234,11 +219,9 @@ def build_view_release(
     declarations_hash: str = "test-declarations-hash",
     hold: bool = False,
 ) -> Manifest:
-    """Publishes the release `view_release_parts` gives under `root_uri`, read at
-    `read_timestamp`, with the builder code and declarations hashes given, and holds it when
-    `hold`. `facet_scaling`, when given, is every facet's
-    `scaling_factor`, which no view reads, so the coverage view's inputs differ from another
-    view release's and a swap builds it again (`dfo_data_tools.release.serving.service.ViewReuse`)."""
+    """`facet_scaling` changes no view but changes the coverage view's inputs, so a swap rebuilds
+    it.
+    """
     tables, blobs = view_release_parts()
     if facet_scaling is not None:
         facets = tables["facets"]
@@ -266,8 +249,6 @@ def open_view_release(
     facet_scaling: str | None = None,
     read_timestamp: str = TEST_READ_AT,
 ) -> Release:
-    """The release `build_view_release` publishes under `root` with these arguments, opened
-    with its views and its origin view by a service of its own."""
     uri = (root / "releases").as_uri()
     build_view_release(
         uri,
@@ -283,24 +264,12 @@ SECOND_VIEW_RELEASES: dict[str, tuple[dict[str, str], bool]] = {
     "facets-changed": ({"revision": "rev-b", "facet_scaling": "1000"}, False),
     "read-year": ({"revision": "rev-b", "read_timestamp": "2027-01-04T00:00:00+00:00"}, False),
 }
-"""The `open_view_release` arguments of a second release beside a first opened with none, each
-with whether the two serve the same views (`Release.content_key`), so a cache keeps what it
-computed under the first. `same-views` changes no view input, `facets-changed` changes a
-`facets` part the coverage view reads, and `read-year` reads the release in another year, which
-the coverage view reads. The second release has another id in each."""
-
 
 COVERAGE_SLICE = Path(__file__).parents[2] / "fixtures" / "coverage_slice" / "format-3"
-"""The recorded coverage slice: a coverage build of the variables the suite's fixtures and
-corpora name, frozen at the recording."""
+"""A coverage build of the variables the fixtures and corpora name, frozen at the recording."""
 
 
 def slice_series_tables(slice_dir: Path = COVERAGE_SLICE) -> dict[str, pa.Table]:
-    """The `series`, `edges` and `facets` rows whose coverage view is the coverage build under
-    `slice_dir`, row for row: a series per coverage row, keyed by its donor and recipient as the
-    view's role rule reads them back, its years moved onto the release's mask epoch, each
-    variable's roles as `observationProperties` edges, and each facet's metadata. Columns are
-    plain, not dictionary-encoded."""
     pointer = json.loads((slice_dir / "current.json").read_text())
     build = slice_dir / "versions" / pointer["build_id"]
     manifest = json.loads((build / "manifest.json").read_text())
@@ -361,12 +330,6 @@ def slice_series_tables(slice_dir: Path = COVERAGE_SLICE) -> dict[str, pa.Table]
 
 
 def build_session_release(root_uri: str) -> Manifest:
-    """Publishes under `root_uri` the release the suite serves (`tests/conftest.py`):
-    `build_view_release`'s parts, its `series` the recorded coverage slice's rows alone and its
-    `edges` and `facets` with the slice's added (`slice_series_tables`). Its coverage view is
-    the slice's coverage, and its origin view holds no DFO variable, since no variable it
-    declares has a series: a test that needs DFO variables binds a release holding them
-    (`origin_release`)."""
     tables = dict(platform_parts().tables())
     for name, rows in slice_series_tables().items():
         base = tables[name] if name != "series" else tables[name].slice(0, 0)
@@ -389,13 +352,10 @@ _WORD = (1 << 64) - 1
 
 
 def _signed(word: int) -> int:
-    """An unsigned 64-bit mask word as the signed one the `series` part stores."""
     return word - (1 << 64) if word >> 63 else word
 
 
 def _plain(schema: pa.Schema, row: Mapping[str, object] | None = None) -> pa.Schema:
-    """`schema` with each dictionary column as its value type, limited to `row`'s columns when
-    given."""
     return pa.schema(
         field.with_type(field.type.value_type) if pa.types.is_dictionary(field.type) else field
         for field in schema
@@ -404,9 +364,6 @@ def _plain(schema: pa.Schema, row: Mapping[str, object] | None = None) -> pa.Sch
 
 
 class _OneReleaseService:
-    """A release service that serves `release` and never rechecks or swaps: the calls a surface
-    makes on `ReleaseService`."""
-
     def __init__(self, release: Release) -> None:
         self._release = release
 
@@ -433,11 +390,6 @@ class _OneReleaseService:
 
 @contextmanager
 def serving_release(release: Release) -> Iterator[Release]:
-    """Binds `release` for the body of the `with` block, and installs as the process's release
-    service (`dfo_data_tools.release.serving.service.get_release_service`) one that serves it, so a surface built
-    or requested in the block binds `release` as a production request binds its process's
-    release. The session's service is back on exit. A surface built before the block keeps the
-    service it was built with."""
     service = cast("ReleaseService", _OneReleaseService(release))
     with service_module.singleton.poisoned_for_test(service), bound_release(release) as bound:
         yield bound
@@ -447,10 +399,6 @@ def serving_release(release: Release) -> Iterator[Release]:
 def serving_index(
     code_index: CodeIndex, measure_index: MeasureIndex | None = None
 ) -> Iterator[Release]:
-    """Serves (`serving_release`) the bound release with `dfo_data_tools.indexes.code_index`, and `measure_index` when
-    given, as its views' indexes for the body of the `with` block, so `get_index()` and
-    `get_measure_index()` serve them as they serve a release's. The release keeps its parts and
-    its coverage view, and is served by no service, so it stays served."""
     release = current_release()
     views = dataclasses.replace(
         release.views,
@@ -462,8 +410,7 @@ def serving_index(
 
 
 def release_at_revision(revision: str) -> Release:
-    """The bound release under the id DC serving revision `revision` gives it, with its parts and
-    views, served by no service, for a test of what keys on the release id."""
+    """The bound release under another revision's id, for a test of what keys on the release id."""
     return release_with(dc_serving_revision=revision)
 
 
@@ -473,11 +420,6 @@ def release_with(
     activation: int | None = None,
     **manifest_changes: object,
 ) -> Release:
-    """The bound release with its manifest changed by `manifest_changes` and the blobs in
-    `blobs` replacing its own, its views unchanged, served by no service, for a test of what
-    keys on the release id or its import key. It carries no view keys, so its content key is
-    its release id (`Release.content_key`). `activation`, when given, replaces the bound
-    release's pointer activation (`Release.activation`), as a later pointer move gives one."""
     release = current_release()
     loaded = dataclasses.replace(
         release.loaded,
@@ -494,10 +436,6 @@ def release_with(
 
 
 def release_of_import(execution: str) -> Release:
-    """The bound release keyed alike (`release_keyed_alike`) under another id, read from the
-    import `execution`: it serves the same views, so its content key is equal, and a catalogue
-    build's walk table read for the bound release's import stops answering for it
-    (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.release_walk_current`)."""
     release = release_keyed_alike(f"import-{execution}")
     manifest = dataclasses.replace(release.manifest, import_execution_id=execution)
     return dataclasses.replace(
@@ -509,16 +447,9 @@ KEYED_ALIKE_CHANGES: dict[str, tuple[tuple[str, ...], bool]] = {
     "same-views": ((), True),
     "origin-changed": (("origin",), False),
 }
-"""The `changed` argument of `release_keyed_alike` for a second release, each with whether the
-two releases serve the same views (`Release.content_key`), so a cache keeps what it computed
-under the first."""
 
 
 def release_keyed_alike(revision: str, *, changed: tuple[str, ...] = ()) -> Release:
-    """The bound release under the id DC serving revision `revision` gives it, carrying the
-    bound release's view keys (`Release.inputs`) with each view `changed` names keyed afresh,
-    served by no service. It is the release a swap opens when it takes over every view of the
-    bound release, or builds the views `changed` names because a part they read changed."""
     inputs = dict(current_release().inputs)
     assert set(changed) <= set(inputs), changed
     for name in changed:
@@ -536,18 +467,9 @@ _NODE_ROWS = pa.schema(
     ]
 )
 _ORIGIN_PROVENANCE = "provenance/DFOOntology"
-"""The provenance of an `origin_release` edge whose target names none."""
 
 
 def origin_release(variables: Mapping[str, WireArcs]) -> Release:
-    """The bound release with an origin view holding `variables`, each with its `->*` arcs as
-    a test graph answers them, in place of its own, under an id of its own, served by no
-    service. Its `edges` and `nodes` rows are those DFO's Spanner holds for such a variable
-    (`dfo_data_tools.release.serving.origin`): an edge per target, a `Node` row per variable and per typed
-    target, a literal row per value, and an `authored` row naming an untyped target by its
-    dcid alone, which drops any name the test graph gives it, so the view answers each variable's arcs as `ArcTablesBuilder` holds the
-    same answer, and its graph reader walks them. Each variable must declare `typeOf
-    StatisticalVariable`, as a release holds only those."""
     edges: list[dict[str, str]] = []
     nodes: dict[str, dict[str, object]] = {}
     for variable, arcs in variables.items():

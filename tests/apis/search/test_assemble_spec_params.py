@@ -1,5 +1,3 @@
-"""Test build_spec date metadata, facets, and identity hashing."""
-
 from __future__ import annotations
 
 import pytest
@@ -23,9 +21,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
-
-
-# Facet variants survive JSON serialisation.
 
 
 def test_build_spec_facets_serialised_body_has_the_four_resolved_facet_shapes():
@@ -61,22 +56,18 @@ def test_build_spec_facets_serialised_body_has_the_four_resolved_facet_shapes():
     body = result.model_dump(mode="json", exclude_none=True)
     resolved_facets = body["resolved"]["facets"]
 
-    # Bound reference omits selection and request basis.
     assert resolved_facets["measurementMethod"] == {
         "basis": "bound",
         "ref": "GrossDisbursement",
         "label": "Gross Disbursement",
     }
-    # Per-series provenance uses selection.
     assert resolved_facets["provenance"] == {"basis": "fallback", "selection": "per_series"}
-    # Unit facets can carry the request basis.
     assert resolved_facets["unit"] == {
         "basis": "bound",
         "ref": "EUR",
         "label": "Euro",
         "request_basis": {"currency": "bound", "prices": "bound"},
     }
-    # Only supplied axes appear.
     assert set(resolved_facets) == {"measurementMethod", "provenance", "unit"}
 
 
@@ -103,7 +94,6 @@ def test_build_spec_facets_defaults_to_empty_when_not_supplied():
 
 
 def test_build_spec_rejects_request_basis_on_a_non_unit_axis():
-    """request_basis is valid only on the unit axis."""
     spec = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
@@ -131,11 +121,7 @@ def test_build_spec_rejects_request_basis_on_a_non_unit_axis():
         )
 
 
-# Hash directional identity separately from presented entities.
-
-
 def test_build_spec_identity_entities_none_hashes_entities_itself():
-    """By default, the hash uses the presented entities."""
     entities = [make_entity("country/ETH", "Ethiopia")]
     with_default = make_spec(
         sv_dcid="Count_Person",
@@ -154,7 +140,6 @@ def test_build_spec_identity_entities_none_hashes_entities_itself():
 
 
 def test_build_spec_identity_entities_overrides_hash_not_presentation():
-    """identity_entities changes the hash while entities stay unchanged."""
     presented = [make_entity("country/ETH", "Ethiopia")]
     hashed_as_directional = [directional_entity("country/ETH", "destination")]
 
@@ -178,7 +163,6 @@ def test_build_spec_identity_entities_overrides_hash_not_presentation():
 
 
 def test_build_spec_place_constraint_off_directional_collision_fixed():
-    """Reversed donor-recipient directions must hash to different spec ids."""
     presented = [
         make_entity("country/USA", "United States"),
         make_entity("country/ETH", "Ethiopia"),
@@ -205,8 +189,6 @@ def test_build_spec_place_constraint_off_directional_collision_fixed():
         ],
     )
 
-    # Both directions have the same presented subject entities.
     assert usa_to_eth.resolved.entities == eth_to_usa.resolved.entities
     assert all(e.role == "observationAbout" for e in usa_to_eth.resolved.entities)
-    # Direction enters the identity hash.
     assert usa_to_eth.spec_id != eth_to_usa.spec_id

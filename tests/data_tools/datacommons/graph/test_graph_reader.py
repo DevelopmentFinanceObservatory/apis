@@ -1,5 +1,3 @@
-"""Request-shape and response-parsing tests for `GraphClient`."""
-
 from __future__ import annotations
 
 import contextlib
@@ -69,10 +67,6 @@ def _replay(body: str, *, status_code: int = 200, content_type: str = "applicati
 
 
 class _RecordingTransport(httpx.BaseTransport):
-    """Captures the last request it served, so a test can inspect the
-    per-request httpx timeout `post` actually applied.
-    """
-
     def __init__(self, body: str = "{}") -> None:
         self.body = body
         self.request: httpx.Request | None = None
@@ -85,9 +79,6 @@ class _RecordingTransport(httpx.BaseTransport):
 def _sequenced_transport(
     responses: list[httpx.Response | Exception],
 ) -> tuple[httpx.MockTransport, list[httpx.Request]]:
-    """A transport that serves `responses` in order, one per request,
-    raising an exception in place of returning it when an element is one.
-    """
     requests: list[httpx.Request] = []
     remaining = iter(responses)
 
@@ -103,11 +94,7 @@ def _sequenced_transport(
 
 @pytest.fixture(autouse=True)
 def _no_real_sleep(monkeypatch):
-    # `post`'s retry backoff sleeps for real seconds by default. Patch it
-    # to a no-op so this suite's runtime doesn't grow whenever a test's
-    # mocked transport happens to return a retryable failure. A test that
-    # asserts on the backoff itself installs its own recording replacement,
-    # which simply overrides this one for that test's duration.
+    # Retry backoff sleeps for real, so it is patched out. A test of the backoff installs its own.
     monkeypatch.setattr(graph_module.time, "sleep", lambda seconds: None)
 
 
@@ -136,7 +123,6 @@ def test_node_label_absent_node_returns_none_not_raises():
 
 
 def test_observation_facets_batch_request_shape_and_parsing():
-    # `/v2/observation` uses bare StatVar dcids; this request-shape test pins the payload.
     body = read_fixture_text("observation_facets_found.json")
     transport, requests = _replay(body)
     reader = _reader(transport)
@@ -172,8 +158,7 @@ def test_observation_facets_batch_request_shape_and_parsing():
 
 @pytest.mark.parametrize("needs_dates", [False, True])
 def test_variable_facets_batch_reads_dates_only_when_asked(needs_dates: bool):
-    """The batched facet read sends the request `observation_facets_batch` sends for the same
-    `needs_dates`, and parses the reply as it does."""
+    """Only when asked."""
     body = json.dumps(
         {
             "byVariable": {
@@ -237,7 +222,7 @@ def test_observation_facets_batch_absent_scaling_factor_is_none_not_empty_string
 
 
 def test_observation_facets_batch_captures_observation_period():
-    # (#439) `observationPeriod` is in the top-level `facets` map, beside the unit.
+    # #439: `observationPeriod` is in the top-level `facets` map, beside the unit.
     body = read_fixture_text("observation_facets_observation_period.json")
     transport, _ = _replay(body)
     reader = _reader(transport)
@@ -296,10 +281,7 @@ def test_observation_facets_batch_no_observations_returns_empty_list():
 
 
 def test_observation_facets_batch_merges_blocks_sharing_a_facet_id():
-    """A facet list from `variable_facets_batch` carries each facetId at
-    most once: two blocks tagged "A" merge into one Facet (obs_count
-    summed, earliest/latest widened), "B" stays its own entry, and the
-    id-less block stays separate rather than folding into either."""
+    """The id-less block stays separate."""
     body = read_fixture_text("observation_facets_duplicate_facet_id.json")
     transport, _ = _replay(body)
     reader = _reader(transport)
@@ -320,7 +302,6 @@ def test_observation_facets_batch_merges_blocks_sharing_a_facet_id():
 
 
 def test_observation_facets_batch_many_request_shape_and_parsing():
-    """One POST carries all StatVars and entities; the result is split by `(stat_var, entity)`."""
     body = json.dumps(
         {
             "byVariable": {
@@ -397,7 +378,6 @@ def test_observation_facets_batch_many_request_shape_and_parsing():
             latest_date="2024",
         )
     ]
-    # Unpopulated StatVar/entity pairs remain present with empty lists.
     assert result["MalariaGrantDisbursements"]["country/TGO"] == []
     assert result["GDP"]["country/KEN"] == []
     assert result["GDP"]["country/TGO"][0].facet_id == "facet2"
@@ -450,7 +430,6 @@ def test_observation_facets_batch_many_empty_entities_returns_empty_dict_no_call
 
 
 def test_deadline_uses_the_lower_of_deadline_and_configured_timeout():
-    # The shorter deadline bounds the request timeout.
     short_deadline_transport = _RecordingTransport(
         read_fixture_text("observation_facets_empty.json")
     )
@@ -461,7 +440,6 @@ def test_deadline_uses_the_lower_of_deadline_and_configured_timeout():
     assert short_deadline_transport.request is not None
     assert 0 < short_deadline_transport.request.extensions["timeout"]["read"] <= 5
 
-    # The configured timeout remains the bound when shorter.
     long_deadline_transport = _RecordingTransport(
         read_fixture_text("observation_facets_empty.json")
     )
@@ -486,7 +464,6 @@ def test_expired_deadline_raises_before_any_request():
 
 
 def test_timeout_exception_under_a_deadline_raises_graph_deadline_exceeded_error():
-    # The 5-second deadline, not the 30-second client timeout, bounds this attempt.
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("simulated slow response", request=request)
 
@@ -499,7 +476,6 @@ def test_timeout_exception_under_a_deadline_raises_graph_deadline_exceeded_error
 
 
 def test_post_retries_a_timeout_with_budget_left_then_succeeds(monkeypatch):
-    # The 5-second timeout retries while 30 seconds remain.
     ok_body = read_fixture_text("observation_facets_found.json")
     transport, requests = _sequenced_transport(
         [
@@ -523,7 +499,6 @@ def test_post_retries_a_timeout_with_budget_left_then_succeeds(monkeypatch):
 
 
 def test_post_timeout_with_budget_spent_raises_graph_deadline_exceeded(monkeypatch):
-    # The 5-second deadline bounds the attempt and prevents a retry after expiry.
     transport, requests = _sequenced_transport([httpx.ReadTimeout("simulated slow response")])
     reader = _reader(transport)
     monkeypatch.setattr(graph_module.time, "monotonic", lambda: 0.0)
@@ -537,7 +512,6 @@ def test_post_timeout_with_budget_spent_raises_graph_deadline_exceeded(monkeypat
 
 
 def test_post_repeated_timeouts_with_budget_left_exhaust_retries(monkeypatch):
-    # All three transport timeouts occur with deadline budget left and exhaust normal retries.
     transport, requests = _sequenced_transport(
         [
             httpx.ReadTimeout("simulated slow response"),
@@ -606,7 +580,6 @@ def test_default_facet_policy_always_none():
 
     assert reader.default_facet_policy(stat_var="dcid:Whatever", axis="unit") is None
     assert reader.default_facet_policy(stat_var="dcid:Other", axis="provenance") is None
-    # Returns None without making a network call.
     assert requests == []
 
 
@@ -631,8 +604,6 @@ def test_node_arcs_many_request_shape():
 
 
 def test_node_arcs_many_parses_held_absent_and_missing_property():
-    # The empty `country/ZZZ` result is retried alone, which stands as its probe; missing
-    # `description` maps to `()`.
     first_body = json.dumps(
         {
             "data": {
@@ -670,7 +641,6 @@ def test_node_arcs_many_parses_held_absent_and_missing_property():
 
 
 def test_node_arcs_many_single_dcid_present_but_empty_trusted_without_retry():
-    # A lone present-but-empty dcid is trusted in one POST.
     body = json.dumps({"data": {"country/ZZZ": {}}})
     transport, requests = _replay(body)
     reader = _reader(transport)
@@ -682,7 +652,6 @@ def test_node_arcs_many_single_dcid_present_but_empty_trusted_without_retry():
 
 
 def test_node_arcs_many_single_dcid_missing_key_still_retries():
-    # A missing response key gets a singleton retry, whose empty answer stands.
     first_body = json.dumps({"data": {}})
     second_body = json.dumps({"data": {"country/ZZZ": {}}})
     responses = [first_body, second_body]
@@ -703,9 +672,6 @@ def test_node_arcs_many_single_dcid_missing_key_still_retries():
 
 
 def test_node_arcs_many_multi_dcid_false_empty_caught_by_retry():
-    # The initial batch reports "country/ZZZ" present but empty. The retry,
-    # scoped to just that dcid, reveals it actually carries arcs. The
-    # false-empty the initial batch's composition produced is caught.
     first_body = json.dumps(
         {
             "data": {
@@ -736,9 +702,7 @@ def test_node_arcs_many_multi_dcid_false_empty_caught_by_retry():
 
 
 def test_node_arcs_many_probes_every_empty_answer_alone_with_no_group_retry():
-    # "country/ZZZ" and "country/YYY" come back present but empty in a batch. Each is read
-    # alone, which reveals that ZZZ carries arcs and confirms YYY absent; no group retry is
-    # sent, since a probe of each would follow it anyway.
+    # No group retry is sent, since a probe of each would follow it anyway.
     transport, requests = _keyed(
         {
             tuple(_DCIDS): {
@@ -769,8 +733,7 @@ _EMPTY_TWICE = [
     {"data": {"country/ZZZ": {"arcs": _TYPED}}},
     {"data": {"country/YYY": {}}},
 ]
-"""A batch and its group retry that answer ZZZ and YYY empty, then ZZZ typed read alone and
-YYY empty read alone."""
+"""A batch and group retry that answer ZZZ and YYY empty, then each read alone."""
 
 _EMPTY_ONCE = {
     ("country/KEN", "country/ZZZ", "country/YYY"): _EMPTY_TWICE[0],
@@ -782,9 +745,7 @@ _EMPTY_ONCE = {
 
 
 def _sequenced(bodies: list[dict], *, slow: int | None = None, delay: float = 0.0):
-    """A transport answering `bodies` in order, sleeping `delay` before answering request
-    number `slow`, and the requests it served. The wait is an `Event` wait, since the module's
-    `time.sleep` is patched out."""
+    """The wait is an `Event` wait, since `time.sleep` is patched out."""
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -797,7 +758,6 @@ def _sequenced(bodies: list[dict], *, slow: int | None = None, delay: float = 0.
 
 
 def _named(request: httpx.Request) -> list[str]:
-    """The dcids a `/v2/node` request names, by `wire_nodes`."""
     return wire_nodes(json.loads(request.content))
 
 
@@ -812,9 +772,7 @@ def _keyed(
     delay: float = 0.0,
     failing: tuple[str, ...] | None = None,
 ):
-    """A transport answering each request by the dcids it names, as concurrent probes need,
-    sleeping `delay` before answering `slow` and answering `failing` 400, and the requests it
-    served."""
+    """Answers by the dcids named, as concurrent probes need."""
     requests: list[httpx.Request] = []
     lock = threading.Lock()
 
@@ -842,8 +800,7 @@ _DCIDS = ["country/KEN", "country/ZZZ", "country/YYY"]
     ],
 )
 def test_node_arc_targets_many_probes_an_empty_answer_as_node_arcs_many_does(budget, sent):
-    """With no budget each empty is read alone; a budget first reads the empties again as a
-    group and probes those still empty up to it."""
+    """A budget first reads the empties again as a group."""
     transport, requests = _keyed(_EMPTY_ONCE)
 
     result = _reader(transport).node_arc_targets_many(
@@ -868,8 +825,7 @@ def test_node_all_arc_targets_many_reads_every_property_and_confirms_an_empty_an
 
 
 def test_node_all_arc_targets_many_halves_a_chunk_the_mixer_continues():
-    # The mixer repeats continuation tokens for `->*`, so a continued chunk is read again as
-    # halves and the token is never sent.
+    # The mixer repeats continuation tokens for `->*`, so a continued chunk is read again as halves.
     transport, requests = _sequenced(
         [
             {"data": {"country/KEN": {"arcs": _TYPED}}, "nextToken": "tok1"},
@@ -901,7 +857,7 @@ _KENYA_PAGES = [
     },
     {"data": {"country/KEN": {"arcs": _TYPED}}},
 ]
-"""Three pages of `->*` for country/KEN read alone, the last typing it again."""
+"""Three pages of `->*` for one dcid, the last typing it again."""
 
 _PAGE_BYTES = max(len(json.dumps(page)) for page in _KENYA_PAGES)
 
@@ -938,8 +894,6 @@ def test_node_all_arc_targets_many_pages_a_capped_node_the_mixer_continues_alone
 def test_node_all_arc_targets_many_bounds_a_node_the_mixer_continues_alone(
     max_bytes: int | None, raised: type[Exception], sent: list[str | None]
 ):
-    """An uncapped read refuses a single-dcid continuation without paging it, and a capped one
-    stops once its pages together pass the cap, each page under it alone."""
     transport, requests = _sequenced(_KENYA_PAGES)
 
     with pytest.raises(raised):
@@ -1044,8 +998,6 @@ def test_node_all_arc_targets_many_marks_an_unresolved_target():
 
 
 def test_node_all_arc_targets_many_tells_a_literal_from_a_node():
-    # A target repeated per declaring provenance collapses to one; a property with no target
-    # is left out.
     arcs = {
         "wbCode": {
             "nodes": [
@@ -1095,8 +1047,7 @@ def test_node_all_arc_targets_many_tells_a_literal_from_a_node():
     ids=["node_arc_targets_many-default", "node_arcs_many-budget-0"],
 )
 def test_a_budget_of_0_returns_the_first_read_with_its_empty_entry(read, held):
-    # One POST for a batch with one empty entry: the request count search and dataset callers
-    # of `node_arc_targets_many` rely on.
+    # The request count that search and dataset callers of `node_arc_targets_many` rely on.
     transport, requests = _sequenced(
         [{"data": {"country/KEN": {"arcs": _TYPED}, "country/ZZZ": {}}}]
     )
@@ -1144,8 +1095,6 @@ def test_node_arcs_many_trusts_a_group_retry_of_one_dcid_as_its_probe():
 
 
 def test_node_arcs_many_individual_probe_missing_key_raises():
-    # The probe omits "country/ZZZ" from "data" entirely, rather than reporting it present but
-    # empty: a protocol violation, the same as a group retry that omits a dcid.
     transport, requests = _keyed({**_EMPTY_ONCE, ("country/ZZZ",): {"data": {}}})
 
     with pytest.raises(GraphReadError) as raised:
@@ -1157,7 +1106,6 @@ def test_node_arcs_many_individual_probe_missing_key_raises():
 
 
 def test_a_failed_probe_raises_and_no_dcid_is_reported_absent():
-    # The probe of "country/YYY" fails, so the read raises instead of answering YYY absent.
     transport, _ = _keyed(_EMPTY_ONCE, failing=("country/YYY",))
 
     with pytest.raises(GraphReadError) as raised:
@@ -1167,9 +1115,7 @@ def test_a_failed_probe_raises_and_no_dcid_is_reported_absent():
 
 
 def _absent_handler(*, hold: float, failing: str | None = None):
-    """A transport that answers every dcid empty, holding each probe `hold` seconds and
-    answering the probe of `failing` 400 at once, with the dcids it probed, the most probes it
-    held in flight at once, and an event set whenever none is in flight."""
+    """Answers every dcid empty, holding each probe `hold` seconds and failing `failing` at once."""
     probes: list[str] = []
     widest = [0]
     in_flight = [0]
@@ -1200,21 +1146,18 @@ def _absent_handler(*, hold: float, failing: str | None = None):
 
 
 def test_a_failed_probe_cancels_the_probes_not_yet_sent():
-    # The first probe fails at once while the 15 beside it are held, so the probes queued
-    # behind them are dropped rather than sent.
+    # The first probe fails while 15 are held, so the queued ones are dropped.
     dcids = [f"absent/{i:02d}" for i in range(48)]
     transport, probes, _, idle = _absent_handler(hold=0.2, failing="absent/00")
 
     with pytest.raises(GraphReadError):
         _reader(transport).node_arcs_many(dcids, properties=("typeOf",))
-    # The probes already sent run on in the shared pool; let them finish before the next test.
     assert idle.wait(timeout=5)
 
     assert len(probes) < len(dcids)
 
 
 def test_node_arcs_many_probes_run_16_at_a_time():
-    """20 empty answers are each read alone, 16 at a time."""
     dcids = [f"absent/{i:02d}" for i in range(20)]
     transport, probes, widest, _ = _absent_handler(hold=0.05)
 
@@ -1226,8 +1169,6 @@ def test_node_arcs_many_probes_run_16_at_a_time():
 
 
 def test_probes_of_simultaneous_reads_share_one_pool_of_16():
-    """Four reads on two clients, each confirming 12 empty answers at once, hold at most 16
-    probes in flight between them, on at most 16 probe threads."""
     transport, probes, widest, _ = _absent_handler(hold=0.05)
     readers = [_reader(transport), _reader(transport)]
     threads_seen: set[str] = set()
@@ -1265,8 +1206,6 @@ def test_probes_of_simultaneous_reads_share_one_pool_of_16():
 
 @pytest.mark.parametrize("queued", [True, False], ids=["queued", "in_flight"])
 def test_probes_end_at_the_callers_deadline(queued):
-    """A read whose probes queue behind 16 held probes of another caller, or whose own probes
-    hang in flight, raises the deadline error at its deadline and reports no dcid absent."""
     release = threading.Event()
     held_in_flight = threading.Semaphore(0)
 
@@ -1307,8 +1246,6 @@ def test_probes_end_at_the_callers_deadline(queued):
 
 
 def test_node_arcs_many_default_budget_probes_every_suspect_individually():
-    # With no `individual_probe_budget` passed, the default reads every empty answer alone,
-    # however many there are, and sends no group retry.
     typed = {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}
     transport, requests = _keyed(
         {
@@ -1342,11 +1279,7 @@ def test_node_arcs_many_expired_deadline_raises_before_any_request():
 
 
 def test_node_arcs_many_deadline_none_behaves_exactly_as_before(monkeypatch: pytest.MonkeyPatch):
-    # No `deadline` given issues the request through the client's own
-    # configured timeout, exactly as before this parameter existed --
-    # proven by the absence of an explicit `timeout` kwarg on the call,
-    # not by inspecting a numeric value that could coincidentally match
-    # either path.
+    # Proven by the absence of a `timeout` kwarg, since a value could match either path.
     body = read_fixture_text("node_arcs_many_parse.json")
     transport, _ = _replay(body)
     reader = _reader(transport)
@@ -1368,9 +1301,7 @@ def test_node_arcs_many_deadline_none_behaves_exactly_as_before(monkeypatch: pyt
 def test_node_arcs_many_deadline_forwarded_unchanged_to_every_read_in_the_ladder(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # The batch and the probe take the same absolute deadline: a controlled clock advances
-    # between the two reads, and the probe's own httpx timeout shrinks accordingly rather than
-    # resetting to a fresh full budget.
+    # The batch and the probe share one absolute deadline, so the probe's timeout shrinks.
     first_body = json.dumps(
         {
             "data": {
@@ -1389,10 +1320,8 @@ def test_node_arcs_many_deadline_forwarded_unchanged_to_every_read_in_the_ladder
 
     reader = _reader(httpx.MockTransport(handler), timeout=1000)
 
-    # Each read calls time.monotonic() twice: once to size the node-arc semaphore acquire's
-    # own timeout (_acquire_node_arc_slot), once for post's own request timeout. The
-    # semaphore is free, so the acquire succeeds whatever its computed timeout; each value
-    # is repeated so the request timeout this test asserts on is unaffected by the extra call.
+    # Each read calls `time.monotonic()` twice (slot wait, then request timeout), so each value is
+    # repeated.
     monotonic_values = iter([0.0, 0.0, 10.0, 10.0])
     monkeypatch.setattr(graph_module.time, "monotonic", lambda: next(monotonic_values))
 
@@ -1413,8 +1342,7 @@ def test_node_arcs_many_single_property_uses_unbracketed_arc_spec():
 
 
 def _names_body(dcid: str, *, name: Sequence[str] = (), alternate: Sequence[str] = ()) -> dict:
-    """A `/v2/node` response naming `name`/`alternate` as `dcid`'s own
-    `name` and `alternateName` out-arc entries."""
+    """A `/v2/node` response of `name` and `alternateName` arcs."""
     arcs: dict = {}
     if name:
         arcs["name"] = {"nodes": [{"value": v} for v in name]}
@@ -1437,9 +1365,6 @@ def test_node_names_many_requests_both_arcs_and_merges_in_order():
 
 
 def test_node_names_many_collapses_a_value_declared_by_a_doubled_provenance():
-    # A redeclaring import contributes the same name value twice on the same
-    # arc, and once more on the other arc. Both collapse to one entry, in
-    # first-occurrence order.
     body = json.dumps(
         _names_body("country/KEN", name=["Kenya", "Kenya"], alternate=["Kenya", "Republic"])
     )
@@ -1494,9 +1419,6 @@ def test_node_names_many_transport_error_raises_graph_read_error():
 
 
 def test_node_names_many_drops_the_unresolved_target_marker_beside_a_real_name():
-    # `node_arcs_many` marks an arc entry carrying neither `dcid` nor
-    # `value` with `UNRESOLVED_NODE`; that entry carries no name, so only
-    # the real value is reported.
     body = json.dumps(
         {
             "data": {
@@ -1544,7 +1466,6 @@ def test_arc_spec_legitimate_multi_property_unchanged():
 
 
 def test_node_arcs_drops_valueless_entry():
-    # Single-node reads drop valueless targets; batched reads mark them `UNRESOLVED_NODE`.
     body = json.dumps(
         {
             "data": {
@@ -1563,7 +1484,6 @@ def test_node_arcs_drops_valueless_entry():
 
 
 def test_node_arcs_dedups_a_value_declared_by_two_provenances():
-    # (#698) `node_arcs` collapses a shape value duplicated across provenances.
     body = json.dumps(
         {
             "data": {
@@ -1614,8 +1534,7 @@ def test_node_arcs_many_dedups_a_value_declared_by_two_provenances():
 
 
 def test_node_arc_targets_many_collapses_a_target_and_carries_its_provenances_sorted():
-    # A target repeated per declaring provenance collapses to one, its first entry's name and
-    # types, and every provenance sorted; an entry without `provenanceId` adds none.
+    # The first entry's name and types win, and every provenance is kept.
     body = json.dumps(
         {
             "data": {
@@ -1665,7 +1584,6 @@ def test_node_arc_targets_many_collapses_a_target_and_carries_its_provenances_so
 
 
 def test_node_arcs_many_dedups_unresolved_node_marker():
-    # Duplicate unresolved targets collapse to one marker.
     body = json.dumps({"data": {"sv": {"arcs": {"measurementDenominator": {"nodes": [{}, {}]}}}}})
     transport, _ = _replay(body)
     reader = _reader(transport)
@@ -1704,7 +1622,6 @@ def test_node_arcs_many_empty_dcids_returns_empty_dict_no_call():
 
 
 def test_node_arcs_many_retries_only_dropped_dcids_once():
-    # The singleton retry recovers `country/TGO`, omitted from the initial batch.
     first_body = json.dumps(
         {
             "data": {
@@ -1740,7 +1657,6 @@ def test_node_arcs_many_retries_only_dropped_dcids_once():
 
 
 def test_node_arcs_many_still_missing_after_retry_raises_graph_read_error():
-    # Persistent omission after retry is a protocol violation.
     body = json.dumps(
         {"data": {"country/KEN": {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}}}
     )
@@ -1825,7 +1741,6 @@ def test_node_subjects_pages_via_next_token_until_exhausted():
 
 
 def test_node_subjects_truncated_true_when_continuation_page_has_new_distinct_subject():
-    # A new distinct dcid on the continuation page proves truncation.
     first_body = json.dumps(
         {
             "data": {
@@ -1858,7 +1773,6 @@ def test_node_subjects_truncated_true_when_continuation_page_has_new_distinct_su
 
 
 def test_node_subjects_not_truncated_when_continuation_page_has_only_duplicates():
-    # (#698) Duplicate-only continuation pages do not mark truncation.
     first_body = json.dumps(
         {
             "data": {
@@ -1894,7 +1808,6 @@ def test_node_subjects_not_truncated_when_continuation_page_has_only_duplicates(
 
 
 def test_node_subjects_fewer_than_max_results_not_truncated_on_natural_end():
-    # Natural exhaustion below `max_results` is complete despite earlier tokens.
     first_body = json.dumps(
         {
             "data": {"lifeExpectancy": {"arcs": {"measuredProperty": {"nodes": [{"dcid": "a"}]}}}},
@@ -1952,7 +1865,6 @@ def test_node_subjects_skips_entries_with_no_dcid():
 
 
 def test_node_subjects_dedups_a_subject_declared_by_two_provenances():
-    # (#698) Duplicate subject arcs collapse to one distinct StatVar.
     body = json.dumps(
         {
             "data": {
@@ -1999,7 +1911,7 @@ def test_node_subjects_dedups_a_subject_declared_by_two_provenances():
 
 
 def test_node_subjects_dedups_a_subject_repeated_across_pages():
-    # `a`'s second provenance arrives on the second page; `b` carries no name or provenance.
+    # `a`'s second provenance arrives on the second page.
     first_body = json.dumps(
         {
             "data": {
@@ -2058,8 +1970,7 @@ def test_node_subjects_dedups_a_subject_repeated_across_pages():
 
 
 def test_node_subjects_max_results_and_truncated_count_distinct_subjects():
-    # 1,200 raw entries collapse to 600 distinct subjects, below the 1,000-result cap.
-    # Counting raw entries would stop at 1,000 and could report truncation.
+    # 1,200 raw entries are 600 distinct subjects; counting raw ones would stop at 1,000.
     distinct = [f"sv/{i}" for i in range(600)]
     doubled_nodes = [{"dcid": dcid} for dcid in distinct for _ in range(2)]
     body = json.dumps(
@@ -2117,7 +2028,6 @@ def test_node_subjects_unescapable_property_raises_value_error():
 
 
 def test_node_subjects_repeated_next_token_raises_graph_not_advancing_error():
-    # Repeating `tok1` raises after two pages; a third read exhausts the fake queue.
     page_body = json.dumps(
         {
             "data": {"lifeExpectancy": {"arcs": {"measuredProperty": {"nodes": [{"dcid": "a"}]}}}},
@@ -2141,7 +2051,7 @@ def test_node_subjects_repeated_next_token_raises_graph_not_advancing_error():
 
 
 def _subject_page_body(dcid_values: list[str], *, next_token: str | None = None) -> str:
-    """Build a `node_subjects` page for the fixture StatVar and property."""
+    """A `node_subjects` page."""
     body: dict = {
         "data": {
             "lifeExpectancy": {
@@ -2155,7 +2065,7 @@ def _subject_page_body(dcid_values: list[str], *, next_token: str | None = None)
 
 
 def test_node_subjects_single_sparse_page_does_not_raise_and_still_completes():
-    # (#697) Provenance-keyed pages may contain duplicates before a later page adds a new subject.
+    # #697: provenance-keyed pages may repeat subjects before a later page adds one.
     responses = [
         _subject_page_body(["a"], next_token="tok1"),
         _subject_page_body(["a"], next_token="tok2"),  # only a duplicate; not proof of stuck
@@ -2176,8 +2086,8 @@ def test_node_subjects_single_sparse_page_does_not_raise_and_still_completes():
 
 
 def test_node_subjects_reads_on_through_pages_that_only_repeat_subjects():
-    # A listing names a subject once per declaring provenance, so pages past the stuck limit
-    # can repeat subjects read before. Each page has entries and a fresh token: progress.
+    # A listing names a subject once per provenance, so a page of repeats with a fresh token is
+    # progress.
     limit = arc_walks.NODE_SUBJECTS_STUCK_PAGE_LIMIT
     responses = [_subject_page_body(["a"], next_token="tok0")]
     responses += [_subject_page_body(["a"], next_token=f"tok{i}") for i in range(1, limit + 2)]
@@ -2235,9 +2145,6 @@ def test_node_subjects_sustained_zero_dcids_raises_graph_not_advancing_error():
 
 
 def test_node_subjects_except_graph_read_error_catches_both_not_advancing_signals():
-    # GraphNotAdvancingError subclasses GraphReadError, so an existing
-    # `except GraphReadError` handler keeps catching it unchanged, whether
-    # it came from a repeated token or sustained no-progress on fresh ones.
     limit = arc_walks.NODE_SUBJECTS_STUCK_PAGE_LIMIT
     repeated_token_body = _subject_page_body(["a"], next_token="tok1")
     fresh_token_no_progress = [_subject_page_body([], next_token=f"tok{i}") for i in range(limit)]
@@ -2273,7 +2180,6 @@ def test_node_subjects_except_graph_read_error_catches_both_not_advancing_signal
 def test_node_subjects_page_budget_exhausted_with_real_progress_raises_graph_read_error(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # New dcids on both pages avoid the stuck-cursor error; the page bound raises `GraphReadError`.
     monkeypatch.setattr(arc_walks, "NODE_SUBJECTS_MAX_PAGES", 2)
     responses = [
         json.dumps(
@@ -2303,15 +2209,12 @@ def test_node_subjects_page_budget_exhausted_with_real_progress_raises_graph_rea
 
     with pytest.raises(GraphReadError) as excinfo:
         reader.node_subjects("lifeExpectancy", property="measuredProperty", max_results=100)
-    # The read error itself, so a caller partitioning stuck cursors leaves it alone; its cause
-    # marks a read that pages the same way again.
     assert not isinstance(excinfo.value, GraphNotAdvancingError)
     assert isinstance(excinfo.value.__cause__, GraphNotAdvancingError)
     assert len(requests) == 2
 
 
 def test_node_subjects_multi_page_walk_unchanged_by_the_page_bound():
-    # Three productive pages exhaust normally with `truncated=False`.
     responses = [
         json.dumps(
             {
@@ -2363,11 +2266,7 @@ def test_node_subjects_expired_deadline_raises_before_any_request():
 
 
 def test_node_subjects_deadline_none_behaves_exactly_as_before(monkeypatch: pytest.MonkeyPatch):
-    # No `deadline` given issues every page through the client's own
-    # configured timeout, exactly as before this parameter existed --
-    # proven by the absence of an explicit `timeout` kwarg on the call,
-    # not by inspecting a numeric value that could coincidentally match
-    # either path.
+    # Proven by the absence of a `timeout` kwarg, since a value could match either path.
     body = json.dumps({"data": {"lifeExpectancy": {"arcs": {}}}})
     transport, _ = _replay(body)
     reader = _reader(transport)
@@ -2389,12 +2288,7 @@ def test_node_subjects_deadline_none_behaves_exactly_as_before(monkeypatch: pyte
 def test_node_subjects_paging_shares_one_absolute_deadline_across_pages(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # Two pages, one absolute deadline: the controlled clock advances by
-    # 30 between the two `post` calls this triggers, simulating time
-    # actually spent on the first page's own network round trip. A fresh
-    # per-page budget would hand the second page the full configured
-    # timeout again; sharing one absolute deadline instead leaves it with
-    # only what's left.
+    # Both pages share one absolute deadline, so the second gets only what is left.
     first_body = json.dumps(
         {
             "data": {"lifeExpectancy": {"arcs": {"measuredProperty": {"nodes": [{"dcid": "a"}]}}}},
@@ -2426,10 +2320,8 @@ def test_node_subjects_paging_shares_one_absolute_deadline_across_pages(
 
 
 def test_child_places_batch_issues_one_request_per_parent():
-    # The dev graph's mixer times out computing this transitive-containment
-    # closure whenever two or more non-trivial parents share one request,
-    # even though each parent alone is fast (verified live). So this always
-    # issues one request per parent, never a batched request across parents.
+    # The dev mixer times out on a transitive closure over two or more non-trivial parents (verified
+    # live), so each parent gets its own request.
     responses = [
         json.dumps(
             {
@@ -2493,8 +2385,6 @@ def test_child_places_batch_empty_parent_list_makes_no_call():
 
 
 def test_child_places_batch_expired_deadline_raises_before_any_request():
-    # The deadline reaches each parent's own page POST through `post`:
-    # a budget already spent raises there, before the wire.
     transport, requests = _replay("{}")
     reader = _reader(transport)
 
@@ -2505,10 +2395,6 @@ def test_child_places_batch_expired_deadline_raises_before_any_request():
 
 
 def test_child_places_batch_deadline_bounds_every_parents_reads():
-    # One absolute deadline covers the whole batch: with five seconds left
-    # of it, each parent's own POST takes that remaining budget rather than
-    # the reader's configured timeout (each parent gets its own POST, see
-    # `child_places_batch`'s own docstring).
     transport = _RecordingTransport()
     reader = _reader(transport, timeout=90)
 
@@ -2531,9 +2417,6 @@ def test_child_places_batch_timeout_under_a_deadline_raises_deadline_exceeded():
 
 
 def test_child_places_batch_pages_each_parent_independently():
-    # Parent "a" needs two pages, parent "b" needs one. Each parent's own
-    # paging walk is independent -- "b"'s single-page response does not
-    # affect how many pages "a" is read for.
     responses = [
         json.dumps(
             {
@@ -2576,9 +2459,6 @@ def test_child_places_batch_pages_each_parent_independently():
 
 
 def test_child_places_batch_dedups_a_child_declared_by_two_provenances():
-    # (#698) A child place asserted via ->containedInPlace by two provenances
-    # reaches this read as two arc entries for the same dcid; a genuinely
-    # distinct sibling survives once, undisturbed by the dedup.
     body = json.dumps(
         {
             "data": {
@@ -2698,9 +2578,6 @@ def test_resolve_by_arc_candidate_without_dcid_is_skipped():
 
 
 def test_resolve_by_arc_dedups_a_candidate_declared_by_two_provenances():
-    # (#698) A candidate declared by two Data Commons provenances reports
-    # the same dcid twice among a name's candidates. resolve_by_arc
-    # collapses the duplicate.
     body = json.dumps(
         {
             "entities": [
@@ -2830,12 +2707,7 @@ def test_post_retries_request_error_then_succeeds_two_requests():
 
 
 def test_post_retries_a_connect_error_under_a_deadline(monkeypatch):
-    # A connection failure is as transient as a 5xx, so a deadline caller
-    # gets the same retry a deadline-free one does, bounded by the same
-    # budget check. A timeout under a deadline is only different when the
-    # deadline itself bounded the attempt, or has already passed: only
-    # then has the timeout spent the budget the caller set, so it raises
-    # instead.
+    # A timeout under a deadline raises only when the deadline bounded the attempt or has passed.
     ok_body = read_fixture_text("observation_facets_empty.json")
     transport, requests = _sequenced_transport(
         [
@@ -2858,11 +2730,6 @@ def test_post_retries_a_connect_error_under_a_deadline(monkeypatch):
 
 
 def test_timeout_bounded_by_reader_timeout_not_deadline_is_retried():
-    # The reader's own configured timeout (2s) bounds the first attempt's
-    # per-call timeout (`min(self._timeout, remaining)` picks 2), well
-    # under the deadline's 60s remaining budget. A timeout there is an
-    # ordinary transient failure, retried through `_await_retry` like any
-    # other `httpx.RequestError`.
     ok_body = read_fixture_text("observation_facets_empty.json")
     transport, requests = _sequenced_transport(
         [
@@ -2882,10 +2749,6 @@ def test_timeout_bounded_by_reader_timeout_not_deadline_is_retried():
 
 
 def test_timeout_bounded_by_reader_timeout_exhausts_retries_raises_graph_read_error():
-    # Every attempt times out on the reader's own 2s timeout, well under
-    # the 60s deadline budget. Exhausting `max_attempts` this way raises
-    # the plain `GraphReadError` any other exhausted retryable failure
-    # would.
     transport, requests = _sequenced_transport(
         [
             httpx.ReadTimeout("simulated slow response"),
@@ -2909,11 +2772,6 @@ def test_timeout_bounded_by_reader_timeout_exhausts_retries_raises_graph_read_er
 def test_timeout_exception_after_deadline_has_passed_raises_graph_deadline_exceeded_error(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # The reader's own configured timeout (10s) bounds the attempt, well
-    # under the deadline's 100s remaining budget at the top of the loop.
-    # The deadline has elapsed by the time the timeout fires, so this is
-    # a deadline miss. Exactly one request is made, since retrying stops
-    # once the deadline is spent.
     transport, requests = _sequenced_transport([httpx.ReadTimeout("simulated slow response")])
     reader = _reader(transport, timeout=10)
     monotonic_values = iter([0.0, 150.0])
@@ -2930,13 +2788,7 @@ def test_timeout_exception_after_deadline_has_passed_raises_graph_deadline_excee
 def test_timeout_budget_too_small_for_backoff_raises_graph_read_error_after_one_request(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # The reader's own configured timeout (10s) bounds the attempt, and
-    # the deadline has not yet passed when the timeout fires, but so
-    # little budget remains afterwards that even the next backoff (0.5s)
-    # would run past the deadline. Following `_await_retry`'s contract,
-    # retrying stops there and the timeout that triggered it is raised
-    # as-is, the plain `GraphReadError` any other exhausted retryable
-    # failure gets.
+    # The next backoff (0.5 s) would pass the deadline, so the timeout is raised as it is.
     transport, requests = _sequenced_transport([httpx.ReadTimeout("simulated slow response")])
     reader = _reader(transport, timeout=10)
     monotonic_values = iter([0.0, 50.0, 99.6])
@@ -2968,11 +2820,7 @@ def test_post_max_attempts_one_disables_retry_no_sleep(monkeypatch):
 
 
 def test_post_deadline_too_small_for_backoff_stops_retrying_without_sleeping(monkeypatch):
-    # The first attempt fits comfortably inside the deadline and comes back
-    # a retryable 500, but so little budget remains afterwards that even
-    # the first backoff (0.5s) would run past the deadline. Retrying stops
-    # right there instead of sleeping past it, and the 500 from that one
-    # attempt is what gets raised.
+    # The first backoff (0.5 s) would pass the deadline, so the 500 is raised.
     transport, requests = _sequenced_transport(
         [httpx.Response(500, content="boom", headers={"content-type": "text/plain"})]
     )
@@ -2993,9 +2841,7 @@ def test_post_deadline_too_small_for_backoff_stops_retrying_without_sleeping(mon
 
 
 def test_post_retries_a_503_then_succeeds_with_no_explicit_max_attempts(monkeypatch):
-    # GraphClient() with no max_attempts argument at all -- not _reader's own
-    # explicit default of 3 -- retries a 503 the same way an explicit
-    # max_attempts=3 does, proving the class's own constructor default.
+    # Proves the constructor default of `max_attempts`.
     ok_body = read_fixture_text("node_label_found.json")
     transport, requests = _sequenced_transport(
         [
@@ -3030,7 +2876,6 @@ def test_post_max_attempts_zero_raises_value_error():
 def test_each_response_logs_its_path_status_and_elapsed_ms(
     caplog, monkeypatch: pytest.MonkeyPatch, status_code: int, elapsed_s: float, level: str
 ):
-    """A response slower than `_SLOW_RESPONSE_SECONDS` logs at WARNING with the threshold."""
     clock = iter([100.0, 100.0 + elapsed_s])
     monkeypatch.setattr(graph_transport, "perf_counter", lambda: next(clock))
     reader = _reader(

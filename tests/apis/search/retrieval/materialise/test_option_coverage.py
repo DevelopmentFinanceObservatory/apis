@@ -1,10 +1,7 @@
-"""Tests option-coverage probes, request wiring, and trailing SSE enrichment."""
-
 from __future__ import annotations
 
 import dataclasses
 import json
-import time
 from dataclasses import replace
 
 import httpx
@@ -13,11 +10,9 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.spec.coverage import (
     CoverageBare,
@@ -46,6 +41,7 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
 from search.engine.region.option_coverage import _observed_facets
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -68,8 +64,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _facet(*, obs_count: int, earliest: str, latest: str) -> MaterialiseFacet:
-    """Builds a materialise facet from its summary fields, from one import, since the graph
-    names a provenance on every facet it serves."""
     return MaterialiseFacet(
         facet_id=f"f{earliest}",
         provenance_id="dc/base/WorldDevelopmentIndicators",
@@ -81,9 +75,6 @@ def _facet(*, obs_count: int, earliest: str, latest: str) -> MaterialiseFacet:
     )
 
 
-# FertilityRate_Person_Female|country/KEN's own graph_obs.json facts, reused
-# (not duplicated) so the materialise-backed probe and FakeGraph's own
-# offline_resolve default agree on the same underlying data.
 _FERTILITY_KEN_KEY = "FertilityRate_Person_Female|country/KEN"
 
 
@@ -93,7 +84,6 @@ def fertility_kenya_materialise():
 
 
 def _by_dcid(options: list[SlotOption]) -> dict[str, SlotOption]:
-    """Indexes options by dcid and asserts every fixture has a reference."""
     result: dict[str, SlotOption] = {}
     for opt in options:
         assert opt.value.ref is not None
@@ -102,8 +92,9 @@ def _by_dcid(options: list[SlotOption]) -> dict[str, SlotOption]:
 
 
 def test_the_menu_reads_no_pair_the_family_read_held():
-    """The family's read holds the elected variable's pairs, more than the client's cache
-    keeps, so the menu's facets come from it with no second request."""
+    """The family's read exceeds the client's cache, so the menu's facets must come from the read
+    itself.
+    """
     asked: list[list[str]] = []
     places = ["country/KEN", "country/GHA", "country/UGA"]
 
@@ -145,10 +136,6 @@ def test_the_menu_reads_no_pair_the_family_read_held():
     assert [facet.dates for facet in observed.by_sv["sv/elected"]] == [("2020",)] * 3
     assert asked == [["sv/elected", "sv/sibling"]]
 
-
-# ---------------------------------------------------------------------------
-# standard_option_coverage() probes sibling members from sv_arc_facts
-# ---------------------------------------------------------------------------
 
 _MALE_SV = "UnemploymentRate_Person_Male"
 _FEMALE_SV = "UnemploymentRate_Person_Female"
@@ -198,9 +185,6 @@ def _gender_slot_options(*genders: str) -> SlotOptions:
 
 
 def _gender_slot_options_with_relation(*genders: str) -> SlotOptions:
-    """Like `_gender_slot_options`, but every option carries `relation`/
-    `member_count` too -- the level-scoping fields the coverage rewrap knows
-    nothing about and must carry forward unchanged."""
     return SlotOptions(
         key=SlotKey(axis="how", property=GraphRef(ref="gender", label="gender"), label="gender"),
         options=[
@@ -216,11 +200,6 @@ def _gender_slot_options_with_relation(*genders: str) -> SlotOptions:
     )
 
 
-# Two slots (gender, ageGroup) whose realising StatVars overlap completely.
-# Both SVs below carry both constraint properties, so gender's own all_svs
-# and ageGroup's own all_svs are the identical two-element set. A per-slot
-# probe would read each (SV, entity) pair twice. The union probe reads it
-# once.
 _SV_MALE_ADULT = "UnemploymentRate_Person_Male_Adult"
 _SV_FEMALE_ADULT = "UnemploymentRate_Person_Female_Adult"
 
@@ -297,8 +276,6 @@ class TestStandardOptionCoverage:
     @pytest.mark.parametrize(
         ("breadth", "observations"),
         [
-            # Dollars serve more places across the whole variable, so the option counts the
-            # dollar facet's four points in the window, as the answer at this place serves it.
             pytest.param({"fUSD": 197, "fEUR": 25}, 4, id="broader-across-the-variable"),
             pytest.param({"fUSD": 25, "fEUR": 197}, 3, id="narrower-across-the-variable"),
         ],
@@ -306,9 +283,9 @@ class TestStandardOptionCoverage:
     def test_an_option_at_one_place_breaks_a_tie_on_whole_variable_breadth(
         self, breadth, observations
     ):
-        """At one place the euro and dollar facets tie on the window years their spans cover,
-        their counts and their latest date; the option reports the facet broader across the
-        whole variable. Its count is exact because a range probe reads the facets' dates."""
+        """The euro and dollar facets tie on window years, count and latest date, so the facet
+        broader across the whole variable wins. A range probe reads dates, so the count is exact.
+        """
         eur = dataclasses.replace(
             _facet(obs_count=4, earliest="2010", latest="2021"),
             facet_id="fEUR",
@@ -345,10 +322,9 @@ class TestStandardOptionCoverage:
         assert coverage.observation_count == observations
 
     def test_an_option_under_a_range_passes_over_a_facet_with_a_gap_across_the_window(self):
-        """One facet is recorded to 2015 and projected from 2027, another holds 2021 and 2022,
-        and the request asks for 2018 to 2026. The probe reads dates under the range, so the
-        option's coverage counts the recent facet's two points, as the answer serves them,
-        and leaves out the gapped facet whose span covers all nine years."""
+        """The gapped facet's span covers all nine years of the range but it has no point there, so
+        only the recent facet's two points count.
+        """
         gap_years = (*map(str, range(2010, 2016)), *map(str, range(2027, 2031)))
         gap = dataclasses.replace(
             _facet(obs_count=len(gap_years), earliest=gap_years[0], latest=gap_years[-1]),
@@ -381,9 +357,6 @@ class TestStandardOptionCoverage:
         assert coverage.observation_count == 2
 
     def test_an_option_counts_only_its_members_elected_dataset(self):
-        """The male member holds two facets and its family elected the dataset of the
-        smaller one, so the option counts that facet's points, as an answer serves it. The
-        female member has no elected dataset and counts every facet."""
         elected = dataclasses.replace(
             _facet(obs_count=2, earliest="2020", latest="2021"), provenance_id="provenance/Elected"
         )
@@ -424,7 +397,6 @@ class TestStandardOptionCoverage:
         assert by_dcid["Female"].coverage.observation_count == 5
 
     def test_option_with_no_sibling_member_stays_uncovered(self):
-        """Unrealizable members have no coverage; probed members with no data use `CoverageBare`."""
         materialise_graph = FakeGraphReader()
         shape = _gender_shape()  # only Male/Female members
         slot_options = [_gender_slot_options("Male", "Nonbinary")]  # no Nonbinary member
@@ -441,13 +413,10 @@ class TestStandardOptionCoverage:
 
         by_dcid = _by_dcid(result[0].options)
         assert by_dcid["Nonbinary"].coverage is None
-        # Male exists as a member but has zero observations at this place -> an
-        # honest "probed, no data" CoverageBare, not None.
         assert isinstance(by_dcid["Male"].coverage, CoverageBare)
         assert by_dcid["Male"].coverage.has_data is False
 
     def test_no_entity_no_probe_returns_slot_options_unchanged(self):
-        """An empty entity set produces no coverage probe."""
         materialise_graph = FakeGraphReader()
         shape = _gender_shape()
         slot_options = [_gender_slot_options("Male", "Female")]
@@ -478,7 +447,6 @@ class TestStandardOptionCoverage:
         assert result == []
 
     def test_rewrap_preserves_relation_and_member_count_on_a_covered_option(self):
-        """The coverage rewrap preserves the option's `relation` and `member_count`."""
         materialise_graph = FakeGraphReader(
             facets={(_MALE_SV, _RECIPIENT): [_facet(obs_count=2, earliest="2020", latest="2021")]}
         )
@@ -501,7 +469,6 @@ class TestStandardOptionCoverage:
         assert by_dcid["Male"].member_count == 1
 
     def test_rewrap_preserves_relation_and_member_count_on_an_uncovered_option(self):
-        """Options without sibling members keep their metadata and have no coverage."""
         materialise_graph = FakeGraphReader()
         shape = _gender_shape()  # only Male/Female members
         slot_options = [_gender_slot_options_with_relation("Male", "Nonbinary")]
@@ -522,7 +489,6 @@ class TestStandardOptionCoverage:
         assert by_dcid["Nonbinary"].member_count == 2
 
     def test_overlapping_slots_probe_the_union_in_one_call(self):
-        """Overlapping slots probe their shared StatVar set once, then slice results per slot."""
         materialise_graph = FakeGraphReader(
             facets={
                 (_SV_MALE_ADULT, _RECIPIENT): [_facet(obs_count=3, earliest="2020", latest="2021")],
@@ -556,20 +522,10 @@ class TestStandardOptionCoverage:
 
         age_by_dcid = _by_dcid(result[1].options)
         assert isinstance(age_by_dcid["Adult"].coverage, CoverageExact)
-        # Adult is realised by both SVs, so its combined facet set, and
-        # observation_count, sums both: 10 across the two SVs' facets.
         assert age_by_dcid["Adult"].coverage.observation_count == 10
 
 
-# ---------------------------------------------------------------------------
-# End-to-end: ResolveOptions.include_option_coverage wiring
-# ---------------------------------------------------------------------------
-
-
 def test_raw_text_include_option_coverage_populates_gender():
-    """With the include_option_coverage flag on, the currently-bound gender
-    option's own coverage is populated (reconstructing the same SV the resolve
-    already confirmed)."""
     materialise_graph, materialise_sdmx = fertility_kenya_materialise()
     req = ResolveRequest(
         input=RawTextInput(query="fertility rate in Kenya"),
@@ -593,8 +549,6 @@ def test_raw_text_include_option_coverage_populates_gender():
 
 
 def test_raw_text_default_leaves_slot_options_uncovered():
-    """Without the flag, slot_options coverage stays None -- zero extra graph
-    calls, maintaining the opt-in default (regression guard)."""
     req = ResolveRequest(input=RawTextInput(query="fertility rate in Kenya"))
     r = offline_resolve(req, sdmx=FakeSdmxClient()).parts[0]
     assert r.status == "definite"
@@ -604,8 +558,6 @@ def test_raw_text_default_leaves_slot_options_uncovered():
 
 
 def test_available_at_place_false_never_probes_coverage(monkeypatch):
-    """A flagged-unavailable part returns no_data and omits coverage options, even with opt-in."""
-
     def _fail_if_called(*args, **kwargs):
         raise AssertionError("standard_option_coverage must not be reached")
 
@@ -631,10 +583,7 @@ def test_available_at_place_false_never_probes_coverage(monkeypatch):
 
 
 def test_resubmit_include_option_coverage_populates_coverage():
-    """On-demand popover refresh via a resubmit gets the same computation
-    without a full raw_text re-resolve."""
     materialise_graph, materialise_sdmx = fertility_kenya_materialise()
-    # First resolve normally to get a real shape_id + slots to resubmit.
     base = offline_resolve(
         ResolveRequest(input=RawTextInput(query="fertility rate in Kenya")),
         sdmx=FakeSdmxClient(),
@@ -642,16 +591,8 @@ def test_resubmit_include_option_coverage_populates_coverage():
     assert base.status == "definite"
     spec = base.spec
 
-    resubmit_req = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="a resubmitted identity",
-                    identity=spec.definition.identity,
-                )
-            ]
-        ),
-        response_options=ResolveOptions(include_option_coverage=True),
+    resubmit_req = describe_request(
+        spec.definition.identity, ResolveOptions(include_option_coverage=True)
     )
     r = offline_resolve(
         resubmit_req,
@@ -666,78 +607,10 @@ def test_resubmit_include_option_coverage_populates_coverage():
     assert covered, "expected a resubmit with include_option_coverage=True to populate coverage"
 
 
-# ---------------------------------------------------------------------------
-# SSE end-to-end: trailing `slot_options` events (lazy enrichment)
-# ---------------------------------------------------------------------------
-
-
-def _parse_sse(body: str) -> list[tuple[str, dict]]:
-    """Parse an SSE body into [(event_type, data_dict), ...], skipping `: ping` comments."""
-    frames: list[tuple[str, dict]] = []
-    event_type: str | None = None
-    for line in body.splitlines():
-        if line.startswith(":"):
-            continue
-        if line.startswith("event:"):
-            event_type = line[len("event:") :].strip()
-        elif line.startswith("data:") and event_type is not None:
-            frames.append((event_type, json.loads(line[len("data:") :].strip())))
-            event_type = None
-    return frames
-
-
-def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
-    """The response event arrives while the coverage probe is still running.
-
-    The probe ends only once the response is seen, or after 30 seconds if it is awaited first."""
-    import asyncio
-    import threading
-    from unittest.mock import patch
-
-    from search.engine.core import resolve_events
-
-    real_option_coverage = standard_option_coverage
-    response_arrived = threading.Event()
-    probe_waited: list[bool] = []
-
-    def _slow_option_coverage(*args, **kwargs):
-        probe_waited.append(response_arrived.wait(timeout=30))
-        return real_option_coverage(*args, **kwargs)
-
-    monkeypatch.setattr(
-        "search.engine.region.option_coverage.standard_option_coverage", _slow_option_coverage
-    )
-
-    async def _body():
-        kinds: list[str] = []
-        with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
-            async for ev in resolve_events(
-                ResolveRequest(
-                    input=RawTextInput(query="fertility rate in Kenya"),
-                    response_options=ResolveOptions(include_option_coverage=True),
-                ),
-                identity_version="spec1",
-                graph=FakeGraph(),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            ):
-                kinds.append(ev.kind)
-                if ev.kind == "response":
-                    response_arrived.set()
-
-        assert "slot_options" in kinds, "expected the held probe to still complete"
-        assert probe_waited, "expected the coverage probe to run"
-        assert all(probe_waited), "the probe was awaited before `response` was emitted"
-
-    asyncio.run(_body())
-
-
 def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
-    """The plain request must finish while the buffered coverage probe runs.
-
-    The probe waits on an event from that request, proving it runs off-loop without a timing
-    threshold."""
+    """The probe waits on an event from the plain request, proving it runs off-loop without a timing
+    threshold.
+    """
     import asyncio
     import threading
     from unittest.mock import patch
@@ -749,7 +622,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
     observed: dict[str, bool] = {}
 
     def _blocking_option_coverage(*args, **kwargs):
-        # Blocking models synchronous probe cost. The timeout bounds deadlock.
+        # Blocking models a slow synchronous probe; the timeout bounds deadlock.
         observed["plain_finished_during_probe"] = plain_done.wait(timeout=10.0)
         return real_option_coverage(*args, **kwargs)
 
@@ -788,101 +661,13 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
             "the buffered probe appears to be blocking the event loop"
         )
 
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
+    with patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime):
         asyncio.run(_body())
 
 
-def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
-    """A deadline during optional enrichment leaves the completed answer untimed out.
-    The stalled probe is cancelled.
-
-    The deadline fires when the trailing enrichment starts, after the response event, so the
-    primary fan-out runs under the configured request budget on any runner."""
-    import asyncio
-    import threading
-    from unittest.mock import patch
-
-    from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_TIMED_OUT
-    from search.engine.core import resolve_events
-    from search.engine.entry import parsed
-
-    real_option_coverage = standard_option_coverage
-    real_stream_slot_options = parsed._stream_slot_options
-    release_probe = threading.Event()
-
-    def _hanging_option_coverage(*args, **kwargs):
-        # Cancellation cannot interrupt the worker thread, so it waits on an event the test
-        # sets. The timeout bounds a deadlock.
-        release_probe.wait(timeout=10.0)
-        return real_option_coverage(*args, **kwargs)
-
-    def _expired_stream_slot_options(*args, **kwargs):
-        return real_stream_slot_options(*args, **{**kwargs, "deadline": time.monotonic()})
-
-    monkeypatch.setattr(
-        "search.engine.region.option_coverage.standard_option_coverage", _hanging_option_coverage
-    )
-    # The raw_text door answers through the parsed door, which streams the slot options.
-    monkeypatch.setattr(parsed, "_stream_slot_options", _expired_stream_slot_options)
-
-    async def _body():
-        try:
-            events = [
-                ev
-                async for ev in resolve_events(
-                    ResolveRequest(
-                        input=RawTextInput(query="fertility rate in Kenya"),
-                        response_options=ResolveOptions(include_option_coverage=True),
-                    ),
-                    identity_version="spec1",
-                    graph=FakeGraph(),
-                    llm=FakeLLM(),
-                    stream_slot_options=True,
-                    sdmx=FakeSdmxClient(),
-                )
-            ]
-        finally:
-            release_probe.set()
-
-        kinds = [e.kind for e in events]
-        assert kinds.count("done") == 1
-        assert kinds.count("response") == 1
-        done = next(e for e in events if e.kind == "done")
-        assert done.timed_out is False, (
-            "a stalled enrichment probe must never mark the overall response as timed out"
-        )
-        codes = [warning.code for warning in done.warnings]
-        assert OPTION_COVERAGE_TIMED_OUT in codes, (
-            "a deadline-cancelled probe must surface a distinct warning rather "
-            "than look like an honest empty probe"
-        )
-
-        # Cancellation removes the probe task from the event loop that ran the request.
-        await asyncio.sleep(0.1)  # let the cancellation finalize
-        current = asyncio.current_task()
-        pending = {t for t in asyncio.all_tasks() if t is not current and not t.done()}
-        assert not pending, f"Orphaned tasks remain: {pending}"
-
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
-        asyncio.run(_body())
-
-
-# ---------------------------------------------------------------------------
-# Probe results must be distinguishable: honest-empty, probe-failed, or
-# deadline-cancelled must each be represented differently
-# ---------------------------------------------------------------------------
-
-
-def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatch):
-    """A failed probe still streams uncovered `slot_options` and warns on `done`.
-
-    The response event has already shipped when the probe fails."""
-    import asyncio
-    from unittest.mock import patch
-
+def test_probe_failure_keeps_the_uncovered_menu_and_surfaces_a_warning(monkeypatch):
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
     from dfo_apis.search.runtime.errors import GraphInfraError
-    from search.engine.core import resolve_events
 
     def _raising_option_coverage(*args, **kwargs):
         raise GraphInfraError("boom")
@@ -891,44 +676,27 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
         "search.engine.region.option_coverage.standard_option_coverage", _raising_option_coverage
     )
 
-    async def _body():
-        events = [
-            ev
-            async for ev in resolve_events(
-                ResolveRequest(
-                    input=RawTextInput(query="fertility rate in Kenya"),
-                    response_options=ResolveOptions(include_option_coverage=True),
-                ),
-                identity_version="spec1",
-                graph=FakeGraph(),
-                llm=FakeLLM(),
-                stream_slot_options=True,
-                sdmx=FakeSdmxClient(),
-            )
-        ]
+    part = offline_resolve(
+        ResolveRequest(
+            input=RawTextInput(query="fertility rate in Kenya"),
+            response_options=ResolveOptions(include_option_coverage=True),
+        ),
+        sdmx=FakeSdmxClient(),
+    ).parts[0]
 
-        slot_options_events = [e for e in events if e.kind == "slot_options"]
-        assert slot_options_events, (
-            "a probe failure must fail open to the original (uncovered) slot "
-            "options and still stream the event, not vanish it"
-        )
-        assert all(o.coverage is None for ev in slot_options_events for o in ev.options), (
-            "the failed probe must not fabricate coverage"
-        )
-
-        done = next(e for e in events if e.kind == "done")
-        codes = [w.code for w in done.warnings]
-        assert OPTION_COVERAGE_PROBE_FAILED in codes, (
-            "a probe failure must be distinguishable from an honest "
-            "'probed, nothing found' via a warning on the terminal event"
-        )
-
-    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
-        asyncio.run(_body())
+    assert part.status == "definite"
+    menus = part.spec.resolved.slot_options
+    assert menus, "a probe failure must fail open to the original (uncovered) slot options"
+    assert all(o.coverage is None for menu in menus for o in menu.options), (
+        "the failed probe must not fabricate coverage"
+    )
+    assert OPTION_COVERAGE_PROBE_FAILED in [w.code for w in part.warnings], (
+        "a probe failure must be distinguishable from an honest "
+        "'probed, nothing found' via a warning"
+    )
 
 
 def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
-    """`GraphInfraError` becomes a warning; a resolver bug propagates unchanged."""
     from search.engine.region.option_coverage import _maybe_enrich_slot_options
 
     class _ResolverBug(Exception):
@@ -970,8 +738,6 @@ def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
     ids=["failed", "late"],
 )
 def test_a_lost_materialise_read_degrades_through_the_real_translation(error, code):
-    """A graph read's error becomes a coverage warning through the bridge, and a crossed
-    deadline is stated as one."""
     from search.engine.region.option_coverage import _maybe_enrich_slot_options
 
     class _RaisingGraphReader(FakeGraphReader):
@@ -1002,8 +768,6 @@ def test_a_lost_materialise_read_degrades_through_the_real_translation(error, co
 
 
 def test_an_option_with_no_point_in_the_window_shows_no_data() -> None:
-    """Under "since 2021", the Male option's member holds 2010 to 2012 alone and shows no
-    data; the Female option's member holds 2019 to 2023 and states the years from 2021."""
     graph = FakeGraphReader(
         facets={
             (_MALE_SV, _RECIPIENT): [_facet(obs_count=3, earliest="2010", latest="2012")],
@@ -1034,10 +798,9 @@ def test_an_option_with_no_point_in_the_window_shows_no_data() -> None:
 def test_an_options_coverage_counts_the_method_its_member_declares(
     default_methods: dict[str, str], observations: int
 ) -> None:
-    """The Female option's member holds a survey series from 2010 and a model estimate from
-    2019 under one source. Ranked alone its coverage counts the survey's 14 points; with the
-    model estimate declared its default method in the graph, it counts the estimate's 5, as
-    the answer that picking it serves does."""
+    """The Female member has a survey series from 2010 and a model estimate from 2019 under one
+    source. Alone, the survey's 14 points count; declared the default method, the estimate's 5.
+    """
     graph = FakeGraphReader(
         facets={
             (_FEMALE_SV, _RECIPIENT): [
@@ -1063,13 +826,8 @@ def test_an_options_coverage_counts_the_method_its_member_declares(
     assert _by_dcid(result[0].options)["Female"].coverage.observation_count == observations
 
 
-# ---------------------------------------------------------------------------
-# The trailing probe counts the series a pick of each option serves
-# ---------------------------------------------------------------------------
-
-# GDP of one country has the total and two sector parts, a family the shape holds exactly, as
-# a resubmit's elected family is held. The answer binds the activity and leaves the sector
-# open, so it serves the total alone.
+# The shape holds this GDP family exactly. The answer leaves the sector open, so it serves the total
+# alone.
 _GDP_TOTAL = "Amount_EconomicActivity_GDP"
 _GDP_AGRICULTURE = "Amount_EconomicActivity_GDP_Agriculture"
 _GDP_MINING = "Amount_EconomicActivity_GDP_Mining"
@@ -1098,10 +856,9 @@ def _gdp_options(prop: str, *dcids: str) -> SlotOptions:
 
 
 def test_the_probe_counts_the_series_a_pick_serves_and_drops_a_value_no_member_carries():
-    """The activity menu's one option is the answer itself, which serves the total alone,
-    its 3 rows where counting every member carrying the activity would state 9. Each sector
-    serves its part's 3 rows. Construction, which the menu lists but no member of the held
-    family carries, serves nothing and is dropped."""
+    """The activity option is the answer itself, so it counts the total's 3 rows, not the 9 of every
+    member with that activity.
+    """
     from search.engine.region.option_coverage import _maybe_enrich_slot_options
 
     shape = ShapeDraft(

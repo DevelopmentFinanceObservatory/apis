@@ -1,37 +1,7 @@
-"""Wire models for `GET /api/graph/documentation/{dcid}`.
+"""Wire models for a source's documentation and the source catalogue.
 
-Every top-level member is present. Missing scalars are `null`, missing arrays
-are `[]`, and `gaps` names each empty member in spec order.
-`document_errors` lists each Markdown document the source includes but this
-door could not serve.
-
-`licence` and `license` have the same block. `licence` is the preferred spelling, and
-`license` stays for clients that read it. `gaps` names the block's paths as `license.*`.
-
-The graph fills `details`, `licence` and `scope_and_units.years_covered` from
-Dataset and Provenance properties (`dfo_data_tools.materialise.reads.provenance_doc`), except
-`details.source` and `details.data_commons`, which come from the origin
-catalogue's provenance table.
-`details.citation` is the `licenseAttribution` text.
-`details.source_data_url` is the `sourceDataUrl` file the pipeline downloads,
-and `licence.url` is the `license` page on the publisher's site. Both serve
-the stored string when every Provenance child includes the same one (the
-`licence.type` rule) and null otherwise. `transformation_log`,
-`version_history`, `methodology.description` and `data_notes` come from
-Markdown documents on a sole child Provenance, parsed against their templates
-by `dfo_provenance_docs`. Their text members include CommonMark with paragraph
-soft-wraps joined by a space.
-
-`scope_and_units.currencies` lists the sorted ISO 4217 codes of every currency
-facet the source's Provenances include in the coverage index, and is empty when
-there are none. `scope_and_units.granularity` is a phrase such as
-`Annual, by provider and recipient` when every Provenance has role-bearing coverage entries
-and together they share one observation period and one pair of flow axes, and
-null otherwise.
-`scope_and_units.countries` is always empty because the graph has no link
-from a source to its statistical variables.
-Both usage entries are null because no source-dcid request can derive a
-runnable sample.
+Missing scalars are `null`, missing arrays `[]`, and `gaps` names each empty member. The licence
+block's gaps are named `license.*` under either spelling.
 """
 
 from __future__ import annotations
@@ -44,9 +14,7 @@ from dfo_apis.graph.nodes.origin_models import GraphDataCommonsRef, SourceNodeRe
 from dfo_data_tools.materialise.reads.provenance_doc import DocumentMember
 from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
 
-# `dfo_provenance_docs.DocumentErrorReason` values, plus `conflicting_values`
-# for a node with two distinct values of one document property.
-# `tests/apis/graph/nodes/test_source_models.py` has this set equal to the grammar's.
+# A test keeps this equal to the `dfo_provenance_docs` values, plus `conflicting_values`.
 DocumentErrorReasonWire = Literal[
     "undecodable",
     "empty_document",
@@ -71,7 +39,6 @@ DocumentErrorReasonWire = Literal[
     "conflicting_values",
 ]
 
-# `dfo_provenance_docs.ChangeKind` values, the Keep a Changelog groups in lower case.
 ChangeKindWire = Literal["added", "changed", "deprecated", "removed", "fixed", "security"]
 
 
@@ -184,7 +151,7 @@ class DocumentErrorEntry(ResponseModel):
 
 
 class SourceDocumentation(ResponseModel):
-    """The full `GET /api/graph/documentation/{dcid}` response."""
+    """The documentation of one Dataset or Provenance."""
 
     model_config = ConfigDict(json_schema_extra=optional_in_schema("licence"))
 
@@ -247,8 +214,8 @@ class DatasetEntry(ResponseModel):
     are the provenance's and `provenances` holds that one provenance.
 
     The card facts (`description`, `licence_type`, `update_cadence`,
-    `years_covered`, `source_url`) equal the same members of
-    `GET /api/graph/documentation/{ref}` for the graph the loaded catalogue
+    `years_covered`, `source_url`) equal the same members of the ref's
+    `SourceDocumentation` for the graph the loaded catalogue
     build read. A UN agency is its own entry, with the facts the UN deployment states for
     its Provenance. `license_type` is the deprecated spelling of `licence_type` and holds
     the same value."""
@@ -300,10 +267,10 @@ class SourceCatalogueEntry(ResponseModel):
 
 
 class SourceCatalogue(ResponseModel):
-    """The full `GET /api/graph/sources` response: DFO's sources, then the
+    """Every source the deployment serves: DFO's sources, then the
     origin registry's base Data Commons entries and UN System Data Commons
     agencies in registry order, each with the provenances the request's
     origin catalogue admits under it, grouped by Dataset. UN agencies are left
-    out when the UN origin is off. The response has no count and no pagination."""
+    out when the UN origin is off."""
 
     sources: list[SourceCatalogueEntry]

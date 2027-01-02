@@ -1,37 +1,12 @@
-"""`GET /internal/refresh`: swaps the graph release and the origin catalogue inside a request,
-and gives an instance's start-up builds CPU.
+"""`GET /internal/refresh`: swaps the graph release and origin catalogue inside a request.
 
-Cloud Run gives an instance CPU only while a request is open, so a swap on a background thread
-starves on a quiet instance. A liveness probe calls this route on every instance, and the route
-stays open while a due recheck runs (`ReleaseService.refresh`, `CatalogueService.refresh`).
+Cloud Run gives CPU only while a request is open, so a background swap or build starves on a quiet
+instance. A liveness probe calls this route, which stays open while a recheck runs, as does the
+first call while start-up builds run. It always answers 200, since a liveness failure would restart
+an instance that still serves what it had.
 
-The route reads the services the process already serves (`RefCountedSingleton.current`). It builds
-none and does not take a lease, so it does nothing where no surface serves one. It answers 200 whatever
-the recheck did, since a failed or slow one leaves the instance serving what it had, and a
-liveness failure would restart it.
-
-An app's first call also stays open for the first attempt of the builds that start beside
-serving: the skills index (`SharedSkillsIndex`), and the Graph schema, UN terms and variables
-(`STARTUP_BUILD_SLOT`). Cloud Run sends that call as the instance reports ready, so the builds
-have CPU on an instance with no traffic. The call waits for them and the rechecks together, under
-the one cap. Later calls wait for the rechecks alone. A failed build ends the wait like a
-finished one.
-
-One dedicated thread waits for the rechecks, whatever the number of callers, so a full shared
-executor cannot delay the answer. A call that finds a wait running joins it, and every call
-answers within `REFRESH_TIMEOUT_SECONDS`.
-
-A SIGTERM ends every open call at once with a 200, and leaves the rechecks and builds running
-(`_set_on_sigterm`). uvicorn runs the lifespans' cleanup only once the open requests have ended,
-so a held call would otherwise use up the 10 seconds Cloud Run allows before SIGKILL.
-
-On the Graph surface a release swap pins the catalogue
-(`CatalogueService.hold_for_release_swap`) and fails while a catalogue load is running, so the
-two rechecks never overlap here. While the release's runs, requests start none for the catalogue
-(`CatalogueService.hold_rechecks`), the catalogue's starts only once the release's has finished,
-and one that outlasts its call is finished before the next release recheck. A process nobody calls
-the route on goes back to rechecks that requests start, three recheck intervals after the
-last call.
+SIGTERM ends open calls at once: uvicorn runs lifespan cleanup only after open requests end, and a
+held call would use up the time Cloud Run allows before SIGKILL.
 """
 
 from __future__ import annotations
@@ -58,18 +33,19 @@ logger = logging.getLogger(__name__)
 REFRESH_PATH = "/internal/refresh"
 
 REFRESH_TIMEOUT_SECONDS = 50.0
-"""The longest a call waits, for both rechecks and the start-up builds, under the probe's
-60-second timeout."""
+"""Must stay under the probe's 60-second timeout."""
 
 
 class _ServingRefresh:
-    """Runs the two rechecks in turn. `run` is called from one thread at a time."""
+    """`run` is called from one thread at a time."""
 
     def __init__(self) -> None:
         self._catalogue_unfinished = False
 
     def run(self) -> None:
-        """Waits for a due release recheck, then a due catalogue recheck, under one cap."""
+        """Release first: a release swap fails while a catalogue load is running, so they must not
+        overlap.
+        """
         try:
             self._run(deadline=time.monotonic() + REFRESH_TIMEOUT_SECONDS)
         except Exception:
@@ -103,8 +79,7 @@ def _remaining(deadline: float) -> float:
 
 
 async def _startup_builds(request: Request) -> None:
-    """Returns once the first attempt of each start-up build this process runs has ended. A
-    wait that fails is logged."""
+    """Returns once each start-up build's first attempt has ended; a failed wait is logged."""
     index = skills_serving.singleton.current
     if index is not None:
         try:
@@ -122,9 +97,10 @@ async def _startup_builds(request: Request) -> None:
 
 @contextmanager
 def _set_on_sigterm(stopping: asyncio.Event) -> Generator[None]:
-    """Sets `stopping` on SIGTERM, then runs the handler found, for as long as the block runs.
-    uvicorn installs its handler before the lifespan starts. Installs nothing outside the main
-    thread, where Python allows no handler, or where no Python handler is installed."""
+    """Sets `stopping` on SIGTERM, then runs the handler found.
+
+    uvicorn installs its handler before the lifespan starts.
+    """
     found = signal.getsignal(signal.SIGTERM)
     main = threading.current_thread() is threading.main_thread()
     # `SIG_DFL` and `SIG_IGN` are integers, and `None` is a handler not set from Python.
@@ -148,8 +124,6 @@ def _set_on_sigterm(stopping: asyncio.Event) -> Generator[None]:
 
 
 def install_serving_refresh(app: FastAPI) -> None:
-    """Adds `GET /internal/refresh` to `app`, outside its OpenAPI document, and wraps the app's
-    lifespan to end open calls on SIGTERM."""
     serving = _ServingRefresh()
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="serving-refresh")
     running: asyncio.Future[None] | None = None

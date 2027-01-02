@@ -1,22 +1,6 @@
-"""The bare-id mappings an identity import publishes, reduced from its rehearsal report.
-
-A rehearsal (`scripts/identity_pilot.py`) gives every persisted v1 reference one outcome under
-its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "held", "reason"}`.
-`reduce_outcomes` reduces those outcomes to the mappings of bare v1 `spec_` and `ops_` ids:
-
-- A reference made with a rendering option (`party_totals`, `without_party_totals` or
-  `groupby`) is skipped, since a bare id names none. So is one whose options are unknown
-  (`Reference.options_unknown`), which says nothing of its id's other references. An old id whose
-  every reference is skipped maps to nothing, and the reduction lists it (`no_bare_reference`).
-- An old id with any reference of status `held` maps to nothing and is set aside, with the first of
-  its references' reasons in alphabetical order.
-- An old id with any other reference whose status is not `publishable`, or none, maps to
-  nothing and is not set aside: it has no reason a `held_id` record can state, and the
-  reduction lists it as `unpublishable`. So does an `ops_` id to which `admin prove-ops` gives
-  one of its proof reasons (`ops_proof.ProofReason`, `ops_decompile.HeldReason`).
-- An old id whose publishable references name more than one target maps to nothing.
-
-Every kept mapping has its target's `support`, and every set-aside old id its reason.
+"""Reduces an identity import's rehearsal report to the bare `spec_` and `ops_` id mappings it
+publishes. A bare id names no rendering option, so references made with one are skipped. Any other
+reference that is `held` or unpublishable, or a second target, drops the id.
 """
 
 from __future__ import annotations
@@ -39,14 +23,11 @@ HELD_REASONS: frozenset[str] = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class MappedId:
-    """The identity version 2 id a bare v1 id maps to, and the support the rehearsal gave it."""
-
     new_id: str
     support: Support
 
 
 def names_bare_id(reference: Reference) -> bool:
-    """Whether `reference` is known to name its id with no rendering option."""
     return not reference.options_unknown and not _rendered(reference)
 
 
@@ -61,11 +42,9 @@ def _rendered(reference: Reference) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Reduction:
-    """The outcome of `reduce_outcomes`: the kept mappings by old id, the reason of every old id
-    dropped for a `held` reference, and the old ids dropped for naming more than one target.
-    `unpublishable` is the old ids with no `held` reference dropped for a reference with another
-    status, or none. `no_bare_reference` is the old ids whose every reference has a rendering
-    option or unknown options."""
+    """`unpublishable` ids have a reference no `held_id` record can state a reason for.
+    `no_bare_reference` ids have only references with rendering options or unknown ones.
+    """
 
     mapped: Mapping[str, MappedId]
     held: Mapping[str, HeldReason]
@@ -77,13 +56,9 @@ class Reduction:
 def reduce_outcomes(
     references: Iterable[Reference], outcomes: Mapping[str, Mapping[str, Any]]
 ) -> Reduction:
-    """The publishable bare-id mappings of `references`, from `outcomes`, the rehearsal
-    report's `references` member.
-
-    Raises:
-        KeyError: `outcomes` has no outcome for a reference without rendering options.
-        ValueError: a publishable outcome names a support outside `SUPPORTS`, or a set-aside
-            `spec_` id's outcome a reason outside `HELD_REASONS`.
+    """Raises:
+    KeyError: `outcomes` lacks a reference without rendering options.
+    ValueError: A support or held reason is not a recognised one.
     """
     targets: dict[str, set[tuple[str, Support]]] = {}
     held: dict[str, HeldReason] = {}
@@ -102,8 +77,7 @@ def reduce_outcomes(
             and reference.spec_id.startswith("ops_")
             and (outcome["reason"] not in HELD_REASONS)
         ):
-            # `admin prove-ops` gives an op-spec id a proof reason (`ops_proof`), which no
-            # `held_id` record states.
+            # No `held_id` record can state an `admin prove-ops` proof reason.
             dropped.add(reference.spec_id)
             continue
         if status == "held":

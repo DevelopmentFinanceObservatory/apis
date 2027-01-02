@@ -1,6 +1,3 @@
-"""Pins the search catalogue job with a fake engine over the origin catalogue
-sample build and the coverage fixture."""
-
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +16,6 @@ import dfo_data_tools.release.serving.service as release_service
 from dfo_apis.search.models.request import ResolveRequest
 from dfo_apis.search.runtime import answer_profile
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.issued import IdentityVersion, admits_version_2
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, current_release
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -137,9 +133,6 @@ class Setup:
 
 @dataclass
 class _StaticCoverage:
-    """Serves `index` as the coverage of the release `release_id`, as `ReleaseCoverage`
-    serves the bound release's."""
-
     index: CoverageIndex
     release_id: str = "release-0"
 
@@ -167,8 +160,6 @@ def setup(tmp_path) -> Setup:
 
 
 def _engine(answers: dict[str, Any] | None = None) -> FakeEngine:
-    """Elects each example's StatVar at its default place, unless `answers`
-    says otherwise."""
     examples = load_examples(EXAMPLES).examples
     return FakeEngine(
         elected={
@@ -186,7 +177,7 @@ def _run(
     engine: FakeEngine,
     *,
     commit: str = "c1",
-    identity_version: IdentityVersion = "spec1",
+    identity_version: IdentityVersion = job.IDENTITY_VERSION,
     coverage: Any = None,
     now: float = _NOW,
 ) -> None:
@@ -241,7 +232,7 @@ def test_publishes_the_passing_lines_with_counts_and_places(setup, capsys):
     # The fixture's facets belong to a dataset the packaged code index declares.
     assert artifact.counts.aid.donors == 3
     assert artifact.inputs.build_commit == "c1"
-    # Only the default places were sent: the fixture holds neither test place.
+    # Only the default places were sent: the fixture has neither test place.
     assert sorted(engine.queries) == sorted(example.text for example in artifact.examples)
 
 
@@ -437,7 +428,6 @@ def test_a_run_that_loses_the_publish_race_keeps_the_winner(setup, capsys):
 
 
 def _refusing_engine() -> FakeEngine:
-    """Fails two of the six lines with presence, leaving four, under `FLOOR`."""
     return _engine(
         answers={
             "Population of Kenya": definite("Count_Person_Female"),
@@ -529,10 +519,10 @@ def test_a_new_build_commit_rebuilds(setup, capsys):
 
 
 def test_taking_questions_at_version_2_rebuilds_once(setup, monkeypatch):
-    """The same image, catalogue and release: only `DFO_V2_IDENTITY` moved."""
-    assert _main_building(monkeypatch, setup)[0] == 0
+    with monkeypatch.context() as earlier:
+        earlier.setattr(job, "IDENTITY_VERSION", "spec1")
+        assert _main_building(monkeypatch, setup)[0] == 0
     first = load_published(setup.out.as_uri())
-    monkeypatch.setattr("dfo_apis.app.question_version", lambda: 2)
     code, _, engine = _main_building(monkeypatch, setup)
     second = load_published(setup.out.as_uri())
     assert code == 0
@@ -550,19 +540,21 @@ def test_nothing_to_build_answers_from_the_pointers_alone(setup, capsys):
         examples_digest=load_examples(EXAMPLES).digest,
         un_system_enabled=True,
     )
-    assert not nothing_to_build(setup.settings, inputs=inputs, identity_version="spec1")
+    assert not nothing_to_build(
+        setup.settings, inputs=inputs, identity_version=job.IDENTITY_VERSION
+    )
     _run(setup, _engine())
     capsys.readouterr()
 
     assert nothing_to_build(
-        setup.settings, inputs=inputs, identity_version="spec1", clock=lambda: _NOW
+        setup.settings, inputs=inputs, identity_version=job.IDENTITY_VERSION, clock=lambda: _NOW
     )
     assert [event["event"] for event in _events(capsys)] == [
         "search_catalogue_job_noop",
         "search_catalogue_job_heartbeat",
     ]
     moved = inputs.model_copy(update={"coverage_build_id": "another-build"})
-    assert not nothing_to_build(setup.settings, inputs=moved, identity_version="spec1")
+    assert not nothing_to_build(setup.settings, inputs=moved, identity_version=job.IDENTITY_VERSION)
 
 
 def test_nothing_to_build_answers_a_refused_key_from_the_pointers_alone(setup, capsys):
@@ -578,7 +570,7 @@ def test_nothing_to_build_answers_a_refused_key_from_the_pointers_alone(setup, c
     capsys.readouterr()
 
     assert nothing_to_build(
-        setup.settings, inputs=inputs, identity_version="spec1", clock=lambda: _NOW
+        setup.settings, inputs=inputs, identity_version=job.IDENTITY_VERSION, clock=lambda: _NOW
     )
     assert [event["event"] for event in _events(capsys)] == [
         "search_catalogue_job_still_refused",
@@ -586,14 +578,11 @@ def test_nothing_to_build_answers_a_refused_key_from_the_pointers_alone(setup, c
     ]
     late = _NOW + REFUSAL_RETRY_SECONDS
     assert not nothing_to_build(
-        setup.settings, inputs=inputs, identity_version="spec1", clock=lambda: late
+        setup.settings, inputs=inputs, identity_version=job.IDENTITY_VERSION, clock=lambda: late
     )
 
 
 def _main_with(monkeypatch, setup, *, catalogue_loads: bool = False) -> int:
-    """Runs `main` against `setup`'s settings and examples, with no origin catalogue to load
-    unless `catalogue_loads`, when the load answers `setup`'s."""
-
     def unloadable(_settings):
         if catalogue_loads:
             return setup.catalogue
@@ -622,7 +611,7 @@ def test_the_key_names_the_release_the_pointer_names(setup, monkeypatch, capsys,
     assert _main_with(monkeypatch, setup) == 0
     assert "search_catalogue_job_noop" in [event["event"] for event in _events(capsys)]
 
-    # A new release changes the key, so the run goes on to load the origin catalogue.
+    # A new release changes the key.
     build_view_release(root)
     with pytest.raises(AssertionError, match="origin catalogue was loaded"):
         _main_with(monkeypatch, setup)
@@ -670,9 +659,6 @@ def _no_engine():
 def test_a_release_failure_is_reported_as_a_failed_job(
     setup, monkeypatch, capsys, tmp_path, opened, ran, reason, error
 ):
-    """A release that fails as it opens, or a read of it during the run, ends in the job's
-    failure event like any other failure. `opened` replaces `get_release_service` when set;
-    unset, the run binds the process's served release."""
     root = (tmp_path / "releases").as_uri()
     build_fixture_index_release(root)
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
@@ -687,25 +673,12 @@ def test_a_release_failure_is_reported_as_a_failed_job(
     assert (failed["severity"], failed.get("reason"), failed["error"]) == ("ERROR", reason, error)
 
 
-@pytest.mark.parametrize(
-    ("mounted", "version", "profile"),
-    [
-        ("false", "spec1", answer_profile.API),
-        ("true", 2, replace(answer_profile.V2, unshown_left_out=False)),
-    ],
-    ids=["api", "v2"],
-)
-def test_the_examples_run_as_the_surface_that_answers_them_does(
-    monkeypatch, mounted, version, profile
-):
-    """Under `/v2`'s profile the check still reads every preview, which `judge` needs."""
+def test_the_examples_run_as_the_surface_that_answers_them_does(monkeypatch):
     asked = []
 
     async def resolve(_request, *, identity_version, **_deps):
         asked.append((identity_version, admits_version_2(), answer_profile.current()))
 
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", mounted)
-    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: mounted == "true")
     monkeypatch.setattr("search.engine.core.resolve_async", resolve)
     clients = "dfo_apis.search.retrieval.clients"
     entities = "dfo_data_tools.indexes.entity_resolution"
@@ -723,7 +696,7 @@ def test_the_examples_run_as_the_surface_that_answers_them_does(
     with job._live_engine() as (ask, _):
         asyncio.run(ask(request))
 
-    assert asked == [(version, version == 2, profile)]
+    assert asked == [(2, True, replace(answer_profile.V2, unshown_left_out=False))]
 
 
 def _hold_lease(setup: Setup, *, ttl_seconds: float) -> None:
@@ -744,8 +717,6 @@ def _inputs(setup: Setup, *, commit: str = "c1", release_id: str | None = None) 
 def _holder_publishes(
     setup: Setup, inputs: BuildInputs, *, started: float = _NOW - 60
 ) -> Callable[[], None]:
-    """On its first call, publishes a build of `inputs` by a run that started at `started`
-    and frees the lease, as a holder that finishes does."""
     done: list[bool] = []
 
     def finish() -> None:
@@ -754,7 +725,7 @@ def _holder_publishes(
         done.append(True)
         artifact = sample_catalogue().model_copy(
             update={
-                "key": build_key(inputs, identity_version="spec1"),
+                "key": build_key(inputs, identity_version=job.IDENTITY_VERSION),
                 "inputs": inputs,
                 "started_at": datetime.fromtimestamp(started, UTC),
             }
@@ -773,10 +744,6 @@ def _main_building(
     on_sleep: Callable[[], None] = lambda: None,
     build_seconds: float = 0.0,
 ) -> tuple[int, float, FakeEngine]:
-    """Runs `main` from `_NOW` through a build with the fake engine and commit `c1`.
-    `released` holds the release ids the release pointer named, the last current. A sleep
-    moves the clock on by its length and then calls `on_sleep`; the first check run moves it
-    on by `build_seconds`. Returns the exit code, the clock at the end and the engine."""
     released = released if released is not None else [setup.coverage.release_id]
     clock = [_NOW]
     engine = _engine()
@@ -829,8 +796,6 @@ def test_a_held_lease_is_waited_for_until_the_bound_without_building(setup, monk
 
 
 def test_the_published_event_carries_the_seconds_the_lease_was_held(setup, monkeypatch, capsys):
-    """Loading and the build both run under the lease; `leased_seconds` covers the span from
-    taking it to publishing."""
     code, _, _ = _main_building(monkeypatch, setup, build_seconds=95)
     assert code == 0
     [published] = _named(_events(capsys), "search_catalogue_job_published")
@@ -844,7 +809,7 @@ def test_a_lapsed_lease_is_taken_over_and_the_run_builds(setup, monkeypatch, cap
     assert _named(_events(capsys), "search_catalogue_job_published")
     assert ended - _NOW < LEASE_WAIT_SECONDS
     assert load_published(setup.out.as_uri()).key == build_key(
-        _inputs(setup), identity_version="spec1"
+        _inputs(setup), identity_version=job.IDENTITY_VERSION
     )
     assert not (setup.out / FORMAT_ROOT / LEASE_FILE).exists()
 
@@ -853,8 +818,6 @@ def test_a_lapsed_lease_is_taken_over_and_the_run_builds(setup, monkeypatch, cap
     "build_seconds", [LEASE_TTL_SECONDS, LEASE_TTL_SECONDS - 20], ids=["lapsed", "within-margin"]
 )
 def test_a_build_past_its_lease_publishes_nothing(setup, monkeypatch, capsys, build_seconds):
-    """A build that overran its lease, or has too little of it left for the pointer write to
-    land before another run can reclaim it, publishes nothing."""
     code, _, engine = _main_building(monkeypatch, setup, build_seconds=build_seconds)
     events = _events(capsys)
     assert code == 0
@@ -875,8 +838,6 @@ def test_a_build_past_its_lease_publishes_nothing(setup, monkeypatch, capsys, bu
 def test_a_run_started_during_a_build_publishes_its_inputs_once_the_lease_frees(
     setup, monkeypatch, capsys, holder, moves
 ):
-    """The holder started before the waiting run. A pointer that moves while the run waits
-    gives the run its newest inputs, since the run loads only once it holds the lease."""
     released = [setup.coverage.release_id]
     finish = _holder_publishes(setup, _inputs(setup, **holder))
 
@@ -890,7 +851,9 @@ def test_a_run_started_during_a_build_publishes_its_inputs_once_the_lease_frees(
     events = _events(capsys)
     assert code == 0
     assert not _named(events, "search_catalogue_job_skipped")
-    expected = build_key(_inputs(setup, release_id=released[-1]), identity_version="spec1")
+    expected = build_key(
+        _inputs(setup, release_id=released[-1]), identity_version=job.IDENTITY_VERSION
+    )
     [published] = _named(events, "search_catalogue_job_published")
     assert published["key"] == expected
     assert load_published(setup.out.as_uri()).key == expected
@@ -919,5 +882,7 @@ def test_a_run_that_waited_builds_nothing_its_holder_settled(
     [skipped] = _named(events, "search_catalogue_job_skipped")
     assert skipped["reason"] == reason
     assert engine.queries == []
-    assert load_published(setup.out.as_uri()).key == build_key(built, identity_version="spec1")
+    assert load_published(setup.out.as_uri()).key == build_key(
+        built, identity_version=job.IDENTITY_VERSION
+    )
     assert events[-1]["event"] == "search_catalogue_job_heartbeat"

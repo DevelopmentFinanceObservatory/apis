@@ -1,13 +1,6 @@
-"""Whether a build read a source row that an operator named as wrong (`stores.database.withheld_rows`).
-
-A block compares what two datasets say, so it misses a dataset with another year or place that
-reads the same wrong row. This compares the rows themselves, whatever dataset they are for: the
-variable, the nodes in the role columns, the period and the source. The unit and the value take no
-part, so a converted row is found too. A build with one such row is refused whole.
-
-A figure that the source publishes for a region, or under another variable, is another row, which
-the operator names too. A calculation compares the stored rows of each base version under it
-(`versions.storage.withheld_inputs`).
+"""Whether a build read a source row that an operator named as wrong. It compares rows, not
+datasets, so a dataset with another year or place that reads the same row is caught. Unit and
+value take no part, so a converted row matches too. A build with one such row is refused whole.
 """
 
 from __future__ import annotations
@@ -36,9 +29,9 @@ def refused_rows(
     index: CodeIndex | None,
     variables: Collection[str] | None = None,
 ) -> WithheldRows | None:
-    """The first of `entries` that a row of `tables`, a frame read from the sources of `trace`,
-    matches, `None` where none does. `variables` are those of its rows, `None` where the caller
-    does not know them. With no entry for one of them, no table is read."""
+    """The first entry a row of `tables` matches. `variables` of `None` means the caller does not
+    know them.
+    """
     known = None if variables is None else set(map(bare_dcid, variables))
     left = [
         each
@@ -50,11 +43,29 @@ def refused_rows(
     return next((each for table in tables if (each := _first_match(table, left))), None)
 
 
+def matching_rows(
+    table: pa.Table,
+    entries: Collection[WithheldRows],
+    *,
+    trace: ManifestTrace | Mapping[str, object],
+    index: CodeIndex | None,
+) -> pa.Table:
+    roles = frame_entity_columns(table.column_names)
+    wanted = pa.chunked_array([pa.repeat(pa.scalar(False), table.num_rows)])
+    for entry in of_sources(entries, source_refs_of(trace), index):
+        rows = _holds(table, (STAT_VAR_COLUMN,), entry.stat_var)
+        for node in entry.nodes:
+            rows = pc.and_(rows, _holds(table, roles, node))
+        periods = table.column(TIME_PERIOD_COLUMN)
+        covered = [each for each in periods.unique().to_pylist() if entry.covers(each)]
+        of_period = pc.is_in(periods, value_set=pa.array(covered, periods.type))
+        wanted = pc.or_(wanted, pc.and_(rows, of_period))
+    return table.filter(cast("pa.ChunkedArray", wanted))
+
+
 def checked_rows(
     entries: Collection[WithheldRows], variables: Iterable[frozenset[str] | None]
 ) -> RowsChecked:
-    """What publication compares the rows named since with, of a build that compared `entries` and
-    read rows of each set of `variables`, `None` for one it does not know."""
     every = list(variables)
     known = [each for each in every if each is not None]
     return RowsChecked(
@@ -66,8 +77,6 @@ def checked_rows(
 def of_sources(
     entries: Collection[WithheldRows], sources: Sequence[str], index: CodeIndex | None
 ) -> list[WithheldRows]:
-    """Those of `entries` that can be read from `sources` (`composites.can_be_from`), in a fixed
-    order."""
     return sorted(
         (each for each in entries if can_be_from(each.source, sources, index=index)),
         key=lambda each: (each.version_id, each.stat_var, sorted(each.nodes)),
@@ -94,7 +103,6 @@ def _first_match(table: pa.Table, entries: Sequence[WithheldRows]) -> WithheldRo
 
 
 def _holds(table: pa.Table, columns: Sequence[str], node: str) -> pa.ChunkedArray:
-    """Whether one of `columns` has `node` in each row of `table`, written with `dcid:` or not."""
     names = pa.array([node, f"dcid:{node}"])
     found = pa.chunked_array([pa.repeat(pa.scalar(False), table.num_rows)])
     for name in columns:
@@ -103,4 +111,4 @@ def _holds(table: pa.Table, columns: Sequence[str], node: str) -> pa.ChunkedArra
     return found
 
 
-__all__ = ["checked_rows", "of_sources", "refused_rows"]
+__all__ = ["checked_rows", "matching_rows", "of_sources", "refused_rows"]

@@ -1,5 +1,3 @@
-"""The group registry against the bundled resolvekit membership it is built from."""
-
 from __future__ import annotations
 
 from datetime import date
@@ -157,10 +155,8 @@ def test_an_unknown_group_is_refused(registry: GroupRegistry) -> None:
         registry.by_entity_id("groups/NoSuchGroup")
 
 
-# The DAC regions no total holds. America and Oceania list only the DAC's recipients, so
-# their members leave out Canada and the United States, and Australia and New Zealand, which
-# the graph places DACAmerica and DACOceania are keyed to hold. Northern America's total has
-# no amounts after 1996, so `TOTAL_GROUPS` keys no group to it.
+# America and Oceania list only DAC recipients, so their members omit Canada, the United States,
+# Australia and New Zealand. Northern America's total has no amounts after 1996.
 _DAC_REGIONS_WITHOUT_A_TOTAL = frozenset(
     {
         "groups/OECD.DAC.Region.America",
@@ -173,8 +169,7 @@ _DAC_REGIONS_WITHOUT_A_TOTAL = frozenset(
 def test_every_dac_region_holds_a_total_or_is_listed_without_one(
     registry: GroupRegistry,
 ) -> None:
-    """Each DAC region resolvekit holds reaches a total `TOTAL_GROUPS` keys to its id, or to
-    the region `group_ids.json` maps it to, whose members are the DAC region's own."""
+    """Through its id or the region `group_ids.json` maps it to."""
     keyed = {total.group for total in TOTAL_GROUPS.values()}
     policy = shared_memberships().policy
     dac_regions = [g for g in registry if g.entity_id.startswith("groups/OECD.DAC.Region.")]

@@ -1,37 +1,10 @@
 """`compare` and `sum_of` over two slices paired member by member.
 
-`on` maps each member column of the call's `data` side to the column of its
-`other` side that has the same entities: `{"destination":
-"observationAbout"}` pairs a CRS recipient with a WDI country. `data` is
-`sum_of`'s left side and `compare`'s right side, since `compare` gives right
-minus left (`dfo_analysis_engine.verbs.compare`), so either call returns `data`
-plus or minus `other` with its rows keyed as `data` names them.
-
-Each side is sliced as the single-observation-group form slices it
-(`dfo_analysis_engine.verbs.compare.slice_pair`), and must have one row per member
-and period, so nothing is summed within a side (`CompareAmbiguousSliceError`).
-Units and facets follow each verb's single-observation-group policy: both refuse two
-different units, `compare` includes its left side's facets less the axes the
-sides declare apart (`compare.compare_facets`), and `sum_of` includes the axes
-both sides agree on (`dfo_analysis_engine.kernel.common.agreed_facets`) and refuses a
-composed unit.
-
-Members pair as `quotient_of` pairs its keys
-(`dfo_analysis_engine.paired_verbs.two_sided.split_keys` and `pair_periods`). A member one
-side has and the other lacks is left out and recorded as `unmatched_key`
-with its side. A paired member's periods the other side lacks are recorded as
-`period_unmatched`, and a paired member sharing no period with its partner is
-dropped from both sides. Each result row is one paired member and one period
-both sides contain.
-
-`on` naming a column a side lacks, or one that cannot be a role column of a frame,
-refuses before any work (`PairedUnknownColumnError`). The grammar reserves
-`reporting_organisation` and the other fixed columns
-(`dfo_frame_grammar.grammar.normalize_role_keys`), so `on` cannot pair by reporter.
-Three calls have no row to return and refuse: a side with no row, or no
-paired member sharing a period (`ComparisonPeriodsDisjointError`), and no
-member pairing at all (`PairedNoKeyMatchedError`). A sum or difference that
-overflows refuses (`CompareNonFiniteResultError`).
+`on` maps member columns of `data` to those of `other`. `data` is `sum_of`'s left side but
+`compare`'s right, since `compare` gives right minus left. Each side has one row per member and
+period, so nothing is summed within a side. Unpaired members and periods are left out and recorded.
+Refuses when `on` names an unusable column (`reporting_organisation` cannot pair), when nothing
+pairs or shares a period, and on overflow.
 """
 
 from __future__ import annotations
@@ -106,14 +79,13 @@ from dfo_analysis_engine.verbs.side_read import SideRead
 type PairedVerb = Literal["compare", "sum_of"]
 type SliceSide = Literal["left", "right"]
 
-# The side each paired verb's `data` fills: `compare` gives right minus left.
 DATA_SIDE: Mapping[str, SliceSide] = {"compare": "right", "sum_of": "left"}
 
 
 class PairedUnknownColumnError(Exception):
-    """`on` names `columns` that `side`'s frame has no member column for: a
-    column it lacks, or one the grammar reserves (`_pairable_columns`).
-    `available` is what a retry could name there."""
+    """`on` names columns `side` lacks or the grammar reserves. `available` is what a retry could
+    name.
+    """
 
     def __init__(
         self, *, side: SliceSide, columns: Sequence[str], available: Sequence[str]
@@ -125,11 +97,7 @@ class PairedUnknownColumnError(Exception):
 
 
 class PairedNoKeyMatchedError(Exception):
-    """Both sides have members but none match under `on`. `left_keys` and
-    `right_keys` are each side's sample of members
-    (`dfo_analysis_engine.paired_verbs.two_sided.key_sample`), as `(column, value)` pairs
-    under that side's column names. `left_key_count` and
-    `right_key_count` are how many members each side has."""
+    """Both sides have members but none match under `on`."""
 
     def __init__(
         self,
@@ -151,8 +119,7 @@ class PairedNoKeyMatchedError(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class PairedCell:
-    """One paired member and period: both sides' values and the result's.
-    `key` names the member as `data` names it."""
+    """`key` names the member as `data` names it."""
 
     key: KeyPairs
     time_period: str
@@ -163,35 +130,12 @@ class PairedCell:
 
 @dataclass(frozen=True, kw_only=True)
 class PairedResult:
-    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the
-    store and render the digest for a paired `compare` or `sum_of`.
+    """A paired `compare` or `sum_of` result, keyed by `data_side`'s column names.
 
-    `data_side` is the side the call's `data` fills, whose column names key
-    `frame` and every `KeyPairs` below but the unmatched members. Periods and
-    coverage read the members that pair: `left_periods` and `right_periods`
-    are every period those members have on each side, `intersected_periods`
-    every period some member shares with its partner, and a side's coverage
-    fraction the (member, period) cells it shares divided by all its cells.
-    `unit` is the result's unit, and `left_resolved_unit` and
-    `right_resolved_unit` each side's. `same_stat_var_cell_count` is how many
-    `cells` include one `StatVar` on both sides. Every field a single-observation-group `compare`
-    (`CompareResult`) or `sum_of` (`SumOfResult`) result names is named
-    alike here, but for those it keeps per period, which a paired result
-    keeps per member: `cells` and the `*_only_periods` below.
-
-    The dropped members are those the frame has no row for:
-    `left_unmatched_keys` and `right_unmatched_keys`, with no partner, each
-    under its side's column names, and `keys_without_shared_period`,
-    paired and sharing no period, which both sides lose.
-    `left_only_periods` and `right_only_periods` are, for each member with a
-    row, the periods present on that side alone. `reporters_summed` is, for a
-    `sum_of`, the most overlapping reporters (`run_paired_sum_of`'s
-    `overlapping_reporters`) one cell's two rows read, where two or more, else 0.
-    `summed_reporters` has the distinct sets of them each cell adding two or
-    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
-    `reporter_cells` contains one reporter cell per row of `frame`, which names
-    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
-    None when no cell names any beside the member it shows.
+    Periods and coverage read only members that pair. Unmatched keys are under their side's names;
+    `keys_without_shared_period` are lost by both. `reporters_summed` is the most overlapping
+    reporters a `sum_of` cell adds, else 0. `reporter_cells` has one cell per row of `frame`, None
+    when none names a reporter beyond the shown member.
     """
 
     frame: Frame
@@ -239,9 +183,6 @@ class PairedResult:
 
 @dataclass(frozen=True, kw_only=True)
 class _Members:
-    """One side's slice by member: each member's value in each period it
-    contains, and the row of the slice each value is in."""
-
     slice: SideSlice
     frame: Frame
     columns: tuple[str, ...]
@@ -249,7 +190,6 @@ class _Members:
     rows: dict[tuple[Key, str], int]
 
     def taken(self, cells: Iterable[tuple[Key, str]]) -> pa.Table:
-        """The slice's rows with `cells`, in order."""
         indices = [self.rows[cell] for cell in cells]
         return self.slice.table.take(pa.array(indices, type=pa.int64()))
 
@@ -258,7 +198,6 @@ class _Members:
 
 
 def _members(side: SideSlice, frame: Frame, columns: tuple[str, ...]) -> _Members:
-    """`side`, a slice with one row per member of `columns` and period, by member."""
     table = side.table
     key_columns = [cast("list[str]", table.column(column).to_pylist()) for column in columns]
     periods = cast("list[str]", table.column(TIME_PERIOD_COLUMN).to_pylist())
@@ -275,11 +214,9 @@ def _members(side: SideSlice, frame: Frame, columns: tuple[str, ...]) -> _Member
 def _paired_cells(
     left: _Members, right: _Members, *, paired_keys: Sequence[Key], data_columns: Sequence[str]
 ) -> tuple[PeriodPairing, list[tuple[Key, str]], list[tuple[Key, str]], list[tuple[Key, str]]]:
-    """`pair_periods` over the two sides' members, with the (key, period) of
-    each matched cell and of each side's cells outside every shared period.
-    The sides' values stay in their `by_key` maps; the code columns
-    `pair_periods` reads are freed on return, before the output frame is
-    built."""
+    """Returns the pairing, the matched cells and each side's unshared cells, freeing the code
+    columns before the output frame is built.
+    """
     left_cells = CellCodes.from_mapping(left.by_key)
     right_cells = CellCodes.from_mapping(right.by_key)
     pairing = pair_periods(
@@ -320,12 +257,10 @@ def run_paired_compare(
     read: SlicesRead | None = None,
     compare_units: ComparesUnits = compare_cells,
 ) -> PairedResult:
-    """`right_frame` minus `left_frame` for each member and period present on both sides.
-    `on` maps each member column of `right_frame`, the call's `data`, to the
-    column of `left_frame` with the same entities. See the module docstring.
-    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
-    reporter cell continues those the left side's row read, the value compared
-    (`columnar.row_members`). A difference adds none. `read` is told the rows of each side."""
+    """`right_frame` (the call's `data`) minus `left_frame` per member and period on both sides.
+
+    Each row's reporter cell takes the left side's reads (`columnar.row_members`).
+    """
     return _run_paired(
         "compare",
         left_frame,
@@ -356,11 +291,7 @@ def run_paired_sum_of(
     read: SlicesRead | None = None,
     compare_units: ComparesUnits = compare_cells,
 ) -> PairedResult:
-    """`left_frame` plus `right_frame` for each member and period present on both sides.
-    `on` maps each member column of `left_frame`, the call's `data`, to the
-    column of `right_frame` with the same entities. See the module docstring.
-    `overlapping_reporters` names the member provenances whose accounts overlap,
-    which `PairedResult.reporters_summed` counts. `read` is told the rows of each side."""
+    """`left_frame` (the call's `data`) plus `right_frame` per member and period on both sides."""
     return _run_paired(
         "sum_of",
         left_frame,
@@ -378,10 +309,7 @@ def run_paired_sum_of(
 
 
 def _pairable_columns(frame: Frame) -> tuple[str, ...]:
-    """The columns of `frame` that `on` may name: its role columns, each a column the grammar
-    lets a frame declare as a role (`normalize_role_keys`). The output keys its rows on the
-    data side's `on` columns, so a reserved column such as `reporting_organisation` cannot
-    pair, whether its cells are all named or partly null."""
+    """Role columns the grammar allows as role keys, since the output keys its rows on them."""
     pairable = []
     for column in frame.columns:
         try:

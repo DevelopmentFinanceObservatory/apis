@@ -1,5 +1,3 @@
-"""Tests `dfo_data_tools.materialise.reads.arc_memo.MemoGraphReader` against the recording `FakeGraphReader`."""
-
 from __future__ import annotations
 
 from dfo_data_tools.materialise.reads.arc_memo import MemoGraphReader
@@ -93,9 +91,6 @@ _STAT_VAR_ARCS = {
 
 
 def test_a_batch_read_folds_in_the_triggering_reads_nodes_and_properties():
-    """The read that triggers the batch rides on the batch's one call, with the union of
-    the properties, so a later read of another batch node, of the triggering nodes, or of
-    another property in the union is served from memory."""
     graph = FakeGraphReader(arcs={**_ARCS, **_STAT_VAR_ARCS})
     reader = MemoGraphReader(
         graph,
@@ -118,9 +113,6 @@ def test_a_batch_read_folds_in_the_triggering_reads_nodes_and_properties():
 
 
 def test_a_batch_read_through_a_nested_memo_fills_both_layers():
-    """A batched memo over a request memo, as `conversion_graph_reader` nests over
-    `request_conversion_reader`: the batch's one call lands in the inner memo, so a later
-    read through the inner memo alone reaches the graph no more."""
     graph = FakeGraphReader(arcs={**_ARCS, **_STAT_VAR_ARCS})
     inner = MemoGraphReader(graph, properties=_DECISION_PROPERTIES)
     outer = MemoGraphReader(

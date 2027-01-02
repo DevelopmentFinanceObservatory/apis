@@ -1,8 +1,3 @@
-"""Tests the Graph surface gate, including truthy values, imports, and route mounting.
-
-Each test clears all optional-surface flags to isolate its result from the environment.
-"""
-
 from __future__ import annotations
 
 import subprocess
@@ -19,8 +14,7 @@ from tests.fixtures import FakeGraph, FakeLLM
 
 
 def _fake_search_surface(**kwargs: object):
-    # Injects fake Search clients so surface-gate tests need no credentials or network.
-    # Accepts other factory kwargs such as `rate_cache`.
+    # Fake Search clients, so no credentials or network are needed.
     return search_surface(
         graph=FakeGraph(),
         llm=FakeLLM(),
@@ -89,7 +83,6 @@ def test_all_surfaces_always_includes_graph_regardless_of_the_flag() -> None:
 
 
 def test_flag_unset_never_imports_graph_api() -> None:
-    """Restore graph modules after checking the disabled surface import boundary."""
     removed = {
         name: module
         for name, module in sys.modules.items()
@@ -112,7 +105,6 @@ def test_flag_unset_never_imports_graph_api() -> None:
 
 @pytest.mark.usefixtures("published_catalogue_uri")
 def test_import_with_flag_unset_does_not_pull_in_graph_api() -> None:
-    """A fresh subprocess verifies that the disabled Graph gate does not import `graph_api`."""
     script = (
         "import sys\n"
         "import dfo_apis.app as app_module\n"

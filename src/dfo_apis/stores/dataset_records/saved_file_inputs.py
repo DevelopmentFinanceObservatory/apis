@@ -1,5 +1,3 @@
-"""Read exact historical artefacts and judge their recorded input closure."""
-
 from __future__ import annotations
 
 import re
@@ -49,7 +47,6 @@ def _arrays(pairs: set[Pair]) -> tuple[list[str], list[str]]:
 def _expand_roots(
     tx: Transaction, *, dataset_id: str, version_id: str, ids: Sequence[str]
 ) -> saved_frames.FrameLineage:
-    """Expand original pairs, provable rendering names, aliases, and v2 inputs in batches."""
     pairs: set[Pair] = {(subject, version_id) for subject in ids}
     unknown = False
     if dataset_id.startswith("ops_"):
@@ -171,7 +168,7 @@ def _standing(
     ids: Sequence[str],
     inputs: saved_frames.FrameLineage,
 ) -> FileRefusal | saved_frames.SavedFrameRefusal | None:
-    """Judge quarantine, exact pair and same-data withdrawals before unknown inputs."""
+    """Quarantine and withdrawals are judged before unknown inputs."""
     related = dataset_blocks.built_from(tx, *(subject for subject, _ in inputs.pairs if subject))
     if tx.fetch_one(
         "SELECT 1 FROM datasets.identity_quarantine WHERE subject_id = ANY(%s) LIMIT 1",
@@ -222,6 +219,13 @@ def _standing(
     return FileRefusal.UNKNOWN if inputs.unknown else None
 
 
+def version_refusal(
+    tx: Transaction, *, dataset_id: str, version_id: str, ids: Sequence[str]
+) -> FileRefusal | saved_frames.SavedFrameRefusal | None:
+    inputs = _expand_roots(tx, dataset_id=dataset_id, version_id=version_id, ids=ids)
+    return _standing(tx, dataset_id=dataset_id, version_id=version_id, ids=ids, inputs=inputs)
+
+
 class _TransactionReader:
     def __init__(self, tx: Transaction) -> None:
         self.tx = tx
@@ -256,8 +260,7 @@ def read_saved_file(
     select: Callable[[ServableVersion], StoredArtifactLocation | None] | None = None,
 ) -> SavedFile | FileRefusal | saved_frames.SavedFrameRefusal:
     """Return the linked, servable location or its typed refusal, without signing."""
-    inputs = _expand_roots(tx, dataset_id=dataset_id, version_id=version_id, ids=ids)
-    refusal = _standing(tx, dataset_id=dataset_id, version_id=version_id, ids=ids, inputs=inputs)
+    refusal = version_refusal(tx, dataset_id=dataset_id, version_id=version_id, ids=ids)
     if refusal is not None:
         return refusal
     reader = cast(SnapshotReader, _TransactionReader(tx))

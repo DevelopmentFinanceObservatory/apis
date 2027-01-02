@@ -1,7 +1,3 @@
-"""The exit status of `age-operations` and `recover` when a step fails, and the steps that
-still run after it, and of `map-components` when it leaves work (`dfo_apis.maintenance.upkeep`),
-with every store and client replaced. The command also starts without Search's settings."""
-
 from __future__ import annotations
 
 import json
@@ -29,7 +25,8 @@ def _raise(*_: object, **__: object) -> int:
 
 def test_the_command_starts_without_the_settings_of_search() -> None:
     """The maintenance job has no `SEARCH_GRAPH_BASE`, which `search.runtime.config` requires as it
-    loads."""
+    loads.
+    """
     env = {name: value for name, value in os.environ.items() if not name.startswith("SEARCH_")}
     result = subprocess.run(
         [sys.executable, "-c", "import dfo_apis.maintenance.cli, dfo_apis.maintenance.upkeep"],
@@ -43,8 +40,6 @@ def test_the_command_starts_without_the_settings_of_search() -> None:
 
 
 def _age_operations_steps(monkeypatch) -> list[str]:
-    """Replace every store and step of `age-operations`; return the list each step appends its
-    name to as it runs."""
     ran: list[str] = []
 
     def step(name: str, result: object = 0):
@@ -67,7 +62,6 @@ def _age_operations_steps(monkeypatch) -> list[str]:
         "delete_terminal_operations",
         "delete_aged_sum_refusals",
         "delete_aged_file_reads",
-        "delete_expired_memos",
         "delete_aged_daily_counts",
         "age_component_writes",
         "run_v2_retention",
@@ -85,7 +79,6 @@ def _age_operations_steps(monkeypatch) -> list[str]:
         ("run_age_operations", "datasets_maintenance_failed"),
         ("run_recheck_place_lists", "datasets_maintenance_failed"),
         ("fail_abandoned_operations", "datasets_maintenance_failed"),
-        ("delete_expired_memos", "datasets_memo_cleanup_failed"),
         ("delete_aged_daily_counts", "datasets_daily_count_cleanup_failed"),
         ("age_component_writes", "datasets_component_write_cleanup_failed"),
     ],
@@ -95,7 +88,6 @@ def _age_operations_steps(monkeypatch) -> list[str]:
         "operation-ageing",
         "place-list-recheck",
         "first-operation-step",
-        "memo-cleanup",
         "daily-count-cleanup",
         "component-write-cleanup",
     ],
@@ -118,7 +110,7 @@ def test_age_operations_exits_1_when_any_step_fails_and_runs_the_rest(
     if event == "datasets_maintenance_failed":
         [failed] = [line for line in lines if line["event"] == event]
         assert (failed["task"], failed["step"]) == ("age-operations", failing)
-    later = ["delete_expired_memos", "delete_aged_daily_counts", "age_component_writes"]
+    later = ["delete_aged_daily_counts", "age_component_writes"]
     assert [name for name in ran if name in later] == [name for name in later if name != failing]
     if failing == "fail_abandoned_operations":
         assert ran[:3] == [
@@ -146,18 +138,19 @@ _RECOVER_STEPS = (
     "_map_legacy_period",
     "reconcile_withdrawn",
     "_overdue",
+    "takedown_roots",
     "unwithdrawn_revocations",
     "unfinished_takedowns",
+    "unfinished_searches",
     "queue_live_builds",
     "queue_pinned_checks",
 )
-"""The names `upkeep.run_recover` calls its steps by, in order. `_overdue` is the
-`withdrawn_before` step."""
+"""The names `upkeep.run_recover` calls its steps by, in order. `_overdue` is the `withdrawn_before`
+step.
+"""
 
 
 def _recover_steps(monkeypatch) -> list[str]:
-    """Replace every step of `recover` with one that records its name, with one withdrawal
-    left unpurged so the overdue check runs; return the list."""
     ran: list[str] = []
     results = {
         "recover_keeps": SimpleNamespace(finished=0, expired=0, failed=0),
@@ -168,8 +161,10 @@ def _recover_steps(monkeypatch) -> list[str]:
         "_map_legacy_period": upkeep.Mapped(0, 0, None),
         "reconcile_withdrawn": upkeep.Reconciled(unpurged=["cv_" + "1" * 32]),
         "_overdue": [],
+        "takedown_roots": ["cv_" + "2" * 32],
         "unwithdrawn_revocations": [],
         "unfinished_takedowns": [],
+        "unfinished_searches": [],
         "queue_live_builds": (0, 0),
         "queue_pinned_checks": (0, 0),
     }
@@ -182,8 +177,7 @@ def _recover_steps(monkeypatch) -> list[str]:
         return run
 
     monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
-    monkeypatch.setattr(upkeep, "live_slot_pass_enabled", lambda: True)
-    monkeypatch.setattr(upkeep, "mapping_enabled", lambda: True)
+    monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
     for name in _RECOVER_STEPS:
         monkeypatch.setattr(upkeep, name, recorded(name))
     return ran
@@ -193,8 +187,6 @@ def _recover_steps(monkeypatch) -> list[str]:
     "failing", [name for name in _RECOVER_STEPS if name != "_repair_component_writes"]
 )
 def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsys, failing):
-    """A step raises: the run writes its failure line, runs every later step, writes its counts
-    line last, and counts the failure. The component-write repair catches its own failures."""
     ran = _recover_steps(monkeypatch)
     monkeypatch.setattr(upkeep, failing, _raise)
 
@@ -212,8 +204,10 @@ def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsy
         [failed] = [line for line in lines if line["event"] == "datasets_maintenance_failed"]
         assert (failed["task"], failed["step"]) == ("recover", step)
         assert recovered["failed_steps"] == [step]
-    # A failed object check leaves no unpurged withdrawal for the overdue check to read.
-    skipped = {failing, "_overdue"} if failing == "reconcile_withdrawn" else {failing}
+    # A failed object check leaves no unpurged withdrawal for the next two steps to read.
+    skipped = {failing}
+    if failing == "reconcile_withdrawn":
+        skipped |= {"_overdue", "takedown_roots"}
     assert ran == [name for name in _RECOVER_STEPS if name not in skipped]
 
 

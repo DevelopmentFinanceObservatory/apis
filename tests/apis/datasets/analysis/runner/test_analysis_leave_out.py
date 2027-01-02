@@ -1,7 +1,3 @@
-"""A sum that leaves members out (`leave_out`) through the analysis runner: what each name
-covers in the frames read, the refusals, the stored method text, and the stored recipe computed
-again."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -12,16 +8,9 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
-from dfo_apis.datasets.analysis.runner.answers import (
-    prepare_analysis,
-    run_analysis,
-    run_prepared,
-    stored_answer,
-)
-from dfo_apis.datasets.analysis.runner.computing import plan_roots
 from dfo_apis.datasets.analysis.runner.covering import left_out_covers, moved_roots
 from dfo_apis.datasets.analysis.runner.planning import PlannedRoot
-from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, AnalysisRequest
+from dfo_apis.datasets.analysis.runner.requests import DerivedRoot
 from dfo_apis.datasets.analysis.runner.verification import verify_analysis
 from dfo_data_tools.description.text.steps_text import describe_steps, name_computed
 from dfo_data_tools.description.words.vocabulary import build_vocabulary
@@ -31,6 +20,7 @@ from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, AID_V2, Stores, dataset, source, step
 from tests.apis.datasets._description_doubles import read_record
+from tests.apis.datasets._v1_runs import run_analysis
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 _IATI = "dataset/InternationalAidTransparencyInitiative"
@@ -53,8 +43,7 @@ _LABELS = {
 
 
 def _index(*, bodies: tuple[str, ...], **classes: PartyClass) -> CodeIndex:
-    """The recorded index, with `bodies` below the United Kingdom that publish on IATI, and each
-    country of `classes`, by its code, in the class given."""
+    """`bodies` are below the United Kingdom and publish on IATI."""
     held = load_index(INDEX_FIXTURE)
     parties = {
         **held.parties,
@@ -86,8 +75,6 @@ _INDEX = _index(bodies=("UKOfficeA", "UKOfficeB"))
 
 
 def _flows(role: str, *rows: tuple[str, str, float], residuals: tuple[str, ...] = ()) -> Frame:
-    """A frame of `(party, year, value)` rows with each party's kind, class and whole cell."""
-
     def cells(party: str) -> dict[str, str]:
         row = _INDEX.parties.get(party)
         return {
@@ -139,7 +126,6 @@ def _sum(data: object, *entries: tuple[str, list[str]]) -> dict:
 
 
 def _listed(tree: dict, column: str) -> dict:
-    """`tree`, a sum, listing the members of `column` too."""
     arguments = tree["arguments"]
     return {**tree, "arguments": {**arguments, "group_by": [column, *arguments["group_by"]]}}
 
@@ -167,12 +153,10 @@ def _run(
     dataset_read: str,
     *,
     index: CodeIndex = _INDEX,
-    **request: object,
+    latest: bool = False,
 ) -> Any:
     return run_analysis(
-        AnalysisRequest.model_validate({"tree": tree, **request}),
-        source=_reading(stores, frame, dataset_read, index),
-        stores=stores.analysis(),
+        tree, source=_reading(stores, frame, dataset_read, index), stores=stores, latest=latest
     )
 
 
@@ -185,7 +169,6 @@ def _values(stores: Stores, result: Any) -> dict[str, float]:
 
 
 def _described(stores: Stores, result: Any) -> tuple[str, str | None]:
-    """The method text of the sum's stored step, and the name its steps give the result."""
     ref = result.evaluation.ref
     record = read_record(stores.store, subject_id=ref.spec_id, content_version=ref.content_version)
     assert record is not None and record.steps is not None
@@ -227,7 +210,7 @@ _HEALTH_ON_CRS = _codes(
             _UK_ON_IATI,
             _IATI,
             "origin",
-            "dcid:country/GBR",
+            "country/GBR",
             {"2023": 8.0, "2024": 16.0, "2025": 32.0},
             "net ODA from providers other than United Kingdom",
             [
@@ -253,18 +236,15 @@ _HEALTH_ON_CRS = _codes(
             ["leaving out United States", "Core contributions"],
             id="a-donor-under-its-own-name",
         ),
-        *(
-            pytest.param(
-                _HEALTH_ON_CRS,
-                _CRS,
-                column,
-                name,
-                {"2024": 4.0},
-                "net ODA excluding health",
-                ["leaving out health", "figures under 2 names"],
-                id=f"a-sector-with-its-sub-sectors-{name}",
-            )
-            for column, name in (("crsPurpose", "health"), (_SECTOR, "120"))
+        pytest.param(
+            _HEALTH_ON_CRS,
+            _CRS,
+            "crsPurpose",
+            "CRSPurposeCode120",
+            {"2024": 4.0},
+            "net ODA excluding health",
+            ["leaving out health", "figures under 2 names"],
+            id="a-sector-with-its-sub-sectors",
         ),
         pytest.param(
             _flows(
@@ -325,11 +305,9 @@ def test_a_sum_leaves_out_what_the_name_covers_and_its_recipe_computes_it_again(
         spec_id=ref.spec_id, content_version=ref.content_version
     )
     assert stored is not None
-    # The recipe names what the caller named, once.
     parameters: Any = stored.body["tree"]["op_spec"]["parameters"]  # ty: ignore[not-subscriptable]
     ((entry,),) = (parameters["leave_out"],)
     assert len(entry["values"]) == 1
-    # Computed again in stores that hold only its recipe, so no stored answer is read.
     again = Stores()
     again.recipe_store = stores.recipe_store
     replayed = _run(again, dataset(ref.spec_id, ref.content_version), frame, read)
@@ -348,8 +326,7 @@ def test_a_sum_leaves_out_what_the_name_covers_and_its_recipe_computes_it_again(
 def test_a_list_leaves_out_a_member_or_a_group_with_its_total_and_notes_no_gap(
     group_by: str, name: str, listed: set[str]
 ) -> None:
-    """A request names the column by its axis or its own name, in either place. The multilateral
-    is listed with its own figure, which holds no one else's."""
+    """The multilateral is listed with its figure, which includes no one else's."""
     frame = _flows(
         _DONOR,
         ("country/USA", "2023", 1.0),
@@ -373,14 +350,10 @@ def test_a_list_leaves_out_a_member_or_a_group_with_its_total_and_notes_no_gap(
         assert words not in notes
 
 
-@pytest.mark.parametrize("latest", [True, "stored"])
-def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new_data(
-    latest: object,
-) -> None:
-    """One request over two code indexes is two frames under two ids. The first one's recipe
-    sums what it first summed over the versions it names, and takes the index's coverage over a
-    newer version or where the request has stored steps follow the tree. Both recipes share the
-    normal form a card is drawn by."""
+def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new_data() -> None:
+    """A stored recipe keeps its coverage over the versions it names and takes the index's over
+    newer ones. Both share the normal form a card is drawn by.
+    """
     stores, tree = Stores(), _sum(dataset(AID, AID_V1), ("origin", ["country/GBR"]))
     changed = _index(bodies=("UKOfficeA",))
     whole_uk = {"2023": 8.0, "2024": 16.0, "2025": 32.0}
@@ -394,12 +367,11 @@ def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new
     assert second.evaluation.ref.spec_id != ref.spec_id
 
     held = dataset(ref.spec_id, ref.content_version)
-    # In stores that hold only the recipes, so no stored answer is read.
     again = Stores()
     again.recipe_store = stores.recipe_store
     replayed = _run(again, held, _UK_ON_IATI, _IATI, index=changed)
     assert (replayed.evaluation.ref, _values(again, replayed)) == (ref, whole_uk)
-    newest = _run(stores, held, _UK_ON_IATI, _IATI, index=changed, latest=latest)
+    newest = _run(stores, held, _UK_ON_IATI, _IATI, index=changed, latest=True)
     asked = _run(
         Stores(),
         _sum(dataset(AID, AID_V2), ("origin", ["country/GBR"])),
@@ -409,13 +381,8 @@ def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new
     )
     assert (newest.evaluation.ref, _values(stores, newest)) == (asked.evaluation.ref, part_uk)
     assert newest.recipe["normal_form_hash"] == first.recipe["normal_form_hash"]
-    followed = _run(stores, held, _UK_ON_IATI, _IATI, index=changed, rolling="tree")
-    assert (followed.evaluation.ref, _values(stores, followed)) == (
-        second.evaluation.ref,
-        part_uk,
-    )
     checked = verify_analysis(
-        AnalysisRequest.model_validate({"tree": held, "verify": True}),
+        DerivedRoot(**held),
         source=_reading(stores, _UK_ON_IATI, _IATI, changed),
         stores=stores.analysis(),
     )
@@ -423,7 +390,6 @@ def test_a_changed_coverage_gives_a_new_id_and_a_stored_recipe_takes_it_with_new
 
 
 def test_a_stored_comparison_with_one_new_version_covers_a_member_alike_on_both_sides() -> None:
-    """An agency listed under the United Kingdom since goes with it in both sums, or in neither."""
     other, other_v1 = "spec_" + "d" * 32, "cv_" + "4" * 32
     before = _index(bodies=("UKOfficeA",))
     stores, again = Stores(), Stores()
@@ -435,12 +401,8 @@ def test_a_stored_comparison_with_one_new_version_covers_a_member_alike_on_both_
         read.datasets[other] = (_IATI,)
         return read
 
-    def run(held: Stores, tree: dict, index: CodeIndex, **request: object) -> Any:
-        return run_analysis(
-            AnalysisRequest.model_validate({"tree": tree, **request}),
-            source=reading(held, index),
-            stores=held.analysis(),
-        )
+    def run(held: Stores, tree: dict, index: CodeIndex, *, latest: bool = False) -> Any:
+        return run_analysis(tree, source=reading(held, index), stores=held, latest=latest)
 
     def compared(version: str) -> dict:
         sums = (
@@ -461,8 +423,7 @@ def test_a_stored_comparison_with_one_new_version_covers_a_member_alike_on_both_
 
 
 def test_a_relabelled_code_moves_no_stored_sum_over_label_cells() -> None:
-    """A frame of the `axis_label` render format has labels as cells, which the index of the day
-    no longer matches once a code is relabelled, so a stored sum goes by those it hashed."""
+    """An `axis_label` frame has labels as cells, so a stored sum goes by those it hashed."""
     codes = ("CRSPurposeCode120", "CRSPurposeCode12220", "CRSPurposeCode110")
     rows = {code: _INDEX.code_by_dcid(code) for code in codes}
     frame = _codes(
@@ -484,7 +445,7 @@ def test_a_relabelled_code_moves_no_stored_sum_over_label_cells() -> None:
         parties=tuple(_INDEX.parties.values()),
     )
     stores, again = Stores(), Stores()
-    tree = _sum(dataset(AID, AID_V1), ("crsPurpose", ["120"]))
+    tree = _sum(dataset(AID, AID_V1), ("crsPurpose", ["CRSPurposeCode120"]))
     first = _run(stores, tree, frame, _CRS)
     again.recipe_store = stores.recipe_store
     held = dataset(first.evaluation.ref.spec_id, first.evaluation.ref.content_version)
@@ -503,8 +464,7 @@ def test_a_relabelled_code_moves_no_stored_sum_over_label_cells() -> None:
 def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member(
     pooled: bool,
 ) -> None:
-    """Which totals may hold a member decides refusals alone, so it changes no id: a new request
-    refuses, the stored recipe computes, and one that takes today's coverage is checked."""
+    """Which totals may hold a member decides refusals alone, so it changes no id."""
     tree = _sum(dataset(AID, AID_V1), ("origin", ["GroupOfSeven"]))
     if pooled:
         tree = _pooling(_listed(tree, "origin"))
@@ -523,59 +483,10 @@ def test_a_stored_sum_is_not_refused_when_a_total_may_come_to_hold_its_member(
     replayed = _run(again, held, frame, _DAC2A, index=changed)
 
     assert replayed.evaluation.ref == first.evaluation.ref
-    for refused_tree, request in (
-        (tree, {}),
-        (held, {"latest": True}),
-        (held, {"latest": "stored"}),
-        (held, {"rolling": "tree"}),
-    ):
+    for refused_tree, latest in ((tree, False), (held, True)):
         with pytest.raises(AnalysisRefused) as refused:
-            _run(again, refused_tree, frame, _DAC2A, index=changed, **request)
+            _run(again, refused_tree, frame, _DAC2A, index=changed, latest=latest)
         assert refused.value.code == "left_out_member_held"
-
-
-def test_an_answer_is_not_served_once_its_datasets_report_another_year() -> None:
-    """Another request that computes the same frame writes its facts record again under the new
-    release's stamp, which leaves the first request's answer standing on that record."""
-    frame = _flows(_DONOR, ("GAVI", "2024", 1.0), (_IDA, "2024", 2.0), (_IDA, "2025", 4.0))
-    stores = Stores()
-    reading = _reading(stores, frame, _CRS, _INDEX)
-
-    def prepared(total: dict) -> Any:
-        change = step(
-            "growth",
-            total,
-            window_start="2024",
-            window_end="2025",
-            entity_by=[],
-            change="absolute",
-        )
-        return prepare_analysis(AnalysisRequest.model_validate({"tree": change}), source=reading)
-
-    total = _sum(dataset(AID, AID_V1))
-    respelled = {**total, "arguments": {**total["arguments"], "allow_sparse_breakdowns": False}}
-    held = stores.analysis()
-    first = run_prepared(prepared(total), source=reading, stores=held)
-    assert stored_answer(prepared(total), stores=held) is not None
-
-    reading.newest_years[AID] = 2026
-    released = replace(held, facts_stamp="a-later-release")
-    again = run_prepared(prepared(respelled), source=reading, stores=released)
-
-    assert again.evaluation.ref == first.evaluation.ref
-    assert stored_answer(prepared(total), stores=released) is None
-    (entry,) = again.body()["one_year_members"]
-    assert entry["end_is_latest"] is False
-
-
-def test_a_request_may_not_state_what_a_name_covers() -> None:
-    tree = _sum(dataset(AID, AID_V1), ("origin", ["country/GBR"]))
-    tree["arguments"]["leave_out"][0]["covered"] = {"country/GBR": {"refs": []}}
-
-    with pytest.raises(AnalysisRefused) as refused:
-        _run(Stores(), tree, _UK_ON_IATI, _IATI)
-
-    assert refused.value.code == "op_spec_invalid"
 
 
 @pytest.mark.parametrize(
@@ -666,8 +577,7 @@ def test_a_sum_that_may_still_include_the_member_is_refused(
 def test_a_list_without_a_member_is_pooled_only_where_no_row_may_include_it(
     frame: Frame, read: str, column: str, name: str, held_by: list[str] | None, between: str
 ) -> None:
-    """The list stands with the row that includes the member. A later sum across the column
-    does not, whichever steps come between."""
+    """The list stands with the row including the member; a later sum across the column does not."""
     tree = _listed(_sum(dataset(AID, AID_V1), (column, [name])), column)
     _run(Stores(), tree, frame, read)
     if between == "filter":
@@ -686,8 +596,7 @@ def test_a_list_without_a_member_is_pooled_only_where_no_row_may_include_it(
 
 
 def test_a_name_with_no_figures_in_one_column_is_noted_under_that_column() -> None:
-    """The United States gives in the data read and receives nothing. A step stored with the name
-    alone states no column."""
+    """A step stored with the name alone states no column."""
     roles = (_DONOR, "financingRecipient")
     cells = {"kind": "party", "class": "official", "whole": "false"}
     described = {f"{role}_party_{cell}": value for role in roles for cell, value in cells.items()}
@@ -717,8 +626,9 @@ def test_a_name_with_no_figures_in_one_column_is_noted_under_that_column() -> No
 
 
 def test_equal_sums_without_other_bodies_are_two_replays_of_one_normal_form() -> None:
-    """The United Kingdom's two offices give the same amount, so which one its name covers moves
-    no number. A frame still states what it left out."""
+    """The two offices give one amount, so the numbers do not move, and a frame still states what it
+    left out.
+    """
     frame = _flows(
         _AGENCY,
         ("UKOfficeA", "2024", 5.0),
@@ -734,20 +644,13 @@ def test_equal_sums_without_other_bodies_are_two_replays_of_one_normal_form() ->
 
     assert first.output_digest == second.output_digest
     assert first.recipe["normal_form_hash"] == second.recipe["normal_form_hash"]
-    for one in (first, second):
-        replayed = stores.recipe_store.read_replay(replay_key=one.recipe["replay_key"])
-        assert replayed is not None and replayed.spec_id == one.evaluation.ref.spec_id
+    assert first.recipe["replay_key"] != second.recipe["replay_key"]
     assert first.evaluation.ref.spec_id != second.evaluation.ref.spec_id
 
 
 def _root(**record: object) -> Any:
-    """The dataset root of the runner's doubles, whose record also has `record`."""
-    tree = AnalysisRequest.model_validate({"tree": _sum(dataset(AID, AID_V1))}).tree
-    resolved = source(Stores()).resolve(
-        tree.inputs.data,  # ty: ignore[unresolved-attribute, invalid-argument-type]
-        latest=False,
-        trace_id=None,
-    )
+    root = DatasetRoot(spec_id=AID, content_version=AID_V1)
+    resolved = source(Stores()).resolve(root, latest=False)
     return replace(resolved, record={**resolved.record, **record})
 
 
@@ -769,8 +672,7 @@ def _rolled_to(depth: int) -> Any:
 def test_a_code_is_held_by_its_ancestor_at_each_depth_a_side_is_summed_up_to(
     roots: list[int], code: str, holders: list[str]
 ) -> None:
-    """A read rolled up to a depth moves a code's amounts to its ancestor there alone, so a
-    parent's row at another depth is apart from the code's."""
+    """A roll-up to a depth moves amounts to the ancestor at that depth alone."""
     read = [_root(), *(_rolled_to(depth) for depth in roots)]
     for_roots = left_out_covers(_INDEX, read)
     assert for_roots is not None
@@ -795,8 +697,7 @@ def test_a_code_is_held_by_its_ancestor_at_each_depth_a_side_is_summed_up_to(
 def test_a_name_may_be_a_groups_unless_the_index_lists_it_and_a_body_is_in_its_owners_row(
     column: str, name: str, unlisted: bool, held_by: set[str]
 ) -> None:
-    """The CRS, which the root reads, lists no agency, so an agency's money is in its country's
-    row."""
+    """The CRS lists no agency, so an agency's money is in its country's row."""
     for_roots = left_out_covers(_INDEX, [replace(_root(), datasets=(_CRS,))])
     assert for_roots is not None
 
@@ -819,7 +720,7 @@ def test_a_code_covers_no_unstated_code_it_names() -> None:
 
 
 def test_a_root_whose_recorded_stamp_differs_has_moved() -> None:
-    """A change of party kinds keeps a dataset's `content_version` and moves its stamp."""
+    """A change of party kinds keeps `content_version` and moves the stamp."""
     read = _root(enrichment_stamp="b")
     named = DatasetRoot(spec_id=read.dataset.spec_id, content_version=read.dataset.content_version)
 
@@ -829,102 +730,3 @@ def test_a_root_whose_recorded_stamp_differs_has_moved() -> None:
     }
 
     assert moved == {(): set(), ("b",): set(), ("a",): {0}, (None,): {0}}
-
-
-def test_a_new_holder_keys_the_request_anew_and_a_sum_without_members_keeps_its_key() -> None:
-    """An answer stored before a total came to hold the member is not served after it."""
-    frame = _flows(
-        _DONOR,
-        ("country/GBR", "2024", 1.0),
-        ("country/NLD", "2024", 2.0),
-        ("DACPrivateDonors", "2024", 4.0),
-    )
-    changed = _index(bodies=(), USA="private")
-    data = dataset(AID, AID_V1)
-
-    def key(tree: dict, index: CodeIndex) -> str:
-        return prepare_analysis(
-            AnalysisRequest.model_validate({"tree": tree}),
-            source=_reading(Stores(), frame, _DAC2A, index),
-        ).key
-
-    without = _sum(data, ("origin", ["GroupOfSeven"]))
-    assert key(without, _INDEX) != key(without, changed)
-    assert key(_sum(data), _INDEX) == key(_sum(data), changed)
-
-    stores = Stores()
-    _run(stores, without, frame, _DAC2A)
-    with pytest.raises(AnalysisRefused) as refused:
-        _run(stores, without, frame, _DAC2A, index=changed)
-    assert refused.value.code == "left_out_member_held"
-
-
-def test_a_new_holder_of_a_body_that_left_a_member_keys_the_request_anew() -> None:
-    """A stored list went without an agency of the United Kingdom, which the index has since moved
-    out, first under no one and then under France, whose row may then include it."""
-
-    def moved_under(parent: str | None) -> CodeIndex:
-        agency = PartyRow(dcid="UKOfficeA", kind="party", party_class="official", parent=parent)
-        return CodeIndex(
-            stamp=_INDEX.stamp,
-            declarations=tuple(_INDEX.declarations.values()),
-            codes=_INDEX.codes,
-            statvars=(),
-            parties=(*_index(bodies=()).parties.values(), agency),
-        )
-
-    frame = _flows(
-        _AGENCY,
-        ("country/GBR", "2024", 1.0),
-        ("UKOfficeA", "2024", 2.0),
-        ("country/FRA", "2024", 4.0),
-    )
-    stores = Stores()
-    listed = _listed(_sum(dataset(AID, AID_V1), ("origin", ["country/GBR"])), "origin")
-    ref = _run(stores, listed, frame, _IATI, index=_index(bodies=("UKOfficeA",))).evaluation.ref
-    pooled = _pooling(dataset(ref.spec_id, ref.content_version))
-    apart, under_france = (
-        prepare_analysis(
-            AnalysisRequest.model_validate({"tree": pooled}),
-            source=_reading(stores, frame, _IATI, moved_under(parent)),
-        ).key
-        for parent in (None, "country/FRA")
-    )
-
-    assert apart != under_france
-    assert _values(stores, _run(stores, pooled, frame, _IATI, index=moved_under(None))) == {
-        "2024": 4.0
-    }
-    with pytest.raises(AnalysisRefused) as refused:
-        _run(stores, pooled, frame, _IATI, index=moved_under("country/FRA"))
-    assert refused.value.code == "left_out_member_held"
-
-
-def test_a_code_named_with_its_dcid_prefix_is_the_code() -> None:
-    stores = Stores()
-    asked = [
-        _run(
-            stores,
-            _sum(dataset(AID, AID_V1), (_SECTOR, [name])),
-            _HEALTH_ON_CRS,
-            _CRS,
-        )
-        for name in ("dcid:CRSPurposeCode120", "dcid:120", "health")
-    ]
-
-    assert len({one.evaluation.ref.spec_id for one in asked}) == 1
-
-
-def test_a_left_out_axis_is_kept_apart_when_the_root_is_read() -> None:
-    """The planner reads a root summed by the summable axes `leave_out` names."""
-    tree = _sum(dataset(AID, AID_V1), ("crsPurpose", ["health"]), ("origin", ["country/GBR"]))
-
-    _, roots = plan_roots(
-        AnalysisRequest.model_validate({"tree": tree}),
-        source=source(Stores(), code_index=_INDEX),
-        bounds=AnalysisBounds(),
-    )
-
-    assert [planned.path_words for planned in roots] == [
-        frozenset({"time_period", "crsPurpose", "origin"})
-    ]

@@ -1,5 +1,3 @@
-"""The stored inputs of a test's `StoredVersions`, which has no store."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -31,9 +29,7 @@ IN_CURRENT_PRICES = BuildFacts(amounts=AmountsFacts(prices=("current",)))
 
 
 def as_built(row: Any, *, code_index: Any, known: FrameFacts | None = None) -> Any:
-    """`row`, which stands for a stored version, with what a build states of its amounts in its
-    facts. For a base that comes from the definition and the trace in its manifest, and for a
-    calculation it is what is `known` of its frame."""
+    """A base takes its facts from the definition and manifest trace, a calculation from `known`."""
     if known is None:
         manifest = row.manifest or {}
         prices = native_prices(
@@ -50,20 +46,17 @@ def as_built(row: Any, *, code_index: Any, known: FrameFacts | None = None) -> A
 
 
 def kept_from(*versions: Any) -> FrameFacts:
-    """What is known of a calculation over `versions` whose steps keep their amounts."""
     join = SimpleNamespace(verb=Verb.JOIN)
     return frame_facts.after(join, [*map(frame_facts.of_version, versions)], name="ops_kept")
 
 
 def no_store(**held: Any) -> StoredInputs:
-    """Inputs with the `versions` and `definitions` that `held` gives and no store to read others."""
     return StoredInputs(store=cast(Any, None), code_index=None, **held)
 
 
 def words_of(
     sides: Sides, fields: Mapping[str, Mapping[str, str]] | None = None, *, codes: Any = None
 ) -> Words:
-    """What the sentences of a calculation with `sides` call things."""
     steps = {step["as"] for step in sides.steps}
     read = {step[side] for step in sides.steps for side in ("input", "of") if side in step}
     series = SeriesWords(
@@ -84,7 +77,6 @@ def warnings_of(
     fields: Mapping[str, Mapping[str, str]] | None = None,
     codes: Any = None,
 ) -> list[dict[str, Any]]:
-    """The warnings of `findings`, as a build words them."""
     words = words_of(sides, fields, codes=codes)
     return [dict(each.warning) for each in worded(findings, words)]
 
@@ -96,7 +88,6 @@ def passed_warnings(
     own: Iterable[Mapping[str, Any]] = (),
     **asked: Any,
 ) -> list[dict[str, Any]]:
-    """The warnings that `passed_on` gives for inputs that state the warnings `cautions`."""
     held = {
         name: [each if isinstance(each, Caution) else Caution.of(each) for each in stated]
         for name, stated in cautions.items()
@@ -108,9 +99,6 @@ def passed_warnings(
 
 @dataclass(kw_only=True)
 class InputsOf(StoredInputs):
-    """The inputs that `source` gives by its own `version`, and by its `_definition` and
-    `calculation` where it has them."""
-
     source: Any
 
     def version(self, version_id: str) -> Any:
@@ -131,8 +119,6 @@ def inputs_of(source: Any, **held: Any) -> InputsOf:
 
 
 class OwnInputs:
-    """A `StoredVersions` whose inputs are its own (`InputsOf`). Its copies share the rows met."""
-
     stored_inputs: Any
 
     def __post_init__(self) -> None:

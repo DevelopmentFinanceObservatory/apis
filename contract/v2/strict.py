@@ -70,7 +70,6 @@ def _closure(schemas: dict[str, Any], roots: set[str]) -> set[str]:
 
 
 def response_only(document: dict[str, Any]) -> set[str]:
-    """The component schemas reachable from a response and from no request."""
     schemas = document["components"]["schemas"]
     parameters = document["components"].get("parameters", {})
     requests: set[str] = set()
@@ -82,7 +81,7 @@ def response_only(document: dict[str, Any]) -> set[str]:
             for parameter in operation.get("parameters", []):
                 requests |= _names(_refs(parameter))
             requests |= _names(_refs(operation.get("requestBody", {})))
-            for key in ("responses", "x-sse-events", "x-mcp-structured-content"):
+            for key in ("responses", "x-sse-events"):
                 responses |= _names(_refs(operation.get(key, {})))
     requests |= _names(_refs(parameters))
     responses |= _names(_refs(document["components"].get("responses", {})))
@@ -96,8 +95,6 @@ def _members(schema: object) -> set[str]:
 
 
 def _adds(schema: object, base: object) -> bool:
-    """Whether `schema`, which declares the property `base` again, has members or, for a list,
-    entries that `base` lacks."""
     entries = [
         _refs(each.get("items")) if isinstance(each, dict) else set() for each in (schema, base)
     ]
@@ -105,9 +102,7 @@ def _adds(schema: object, base: object) -> bool:
 
 
 def _extended(schemas: dict[str, Any]) -> dict[str, set[str]]:
-    """The component schemas another schema names as an `allOf` member, each with the
-    properties an extension declares again with more (`_adds`), such as a `payload` that adds
-    a `chart`."""
+    """Schemas used as an `allOf` member that an extension redeclares with more."""
     found: dict[str, set[str]] = {}
 
     def walk(value: object) -> None:
@@ -207,7 +202,6 @@ def cache_rule_faults(document: dict[str, Any]) -> list[str]:
 
 
 def _extend_open(value: object, names: set[str]) -> object:
-    """`value` with each `allOf` member that names one of `names` naming its open form."""
     if isinstance(value, list):
         return [_extend_open(item, names) for item in value]
     if not isinstance(value, dict):
@@ -224,7 +218,6 @@ def _extend_open(value: object, names: set[str]) -> object:
 
 
 def _open_refs(value: object, names: set[str]) -> object:
-    """`value` with each reference to one of `names` naming its open form."""
     if isinstance(value, list):
         return [_open_refs(item, names) for item in value]
     if not isinstance(value, dict):
@@ -238,7 +231,6 @@ def _open_refs(value: object, names: set[str]) -> object:
 
 
 def render(source: str) -> str:
-    """The text of `openapi.strict.json` for the YAML contract `source`."""
     document = yaml.safe_load(source)
     if faults := cache_rule_faults(document):
         raise SystemExit("x-cache-class: " + "; ".join(faults))

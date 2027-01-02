@@ -1,7 +1,5 @@
-"""The relaxed nearest-real probe can confirm members from the fixture index
-that the recall pool missed. Its returned suggestion must use those members'
-own facts. The fixture pairs two real CRS StatVars; only the index-only member
-has observations.
+"""The relaxed nearest-real probe confirms members the recall pool missed, from the index, and
+suggests them with their facts. Only the index-only member has observations.
 """
 
 from __future__ import annotations
@@ -128,7 +126,6 @@ def _run():
 
 
 def test_relaxed_probe_confirms_an_index_only_member():
-    """Relaxing `crsPurpose` admits the index-only member with observations."""
     suggestions, warnings, _reads, _presence = _run()
     assert warnings == []
     assert len(suggestions) == 1
@@ -136,8 +133,6 @@ def test_relaxed_probe_confirms_an_index_only_member():
 
 
 def test_relaxed_index_only_member_is_not_reported_inapplicable():
-    """The confirmed member declares `crsPurpose`, so the relaxed slot is
-    unbound and the property stays applicable."""
     suggestions, _, _reads, _presence = _run()
     assert len(suggestions) == 1
     resolved = suggestions[0].resolved
@@ -148,5 +143,4 @@ def test_relaxed_index_only_member_is_not_reported_inapplicable():
     )
     assert purpose_slot.binding.kind == "unbound"
     assert _PROP_PURPOSE not in resolved.inapplicable_slots
-    # Both index rows declare this second axis, so it also stays applicable.
     assert _PROP_FLOW not in resolved.inapplicable_slots

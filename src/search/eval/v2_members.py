@@ -1,5 +1,3 @@
-"""Read exact dataset members from the protected v2 evaluation capability."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -9,15 +7,14 @@ import httpx
 
 from search.eval.apis_auth import apis_auth
 from search.eval.checks.base import MembersReader, MembersRefused
-from search.eval.runner import EVAL_HEADERS, PRINCIPAL_HEADER
+from search.eval.runner import EVAL_HEADERS
 
 
 def members_reader(
-    url: str, *, principal: str, client: httpx.Client | None = None
+    url: str, *, headers: Mapping[str, str] | None = None, client: httpx.Client | None = None
 ) -> MembersReader:
-    """Read each dataset once, refusing partial, malformed, or inaccessible results."""
-    if not principal:
-        raise ValueError("the records principal is required")
+    """Refuses partial, malformed or inaccessible results. The caller needs the `records` grant."""
+    sent = {**(headers or {}), **EVAL_HEADERS}
     cached: dict[str, list[str]] = {}
 
     def read(spec_id: str, definition: Mapping[str, Any]) -> list[str]:
@@ -26,12 +23,12 @@ def members_reader(
             if client is None:
                 response = httpx.get(
                     path,
-                    headers={PRINCIPAL_HEADER: principal, **EVAL_HEADERS},
+                    headers=sent,
                     auth=apis_auth(),
                     timeout=90,
                 )
             else:
-                response = client.get(path, headers={PRINCIPAL_HEADER: principal, **EVAL_HEADERS})
+                response = client.get(path, headers=sent)
             if response.status_code == 422:
                 try:
                     problem = response.json()

@@ -46,14 +46,9 @@ _SERIES_COLUMN = "__series"
 
 
 class MemberCoverage:
-    """The release's record of which member provenance files each observation group of a dataset
-    declaring `members_report_overlapping_accounts`, as `ReporterCheck` reads it.
-
-    `index` returns the bound release's `CoverageIndex`. It is called at most once, when a
-    total first misses a member, and every later read of the collapse reads the index that
-    call returned (`index()`), so one collapse reads one release. `scope` has the member
-    provenances the request's pin selects (`dfo_apis.datasets.identities.adapter.provenance_pin`), `None`
-    for a request pinning none, which selects every member."""
+    """`index` returns the bound release's `CoverageIndex`, read once, so one collapse reads one
+    release. `scope` of `None` selects every member.
+    """
 
     __slots__ = ("_index", "_read", "scope")
 
@@ -65,7 +60,6 @@ class MemberCoverage:
         self.scope = scope
 
     def index(self) -> CoverageIndex:
-        """The release's coverage index, read on the first call."""
         if self._index is None:
             self._index = self._read()
         return self._index
@@ -73,16 +67,9 @@ class MemberCoverage:
 
 @dataclass(frozen=True, slots=True)
 class _Located:
-    """Where the release's coverage files the expected members of the totals a
-    `ReporterCheck` found short.
-
-    `refs` maps each expected `StatVar`'s bare dcid to its ref. `names` has the coverage role
-    names of each expected `StatVar` whose coverage includes role names, by bare dcid, and
-    `unlocatable` the refs with coverage but no role names. `rows` are the short totals'
-    rows. `filers` records, per short total and filer, the expected statistical variables the filer files at
-    the total's key (`filed`) and those present in the total (`held`). `any_filer` contains
-    the same per short total for the statistical variables any filer files there. A filer is a member
-    provenance, or null for a facet naming no provenance."""
+    """Where coverage files the expected members of the short totals. A `None` filer is a facet
+    naming no provenance.
+    """
 
     index: CoverageIndex
     refs: Mapping[str, str]
@@ -94,45 +81,14 @@ class _Located:
 
 
 class ReporterCheck:
-    """The rows a collapse of a dataset declaring `members_report_overlapping_accounts` sums,
-    noted chunk by chunk as Arrow group-bys before its `stat_var` collapse: each row's cell,
-    kept codes, `StatVar` and reporting organisation (`reporting_organisation`, the member
-    provenance that filed it).
+    """Notes the rows a collapse sums, for a dataset declaring
+    `members_report_overlapping_accounts`, and refuses totals missing a member whose absence
+    reads unknown.
 
-    A cell is a role tuple and time period (`cell_columns`). A total is a cell and the codes
-    of the decoded axes the collapse does not sum (`kept_code_systems`, read from `lookup`).
-    Only the rows of the statistical variables `selection` keeps are noted, and a row with no `stat_var`
-    is not, so the check has a few short columns per distinct row.
-
-    `summed_reporters` counts the reporting organisations whose rows the collapse sums, and
-    reads zero unless some total folds rows of two or more of them, the figure the
-    `reporters_summed` warning describes. `framed_reporters` counts the members of
-    `overlapping`, the overlap policy (`dfo_data_tools.indexes.code_index.views.members.overlapping_reporters`), the noted
-    rows name, by the rule every count reads (`named_reporters`), the figure the
-    `reporters_combined` warning describes when two or more sit side by side in the frame and
-    no total adds two of them.
-
-    `refuse_unknown_absence`, run with `reads_zero` after the `stat_var` fold checks its
-    preconditions, refuses a total missing a member whose absence the dataset reads as
-    unknown in the cell's year. The expected members of a total are the `members` that
-    `selection` keeps with its codes. An absent member's observation group is the member at the total's
-    key: the cell's values in the columns its coverage role names map the provider and recipient
-    to (`CoverageIndex.role_names`), `ABSENT_ENTITY` for a role it lacks, and any value of a
-    cell column it records no role in or of a role whose column the cells lack. The coverage
-    names the provenances filing it (`coverage`), whatever years the request reads:
-
-    - An observation group some of `member_provenances` file reads zero when each of them inside the
-      request's `MemberCoverage.scope` has data in the cell's year,
-      `reads_zero(provenance, year)` (`dfo_data_tools.indexes.code_index.views.members.absent_reads_zero_in`). An observation group
-      filed only outside the scope adds nothing to the scoped total and is not missing.
-    - An observation group no member files, one no member ever published, reads zero when every reporting
-      organisation of the total's rows has data in that year, as a publisher reporting only
-      some of the family's members reads.
-    - A member with coverage but no role names cannot be placed, and an observation group a facet
-      naming no provenance files has no known publisher, so either absence reads unknown.
-
-    Without `coverage` no observation group is known to be filed, so each absent member is judged by
-    the total's reporting organisations."""
+    An absent member filed by some provenance reads zero when every one of them in the request's
+    scope has data that year. One no member files reads zero when every reporter of the total's rows
+    does. One that cannot be placed, or is filed by a facet naming no provenance, reads unknown.
+    """
 
     def __init__(
         self,
@@ -167,8 +123,6 @@ class ReporterCheck:
         reporters: pa.Array | pa.ChunkedArray,
         cells: pa.Table,
     ) -> None:
-        """Note the rows whose `stat_var` refs are `stat_vars`, whose reporting organisations
-        are `reporters` and whose cells are the rows of `cells`, its `cell_columns`."""
         stat_vars = pc.cast(stat_vars, pa.string())
         reporters = pc.cast(reporters, pa.string())
         valid = pc.is_valid(stat_vars)
@@ -198,8 +152,7 @@ class ReporterCheck:
         )
 
     def summed_reporters(self) -> int:
-        """How many reporting organisations the totals folding rows of two or more of them
-        name, else 0. A row naming no reporting organisation counts as none."""
+        """Reporters of the totals that add two or more of them, else 0."""
         if not self._parts:
             return 0
         noted = pa.concat_tables(self._parts, promote_options="default")
@@ -230,9 +183,7 @@ class ReporterCheck:
         return len(pc.unique(summed).drop_null())
 
     def framed_reporters(self) -> int:
-        """How many members of the overlap policy the noted rows name, across every total
-        (`named_reporters`). A row naming no reporting organisation, or one outside the
-        policy, counts as none."""
+        """Members of the overlap policy named by any noted row."""
         if not self._parts:
             return 0
         reporters = pa.chunked_array(
@@ -241,18 +192,12 @@ class ReporterCheck:
         return len(named_reporters(reporters, self._overlapping))
 
     def refuse_unknown_absence(self) -> None:
-        """Raise `RollupNotSummableError` (`missing_members`) for a total missing a member
-        whose absence reads unknown in its cell's year. A no-op without `reads_zero`.
+        """A no-op without `reads_zero`, and run after the `stat_var` fold checks its preconditions.
+        It counts per total and filer, so no coverage row of an unobserved group is listed.
 
-        The check counts, per short total and filer, the distinct expected statistical variables the
-        filer files at the total's key against those present in the total
-        (`_filed_absences`), and per short total the statistical variables no filer files. The index
-        counts the filers per key and names the filers of the observed statistical variables alone
-        (`CoverageIndex.series_filers`), so the tables grow with the short totals, their
-        filers and the noted rows, whatever the count of expected statistical variables, and no coverage
-        row of an unobserved group is listed. Python judges each distinct
-        `(provenance, year)` pair once and reads the refused total alone to name its
-        member."""
+        Raises:
+            RollupNotSummableError: `missing_members`.
+        """
         if self._reads_zero is None or not self._parts:
             return
         noted = pa.concat_tables(self._parts, promote_options="default")
@@ -272,10 +217,6 @@ class ReporterCheck:
         self._refuse_unfiled(rows, short, located)
 
     def _short_totals(self, noted: pa.Table) -> pa.Table | None:
-        """The totals in `noted` with fewer distinct expected statistical variables than their codes
-        expect: `TOTAL_COLUMN`, then the count of distinct expected statistical variables in each total
-        (`observed`) and the count its codes expect (`expected`). None when no total is
-        short."""
         pair_columns = [CODES_COLUMN, STAT_VAR_COLUMN]
         pairs = [(codes, ref) for codes, refs in self._expected.items() for ref in refs]
         expected_pairs = pa.table(
@@ -326,8 +267,6 @@ class ReporterCheck:
         return short if short.num_rows else None
 
     def _with_years(self, rows: pa.Table) -> pa.Table:
-        """`rows` with the year each row's cell begins in (`leading_year`), each distinct
-        period read once."""
         periods = rows.column(self.cell_columns[-1]).combine_chunks()
         distinct = pc.unique(periods)
         years = pa.array([leading_year(period) for period in distinct.to_pylist()], pa.int64())
@@ -336,13 +275,9 @@ class ReporterCheck:
         )
 
     def _locate(self, index: CoverageIndex, rows: pa.Table) -> _Located:
-        """Where the coverage files the expected statistical variables at the keys of `rows`, the short
-        totals' rows (`_Located`).
-
-        The expected statistical variables sharing coverage role names form one part, keyed by the cell
-        columns those names map (`_part_key`). One `CoverageIndex.series_filers` read per part
-        counts the part's filers at each key and names the filers of the totals' observed
-        statistical variables at theirs. Parts have disjoint statistical variables, so their counts add."""
+        """Statistical variables sharing coverage role names are one part. Parts are disjoint, so
+        their counts add.
+        """
         by_variable = {bare_dcid(ref): ref for refs in self._expected.values() for ref in refs}
         covered = {v: index.role_names.get(v) for v in by_variable if index.covers(v)}
         names = {v: found for v, found in covered.items() if found is not None}
@@ -407,7 +342,6 @@ class ReporterCheck:
             filers.append(
                 filed_counts(at_totals, [TOTAL_COLUMN, SERIES_PROVENANCE_COLUMN], "filed")
             )
-            # Every filer's row of one total and part includes the part's one count.
             highest: tuple[str, Literal["max"], None] = ("key_filed", "max", None)
             any_filer.append(
                 filed_counts(
@@ -439,11 +373,10 @@ class ReporterCheck:
     def _part_key(
         self, names: RoleNames, rows: pa.Table
     ) -> tuple[tuple[str, ...], dict[Role, frozenset[str]], tuple[Role, ...]]:
-        """How a part of statistical variables with coverage role names `names` keys a total: the cell
-        columns that have its roles, the values its observation groups can have in each role, and its open
-        roles. A role the statistical variables lack has `ABSENT_ENTITY`. A role represented in a cell column
-        has that column's values in `rows`. A role whose column the cells lack is open, so
-        every value of it matches. A cell column the part records no role in matches any value."""
+        """The cell columns, values and open roles a part keys a total by. An open role matches any
+        value, a role the variables lack is `ABSENT_ENTITY`, and a cell column with no role
+        matches any.
+        """
         role_columns = self.cell_columns[:-1]
         key_columns: list[str] = []
         bound: dict[Role, frozenset[str]] = {}
@@ -463,10 +396,6 @@ class ReporterCheck:
         return tuple(key_columns), bound, tuple(open_roles)
 
     def _observed_series(self, queries: pa.Table, names: RoleNames) -> pa.Table:
-        """The covered observation groups for each row of `queries`, a short total's `StatVar` and key
-        columns, as `CoverageIndex.series_filers` reads `observed`: the bare dcid, and each
-        role's cell value, `ABSENT_ENTITY` for a role the `StatVar` lacks, null for an open
-        role."""
         refs = queries.column(STAT_VAR_COLUMN).combine_chunks()
         distinct = pc.unique(refs)
         bare = pa.array(
@@ -490,8 +419,6 @@ class ReporterCheck:
         )
 
     def _read_zero(self, table: pa.Table, column: str) -> pa.BooleanArray:
-        """Whether an absent row reads zero, for each row of `table`, by `reads_zero` of the
-        provenance in `column` and the row's `_YEAR_COLUMN`, each distinct pair judged once."""
         assert self._reads_zero is not None
         keys = [column, _YEAR_COLUMN]
         pairs = table.select(keys).group_by(keys, use_threads=False).aggregate([]).select(keys)
@@ -513,8 +440,6 @@ class ReporterCheck:
         return verdicts.take(pc.index_in(codes.slice(0, rows), value_set=codes.slice(rows)))
 
     def _totals(self, rows: pa.Table) -> pa.Table:
-        """One row per short total of `rows`: its cell columns, `TOTAL_COLUMN`,
-        `_YEAR_COLUMN`, codes and, once located, `_SERIES_COLUMN`."""
         columns = [
             *self.cell_columns,
             TOTAL_COLUMN,
@@ -525,9 +450,6 @@ class ReporterCheck:
         return rows.select(columns).group_by(columns, use_threads=False).aggregate([])
 
     def _filed_absences(self, located: _Located) -> pa.Table:
-        """One row per short total and filer filing an expected `StatVar` at the total's key
-        that the total lacks: the `_totals` columns and `provenance`. The table has the
-        short totals times their filers, whatever the count of expected statistical variables."""
         filed = counts(located.filers.column("filed"))
         held = counts(located.filers.column("held"))
         assert_held_within_filed(located.filers, filed, held)
@@ -541,8 +463,6 @@ class ReporterCheck:
         )
 
     def _refuse_unlocatable(self, located: _Located) -> None:
-        """Refuse the first short total missing an expected `StatVar` with coverage but no
-        role names."""
         if not located.unlocatable:
             return
         unlocatable = pa.array(sorted(located.unlocatable), pa.string())
@@ -570,10 +490,7 @@ class ReporterCheck:
         raise self._refusal(self._first_absent(absent, row), row)
 
     def _refuse_filed(self, located: _Located) -> None:
-        """Refuse the first short total lacking an expected `StatVar` a filer files at the
-        total's key, where the filer is a member provenance inside the request's scope that
-        has no data in the total's year, or a facet naming no provenance, whose publisher
-        is unknown."""
+        """A filer refuses when it is in scope with no data that year, or names no provenance."""
         absences = self._filed_absences(located)
         assert self._coverage is not None
         unnamed = pc.is_null(absences.column(SERIES_PROVENANCE_COLUMN))
@@ -605,8 +522,6 @@ class ReporterCheck:
         raise self._refusal(self._first_absent(absent, row), row)
 
     def _refuse_unfiled(self, rows: pa.Table, short: pa.Table, located: _Located | None) -> None:
-        """Refuse the first short total missing an expected `StatVar` no filer files at its key,
-        when a reporting organisation of the total's rows has no data in its year."""
         totals = self._totals(rows)
         total_codes = totals.column(TOTAL_COLUMN)
         missing = aligned(total_codes, short, TOTAL_COLUMN, "expected") - aligned(
@@ -641,8 +556,6 @@ class ReporterCheck:
         raise self._refusal(self._first_absent(absent, row), row)
 
     def _first_absent(self, absent: set[str], row: Mapping[str, object]) -> str:
-        """The first of `absent`, the members the short total `row` lacks that its counts
-        found. The counts and this read of the total agree by construction."""
         cell = {column: row[column] for column in self.cell_columns}
         assert absent, (
             f"the short total {cell!r} with codes {row[CODES_COLUMN]!r} counted a missing "
@@ -651,7 +564,6 @@ class ReporterCheck:
         return min(absent)
 
     def _observed_refs(self, rows: pa.Table, total: Mapping[str, object]) -> set[str]:
-        """The statistical variables of `rows` in the short total `total`."""
         held = rows.filter(
             pc.equal(rows.column(TOTAL_COLUMN), pa.scalar(total[TOTAL_COLUMN], pa.int64()))
         )
@@ -660,8 +572,6 @@ class ReporterCheck:
     def _filed_at(
         self, located: _Located, total: Mapping[str, object]
     ) -> dict[str, set[str | None]]:
-        """The filers of each expected `StatVar` of the short total `total`'s codes at its key,
-        read for that key alone: member provenances, and null for a facet naming none."""
         codes = total[CODES_COLUMN]
         parts: dict[RoleNames, list[str]] = {}
         for variable, found in located.names.items():
@@ -681,7 +591,7 @@ class ReporterCheck:
             held = located.index.series_provenances(variables=variables, bound=bound)
             for variable, provenance in zip(
                 cast("list[str]", held.column("variable").to_pylist()),
-                cast("list[str | None]", held.column(SERIES_PROVENANCE_COLUMN).to_pylist()),  # ty: ignore[redundant-cast]  # SUM_FOLD_VERSION pins this code
+                held.column(SERIES_PROVENANCE_COLUMN).to_pylist(),
                 strict=True,
             ):
                 if provenance is None or provenance in self._member_provenances:
@@ -710,5 +620,4 @@ class ReporterCheck:
 
 
 def python_rows(table: pa.Table) -> list[dict[str, object]]:
-    """`table`'s rows as Python dicts, the one place `ReporterCheck` reads rows into Python."""
     return table.to_pylist()

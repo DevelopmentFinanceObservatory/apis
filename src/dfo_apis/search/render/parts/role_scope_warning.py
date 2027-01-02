@@ -13,31 +13,24 @@ from dfo_data_tools.platform.vocabulary.roles import (
     residual_members_text,
 )
 
-# role_scope_defaulted_message spells out this many bound entity labels at most.
-# Longer lists collapse to a count.
 _ROLE_SCOPE_MAX_NAMED_LABELS = 3
 
 
 type AxisRoleNames = Mapping[str, str]
-"""The graph role an answer's StatVars declare on each flow axis, such as
-`financingExtender` on origin for IATI, by whose noun a `role_scope_defaulted` warning names
-the axis, as the frame's column for the role is named."""
+"""The graph role an answer's StatVars declare on each flow axis, whose noun names the axis as the
+frame's column does.
+"""
 
 
 NO_ROLE_NAMES: AxisRoleNames = MappingProxyType({})
-"""No role on either axis: each warning names the axis by its generic noun."""
 
 
 def _role_noun(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
-    """The noun of the role `role_names` uses on `axis`, the one its frame column is named
-    by (`dfo_data_tools.platform.vocabulary.columns.role_noun`), such as "agency" for `financingExtender`, or the
-    axis's generic noun where `role_names` has no role on it."""
     role = role_names.get(axis)
     return axis_noun(axis) if role is None else role_noun(role)
 
 
 def _role_scope_axis_clause(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
-    """The clause opening every `role_scope_defaulted` warning on `axis`."""
     return f"No {_role_noun(axis, role_names)} was named"
 
 
@@ -49,9 +42,6 @@ def role_scope_defaulted_base(axis: EntityRoleKey, role_names: AxisRoleNames) ->
 def _role_scope_counted_base(
     axis: EntityRoleKey, member_count: int, residual_count: int, role_names: AxisRoleNames
 ) -> str:
-    """The clause of a `role_scope_defaulted` warning on `axis` that states `member_count`
-    members, `residual_count` of them residual: the parties, then the residual members by
-    side (`residual_members_text`), and the residual members alone on a side with no party."""
     noun = _role_noun(axis, role_names)
     parties = member_count - residual_count
     counted = {1: f"the one {noun}", 2: f"both {plural_noun(noun)}"}.get(
@@ -77,19 +67,11 @@ def role_scope_defaulted_message(
     label_of: Callable[[Sequence[str]], Sequence[str]],
     role_names: AxisRoleNames = NO_ROLE_NAMES,
 ) -> str:
-    """Build the defaulted-scope warning on open `axis` with member count and any bound
-    opposite-role entities, naming each axis by the noun of the role `role_names` uses on
-    it (`axis_role_names`), the noun its frame column is named by.
+    """The warning for a defaulted scope on open `axis`.
 
-    `member_count` is how many members of the open axis the materialised read plan serves
-    (`Materialised.scope_member_dcids`, split by `dfo_data_tools.indexes.code_index.views.party_kinds.party_split`), totals left out,
-    and `residual_count` how many of them are residual members, which the warning names
-    apart from the parties. `member_count` is None for a
-    response whose answers serve different members, which the warning then counts as every
-    member with data. Use `from` when
-    destination is discovered, otherwise `to`. Spell out up to three labels. For four or
-    more, report the count and opposite-axis noun without label lookup. `label_of` returns
-    labels in the input order.
+    `member_count` counts the members the read plan serves, totals left out, `residual_count` of
+    them residual. It is None when a response's answers serve different members. `label_of` returns
+    labels in input order.
     """
     if member_count is None:
         base = role_scope_defaulted_base(axis, role_names)

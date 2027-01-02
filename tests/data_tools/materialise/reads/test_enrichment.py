@@ -1,5 +1,3 @@
-"""Enrichment fields, LRU eviction, probe budgets, and concurrent cache reads."""
-
 from __future__ import annotations
 
 import contextvars
@@ -90,8 +88,6 @@ def test_ref_with_all_three_fields():
 
 
 def test_a_place_type_carries_every_type_of_the_place_sorted_and_comma_joined():
-    # A place can hold several levels at once: nuts/FI2 is a country, an AdministrativeArea1
-    # and a NUTS 2 region. The type rides the same batched read as the label.
     graph = FakeGraphReader(
         arcs={
             "nuts/FI2": {
@@ -156,7 +152,6 @@ _ETHIOPIA_2021_PARTIES = {
         ),
     )
 }
-"""The origin refs of DAC2A Ethiopia 2021 as the code index rows give them."""
 
 
 def test_a_dac2a_ethiopia_2021_row_reads_each_partys_kind_class_and_whole_cells():
@@ -209,9 +204,6 @@ def test_official_donors_are_whole_in_both_dac_datasets_and_private_donors_in_on
 
 
 def test_a_pivot_leaves_a_whole_cell_empty_where_it_knows_no_dataset_or_year():
-    """A pivot reads a party's cells for no row, so `party_whole` is empty for a party with
-    whole markers and `false` for every other party; every other cell reads as the row would.
-    The render's graph reads carry no party cell, since those depend on the column's axis."""
     reads = RenderReads(
         enrichment=EnrichmentLookup(FakeGraphReader(arcs={})),
         parties=_ETHIOPIA_2021_PARTIES,
@@ -329,8 +321,6 @@ _MARKED_IN_ONE_TABLE = PartyRow(
 def test_a_total_is_whole_only_in_the_dataset_and_years_of_its_marker(
     row: PartyRow, year: int | None, provenance: str | None, expected: bool, cell: str
 ):
-    """The cell is empty where the row lacks the dataset, or the year a window needs, that
-    decides it; a party with no marker is `false` in every dataset and year."""
     assert is_whole_total(row, year=year, provenance=provenance) is expected
     assert (
         party_cell(
@@ -346,8 +336,6 @@ def test_a_party_cell_refuses_a_field_that_is_not_a_party_field():
 
 
 def test_party_kinds_read_the_index_alone_for_flow_parties():
-    """A party the index does not list has no kind, whatever its graph types, and a subject
-    role holds no party."""
     kinds = read_party_kinds(
         [
             ("financingProvider", "WorldBankGroup"),
@@ -378,8 +366,6 @@ def test_party_kinds_read_the_index_alone_for_flow_parties():
 
 
 def test_search_reads_a_whole_total_as_a_total():
-    """Only a frame's `party_whole` cell says a total is whole; the kind on the wire stays
-    `total`."""
     kinds = read_party_kinds(
         [("origin", "DACOfficialDonors")], parties=_ETHIOPIA_2021_PARTIES, datasets=(_DAC2A,)
     )
@@ -399,8 +385,6 @@ _TRUST_FUNDS = PartyRow(
 
 
 def test_a_party_takes_its_dataset_kind_there_and_its_own_kind_in_every_other_dataset():
-    """The IMF trust funds are a total in DAC2A, beside the IMF they equal, and a party in the
-    CRS. A reader with no dataset finds no one kind, so the kind and class are unavailable."""
     parties = {_TRUST_FUNDS.dcid: _TRUST_FUNDS}
 
     def cells(provenance: str | None) -> tuple[str | None, ...]:
@@ -436,8 +420,6 @@ def test_a_party_takes_its_dataset_kind_there_and_its_own_kind_in_every_other_da
     ],
 )
 def test_a_composite_s_row_reads_a_party_s_kind_over_the_composite_s_tables(provenance, kind):
-    """A row of the DAC2a bilateral composite reads the trust funds' kind over its component
-    tables, where DAC2A declares them a total, and a CRS row reads the CRS's."""
     cell = row_party_cell(
         "party_kind",
         _TRUST_FUNDS.dcid,
@@ -455,8 +437,6 @@ _LEDGER_NORTH = "provenance/LedgerNorth"
 
 
 def _ledger_parties() -> dict[str, PartyRow]:
-    """The parties of an index declaring `dataset/Ledger`, whose series two member provenances
-    hold, and the CRS. The trust funds are a whole total in the ledger and a party in the CRS."""
     trust_funds = PartyRow(
         dcid=_TRUST_FUNDS.dcid,
         kind="party",
@@ -502,9 +482,6 @@ def _ledger_parties() -> dict[str, PartyRow]:
     ],
 )
 def test_a_row_of_a_dataset_reads_a_party_s_kind_and_marker_in_the_dataset(field, provenance, cell):
-    """A row of one of the ledger's member provenances carries the ledger's id
-    (`dfo_data_tools.materialise.frames.columnar.dataset_cells`), so a long row and a pivot take the ledger's
-    kind."""
     parties = _ledger_parties()
 
     assert (
@@ -532,9 +509,6 @@ def test_a_row_of_a_dataset_reads_a_party_s_kind_and_marker_in_the_dataset(field
 
 
 def test_a_party_s_kind_and_count_read_the_role_s_axis():
-    """A party that is a total where DAC2B publishes it as a recipient and a party where DAC2A
-    publishes it as a donor is a party among the donors and a total among the recipients, so
-    the default download keeps it as a donor and leaves it out as a recipient."""
     mixed = PartyRow(
         dcid="MixedParty",
         kind="party",
@@ -611,10 +585,8 @@ def test_empty_refs_makes_no_call():
 
 
 def test_concurrent_lookups_of_the_same_uncached_refs_are_all_correct_then_cached():
-    # Graph reads run outside the cache lock, so concurrent misses may fetch
-    # the same refs. Results remain correct and later reads use the cache. Each
-    # worker runs in a copy of the caller's context, as pooled request work does,
-    # so it reads the release the caller bound.
+    # Graph reads run outside the cache lock, so concurrent misses may fetch the same refs. Workers
+    # run in a copy of the caller's context, so they read its release.
     graph = _graph()
     lookup = EnrichmentLookup(graph)
 
@@ -656,12 +628,10 @@ def test_cache_evicts_the_least_recently_used_ref_at_the_ceiling(monkeypatch):
     lookup = EnrichmentLookup(graph)
     lookup.lookup(["country/KEN"])
     lookup.lookup(["country/TGO"])
-    # Reusing KEN makes TGO least-recently-used; UGA then evicts TGO.
     lookup.lookup(["country/KEN"])
     lookup.lookup(["country/UGA"])
     assert graph.calls["node_arcs_many"] == 3
 
-    # KEN and UGA hit the cache; TGO's lookup makes a fresh graph call.
     assert lookup.lookup(["country/KEN"]) == {"country/KEN": {"label": "Kenya"}}
     assert lookup.lookup(["country/UGA"]) == {"country/UGA": {"label": "Uganda"}}
     assert graph.calls["node_arcs_many"] == 3
@@ -673,18 +643,13 @@ def test_cache_evicts_the_least_recently_used_ref_at_the_ceiling(monkeypatch):
 
 
 class _UnknownGenerationReader(FakeGraphReader):
-    """A reader whose generation provider has no token, as one stale past `stale_after`."""
-
     def generation_stamp(self) -> GenerationStamp:
         return GenerationStamp(token=None)
 
 
 @pytest.mark.parametrize("known", [True, False], ids=["known", "unknown"])
 def test_an_entry_lives_for_its_generation_stamp_s_lifetime(known: bool):
-    """A ref stored under a known generation serves until `GRAPH_CACHE_MAX_AGE_SECONDS`
-    passes, and one stored under the unknown generation only until the shorter
-    `GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS`, as every generation-keyed cache keeps it
-    (`dfo_data_tools.platform.generation.stamp.ttu_from_stamp_key`)."""
+    """A ref stored under the unknown generation lives only for the shorter age."""
     reader = FakeGraphReader if known else _UnknownGenerationReader
     graph = reader(arcs={"country/KEN": {"name": ("Kenya",)}})
     clock = [0.0]
@@ -732,8 +697,8 @@ def test_lookup_larger_than_the_ceiling_returns_every_requested_ref(monkeypatch)
 
 
 def test_refs_evicted_by_a_concurrent_store_are_still_returned(monkeypatch):
-    # A concurrent store evicts fetched refs before this call returns. The
-    # result must come from this call's fetched values, not the cache.
+    # A concurrent store evicts fetched refs before this call returns, so the result must come from
+    # this call's values.
     monkeypatch.setattr(enrichment_module, "CACHE_CEILING", 2)
     graph = FakeGraphReader(
         arcs={
@@ -753,9 +718,6 @@ def test_refs_evicted_by_a_concurrent_store_are_still_returned(monkeypatch):
         result = real_node_arcs_many(dcids, **kwargs)
         if not triggered and set(dcids) == {"country/KEN", "country/TGO", "country/UGA"}:
             triggered = True
-            # Stands in for another thread's concurrent lookup, whose
-            # `_store` evicts entries from the cache before this call's own
-            # `_store` and return.
             lookup.lookup(["country/RWA", "country/BDI"])
         return result
 
@@ -773,8 +735,6 @@ def test_refs_evicted_by_a_concurrent_store_are_still_returned(monkeypatch):
 
 
 def test_budget_bounds_individual_probes_and_the_graph_logs_the_unprobed_count(monkeypatch, caplog):
-    # Both absent refs remain suspects after the batch retry. With budget 1,
-    # only AAA gets an individual probe; the graph logs BBB as unprobed.
     monkeypatch.setattr(enrichment_module, "INDIVIDUAL_PROBE_BUDGET", 1)
     responses = [
         json.dumps({"data": {"country/AAA": {}, "country/BBB": {}}}),  # initial batch
@@ -831,9 +791,9 @@ def test_a_period_has_a_year_only_when_it_lies_in_one(cell: object, year: int | 
 def test_a_bound_composite_inherits_its_tables_marker_only_where_its_population_holds_it(
     dcid: str, provenance: str, inherits: bool
 ):
-    """A DAC2a composite binds its destinations to the bilateral side, so "All Recipients,
-    Total", marked whole over every recipient in DAC2A, is no whole total on its rows. A
-    donor total's marker is untouched by a destination binding."""
+    """A DAC2a composite binds destinations to the bilateral side, so a total over every recipient
+    is not whole on its rows.
+    """
     party = get_index().parties[dcid]
     marker = party.marker(_DAC2A)
 
@@ -865,18 +825,13 @@ _MARKED_IN_DAC1_AND_DAC2A = PartyRow(
 def test_a_composite_reads_its_tables_marker_only_with_one_component(
     provenance: str, table: str | None
 ):
-    """No composition check covers a sum of components, whether they read one table or
-    several, so only a composite of one component inherits its table's marker."""
     row = _MARKED_IN_DAC1_AND_DAC2A
 
     assert row.marker_over(provenance) == (None if table is None else row.marker(table))
 
 
 def test_a_recorded_facets_provenance_has_the_form_a_party_rows_datasets_hold():
-    """A frame's `provenance` cell is its facet's `provenanceId`, the dataset the mint elected
-    (`ElectedDataset.publishes`), which is also how `PartyRow.published` names a dataset. Every provenance
-    in the recorded SDMX facets is such a dcid, and the DAC datasets a whole total is marked in
-    are spelled the same way."""
+    """A facet's `provenanceId` and `PartyRow.published` must spell a dataset the same way."""
     recorded = json.loads((_FIXTURES / "sdmx_obs.json").read_text())
     provenances = {
         facet["provenanceId"]
@@ -938,11 +893,7 @@ def test_a_rows_cells_give_its_party_whole_cell(ref, period, provenance, expecte
 def test_a_name_read_under_one_release_is_read_again_under_the_next(
     monkeypatch, changed, shared, moved
 ):
-    """The bound release answers a DFO variable's name and the mixer a place's, so a name
-    cached under one release and graph generation is served under a release serving the same
-    views at the same generation, and read again under one serving other views or once the
-    generation moves, as it does when a DC serving revision renames a place under a release
-    serving the same views."""
+    """DFO names come from the release and place names from the mixer, so the cache keys on both."""
     first = release_keyed_alike("rev-1")
     second = release_keyed_alike("rev-2", changed=changed)
     generation = FakeGeneration(token="gen-1")
@@ -980,8 +931,6 @@ _KENYA, _FRANCE, _AGE, _SEX = "country/KEN", "country/FRA", "undataAge", "undata
 
 @pytest.fixture
 def servers(bind_catalogue):
-    """Both graph servers, the answers of the one named in `faults` replaced by its fault, and
-    the names a run reads from them."""
     bind_catalogue(origin_catalogue())
     faults: dict[str, Exception] = {}
 
@@ -1024,7 +973,6 @@ def test_a_run_gives_up_on_one_server_and_goes_on_with_the_other(
     _unread(names, asked, other)
     with pytest.raises(NamesUnread):
         names.names([asked])
-    # The cache has one of these refs, and the catalogue's tables the other.
     held = names.lookup([cached, UN_MORTALITY])
     assert held[UN_MORTALITY]["label"] == "Under-five mortality"
     assert held[cached]["label"]

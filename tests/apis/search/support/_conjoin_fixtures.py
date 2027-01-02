@@ -1,5 +1,3 @@
-"""Share `RegionResult` and shape fixtures across conjoin tests."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -52,20 +50,15 @@ def region_result(
     )
 
 
-# Common shapes for reuse across tests
 PERSON_SHAPE = _shape("Person", "count")
 ECON_SHAPE = _shape("EconomicActivity", "amount", mq="Nominal")
 
 
 def member_departures(region: RegionResult) -> list[tuple[str | None, str | None, str | None]]:
-    """The `member_unavailable` departures of the one part `region` assembles into, each as
-    its `(binding_ref, asked, shown)`."""
     return [(d.binding_ref, d.asked, d.shown) for d in _member_unavailable(region)]
 
 
 def member_departure_texts(region: RegionResult) -> list[str]:
-    """The texts of the `member_unavailable` departures of the one part `region` assembles
-    into."""
     return [d.text for d in _member_unavailable(region)]
 
 
@@ -79,7 +72,6 @@ def _member_unavailable(region: RegionResult) -> list[Departure]:
 def combine_regions(
     regions: list[RegionResult], *, identity_version: IdentityVersion, **options: Any
 ) -> tuple[Resolution, list[RegionResult]]:
-    """Collapse `regions` and combine them, as the multi-part entry does."""
     reads = {
         name: options.pop(name, None)
         for name in ("set_ref_for", "facet_options_for", "scope_for", "preview_reads")

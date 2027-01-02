@@ -1,9 +1,6 @@
-"""Whether a role-bearing shape holds a series at given places counts the years a read of
-the window serves (`coverage_series.series_held`). A series holding only its source's
-partial year is held by a window opting in to it, and by no other. A part judges its words'
-window before its answer settles the opt-in, so it counts every held-back year its request
-may serve (`coverage_series.requested_window`). The span a passed-over total states
-(`coverage_series.series_span`) leaves out the same years."""
+"""A role-bearing shape has a series only in the years a read of the window serves: a partial year
+needs a window opting in.
+"""
 
 from __future__ import annotations
 
@@ -58,7 +55,7 @@ _NAMED = DateRequest(
 def test_a_series_holding_only_its_partial_year_is_held_where_a_read_serves_it(
     window: TimeWindow | None, held: bool
 ) -> None:
-    """One CRS donor's series into Kenya holds only 2025, which CRS marks partial."""
+    """CRS marks 2025 partial."""
     index = election_index(
         donor_rows(WINDOW_SV, {2025: 1}),
         {WINDOW_FACET: FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD")},
@@ -91,7 +88,6 @@ def test_a_series_holding_only_its_partial_year_is_held_where_a_read_serves_it(
 def test_a_series_span_ends_before_the_partial_year_a_read_holds_back(
     window: TimeWindow | None, span: tuple[int, int]
 ) -> None:
-    """One CRS donor's series into Kenya holds 2023 to 2025, and CRS marks 2025 partial."""
     index = election_index(
         donor_rows(WINDOW_SV, {2023: 1, 2024: 1, 2025: 1}),
         {WINDOW_FACET: FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD")},

@@ -1,7 +1,5 @@
-"""Wire models naming where a fact comes from, shared by the node and sources doors.
-
-`data_commons` is the wire name for an origin, because the Search contract already uses
-`origin` as a provider role key. `dfo_data_tools.indexes.origin_catalogue.tables.origins` has the ids and labels.
+"""Wire models naming where a fact comes from. The wire name is `data_commons`, because Search
+already uses `origin` as a provider role key.
 """
 
 from __future__ import annotations

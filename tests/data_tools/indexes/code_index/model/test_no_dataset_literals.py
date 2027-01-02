@@ -1,12 +1,5 @@
-"""No module that elects or serves a dataset names one.
-
-Datasets enter Search, the Datasets API and the code index only through the index's
-declarations. A string literal equal to a declared dataset's id, its label, or one of its
-member provenances (with or without its `provenance/` or `dataset/` prefix), or to a code value only
-one declared dataset's rows carry (with or without a `dcid:` prefix), would let a code path
-decide for one dataset by name.
-`code_index/model/declarations.py` and `code_index/model/declared_words.py` are the places dataset
-literals live, so the scan skips them.
+"""No module that elects or serves a dataset names one: datasets enter only through the index's
+declarations. The two modules where the literals live are skipped.
 """
 
 from __future__ import annotations
@@ -31,7 +24,7 @@ _DECLARATIONS = (
     _ROOTS[-1] / "model" / "declarations.py",
     _ROOTS[-1] / "model" / "declared_words.py",
 )
-# Engine modules that have moved into dfo_apis.search keep their scan at their new homes.
+# Engine modules moved into `dfo_apis.search` keep their scan.
 _MOVED_ENGINE_FILES = tuple(
     _REPO / "src" / "dfo_apis" / "search" / path
     for path in (
@@ -79,7 +72,6 @@ _MOVED_ENGINE_FILES = tuple(
         "families/values/measure_families.py",
         "families/values/slot_drafts.py",
         "families/values/walked_members.py",
-        "models/doors/openapi_examples.py",
         "models/capability_schema.py",
         "models/parts/refusing_departures.py",
         "models/parts/warning_codes.py",
@@ -161,8 +153,6 @@ _MOVED_ENGINE_FILES = tuple(
 
 
 def _dataset_names(index: CodeIndex) -> set[str]:
-    """Each declared dataset's id, label and member provenances, each ref with and without
-    its `provenance/` or `dataset/` prefix."""
     datasets = {dataset.id for dataset in DATASETS} | set(index.datasets)
     refs = datasets | {member for dataset in datasets for member in index.provenances_of(dataset)}
     labels = {dataset.label for dataset in DATASETS} | {
@@ -174,7 +164,6 @@ def _dataset_names(index: CodeIndex) -> set[str]:
 
 
 def _single_dataset_codes(index: CodeIndex) -> set[str]:
-    """The constraint values whose rows all belong to one declared dataset."""
     carriers: dict[str, set[str]] = defaultdict(set)
     for row in index.statvars:
         for value in row.constraint_properties.values():
@@ -192,7 +181,7 @@ def _literal_hits(source: str, banned: set[str]) -> list[tuple[int, str]]:
 
 
 def test_the_scan_finds_a_dataset_named_in_a_literal():
-    """The scan reads string literals anywhere, an f-string's text included."""
+    """The scan reads f-string text too."""
     banned = {"provenance/Ledger", "CodeOnlyLedgerCarries"}
     source = 'X = "provenance/Ledger"\ndef f(y):\n    return f"CodeOnlyLedgerCarries{y}" or y\n'
 

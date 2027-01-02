@@ -1,5 +1,3 @@
-"""`PlaceSet.dcids`: the places a set stands for under each reading."""
-
 from __future__ import annotations
 
 import pytest

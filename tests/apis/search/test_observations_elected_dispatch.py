@@ -1,11 +1,9 @@
-"""Tests that observation previews use each StatVar's elected facet combination
-and perform the requested unit conversion. Real `materialise_preview` calls
-cover buffered dispatch and the streaming relaunch path.
+"""Observation previews use each StatVar's elected facet combination and convert to the requested
+unit.
 """
 
 from __future__ import annotations
 
-import asyncio
 import re
 from unittest.mock import patch
 
@@ -21,7 +19,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityCurrencyRole,
     IdentityUnitRequest,
 )
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -29,7 +26,6 @@ from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from search.engine.region.observations.dispatch import PreviewRead, PreviewReader
 from search.engine.region.result import FacetAxisFilter
-from search.engine.region.un_system import NO_LABELS
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,
@@ -74,7 +70,6 @@ _KEN = "country/KEN"
 
 
 def _recipe_arcs() -> dict[str, dict[str, tuple[str, ...]]]:
-    """Build the recipe provenance, version, and currency nodes used by the tests."""
     arcs = conversion_arcs(
         recipe_id=_RECIPE, provenance_id=_PROVENANCE, currencies=["CurrencyUSD", "CurrencyEUR"]
     )
@@ -86,8 +81,6 @@ def _recipe_arcs() -> dict[str, dict[str, tuple[str, ...]]]:
 def _elected_combo(
     *, provenance: str = _PROVENANCE, unit: str = "CurrencyUSD"
 ) -> dict[str, FacetSelection]:
-    """Build elected provenance, method, and native-unit selections."""
-
     def _selection(axis: str, ref: str) -> FacetSelection:
         return FacetSelection(
             axis=axis,
@@ -113,7 +106,6 @@ def _usd_fixture(*, provenance: str = _PROVENANCE) -> ObsFacetFixture:
         provenance_id=provenance,
         measurement_method=_MEASUREMENT_METHOD,
         unit="CurrencyUSD",
-        # The facet's one observation, the row each fixture serves.
         obs_count=1,
     )
 
@@ -146,10 +138,6 @@ def _sdmx_router(
     deflators: dict[str, dict[int, float]] | None = None,
     observations: dict[str, str] | None = None,
 ) -> MaterialiseSdmxClient:
-    """Serves the DAC tables built from `rates` and `deflators`, and each
-    variable's body in `observations`, or a header-only body for a variable
-    this test never expects to be fetched.
-    """
     bodies = observations or {}
 
     def fetch(request: httpx.Request) -> httpx.Response:
@@ -168,9 +156,6 @@ _USD_AND_EUR_RATES = {"CurrencyUSD": {int(_YEAR): 1.0}, "CurrencyEUR": {int(_YEA
 
 
 def test_elected_dispatch_converts_native_value_by_the_fake_rate():
-    """A real preview converts a native USD value of 100 using the fake EUR
-    rate of 0.9. The conversion output changes with the rate.
-    """
     entity = "country/KEN"
     usd_fixture = _usd_fixture()
     graph = FakeGraphReader(
@@ -201,12 +186,8 @@ def test_elected_dispatch_converts_native_value_by_the_fake_rate():
     assert len(observations.series) == 1
     series = observations.series[0]
     assert [p.date for p in series.points] == [_YEAR]
-    # The native USD value (100) times the fake rate, 0.9 EUR per USD
-    # against CurrencyUSD's own 1.0 anchor row.
+    # Native USD 100 times the fake 0.9 EUR per USD, against the `CurrencyUSD` anchor row at 1.0.
     assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.9 / 1.0)]
-    # A converted series carries what produced it: the recipe id, the
-    # table provenance, and the exchange-rate table's own version (a SHA-256 of
-    # its rows). No deflator table loads for a current-prices conversion.
     assert series.conversion is not None
     assert series.conversion.recipe_id == _RECIPE
     assert series.conversion.table_provenance.ref == _TABLE_PROVENANCE
@@ -214,17 +195,12 @@ def test_elected_dispatch_converts_native_value_by_the_fake_rate():
     assert series.conversion.deflator_table_version is None
     assert series.conversion.fallback_count == 0
     assert series.conversion.projected_count == 0
-    # facet.unit names the requested currency the points are actually in
-    # (EUR), not the native facet's own USD -- FacetSelection.ref for a
-    # request-form unit binding is the resolved NATIVE unit the conversion
-    # started from.
+    # `facet.unit` names the requested currency; `FacetSelection.ref` is the native unit the
+    # conversion started from.
     assert series.facet["unit"].ref == "CurrencyEUR"
 
 
 def test_elected_dispatch_keeps_a_bound_null_method_ref(monkeypatch):
-    """A method pinned to the facets that declare none narrows the plan to them, and the
-    converting read dispatches the plan's group, so the preview serves the recorded series
-    and never the Estimated projection beside it."""
     entity = "country/KEN"
     recorded = ObsFacetFixture(
         facet_id="f-rec",
@@ -304,9 +280,6 @@ def test_elected_dispatch_keeps_a_bound_null_method_ref(monkeypatch):
 
 
 def test_elected_dispatch_pair_missing_the_elected_facet_yields_one_series():
-    """The pair with the wrong elected provenance is rejected; the matching
-    pair converts and supplies the only series.
-    """
     entity_with = "country/KEN"
     entity_without = "country/NGA"
     usd_fixture = _usd_fixture()
@@ -342,17 +315,11 @@ def test_elected_dispatch_pair_missing_the_elected_facet_yields_one_series():
     assert observations is not None
     assert len(observations.series) == 1
     assert observations.series[0].entities[0].ref == entity_with
-    # One pair (entity_without) was rejected and one (entity_with)
-    # contributed, which is the partial-rejection warning.
     assert warn is not None
     assert warn.code == OBSERVATIONS_NO_MATCHING_SOURCE
 
 
 def test_a_pair_outside_the_elected_unit_is_a_rejected_series_and_the_other_converts():
-    """One variable serves one group at every place. A place holding only a facet in another
-    unit is outside the elected unit's group: it is a rejected series with no read, and the
-    other pair converts.
-    """
     entity_with = "country/KEN"
     entity_unmapped = "country/NGA"
     usd_fixture = _usd_fixture()
@@ -402,10 +369,6 @@ def test_a_pair_outside_the_elected_unit_is_a_rejected_series_and_the_other_conv
 
 
 def test_elected_dispatch_pair_refusing_conversion_yields_one_series_and_warning():
-    """Both places serve the elected US dollar facet, but one holds its point in a year the
-    rate table lacks, so that pair's conversion refuses with `rate_missing` and the other
-    pair converts.
-    """
     entity_with = "country/KEN"
     entity_gap = "country/NGA"
     usd_fixture = _usd_fixture()
@@ -446,9 +409,6 @@ def test_elected_dispatch_pair_refusing_conversion_yields_one_series_and_warning
 
 
 def test_a_place_no_currency_names_is_left_out_of_a_destination_currency_preview():
-    """Kenya and a region each read alone, converted into the place's own currency. The
-    region's rows are omitted, which the answer's `currency_unmapped_omitted` warning reports;
-    the preview serves Kenya's series and counts the region as neither refused nor failed."""
     region = "africaRegion"
     usd_fixture = _usd_fixture()
     arcs = conversion_arcs(
@@ -488,9 +448,6 @@ def test_a_place_no_currency_names_is_left_out_of_a_destination_currency_preview
 
 
 def test_elected_dispatch_every_pair_refusing_conversion_matches_facet_rejection_shape():
-    """When both pairs carry a withdrawn currency, no series is returned and
-    the warning names `rate_missing`.
-    """
     entity_a = "country/KEN"
     entity_b = "country/NGA"
     withdrawn_fixture = ObsFacetFixture(
@@ -543,7 +500,6 @@ def test_elected_dispatch_every_pair_refusing_conversion_matches_facet_rejection
 
 
 def test_no_unit_request_leaves_existing_fixture_unchanged():
-    """Without unit selections, the preview leaves the unit axis unbound."""
     captured: list[MaterialisationRequest] = []
 
     def _spy(
@@ -579,14 +535,10 @@ def test_no_unit_request_leaves_existing_fixture_unchanged():
     assert observations is not None
     assert len(captured) == 1
     assert captured[0].facet_bindings == {}
-    # A natively served series (nothing converted) carries no `conversion`.
     assert observations.series[0].conversion is None
 
 
 def test_elected_dispatch_fallback_entity_reports_count_and_example():
-    """Without a deflator row for Kenya, the recipe substitutes
-    `DACCountriesTotal` and records the fallback.
-    """
     entity = "country/KEN"
     usd_fixture = _usd_fixture()
     graph = FakeGraphReader(
@@ -629,16 +581,13 @@ def test_elected_dispatch_fallback_entity_reports_count_and_example():
     assert _SHA256_HEX.fullmatch(series.conversion.deflator_table_version)
 
 
-def test_relaunch_closure_forwards_unit_request_and_elected_to_conversion():
-    """The streaming relaunch applies the elected conversion. Changing the
-    fake rate changes the value; omitting selections returns native points.
-    """
+def test_preview_reader_forwards_unit_request_and_elected_to_conversion():
     entity = "country/KEN"
     usd_fixture = _usd_fixture()
     elected = {_BARE_STAT_VAR: (_elected_combo(),)}
     unit_request = IdentityUnitRequest(currency="EUR", prices="current")
 
-    async def _relaunch(*, rate: float, unit_request, elected):
+    def _read(*, rate: float, unit_request, elected):
         graph = FakeGraphReader(
             arcs=_recipe_arcs(),
             facets={(_BARE_STAT_VAR, entity): [facet_from_fixture(usd_fixture)]},
@@ -649,48 +598,42 @@ def test_relaunch_closure_forwards_unit_request_and_elected_to_conversion():
                 _BARE_STAT_VAR: _main_body(entity=entity, fixture=usd_fixture, value=100.0)
             },
         )
-        async with scoped_concurrency():
-            relaunch = PreviewReader(
-                read=PreviewRead(
-                    sv_dcids=(_BARE_STAT_VAR,),
-                    obs_entities={"observationAbout": [entity]},
-                    plan=pair_plan([_BARE_STAT_VAR], {"observationAbout": [entity]}, reader=graph),
-                    facet_filter=None,
-                    bulk_places=None,
-                    member_facts=None,
-                    unit_request=unit_request,
-                    elected=elected,
-                    years=None,
-                    party_totals=None,
-                ),
-                graph=FakeGraph(),
-                sdmx=None,
-                materialise_graph=graph,
-                materialise_sdmx=sdmx,
-                rate_cache=RateTableCache(),
-                deadline=None,
-                coverage=empty_coverage_snapshot(),
-            ).relaunch(NO_LABELS)
-            events, warns = await relaunch("spec-1")
-        assert not warns
-        assert len(events) == 1
-        return events[0].observations.series[0]
+        observations, warning = PreviewReader(
+            read=PreviewRead(
+                sv_dcids=(_BARE_STAT_VAR,),
+                obs_entities={"observationAbout": [entity]},
+                plan=pair_plan([_BARE_STAT_VAR], {"observationAbout": [entity]}, reader=graph),
+                facet_filter=None,
+                bulk_places=None,
+                member_facts=None,
+                unit_request=unit_request,
+                elected=elected,
+                years=None,
+                party_totals=None,
+            ),
+            graph=FakeGraph(),
+            sdmx=None,
+            materialise_graph=graph,
+            materialise_sdmx=sdmx,
+            rate_cache=RateTableCache(),
+            deadline=None,
+            coverage=empty_coverage_snapshot(),
+        ).observations()
+        assert warning is None
+        return observations.series[0]
 
-    series = asyncio.run(_relaunch(rate=0.9, unit_request=unit_request, elected=elected))
+    series = _read(rate=0.9, unit_request=unit_request, elected=elected)
     assert series.conversion is not None
     assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.9 / 1.0)]
 
-    # Perturb the fake rate: the converted value moves with it.
-    series = asyncio.run(_relaunch(rate=0.5, unit_request=unit_request, elected=elected))
+    series = _read(rate=0.5, unit_request=unit_request, elected=elected)
     assert series.conversion is not None
     assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.5 / 1.0)]
 
-    # Restore the original rate: the value returns.
-    series = asyncio.run(_relaunch(rate=0.9, unit_request=unit_request, elected=elected))
+    series = _read(rate=0.9, unit_request=unit_request, elected=elected)
     assert series.conversion is not None
     assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.9 / 1.0)]
 
-    # With both None, the relaunch yields the native points, unconverted.
-    series = asyncio.run(_relaunch(rate=0.9, unit_request=None, elected=None))
+    series = _read(rate=0.9, unit_request=None, elected=None)
     assert series.conversion is None
     assert [p.value for p in series.points] == [pytest.approx(100.0)]

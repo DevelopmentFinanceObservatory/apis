@@ -1,17 +1,13 @@
-"""Tests that `render_and_store` writes long output in the published layout
-(`dfo_data_tools.materialise.output.projection`) while groupby collapse frames keep their grammar columns and
-content versions: names beside every code, the split unit, and failed or missing names left
-empty with a warning. Every name read of one render shares one deadline and stops after the
-first failure. A frame-layout request skips the long layout and reads no names."""
+"""Long output is written in the published layout (`materialise.output.projection`), while groupby
+collapse frames keep their grammar columns and content versions.
+"""
 
 from __future__ import annotations
 
 import csv
 import io
-import json
 import logging
 import time
-import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from itertools import product
 
@@ -22,7 +18,6 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.frames.output_options import movable_totals_roles
 from dfo_apis.datasets.models.manifest import CitationSource
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
@@ -32,7 +27,6 @@ from dfo_apis.datasets.render import renditions, streaming
 from dfo_apis.datasets.render import reshape as render_module
 from dfo_apis.datasets.render.render_and_store import (
     RenderedDefinition,
-    reads_graph_names,
     render_and_store,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
@@ -52,7 +46,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
@@ -140,8 +134,6 @@ _ARCS = {
 }
 _GRAPH = FakeMintGraphReader(arcs=_ARCS)
 _BOTH_SIDES: tuple[tuple[str, RoleAxis], ...] = (("p1", "origin"), ("p1", "destination"))
-"""A publication on both flow axes, so a fixture party reads its kind on either."""
-
 _PARTIES = {
     "country/USA": PartyRow(
         dcid="country/USA", kind="party", party_class="official", published=_BOTH_SIDES
@@ -163,8 +155,7 @@ _PARTIES = {
 _BY_PURPOSE = GroupbyOptions(by=["financingProvider", "financingRecipient", "crsPurpose"], op="sum")
 
 _SITE_POST = [*_FRAME_COLUMNS, "financingProvider_label"]
-"""What the website's `mintColumns` posted once a viewer ticked "Entity names": the output
-profile's frame columns, `status` included, then the token."""
+"""What the website's `mintColumns` posted once a viewer ticked "Entity names"."""
 
 _LONG_HEADER = (
     "stat_var",
@@ -191,11 +182,9 @@ _LONG_HEADER = (
     "provenance_label",
 )
 _COLLAPSE_HEADER = (*_LONG_HEADER[:9], *_LONG_HEADER[11:])
-"""`_LONG_HEADER` after a groupby by purpose sums over the type of finance."""
 
 
 def _with_parties(index: CodeIndex, parties: Mapping[str, PartyRow]) -> CodeIndex:
-    """`index` holding `parties` as its party rows."""
     return CodeIndex(
         stamp=index.stamp,
         declarations=index.declarations.values(),
@@ -219,9 +208,6 @@ def _render(
     parties: dict[str, PartyRow] = _PARTIES,
     stat_var_refs: Sequence[str] | None = None,
 ) -> tuple[RenderedDefinition, bytes]:
-    """`chunks` render as the Arrow frames a single-member mint streams with `source="arrow"`,
-    or as the row groups of a group mint's Parquet frame with `source="parquet"`. The definition resolves `stat_var_refs`, by default the rows'
-    StatVars."""
     chunks = chunks if chunks is not None else (rows,)
     rows = [row for chunk in chunks for row in chunk]
     store = FakeArtifactStore()
@@ -232,9 +218,7 @@ def _render(
         spec=spec or {"spec_id": "family"},
         provenance_refs=["p1"],
         citations=citations or {},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
-        prepared_at=PREPARED_AT,
         site=SITE,
         artifact_store=store,
         entity_columns=_ENTITY_COLUMNS,
@@ -248,7 +232,6 @@ def _render(
             else tuple(str(row[0]) for row in rows)
         ),
         deadline=deadline,
-        # Priced as a render from a stored frame whose price holds the facts' summed read.
         facts_sum_priced=True,
     )
     return rendered, store.fetch(rendered.artifact.url)
@@ -359,8 +342,6 @@ _NOMINAL_SHAPE_SPEC: dict[str, object] = {
     "spec_id": "gdp",
     "identity": {"shape": {"kind": "statvar_schema", "measurement_qualifier": "Nominal"}},
 }
-"""A described identity whose shape states current prices, over StatVars the code index does
-not hold."""
 
 
 @pytest.mark.parametrize(
@@ -445,7 +426,6 @@ not hold."""
     ],
 )
 def test_the_unit_splits_into_node_label_currency_basis_and_year(unit, stat_var, spec, expected):
-    # One stat var over every row keeps the rows apart by their years.
     rows = [
         (stat_var or row[0], *row[1:3], str(2019 + index), row[4], unit, *row[6:])
         for index, row in enumerate(_ROWS)
@@ -459,9 +439,6 @@ def test_the_unit_splits_into_node_label_currency_basis_and_year(unit, stat_var,
 
 
 def test_one_currency_and_base_year_reads_whose_prices_deflated_each_series():
-    """DAC2a aid deflates by the donor's prices and IDS debt service by the debtor's, so
-    Nigeria's two series in constant 2024 naira name different parties, read from each
-    converted cell's `deflation_basis`."""
     aid = UnitRequest("NGN", "constant", 2024, deflation_basis="donor")
     debt = UnitRequest("NGN", "constant", 2024, deflation_basis="recipient")
     rows = [
@@ -507,7 +484,6 @@ def test_a_statvar_without_a_value_on_an_axis_gets_an_empty_code_and_the_absent_
         pytest.param(
             None, _ROWS, ["financingRecipient_party_kind"], _LONG_HEADER, id="qualified-kind-token"
         ),
-        # A selection that omits `financingProvider` but names its label keeps both.
         pytest.param(
             None,
             _ROWS,
@@ -540,7 +516,6 @@ def test_a_groupby_collapse_keeps_its_frame_and_content_version():
     )
 
     assert rendered.collapse is not None
-    # The collapse frame and its identity are the grammar's, untouched by the written columns.
     assert rendered.collapse.content_version == "cv_a04bd234d34b721cbd8a8f3b2c3db386"
     assert rendered.collapse.frame.columns == (
         "stat_var",
@@ -560,15 +535,10 @@ def test_a_groupby_collapse_keeps_its_frame_and_content_version():
         [_HEALTH.dcid, "Basic health care", "2022"],
         [_MALARIA.dcid, "Malaria control", "2022"],
     ]
-    # The summed family's own native unit keeps the price basis its members share.
     assert {row[header.index("price_basis")] for row in rows} == {"current"}
 
 
 class _FailingGraph(FakeMintGraphReader):
-    """A graph whose batched arc read fails after its first `answers` reads, recording the
-    deadline each read carried. With a `clock`, a failing read holds until its deadline, as
-    one does in a graph outage."""
-
     def __init__(
         self, error: GraphReadError, *, clock: _Clock | None = None, answers: int = 0
     ) -> None:
@@ -593,9 +563,6 @@ class _FailingGraph(FakeMintGraphReader):
 
 
 class _SlowGraph(FakeMintGraphReader):
-    """A graph whose batched arc read answers after `read_seconds` on `clock`, recording the
-    deadline each read carried."""
-
     def __init__(self, *, clock: _Clock, read_seconds: float) -> None:
         super().__init__(arcs={**_ARCS, "country/GHA": {"name": ("Ghana",)}})
         self._clock = clock
@@ -614,8 +581,6 @@ class _SlowGraph(FakeMintGraphReader):
 
 
 class _Clock:
-    """A monotonic clock moved only by the graph doubles."""
-
     def __init__(self) -> None:
         self.now = 1_000.0
 
@@ -650,7 +615,6 @@ def test_a_failed_name_read_leaves_name_cells_empty_warns_and_completes(error):
         ("financingRecipient_label", 4),
         ("provenance_label", 4),
     ]
-    # One read, bounded by the metadata deadline, and the artifact is linked as incomplete.
     assert len(graph.deadlines) == 1
     assert graph.deadlines[0] is not None
     assert not rendered.labels_complete
@@ -692,8 +656,6 @@ def test_a_decode_gap_warning_names_the_label_column():
 
 
 def test_every_chunk_of_a_render_reads_names_against_one_deadline(clock, monkeypatch):
-    """A later chunk's new names are read against the deadline the render started with, so a
-    slow first read leaves later reads less time."""
     monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 3)
     graph = _SlowGraph(clock=clock, read_seconds=5.0)
     # In row order the first chunk's three rows name Kenya, and the second names Ghana first.
@@ -706,21 +668,17 @@ def test_every_chunk_of_a_render_reads_names_against_one_deadline(clock, monkeyp
         deadline=clock.now + 1.0,
     )
 
-    # The render's own deadline, for both chunks' reads.
     assert graph.deadlines == [1_001.0, 1_001.0]
     assert rendered.labels_complete
 
 
-@pytest.mark.parametrize("bundle", [False, True], ids=["bare", "bundle"])
-def test_a_render_stops_reading_names_after_the_first_failed_read(clock, bundle):
-    """A graph outage costs a render one read's wait, whatever its chunk count: no later
-    chunk with new names, and no bundle codes table, reads again."""
+def test_a_render_stops_reading_names_after_the_first_failed_read(clock):
     graph = _FailingGraph(GraphDeadlineExceededError("deadline passed"), clock=clock)
     started = clock.now
     later = [(*row[:2], "country/GHA", *row[3:]) for row in _ROWS]
 
     rendered, _body = _render(
-        MintOptions(format="csv", bundle=bundle),
+        MintOptions(format="csv", bundle=False),
         chunks=(_ROWS, later),
         graph=graph,
         deadline=started + 1.0,
@@ -813,9 +771,9 @@ _CONSTANT_2023_USD = UnitRequest(currency="USD", prices="constant", base_year=20
     ],
 )
 def test_a_frame_layout_file_holds_the_frame_columns_and_cells(extra, rows, header, expected):
-    """The columns and cells a bare parquet file held before the long layout, which the
-    pre-layout writer produced byte for byte for the same frames. Its rendering is the request
-    options as sent, with no layout version stamped."""
+    """The columns and cells that the pre-layout writer produced byte for byte, with no layout
+    version stamped.
+    """
     options = {"format": "parquet", "bundle": False, "layout": "frame", **extra}
 
     rendered, body = _render(MintOptions.model_validate(options), rows=rows)
@@ -827,8 +785,6 @@ def test_a_frame_layout_file_holds_the_frame_columns_and_cells(extra, rows, head
 
 
 class _OrderedGraph(_FailingGraph):
-    """A `_FailingGraph` that writes `read` to `events` at each batched read."""
-
     def __init__(self, error: GraphReadError, *, events: list[str], answers: int) -> None:
         super().__init__(error, answers=answers)
         self._events = events
@@ -844,8 +800,6 @@ class _OrderedGraph(_FailingGraph):
 
 
 def test_a_frame_layout_render_reads_no_names():
-    """A frame-layout file of no enrichment column reads no name, so its move facts, which
-    would read its roles' types, read none either and the file states none."""
     graph = _FailingGraph(GraphReadError("graph unavailable"))
 
     rendered, _body = _render(
@@ -855,18 +809,13 @@ def test_a_frame_layout_render_reads_no_names():
     assert graph.deadlines == []
     assert rendered.labels_complete
     assert _unavailable(rendered) == []
-    # The refill reads the same flag from the rendering (`file_move_facts`).
-    assert not reads_graph_names(None, entity_columns=_ENTITY_COLUMNS)
-    # A read that found none: its row is stored under the key, for good.
+    # A read that found none names the key it read them under.
     assert rendered.artifact.move_facts is None
-    assert (rendered.artifact.stored_move_facts() or {}).get("facts", "absent") is None
+    assert rendered.artifact.move_facts_stamp is not None
+    assert rendered.artifact.move_facts_judged is not None
 
 
 def test_a_failed_type_read_leaves_the_move_facts_unread():
-    """A type read that fails before the facts' deadline leaves the file's facts unread: the
-    render stores no row for them, and carries the judged digest the refill reads under. The
-    file's columns name a graph field, so the render read names, as the refill reads from its
-    rendering."""
     graph = _FailingGraph(GraphReadError("graph unavailable"), answers=1)
 
     rendered, _body = _render(
@@ -878,77 +827,14 @@ def test_a_failed_type_read_leaves_the_move_facts_unread():
     )
 
     assert len(graph.deadlines) == 2
-    assert reads_graph_names(["financingRecipient_type"], entity_columns=_ENTITY_COLUMNS)
     assert rendered.artifact.move_facts is None
     assert rendered.artifact.move_facts_stamp is None
     assert rendered.artifact.move_facts_judged is not None
-    assert rendered.artifact.stored_move_facts() is None
-
-
-class _CountingGraph(FakeMintGraphReader):
-    """A graph that answers every batched arc read and counts them."""
-
-    def __init__(self) -> None:
-        super().__init__(arcs=_ARCS)
-        self.reads = 0
-
-    def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
-        self.reads += 1
-        return super().node_arcs_many(
-            dcids,
-            properties=properties,
-            individual_probe_budget=individual_probe_budget,
-            deadline=deadline,
-        )
-
-
-@pytest.mark.parametrize(
-    "columns", [None, ["financingRecipient_type"]], ids=["no-enrichment", "a-graph-field"]
-)
-def test_the_refill_reads_the_graph_for_the_facts_as_the_render_did(
-    columns: list[str] | None,
-) -> None:
-    """Whether a file's move facts read the graph comes from its rendering: a file whose
-    columns name a graph field reads it, one whose columns name none reads none
-    (`render.reads_graph_names`). The refill's read of the rendered file
-    (`render.file_move_facts`) takes the flag from the same columns, whichever read queued it,
-    so it states the facts the render stated and reads the graph exactly when the render
-    did."""
-    options = MintOptions(format="parquet", bundle=False, layout="frame", columns=columns)
-    rendered, body = _render(options, graph=_CountingGraph())
-    graph = _CountingGraph()
-
-    refilled = render_render_and_store.file_move_facts(
-        body,
-        frame=next(iter(_frame_chunks((_ROWS,), source="arrow")())),
-        frame_mode=render_module.FrameMode.RAW,
-        options=options,
-        code_index=_with_parties(_INDEX, _PARTIES),
-        enrichment=EnrichmentLookup(graph),
-        resolved_stat_var_refs=tuple(str(row[0]) for row in _ROWS),
-        provenance_refs=["p1"],
-        partial_years=None,
-        subject_id="family",
-        identity=None,
-        stated_five_tuples={},
-        version_roles=_ENTITY_COLUMNS,
-        groupby_fold_max_rows=2_000_000,
-        deadline=time.monotonic() + 60.0,
-    )
-
-    reads_graph = reads_graph_names(columns, entity_columns=_ENTITY_COLUMNS)
-    assert reads_graph is (columns is not None)
-    assert not refilled.deferred
-    assert refilled.facts == rendered.artifact.move_facts
-    assert (refilled.facts is not None) is reads_graph
-    assert (graph.reads > 0) is reads_graph
 
 
 def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_its_cells(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A file minted with the default enrichment holds every column its move facts read, so
-    the render's own read, before the file is written, is the only one."""
     events: list[str] = []
     commit = render_bundle.commit_stored
 
@@ -992,11 +878,9 @@ def test_the_move_facts_type_read_leaves_the_mint_its_margin_before_the_deadline
     left: float,
     read_for: float | None,
 ):
-    """In a graph outage that starts after the render's own name read and whose reads hold
-    until their deadline, the move facts' type read waits at most the facts' budget and stops
-    their margin before the render's deadline, so the render returns in time for the mint's
-    own work after it. With less than the margin left the facts are skipped. Either way the
-    file states no facts."""
+    """The type read must stop its margin before the render's deadline, so that the mint's work
+    after the render still has time.
+    """
     monkeypatch.setattr(render_render_and_store, "monotonic", lambda: clock.now)
     monkeypatch.setattr(render_module, "monotonic", lambda: clock.now)
     monkeypatch.setattr(streaming, "monotonic", lambda: clock.now)
@@ -1080,8 +964,9 @@ def _sheet_rows(body: bytes, sheet: str) -> list[tuple[object, ...]]:
     ],
 )
 def test_a_bare_csv_leaves_out_the_totals_of_an_open_or_several_bound_role(spec, rows, kept):
-    """ "ODA from the UK to developing countries, total" binds the recipient to one total, so
-    its rows are the data and stay."""
+    """ "ODA from the UK to developing countries, total" binds the recipient to one total, so its
+    rows are the data and stay.
+    """
     _rendered, body = _render(MintOptions(format="csv", bundle=False), rows=rows, spec=spec)
 
     assert _recipients(_records(body)) == kept
@@ -1130,8 +1015,7 @@ _WHOLE_TOTALS = _totals_published(
     ],
 )
 def test_a_bare_csv_drops_totals_only_on_the_roles_the_options_document_names(parties, named, kept):
-    """The render splits by `movable_totals_roles`, the rule behind `long_layout_totals`, so a
-    row the index declares a total stays when its role is not advertised."""
+    """The render splits by `movable_totals_roles`, the rule behind `long_layout_totals`."""
     _rendered, body = _render(
         MintOptions(format="csv", bundle=False),
         rows=_RECIPIENT_ROWS,
@@ -1155,8 +1039,9 @@ def test_a_bare_csv_drops_totals_only_on_the_roles_the_options_document_names(pa
     ],
 )
 def test_an_open_role_reads_a_party_s_kind_on_its_own_axis(total_in, named):
-    """A party published as a recipient in p1 and a donor in p2 holds a total on the donor
-    side only where the dataset publishing it as a donor gives it that kind."""
+    """A party published as a recipient in p1 and a donor in p2 has a total on the donor side only
+    where the dataset publishing it as a donor gives it that kind.
+    """
     parties = {
         **_PARTIES,
         "MixedParty": PartyRow(
@@ -1189,9 +1074,7 @@ def test_an_open_role_reads_a_party_s_kind_on_its_own_axis(total_in, named):
     ],
 )
 def test_a_bound_role_holds_a_total_where_its_kind_cell_reads_total(total, datasets, named):
-    """A party that is a donor total only where p2 publishes it as a donor is no donor total
-    in a read of p1, which publishes it as a recipient alone. A party with one kind is a total
-    wherever it is published, as its kind cell reads it, so a p1 file moves its rows too."""
+    """A party with one kind is a total wherever it is published, so a p1 file moves its rows too."""
     parties = {
         **_PARTIES,
         "MixedParty": PartyRow(
@@ -1220,8 +1103,7 @@ def test_a_bound_role_holds_a_total_where_its_kind_cell_reads_total(total, datas
     ],
 )
 def test_an_open_role_holds_a_total_its_composites_table_publishes(datasets, named):
-    """A DAC2a composite's rows carry its own provenance, which reads as DAC2A, where the
-    total is published."""
+    """A DAC2a composite's rows have the composite's provenance, which reads as DAC2A."""
     parties = {
         "country/USA": _PARTIES["country/USA"],
         "DACAfrica": PartyRow(dcid="DACAfrica", kind="total", published=((DAC2A, "destination"),)),
@@ -1234,24 +1116,14 @@ def test_an_open_role_holds_a_total_its_composites_table_publishes(datasets, nam
     )
 
 
-@pytest.mark.parametrize("bundle", [False, True])
 @pytest.mark.parametrize("parties", [_PARTIES, _WHOLE_TOTALS], ids=["totals", "whole-totals"])
-def test_an_xlsx_holds_the_totals_on_a_second_sheet_and_years_as_numbers(bundle, parties):
+def test_an_xlsx_holds_the_totals_on_a_second_sheet_and_years_as_numbers(parties):
     _rendered, body = _render(
-        MintOptions(format="xlsx", bundle=bundle),
+        MintOptions(format="xlsx", bundle=False),
         rows=_RECIPIENT_ROWS,
         spec=_OPEN_RECIPIENTS,
         parties=parties,
     )
-    if bundle:
-        archive = zipfile.ZipFile(io.BytesIO(body))
-        body = archive.read("data/p1.xlsx")
-        (resource,) = [
-            entry
-            for entry in json.loads(archive.read("datapackage.json"))["resources"]
-            if entry["name"] != "codes"
-        ]
-        assert "on the sheet totals" in resource["description"]
     recipient = _LONG_HEADER.index("financingRecipient")
     year = _LONG_HEADER.index("time_period")
 
@@ -1264,52 +1136,14 @@ def test_an_xlsx_holds_the_totals_on_a_second_sheet_and_years_as_numbers(bundle,
     assert [row[year] for row in totals[1:]] == [2021, 2022]
 
 
-def test_a_bundled_csv_writes_the_totals_as_a_second_data_file():
+def test_an_open_role_holding_only_totals_leaves_the_data_sheet_empty():
     _rendered, body = _render(
-        MintOptions(format="csv", bundle=True), rows=_RECIPIENT_ROWS, spec=_OPEN_RECIPIENTS
+        MintOptions(format="xlsx", bundle=False), rows=_RECIPIENT_ROWS[2:], spec=_OPEN_RECIPIENTS
     )
-    archive = zipfile.ZipFile(io.BytesIO(body))
-    resources = {
-        entry["path"]: entry
-        for entry in json.loads(archive.read("datapackage.json"))["resources"]
-        if entry["name"] != "codes"
-    }
 
-    assert _recipients(_records(archive.read("data/p1.csv"))) == _PARTY_ROWS
-    assert _recipients(_records(archive.read("data/p1-totals.csv"))) == _TOTAL_ROWS
-    assert list(resources) == ["data/p1.csv", "data/p1-totals.csv"]
-    assert "data/p1-totals.csv" in resources["data/p1.csv"]["description"]
-    codes = {row["code"] for row in _records(archive.read("data/codes.csv"))}
-    assert codes >= {"country/KEN", "DACAfrica", "DACDevelopingCountries"}
-
-
-@pytest.mark.parametrize("format_", ["csv", "xlsx"])
-def test_an_open_role_holding_only_totals_leaves_the_data_file_empty_and_says_so(format_):
-    """The totals type the columns of the resource that holds them: the CSV totals file, or
-    the one XLSX file, whose data sheet is empty."""
-    _rendered, body = _render(
-        MintOptions(format=format_, bundle=True), rows=_RECIPIENT_ROWS[2:], spec=_OPEN_RECIPIENTS
-    )
-    archive = zipfile.ZipFile(io.BytesIO(body))
-
-    if format_ == "csv":
-        assert _csv(archive.read("data/p1.csv")) == [list(_LONG_HEADER)]
-        assert _recipients(_records(archive.read("data/p1-totals.csv"))) == _TOTAL_ROWS
-        assert "No rows: every observation is of a total" in archive.read("README.md").decode()
-        typed_path = "data/p1-totals.csv"
-    else:
-        workbook = archive.read("data/p1.xlsx")
-        assert _sheet_rows(workbook, "data") == [_LONG_HEADER]
-        totals = _sheet_rows(workbook, "totals")
-        assert [row[_LONG_HEADER.index("financingRecipient")] for row in totals[1:]] == _TOTAL_ROWS
-        typed_path = "data/p1.xlsx"
-    resource = next(
-        entry
-        for entry in json.loads(archive.read("datapackage.json"))["resources"]
-        if entry["path"] == typed_path
-    )
-    types = {field["name"]: field["type"] for field in resource["schema"]["fields"]}
-    assert (types["time_period"], types["value"]) == ("integer", "number")
+    assert _sheet_rows(body, "data") == [_LONG_HEADER]
+    totals = _sheet_rows(body, "totals")
+    assert [row[_LONG_HEADER.index("financingRecipient")] for row in totals[1:]] == _TOTAL_ROWS
 
 
 @pytest.mark.parametrize(
@@ -1339,23 +1173,19 @@ def test_parquet_and_a_pivot_keep_every_row(options, header_at):
 
 
 def test_totals_spread_over_chunks_keep_the_first_written_chunk_typed(monkeypatch):
-    """A chunk of totals alone empties the main table's first chunk. The writer still types
-    its columns from a chunk with rows, so a bundle's schema reads numbers."""
+    """A chunk of totals alone empties the data sheet's first chunk, and the writer must still type
+    its columns.
+    """
     # The frame's first row is a total, `DACAfrica`, so its one-row first chunk is totals alone.
     monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 1)
     _rendered, body = _render(
-        MintOptions(format="csv", bundle=True), rows=_RECIPIENT_ROWS, spec=_OPEN_RECIPIENTS
+        MintOptions(format="xlsx", bundle=False), rows=_RECIPIENT_ROWS, spec=_OPEN_RECIPIENTS
     )
-    archive = zipfile.ZipFile(io.BytesIO(body))
-    resource = next(
-        entry
-        for entry in json.loads(archive.read("datapackage.json"))["resources"]
-        if entry["path"] == "data/p1.csv"
-    )
-    types = {field["name"]: field["type"] for field in resource["schema"]["fields"]}
+    header, *rows = _sheet_rows(body, "data")
 
-    assert _recipients(_records(archive.read("data/p1.csv"))) == _PARTY_ROWS
-    assert (types["value"], types["time_period"]) == ("number", "integer")
+    assert [row[header.index("financingRecipient")] for row in rows] == _PARTY_ROWS
+    for column in ("time_period", "value"):
+        assert all(isinstance(row[header.index(column)], int | float) for row in rows)
 
 
 @pytest.mark.parametrize(
@@ -1368,38 +1198,30 @@ def test_totals_spread_over_chunks_keep_the_first_written_chunk_typed(monkeypatc
     ],
 )
 def test_a_failed_name_read_still_sets_the_index_totals_apart(answers, columns, monkeypatch):
-    """The code index gives a listed party its kind with no graph read, so a graph outage from
-    the first read or partway through the render moves every listed total, in every chunk. A
-    token naming a party role's kind gives the same default column."""
-    # Two chunks of two rows, the second naming recipients the first does not.
     monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 2)
     graph = _FailingGraph(GraphReadError("graph unavailable"), answers=answers)
 
     rendered, body = _render(
-        MintOptions(format="csv", bundle=True, columns=columns),
+        MintOptions(format="xlsx", bundle=False, columns=columns),
         rows=_RECIPIENT_ROWS,
         graph=graph,
         spec=_OPEN_RECIPIENTS,
         deadline=time.monotonic() + 60.0,
     )
-    archive = zipfile.ZipFile(io.BytesIO(body))
-    data = _records(archive.read("data/p1.csv"))
-    totals = _records(archive.read("data/p1-totals.csv"))
-    resources = {
-        entry["path"]: entry for entry in json.loads(archive.read("datapackage.json"))["resources"]
-    }
+    header, *data = _sheet_rows(body, "data")
+    _header, *totals = _sheet_rows(body, "totals")
+    recipient = header.index("financingRecipient")
+    kind = header.index("financingRecipient_kind")
 
     assert len(graph.deadlines) == answers + 1
     assert not rendered.labels_complete
-    assert _recipients(data) == _PARTY_ROWS
-    assert _recipients(totals) == _TOTAL_ROWS
-    assert [record["financingRecipient_kind"] for record in data] == [
+    assert [row[recipient] for row in data] == _PARTY_ROWS
+    assert [row[recipient] for row in totals] == _TOTAL_ROWS
+    assert [row[kind] for row in data] == [
         "unallocated",
         "country or organisation",
     ]
-    assert [record["financingRecipient_kind"] for record in totals] == ["total", "total"]
-    assert "data/p1-totals.csv" in resources["data/p1.csv"]["description"]
-    assert "data/p1-totals.csv" in archive.read("README.md").decode()
+    assert [row[kind] for row in totals] == ["total", "total"]
 
 
 _UNLISTED_RECIPIENT_ROW = (
@@ -1450,11 +1272,9 @@ _PIVOT_BY_YEAR = {"index": "financingRecipient", "columns": "time_period"}
 def test_a_party_kind_token_outside_the_long_layout_reads_its_cells_from_the_index_alone(
     monkeypatch: pytest.MonkeyPatch, options, rows, kinds, reads
 ):
-    """The reshape enrichment reads a party's kind from the code index, as the long layout
-    does, and never reads the graph for it. A party the index does not list has an empty
-    cell with a warning, and the render completes. The move facts are switched off: once the
-    file is written, those of a render that read a name read its roles' types
-    (`render.with_root_enrichment`)."""
+    """The move facts are switched off, since those of a render that read a name read its roles'
+    types.
+    """
     monkeypatch.setattr(render_render_and_store, "states_move_facts", lambda _options: False)
     graph = _FailingGraph(GraphReadError("graph unavailable"))
 
@@ -1507,7 +1327,7 @@ def test_a_frame_mixing_year_points_and_spans_writes_every_period_as_text(
     monkeypatch.setattr(ParquetFrameChunks, "__call__", counted)
 
     _rendered, body = _render(
-        MintOptions(format=format_, bundle=format_ == "csv"), chunks=chunks, source=source
+        MintOptions(format=format_, bundle=False), chunks=chunks, source=source
     )
     if source == "parquet":
         # The grain is read from the `time_period` column alone, so only the write decodes rows.
@@ -1518,20 +1338,10 @@ def test_a_frame_mixing_year_points_and_spans_writes_every_period_as_text(
         assert str(column.type) == ("int64" if typed else "string")
         assert sorted(column.to_pylist()) == written
         return
-    archive = zipfile.ZipFile(io.BytesIO(body))
-    (resource,) = [
-        entry
-        for entry in json.loads(archive.read("datapackage.json"))["resources"]
-        if entry["name"] != "codes"
-    ]
-    types = {field["name"]: field["type"] for field in resource["schema"]["fields"]}
-    assert types["time_period"] == ("integer" if typed else "string")
-    assert sorted(r["time_period"] for r in _records(archive.read(resource["path"]))) == periods
+    assert sorted(record["time_period"] for record in _records(body)) == periods
 
 
 def _parquet_types(options: MintOptions, rows: Sequence[tuple[object, ...]]) -> dict[str, str]:
-    """The Arrow type of each column of the Parquet file `options` render from `rows` of a
-    definition that resolves the StatVars of `_ROWS`."""
     _rendered, body = _render(
         options, rows=rows, source="arrow", stat_var_refs=[str(row[0]) for row in _ROWS]
     )
@@ -1553,8 +1363,7 @@ def _parquet_types(options: MintOptions, rows: Sequence[tuple[object, ...]]) -> 
     ],
 )
 def test_an_empty_build_types_its_columns_as_a_build_with_rows(options):
-    """`time_period` is left out: it is an integer only in a frame of year points
-    (`period_grain`), and an empty frame holds no period."""
+    """`time_period` is left out: it is an integer only in a frame of year points."""
     with_rows = _parquet_types(options, _ROWS)
     empty = _parquet_types(options, ())
     del with_rows["time_period"], empty["time_period"]
@@ -1603,11 +1412,10 @@ _WINDOWED_ROWS = (
     _recipient_row("DACAllRecipients", "2022", _DAC2A),
     _recipient_row("country/KEN", "2021", _DAC2A),
 )
-"""In the frame's row order."""
 _WINDOWED_WHOLE = [False, False, True, False, True, False, False, None]
-"""Whether each total of `_WINDOWED_ROWS` is whole there, in order (`None` for the party). The
-total is whole in DAC2A inside its marker's years (2020 to 2021), and not in DAC2A outside
-them, across years, or in any DAC2B row, where it carries no marker."""
+"""A total is whole in DAC2A inside its marker's years (2020 to 2021) only: not outside them, across
+years, or in DAC2B, which has no marker.
+"""
 
 _WINDOWED_KINDS = [
     "country or organisation" if whole is None else "whole total" if whole else "total"
@@ -1623,9 +1431,9 @@ _WINDOWED_CELLS = [
     ("total", "false"),
     ("party", "false"),
 ]
-"""The frame cells of `_WINDOWED_ROWS`, which follow `_WINDOWED_WHOLE` except on the DAC2A row
-across 2021 and 2022: that row names no one year for the marker's window, so its `party_whole`
-is empty."""
+"""The row across 2021 and 2022 names no one year for the marker's window, so its `party_whole` is
+empty.
+"""
 
 
 def _kinds_by_row(rows: Sequence[Mapping[str, object]]) -> list[object]:
@@ -1662,9 +1470,6 @@ def _cells_by_row(rows: Sequence[Mapping[str, object]]) -> list[object]:
     ],
 )
 def test_a_total_is_whole_only_in_the_dataset_and_years_of_its_marker(options, reader, expected):
-    """One frame holds DAC2A and DAC2B rows of the same total in several periods: whether it is
-    whole follows each row's dataset and year, in the long layout and in the reshape enrichment
-    alike."""
     _rendered, body = _render(options, rows=_WINDOWED_ROWS, spec=None, parties=_DAC_PARTIES)
 
     assert reader(body) == expected
@@ -1672,8 +1477,8 @@ def test_a_total_is_whole_only_in_the_dataset_and_years_of_its_marker(options, r
 
 def test_a_whole_cell_a_pivot_indexes_by_is_empty_for_a_windowed_whole_total():
     """A pivot groups rows by its index, so a cell that changed with the year would split one
-    recipient across index rows. The pivot reads the cell for no dataset and year, and a whole
-    total's cell is empty there."""
+    recipient across index rows.
+    """
     options = MintOptions(
         format="csv",
         bundle=False,

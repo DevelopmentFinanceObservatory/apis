@@ -1,11 +1,8 @@
-"""English adjective and people forms of the countries (`ADJECTIVES`, ISO3 to forms).
+"""English adjective and people forms of countries, by ISO3.
 
-`entity_guard` counts a form written as whole words ("German aid", "Germans") as naming the
-country. Each form is exact: no stem or prefix rule, so "Nigerian" names Nigeria only and
-"Nigerien" Niger only. Each form sits under one country, the one it usually means: "Korean"
-under South Korea, "Congolese" under the Democratic Republic of the Congo and "Dominican" under
-the Dominican Republic, so the Republic of the Congo and Dominica have no forms.
-"Central African" is the region's adjective, so the Central African Republic has none either.
+Each form is matched exactly, with no stem rule, and sits under the one country it usually means:
+"Korean" under South Korea. The Republic of the Congo, Dominica and the Central African Republic
+have no forms, since theirs usually mean somewhere else.
 """
 
 from __future__ import annotations

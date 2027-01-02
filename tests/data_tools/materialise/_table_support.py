@@ -1,5 +1,3 @@
-"""Build observation-contract tables from shared test rows."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -19,9 +17,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
 
 
 def table_from_cells(rows: Iterable[Mapping[str, str | None]], *, roles: Sequence[str]) -> pa.Table:
-    """Build a table from wire-keyed cells; missing cells are null except
-    missing `OBS_VALUE`, which is `""`.
-    """
+    """A missing `OBS_VALUE` is `""`, other missing cells null."""
     columns = observation_columns(roles)
     ordered_rows = list(rows)
     data: dict[str, list[str | None]] = {}
@@ -32,7 +28,6 @@ def table_from_cells(rows: Iterable[Mapping[str, str | None]], *, roles: Sequenc
 
 
 def table_from_observations(rows: Iterable[SdmxObservation], *, roles: Sequence[str]) -> pa.Table:
-    """Build an observation-contract table from parsed SDMX rows."""
     ordered_rows = list(rows)
     field_by_dimension = {
         "unit": "unit",

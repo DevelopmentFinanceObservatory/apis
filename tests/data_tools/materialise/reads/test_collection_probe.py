@@ -1,5 +1,3 @@
-"""Collection facet probing batches members by entity scope and fetches by chunk."""
-
 from __future__ import annotations
 
 import random
@@ -7,12 +5,10 @@ import time
 from collections.abc import Sequence
 from dataclasses import replace
 
-import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
-from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import (
@@ -25,9 +21,6 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.reads import (
     place_scope,
-)
-from dfo_data_tools.materialise.run.pipeline import (
-    materialise_group,
 )
 from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
@@ -90,7 +83,6 @@ def _role_bearing_request(
 
 
 def _role_coverage_for_variables(bare_stat_vars: Sequence[str]) -> CoverageIndex:
-    """Build one metadata-bearing coverage facet for each bare StatVar."""
     return build_coverage_index(
         [(bare, f"facet-{bare}", _ROLE_DONOR, _ROLE_RECIPIENT, [2020]) for bare in bare_stat_vars],
         role_names={
@@ -125,7 +117,6 @@ def test_probe_collection_facets_one_call_covers_every_member():
 
 
 def test_probe_collection_facets_candidate_set_matches_probe_facets_per_member():
-    """Each member gets the same candidates and admission as a standalone `probe_facets` call."""
     stat_vars = _member_stat_vars(4)
     facets = {
         (sv.removeprefix("dcid:"), country): [_facet(f"facet-{sv}-{country}", obs_count=idx + 1)]
@@ -149,10 +140,8 @@ def test_probe_collection_facets_candidate_set_matches_probe_facets_per_member()
 
 
 def test_probe_collection_facets_reverse_order_still_matches_per_member():
-    """Candidate-set equality holds regardless of which order `requests` is
-    probed in. Each member's own union is scoped to its own
-    `bound_entities`, fully isolated from another member's entities, even
-    though the underlying POST names every member's entities together.
+    """Each member's facets stay scoped to its `bound_entities`, though one POST names every
+    member's entities.
     """
     stat_vars = _member_stat_vars(3)
     facets = {
@@ -185,9 +174,6 @@ def _other_scope_request(stat_var: str) -> MaterialisationRequest:
 
 
 def test_probe_collection_facets_partitions_by_entity_scope_one_call_per_group():
-    """Two entity scopes produce two batch calls; each member's candidates
-    match its standalone `probe_facets` result.
-    """
     shared_scope_vars = _member_stat_vars(3)
     other_scope_vars = [f"dcid:CollectionProbeOtherVar{i:03d}" for i in range(2)]
     facets = {
@@ -226,9 +212,6 @@ def test_probe_collection_facets_partitions_by_entity_scope_one_call_per_group()
 
 
 def test_probe_collection_facets_provenance_refresh_batched_once_across_groups():
-    """(#439) Two entity-scope groups share one provenance id, so refresh
-    metadata requires one `node_arcs_many` call.
-    """
     shared_scope_vars = _member_stat_vars(3)
     other_scope_vars = [f"dcid:CollectionProbeOtherVar{i:03d}" for i in range(2)]
     facets = {
@@ -261,9 +244,6 @@ def test_probe_collection_facets_provenance_refresh_batched_once_across_groups()
 
 
 def test_probe_collection_facets_provenance_refresh_absent_provenance_is_none_none():
-    """A provenance without refresh dates maps to
-    `ProvenanceRefresh(None)`.
-    """
     stat_vars = _member_stat_vars(2)
     facets = {
         (sv.removeprefix("dcid:"), country): [_facet(f"facet-{sv}-{country}")]
@@ -282,10 +262,6 @@ def test_probe_collection_facets_provenance_refresh_absent_provenance_is_none_no
 
 
 def test_probe_collection_facets_no_provenance_ids_skips_the_node_arcs_many_call():
-    """No candidate carrying a `provenance_id` at all (every member's
-    facets are provenance-less) makes no `node_arcs_many` call, matching
-    `node_arcs_many`'s own empty-input contract.
-    """
     facets = {
         (sv.removeprefix("dcid:"), country): [
             Facet(
@@ -311,10 +287,6 @@ def test_probe_collection_facets_no_provenance_ids_skips_the_node_arcs_many_call
 
 
 def test_probe_collection_facets_forwards_deadline_to_every_group_call():
-    """`probe_collection_facets`'s own `deadline` reaches every entity-scope
-    group's `observation_facets_batch_many` call unchanged, mirroring
-    `test_group_facets.py`'s recording-double proof for the SDMX side.
-    """
     shared_scope_vars = _member_stat_vars(2)
     other_scope_vars = [f"dcid:CollectionProbeOtherVar{i:03d}" for i in range(2)]
     facets = {
@@ -351,10 +323,6 @@ def test_probe_collection_facets_forwards_deadline_to_every_group_call():
 
 
 def test_probe_collection_facets_over_pair_cap_raises_before_any_call():
-    """A synthetic collection whose partitioned pair count crosses
-    `MAX_COLLECTION_PROBE_PAIRS` raises `CollectionProbeCeilingExceededError`
-    before `observation_facets_batch_many` is ever called.
-    """
     oversized_entities = [f"country/C{i}" for i in range(MAX_COLLECTION_PROBE_PAIRS + 1)]
     request = MaterialisationRequest(
         stat_var="dcid:CollectionProbeOverCap",
@@ -384,10 +352,8 @@ def _unbound_request(bare_stat_var: str) -> MaterialisationRequest:
 
 
 def test_members_binding_no_place_count_their_own_places_against_the_pair_cap(monkeypatch):
-    # 50 members each hold data at 1,000 of 5,000 places, so their union is every one of the
-    # 5,000. Counted at the union they are 250,000 pairs, past the cap; counted at their own
-    # places they are 50,000.
-    # Every member's availability read starts in this request.
+    # The union is 250,000 pairs, past the cap, but members counted at the places each has make
+    # 50,000.
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 50)
     pool = [f"geoId/{n:04d}" for n in range(5_000)]
     members = {
@@ -416,8 +382,8 @@ def test_members_binding_no_place_count_their_own_places_against_the_pair_cap(mo
 def test_members_binding_no_place_past_the_pair_cap_refuse_with_a_remedy_and_keep_their_scopes(
     monkeypatch,
 ):
-    # 41 members at a full 5,000-place scope each are 205,000 pairs. No member's scope shrinks
-    # to fit, since a member's scope would then depend on its companions.
+    # 41 members at 5,000 places are 205,000 pairs. No scope shrinks to fit, which would make a
+    # member's scope depend on its companions.
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 41)
     places = [f"geoId/{n:04d}" for n in range(5_000)]
     stat_vars = [f"CollectionProbeFull{i:02d}" for i in range(41)]
@@ -450,10 +416,6 @@ def test_members_binding_no_place_past_the_pair_cap_refuse_with_a_remedy_and_kee
 def test_probe_collection_facets_member_with_no_bound_entities_probes_the_default_places(
     window: RequestedWindow, dated: bool
 ):
-    """A subject-only member that binds no entity gets its facets at every place it holds data
-    at, as availability lists them, and the probe returns those places as its `places`. Both
-    groups' facet reads ask for dates under a range window alone.
-    """
     bound_request = replace(_shared_scope_request(_member_stat_vars(1)[0]), window=window)
     unbound_request = MaterialisationRequest(
         stat_var="dcid:CollectionProbeUnbound",
@@ -520,11 +482,6 @@ def test_probe_collection_facets_role_bearing_group_reads_candidates_from_covera
 
 
 def test_probe_collection_facets_role_bearing_candidate_set_matches_probe_facets_per_member():
-    """Each role-bearing member's own coverage-sourced candidates are
-    byte-identical to what `probe_facets` returns calling it alone for that
-    member's own `(stat_var, role_bindings)` pair, mirroring the graph
-    path's own parity guarantee.
-    """
     stat_vars = _member_stat_vars(2)
     bare_stat_vars = [sv.removeprefix("dcid:") for sv in stat_vars]
     coverage = _role_coverage_for_variables(bare_stat_vars)
@@ -553,9 +510,6 @@ def test_probe_collection_facets_role_bearing_candidate_set_matches_probe_facets
 
 
 def test_probe_collection_facets_role_bearing_group_uncovered_stat_var_returns_no_candidates():
-    """A covered and uncovered StatVar can share a role-bearing group. The
-    uncovered member returns `()` while covered candidates remain.
-    """
     covered, uncovered = _member_stat_vars(2)
     coverage = _role_coverage_for_variables([covered.removeprefix("dcid:")])
     requests = [_role_bearing_request(covered), _role_bearing_request(uncovered)]
@@ -573,11 +527,6 @@ def test_probe_collection_facets_role_bearing_group_uncovered_stat_var_returns_n
 
 
 def test_probe_collection_facets_role_bearing_group_of_many_members_maps_each_to_its_own():
-    """300 covered stat_vars, each named twice (with and without the
-    `dcid:` prefix), one uncovered stat_var named three times, and a second
-    recipient's group reusing some of the same stat_vars, all interleaved:
-    every member gets its own stat_var's candidates from its own group, and
-    members naming one stat_var in one group get the same tuple."""
     bare_stat_vars = [f"CollectionProbeManyVar{i:03d}" for i in range(300)]
     uncovered = "CollectionProbeManyUncovered"
     coverage = _role_coverage_for_variables(bare_stat_vars)
@@ -611,11 +560,6 @@ def test_probe_collection_facets_role_bearing_group_of_many_members_maps_each_to
 
 
 def test_probe_collection_facets_mixed_groups_route_each_group_independently():
-    """One `observationAbout` group and one role-bearing group in the same
-    call each take their own path: one `observation_facets_batch_many` call
-    for the graph-path group, a `coverage`-sourced lookup per stat_var for
-    the role-bearing group.
-    """
     observation_about_vars = _member_stat_vars(2)
     role_bearing_vars = [f"dcid:CollectionProbeRoleVar{i:03d}" for i in range(2)]
     bare_role_vars = [sv.removeprefix("dcid:") for sv in role_bearing_vars]
@@ -652,111 +596,3 @@ def test_probe_collection_facets_role_bearing_without_coverage_raises_before_any
         probe_collection_facets(requests, availability=NO_SCOPE_READ, settle=True, graph=graph)
 
     assert graph.calls["observation_facets_batch_many"] == 0
-
-
-def _single_variable_sdmx_client(bare_stat_var: str) -> SdmxClient:
-    def handler(request: httpx.Request) -> httpx.Response:
-        header = (
-            "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,"
-            "measurementMethod,observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,"
-            "scalingFactor,facetId\r\n"
-        )
-        row = (
-            f"dataflow,DC:DF_OBS(1.0.0),I,{bare_stat_var},{_COUNTRIES[0]},USD,GrantEquivalent,"
-            f"NotApplicable,OECD_DAC2A,2015,1000,,facet-{bare_stat_var}\r\n"
-        )
-        return httpx.Response(
-            200,
-            text=header + row,
-            headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
-        )
-
-    return SdmxClient(
-        base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(handler)
-    )
-
-
-def test_materialise_group_single_member_precomputed_probe_skips_the_network_call():
-    stat_var = _member_stat_vars(1)[0]
-    bare_stat_var = stat_var.removeprefix("dcid:")
-    graph = FakeGraphReader(
-        facets={
-            (bare_stat_var, country): [_facet(f"facet-{bare_stat_var}")] for country in _COUNTRIES
-        }
-    )
-    request = _shared_scope_request(stat_var)
-    probe = probe_collection_facets([request], availability=NO_SCOPE_READ, settle=True, graph=graph)
-    assert graph.calls["observation_facets_batch_many"] == 1
-
-    sdmx = _single_variable_sdmx_client(bare_stat_var)
-
-    result = materialise_group(
-        [request],
-        sdmx=sdmx,
-        graph=graph,
-        parties={},
-        materialiser_build="build-123",
-        capability_version="cap-v1",
-        precomputed_probe=probe,
-    )
-
-    assert graph.calls["observation_facets_batch_many"] == 1
-    assert graph.calls["variable_facets_batch"] == 0
-    assert result.coverage.rows == 1
-
-
-def test_materialise_group_multi_member_precomputed_probe_skips_every_probe_call():
-    stat_vars = _member_stat_vars(2)
-    bare_stat_vars = [sv.removeprefix("dcid:") for sv in stat_vars]
-    graph = FakeGraphReader(
-        facets={
-            (bare, country): [_facet("shared-facet")]
-            for bare in bare_stat_vars
-            for country in _COUNTRIES
-        }
-    )
-    requests = [_shared_scope_request(sv) for sv in stat_vars]
-    probe = probe_collection_facets(requests, availability=NO_SCOPE_READ, settle=True, graph=graph)
-    assert graph.calls["observation_facets_batch_many"] == 1
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        # Both members share `_shared_scope_request`'s own entity scope, so
-        # `_plan_collection_chunks` puts them in one chunk. `_generate_chunk`
-        # sends one combined request naming both stat_vars, comma-joined.
-        requested_vars = str(request.url.params.get("c[variableMeasured]")).split(",")
-        header = (
-            "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,"
-            "measurementMethod,observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,"
-            "scalingFactor,facetId\r\n"
-        )
-        rows = "".join(
-            f"dataflow,DC:DF_OBS(1.0.0),I,{stat_var},{_COUNTRIES[0]},USD,GrantEquivalent,"
-            f"NotApplicable,OECD_DAC2A,2015,1000,,shared-facet\r\n"
-            for stat_var in requested_vars
-        )
-        return httpx.Response(
-            200,
-            text=header + rows,
-            headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
-        )
-
-    sdmx = SdmxClient(
-        base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(handler)
-    )
-
-    result = materialise_group(
-        requests,
-        sdmx=sdmx,
-        graph=graph,
-        parties={},
-        materialiser_build="build-123",
-        capability_version="cap-v1",
-        precomputed_probe=probe,
-    )
-
-    # `_generate_group` probes each member individually when no precomputed
-    # probe is given. With one, none of those per-member calls happen, so
-    # the count stays at the one call the standalone probe above made.
-    assert graph.calls["observation_facets_batch_many"] == 1
-    assert graph.calls["variable_facets_batch"] == 0
-    assert result.coverage.rows == 2

@@ -1,5 +1,3 @@
-"""Tests surface and platform refusal dispatch, including classifier fallthrough and CORS headers."""
-
 from __future__ import annotations
 
 import logging
@@ -110,7 +108,6 @@ def test_surface_classify_that_raises_falls_through_to_the_platform_default(capl
     with caplog.at_level(logging.ERROR, logger="dfo_data_tools.platform.web.app"):
         resp = client.get("/api/a/unclaimed")
 
-    # The response uses the platform default; the classifier error is logged.
     assert resp.status_code == 500
     assert resp.json()["code"] == "internal_error"
     assert "classify()" in caplog.text
@@ -120,7 +117,6 @@ def test_surface_classify_that_raises_falls_through_to_the_platform_default(capl
 def test_surface_classify_returning_an_unregistered_code_falls_back_to_the_platform_default(
     caplog,
 ):
-    """An unregistered classifier code falls back to `internal_error` and logs its source."""
     router = APIRouter()
 
     @router.get("/api/a/classified")
@@ -150,7 +146,6 @@ def test_surface_classify_returning_an_unregistered_code_falls_back_to_the_platf
     assert resp.status_code == 500
     body = resp.json()
     assert body["code"] == "internal_error"
-    # The platform envelope supplies the capability version.
     assert body["capability_version"] == PLATFORM_CAPABILITY_VERSION
     assert "'a'" in caplog.text
     assert "someone_elses_code" in caplog.text
@@ -158,7 +153,6 @@ def test_surface_classify_returning_an_unregistered_code_falls_back_to_the_platf
 
 
 def test_classify_recognizing_a_type_absent_from_its_own_exception_types_logs_a_warning(caplog):
-    """An undeclared classified type renders and emits a registration warning."""
     router = APIRouter()
 
     @router.get("/api/a/classified")
@@ -192,7 +186,6 @@ def test_classify_recognizing_a_type_absent_from_its_own_exception_types_logs_a_
 
 
 def test_surface_classified_error_response_carries_cors_headers():
-    """Surface-classified refusals carry CORS headers."""
     router = APIRouter()
 
     @router.get("/api/a/classified")
@@ -226,7 +219,6 @@ def test_surface_classified_error_response_carries_cors_headers():
 
 
 def test_unclassified_error_response_carries_cors_headers():
-    """The platform catch-all 500 carries CORS headers and the trace ID."""
     router = APIRouter()
 
     @router.get("/api/a/unclaimed")
@@ -253,7 +245,7 @@ def test_unclassified_error_response_carries_cors_headers():
 
 
 def test_server_error_middleware_still_reraises_the_bare_exception():
-    """CORS middleware preserves `ServerErrorMiddleware`'s exception re-raise."""
+    """The CORS layer must not swallow `ServerErrorMiddleware`'s re-raise."""
     router = APIRouter()
 
     @router.get("/api/a/unclaimed")
@@ -275,7 +267,6 @@ def test_server_error_middleware_still_reraises_the_bare_exception():
 
 
 def test_cors_headers_are_not_duplicated_on_any_response():
-    """Each response carries one CORS origin value and at most one `Origin` entry in `Vary`."""
     router = APIRouter()
 
     @router.get("/api/a/ok")
@@ -330,7 +321,6 @@ def test_cors_headers_are_not_duplicated_on_any_response():
 
 
 def test_no_cors_origins_configured_adds_no_cors_headers_and_no_wildcard():
-    """An empty CORS allowlist adds no CORS headers or wildcard fallback."""
     router = APIRouter()
 
     @router.get("/api/a/unclaimed")
@@ -387,7 +377,6 @@ def test_classify_default_maps_starlette_http_exception(status, code):
 
 
 def test_classify_default_maps_a_bare_exception_to_the_unhandled_default(caplog):
-    """It names the line, with its traceback, that the request path logs, and logs nothing."""
     with caplog.at_level(logging.DEBUG):
         spec = refusal.classify_default(RuntimeError("anything else"))
     assert spec.status == 500
@@ -406,8 +395,9 @@ def test_classify_default_maps_a_bare_exception_to_the_unhandled_default(caplog)
 def test_a_public_paths_get_refused_before_routing_allows_any_origin_and_a_put_does_not(
     cors_origins: tuple[str, ...], origin: str
 ):
-    """An admission refusal never reaches the route, so the CORS layer allows any origin on a
-    public path's `GET` itself, once, and leaves another method or path as it lists them."""
+    """An admission refusal never reaches the route, so the CORS layer itself allows any origin on a
+    public `GET`.
+    """
     router = APIRouter()
 
     @router.get("/api/a/shares/{share_id}")

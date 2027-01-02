@@ -1,6 +1,3 @@
-"""A stored definition as the engine's describe entry and as its public base definition,
-over the spec definitions the contract's recorded client scenarios serve."""
-
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,7 +12,7 @@ from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
 from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition, describe_entry
 
-SCENARIOS = Path(__file__).resolve().parents[3] / "contract" / "client" / "scenarios"
+EXCHANGES = Path(__file__).resolve().parents[2] / "fixtures" / "recorded_answers"
 
 
 def _spec_definitions(value: object) -> Iterator[dict]:
@@ -30,10 +27,8 @@ def _spec_definitions(value: object) -> Iterator[dict]:
 
 
 def _recorded() -> dict[str, StoredDefinition]:
-    """Every scenario definition whose identity hashes to its spec id, as the registry
-    stores it. Scenarios with placeholder ids are left out."""
     stored = {}
-    for path in sorted(SCENARIOS.glob("*.json")):
+    for path in sorted(EXCHANGES.glob("*.json")):
         for definition in _spec_definitions(json.loads(path.read_text())):
             recomputed = recompute_identity(definition["identity"])
             if recomputed.spec_id == definition["spec_id"]:
@@ -69,8 +64,8 @@ DERIVED = StoredDefinition(
 )
 
 
-def test_the_scenarios_hold_enough_definitions():
-    assert len(RECORDED) >= 50
+def test_the_recordings_hold_enough_definitions():
+    assert len(RECORDED) == 56
 
 
 @pytest.mark.parametrize("stored", RECORDED.values(), ids=RECORDED.keys())
@@ -82,10 +77,6 @@ def test_a_stored_definition_is_described_as_stored_under_its_id(stored):
 
 
 def test_a_spec1_base_definition_is_its_import_under_the_cutover_taxonomy():
-    """The definition an edit of a spec1 dataset applies to is the identity version 2
-    definition the importer gives it, the one route 5's import form stores, and none for a
-    definition the importer holds: here one pinned to a provenance no family publishes or
-    anchors. The importer places every recorded definition."""
     rules = runtime_rules()
     imported = held = 0
     unpublished = recompute_identity(

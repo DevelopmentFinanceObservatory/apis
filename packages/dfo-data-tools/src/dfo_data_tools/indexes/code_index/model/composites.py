@@ -1,11 +1,8 @@
 """Derives a composite identity's component identities.
 
-An identity is a composite when its `facets.provenance` binds a declared composite provenance
-(`dfo_data_tools.indexes.code_index.model.declarations.COMPOSITES`) as a value. No reader takes such an identity's
-provenance pin as a dataset: `component_identities` is the one derivation of what each
-component reads, and Search, its resubmit and the Datasets mint all call it before any read.
-`dfo_data_tools.indexes.code_index.views.members.pinned_refs` refuses a composite ref (`CompositeProvenanceRead`), so a
-reader that skips the derivation fails rather than reading the node nobody publishes.
+No reader takes a composite's provenance pin as a dataset: Search, its resubmit and the Datasets
+mint call `component_identities` before any read, and `pinned_refs` refuses a composite ref, so a
+reader that skips the derivation fails instead of reading a node nobody publishes.
 """
 
 from __future__ import annotations
@@ -50,46 +47,33 @@ _DESTINATION: RoleAxis = "destination"
 DECLARED_COMPOSITES: Mapping[str, CompositeDeclaration] = {
     composite.provenance: composite for composite in COMPOSITES
 }
-"""Every declared composite by its provenance."""
-
 STACKED_YEARS_RULE = 2
-"""The version of the rule a stacked composite's served years follow
-(`dfo_data_tools.materialise.run.composite.stacked_years` and the held years `compose_components` reads from its
-rows). `composite_digest` digests it for a stacked composite, so a head composed under another
-version fails its fingerprint check and re-mints. A change to which years or rows a stacked
-composite serves for unchanged inputs bumps it, since an import-keyed head otherwise serves the
-old rows until `DATASETS_HEAD_IMPORTED_DATA_MAX_AGE_SECONDS`."""
+"""The version of the rule a stacked composite's served years follow. `composite_digest` includes
+it, so bump it when a change alters which years or rows a stacked composite serves for unchanged
+inputs.
+"""
 
 
 def components_sum(composite: CompositeDeclaration) -> bool:
-    """Whether a Datasets groupby whose `by` does not keep any `stat_var` adds the members of
-    `composite`'s different components into one indicator per cell: true for a stacked
-    composite, whose components are parts of one total by declaration, and false for a
-    spliced one. The mint sums by it (`dfo_apis.datasets.frames.groupby.sums_components`) and Search
-    serves it (`ResolvedStatVars.sums_components`), so the two cannot disagree. A cell
-    with one component's line serves that line."""
+    """Whether a groupby that drops `stat_var` adds different components into one cell: true for a
+    stacked composite, whose components are parts of one total. The mint and Search both read
+    this, so they cannot disagree.
+    """
     return composite.kind == "stacked"
 
 
 def components_splice(composite: CompositeDeclaration) -> bool:
-    """Whether a Datasets groupby whose `by` does not keep any `stat_var` splices the members of
-    `composite`'s different components into one indicator per cell: true for a spliced
-    composite, whose components each serve their years, so each cell takes the members of
-    the one component serving that year. Values from different components are never added. The mint refuses a
-    cell with rows from two components (`dfo_apis.datasets.frames.groupby.SpliceCheck`). The mint
-    splices by it (`dfo_apis.datasets.frames.groupby.splices_components`) and Search serves it
-    (`ResolvedStatVars.splices_components`), so the two cannot disagree."""
+    """Whether a groupby that drops `stat_var` splices: each cell takes the one component serving
+    that year, and values from different components are never added. The mint and Search both read
+    this.
+    """
     return composite.kind == "spliced"
 
 
 def reads_one_line(composite: CompositeDeclaration) -> bool:
-    """Whether `composite` reads one line of data: it declares one component, so a `latest`
-    window elects the one year a plain read of that component's table elects. The lines of a
-    composite of several components can end in different years. A build of an identity version 2
-    dataset serves a `latest` window of such a composite
-    (`dfo_apis.datasets.identities.adapter.resolve_definition_members`) and Search names it on
-    `/v2` (`dfo_apis.search.scope.edits.follows_latest_year`), so the two cannot
-    disagree."""
+    """Whether the composite has one component. The lines of several can end in different years,
+    which matters for a `latest` window.
+    """
     return len(composite.components) == 1
 
 
@@ -100,21 +84,12 @@ def _jsonable(value: object) -> object:
 
 
 def composite_digest(composite: CompositeDeclaration, *, index: CodeIndex) -> str:
-    """`sha256:` and the hex digest of what a run composes `composite` from, over sorted-key
-    JSON of:
+    """`sha256:` digest of what a run composes `composite` from.
 
-    - its declaration, every field of it and of each component's recipe
-      (`ComponentRecipe`), with `destinations` left out of a recipe where it is None, so a
-      composite whose components bind no destinations digests as its other fields alone.
-    - for a stacked composite, the served-years rule version (`STACKED_YEARS_RULE`);
-    - where any component sets a basis, the basis measures and ODA flow codes
-      `measure_basis.edit_basis` reads;
-    - where any component binds its destinations, for each distinct (dataset, side) bound,
-      the dataset, the side, and the members and total of the population it reads in
-      `index` (`destination_population`), the code index the caller reads the composite
-      under, so a release that moves a party across sides moves the digest.
-
-    Raises `PopulationUnavailable` as `destination_population` does."""
+    A recipe's `destinations` is left out when None, so composites without one digest as before.
+    Bound destinations digest the members and total of their population in `index`, so a release
+    that moves a party across sides moves the digest. Raises `PopulationUnavailable`.
+    """
     declaration = dataclasses.asdict(composite)
     for component in cast("list[dict[str, object]]", declaration["components"]):
         if component["destinations"] is None:
@@ -146,23 +121,17 @@ def composite_digest(composite: CompositeDeclaration, *, index: CodeIndex) -> st
 
 
 def declared_composite_digest(provenance: str, *, index: CodeIndex) -> str | None:
-    """`composite_digest` under `index` of the composite this deployment declares for
-    `provenance` (`DECLARED_COMPOSITES`), or `None` where it declares none. Raises
-    `PopulationUnavailable` as `composite_digest` does."""
     composite = DECLARED_COMPOSITES.get(provenance)
     return composite_digest(composite, index=index) if composite is not None else None
 
 
 class CompositeNotServable(ValueError):
-    """A composite identity whose components cannot be derived, because it binds a slot a
-    component's rows do not declare, pins a `StatVar`, names a composite in a provenance set, or
-    names one the index serves no component table of, or binds a component reading one side's
-    destinations to destinations off that side. `ref` is the composite's provenance and
-    `pointer` the identity member at fault, relative to the identity. `refs` has the refs at
-    fault in that member, in the identity's order, where the refusal names some: the
-    destinations off the side for the last case, and empty otherwise. `key` is the `entities`
-    key of the destination role those destinations bind, for the last case alone, and None
-    otherwise."""
+    """A composite identity whose components cannot be derived.
+
+    `ref` is the composite's provenance and `pointer` the identity member at fault. `refs` names the
+    destinations off the component's side and `key` their `entities` key, both empty or None for
+    other refusals.
+    """
 
     def __init__(
         self,
@@ -181,23 +150,17 @@ class CompositeNotServable(ValueError):
 
 
 UnclassifiedIn = Literal["code_index", "coverage"]
-"""Where a destination `destination_side` cannot place was found, among the parties the code
-index publishes in the dataset or among the recipients coverage holds for the population's
-variables (`population_check`)."""
 
 
 @dataclass(frozen=True)
 class UnclassifiedDestinations:
-    """Destinations of `dataset`, a dataset a composite component binds the destinations of
-    (`ComponentRecipe.destinations`), which `destination_side` cannot place: its graph types or
-    the declarations it reads have drifted from the graph. `found_in` says where they were
-    found. While any is unclassified the population is unavailable, since a list of members
-    would leave the drifted destination out without a word.
+    """Destinations of `dataset` that `destination_side` cannot place, because graph types or
+    declarations have drifted. The population is unavailable while any exists, since listing its
+    members would silently leave them out.
 
-    `unlisted` names the population's variables whose recipients coverage cannot list: it
-    has rows of the variable, but no facet of it includes `dataset` as its provenance. A
-    destination there could sit off every side unseen, so the population is unavailable too;
-    `destinations` is then empty and `found_in` is `coverage`."""
+    `unlisted` names variables whose recipients coverage cannot list, which also fails the
+    population closed. `destinations` is then empty.
+    """
 
     dataset: str
     destinations: tuple[str, ...]
@@ -215,11 +178,9 @@ class UnclassifiedDestinations:
 
 
 class PopulationUnavailable(CompositeNotServable):
-    """A composite, provenance `ref`, whose component reads a population of destinations
-    (`destination_population`) that is unavailable, for the reason `unclassified` gives: the
-    code index cannot place a destination on a side, a server fault. `pointer` is the
-    composite's provenance facet, since no edit of the identity serves it. A handler of
-    `CompositeNotServable` that reads every refusal as the caller's fault catches this first."""
+    """A server fault: the population a component reads is unavailable. A handler of
+    `CompositeNotServable` that treats every refusal as the caller's fault must catch this first.
+    """
 
     def __init__(self, unclassified: UnclassifiedDestinations, *, ref: str) -> None:
         self.unclassified = unclassified
@@ -227,21 +188,17 @@ class PopulationUnavailable(CompositeNotServable):
 
 
 class CompositeProvenanceRead(ValueError):
-    """A provenance pin read as a dataset when it binds a composite. The caller reads the
-    composite's components (`component_identities`) instead."""
+    """A provenance pin that binds a composite was read as a dataset."""
 
 
 @dataclass(frozen=True)
 class ComponentIdentity:
-    """One component of a composite identity: the role it plays, the recipe it was derived
-    by, and its identity document, which reads the component's table alone.
+    """One component of a composite identity. `identity` reads the component's table alone.
 
-    `populations` maps each `entities` key of `identity` whose binding is a population
-    (`RolePopulation.members`) in place of the destinations the caller named, the key an
-    open role took. It is empty for a component that binds no destinations, and for one
-    whose identity named its destinations or left them out. A reader of rows reads
-    `identity` alone. A reader of the names the caller asked for reads the key as open within
-    its population."""
+    `populations` maps each `entities` key bound to a population in place of the caller's named
+    destinations. A reader of rows reads `identity` alone, while a reader of the names the caller
+    asked for treats such a key as open within its population.
+    """
 
     role: ComponentRole
     recipe: ComponentRecipe
@@ -251,19 +208,16 @@ class ComponentIdentity:
 
 @dataclass(frozen=True)
 class TableIdentity:
-    """The identity a reader of one table's family reads (`table_identity`), and the
-    populations its `entities` bind in place of names (`ComponentIdentity.populations`)."""
-
     identity: Mapping[str, object]
     populations: Mapping[str, RolePopulation] = field(default_factory=dict)
 
 
 def composite_ref(identity: Mapping[str, object]) -> str | None:
-    """The declared composite `identity`'s provenance facet binds, or `None` when it binds
-    none.
+    """The declared composite `identity`'s provenance facet binds, or `None`.
 
-    Raises `CompositeNotServable` for a composite named in a provenance set, which would read
-    as an election among the set's tables."""
+    Raises `CompositeNotServable` for a composite named in a provenance set, which would read as an
+    election among the set's tables.
+    """
     facets = cast("Mapping[str, Mapping[str, object]]", identity.get("facets") or {})
     binding = facets.get(_PROVENANCE, {})
     ref = binding.get("ref")
@@ -282,9 +236,7 @@ def composite_ref(identity: Mapping[str, object]) -> str | None:
 
 
 def binds_composite(identity: Mapping[str, object]) -> bool:
-    """Whether `identity`'s provenance facet binds a declared composite, or names one in a
-    provenance set, which `composite_ref` refuses and every reader treats as a composite:
-    deriving its components refuses it there."""
+    """Includes a composite in a provenance set, which deriving its components then refuses."""
     try:
         return composite_ref(identity) is not None
     except CompositeNotServable:
@@ -292,8 +244,6 @@ def binds_composite(identity: Mapping[str, object]) -> bool:
 
 
 def provenance_datasets(ref: str) -> tuple[str, ...]:
-    """The datasets a provenance `ref` serves from: a declared composite's component tables,
-    each once in declaration order, else `ref` itself."""
     composite = DECLARED_COMPOSITES.get(ref)
     if composite is None:
         return (ref,)
@@ -301,9 +251,7 @@ def provenance_datasets(ref: str) -> tuple[str, ...]:
 
 
 def provenance_account(index: CodeIndex, ref: str) -> FlowAccount | None:
-    """The flow account the datasets of `ref` declare (`DatasetDeclaration.account`,
-    `provenance_datasets`), or `None` where `index` declares none of them or they declare
-    different accounts."""
+    """`None` also when the datasets of `ref` declare different accounts."""
     accounts = {
         index.datasets[dataset].account
         for dataset in provenance_datasets(ref)
@@ -313,8 +261,6 @@ def provenance_account(index: CodeIndex, ref: str) -> FlowAccount | None:
 
 
 def refuse_composite_refs(refs: Sequence[str]) -> None:
-    """Raise `CompositeProvenanceRead` when `refs`, a provenance pin, names a declared
-    composite."""
     named = [ref for ref in refs if ref in DECLARED_COMPOSITES]
     if named:
         raise CompositeProvenanceRead(
@@ -327,27 +273,14 @@ def refuse_composite_refs(refs: Sequence[str]) -> None:
 def component_identities(
     index: CodeIndex, identity: Mapping[str, object]
 ) -> tuple[ComponentIdentity, ...] | None:
-    """The component identities of a composite `identity`, in declaration order, or `None`
-    for an identity that binds no composite.
+    """The component identities of a composite `identity` in declaration order, or `None`.
 
-    Each component's identity is `identity` with the composite's provenance binding replaced
-    by the recipe's provenance (`ComponentRecipe.provenance`), its measure edited as the recipe indicates,
-    the recipe's slots bound and its undeclared slots removed, and its window clipped to the
-    recipe's periods. A spliced component whose periods the window does not reach is left out.
-    Slots stay sorted by property.
+    Slots stay sorted by property. A component that binds destinations reads its dataset's
+    population: an open destination binds the members, a named one passes unless published off the
+    population's side, and an omitted one binds the total.
 
-    A component that binds its destinations (`ComponentRecipe.destinations`) reads its
-    dataset's population (`destination_population`): an open destination binds the
-    population's members and is listed in `ComponentIdentity.populations`, a named one passes
-    when the dataset publishes no ref of it off the population's side, and an identity that
-    leaves the destination out binds the population's total.
-
-    Raises `CompositeNotServable` when `identity` pins a `StatVar`, binds a slot a component
-    drops (`ComponentRecipe.drop_unbound`), names a composite in a provenance set, names one
-    whose component tables `index` does not serve (`CodeIndex.composite`), names a
-    destination off a component's population (at `/entities/<key>`), or reaches none of its
-    components' periods, and `PopulationUnavailable`, a `CompositeNotServable`, as
-    `destination_population` does."""
+    Raises `CompositeNotServable`, including `PopulationUnavailable`.
+    """
     ref = composite_ref(identity)
     if ref is None:
         return None
@@ -390,26 +323,13 @@ def component_identities(
 
 
 def table_identity(index: CodeIndex, identity: Mapping[str, object]) -> TableIdentity:
-    """The identity a reader of one table's family reads for `identity`. For a composite that
-    is the identity its composite option was set on (`without_composite`), once its components
-    derive (`component_identities`), and otherwise `identity` itself, with no populations. The
-    result is the bilateral component of a provider-inclusive composite, and the net identity
-    over the whole window of the OECD headline, whose shape the part elected. Search reads a
-    composite's family, pins, dataset and provenance scope here, so its readers elect over the
-    same rows the composite's option edits.
+    """The identity a reader of one table's family reads: for a composite, that of its first derived
+    component, and otherwise `identity` itself.
 
-    A composite whose first component binds its destinations (`ComponentRecipe.destinations`)
-    binds them here as that component does, so Search elects within the population the mint
-    reads, and `TableIdentity.populations` names the keys bound to a population. The read
-    includes only the first component's rows: a party appearing only in another component, such as a
-    recipient of the imputed line with no total ODA row, is not in it, so a reader counting
-    what the composite serves reads every component (`component_identities`).
-
-    The first component is the first `component_identities` derives, whose `entities` and
-    `open_roles` the read takes as they were bound there.
-
-    Raises `CompositeNotServable` and `PopulationUnavailable` as `component_identities`
-    does."""
+    The read includes only the first component's rows, so a party that appears only in another
+    component is missing. A reader counting what the composite serves must read
+    `component_identities`. Raises what `component_identities` raises.
+    """
     components = component_identities(index, identity)
     if components is None:
         return TableIdentity(identity=identity)
@@ -424,12 +344,9 @@ def table_identity(index: CodeIndex, identity: Mapping[str, object]) -> TableIde
 
 
 def component_of(composite: CompositeDeclaration, row: StatVarRow) -> ComponentRole | None:
-    """The role of the one component of `composite` that serves `row`: its table publishes
-    `row` (`StatVarRow.datasets`), its recipe does not set any measure or the measure `row` has, and
-    `row` has every code the recipe binds (`ComponentRecipe.bind`). `None` when no component
-    or more than one serves it, so a row two components could each have read is no member of
-    either. DAC2a's inclusive composite reads both components from DAC2a, and only the aid type
-    each binds tells its rows apart."""
+    """`None` when no component or more than one serves the row. DAC2a's inclusive composite reads
+    both components from DAC2a, and only the aid type each binds tells its rows apart.
+    """
     roles = [
         recipe.role
         for recipe in composite.components
@@ -441,14 +358,10 @@ def component_of(composite: CompositeDeclaration, row: StatVarRow) -> ComponentR
 
 
 def _recipe_measure(recipe: ComponentRecipe) -> str | None:
-    """The measured property `recipe` sets, by its basis or alone, or `None`."""
     return recipe.basis[0] if recipe.basis is not None else recipe.measured_property
 
 
 def without_composite(identity: Mapping[str, object]) -> Mapping[str, object]:
-    """`identity` with a composite provenance binding removed: its shape, slots, entities
-    and window, read as an identity that pins no provenance. `identity` itself when it binds
-    no composite."""
     if composite_ref(identity) is None:
         return identity
     facets = {
@@ -463,8 +376,6 @@ def without_composite(identity: Mapping[str, object]) -> Mapping[str, object]:
 def _derived_identity(
     index: CodeIndex, identity: Mapping[str, object], recipe: ComponentRecipe, *, ref: str
 ) -> tuple[dict[str, object], Mapping[str, RolePopulation]]:
-    """`identity` derived by `recipe`, its window unchanged, and the `entities` keys it binds
-    to a population (`_bind_destinations`)."""
     derived = dict(without_composite(identity))
     populations = _bind_destinations(index, derived, recipe=recipe, ref=ref)
     if recipe.provenance is not None:
@@ -497,7 +408,6 @@ def _derived_identity(
 
 
 def _bound_datasets() -> frozenset[str]:
-    """The datasets a declared composite component binds the destinations of."""
     return frozenset(
         recipe.dataset
         for composite in COMPOSITES
@@ -508,16 +418,12 @@ def _bound_datasets() -> frozenset[str]:
 
 @dataclass(frozen=True)
 class _Classified:
-    """One dataset's destinations as `index` publishes them: its population, or the
-    destinations `destination_side` cannot place, with no population."""
-
     population: RolePopulation | None
     unclassified: tuple[str, ...]
 
 
 @per_index
 def _classified(index: CodeIndex) -> Mapping[str, _Classified]:
-    """`_Classified` for each dataset a declared component binds the destinations of."""
     sources = {source.dataset: source for source in BILATERAL_SOURCES}
     classified: dict[str, _Classified] = {}
     for dataset in sorted(_bound_datasets()):
@@ -559,15 +465,12 @@ def _classified(index: CodeIndex) -> Mapping[str, _Classified]:
 def destination_population(
     index: CodeIndex, dataset: str, *, composite: str | None = None
 ) -> RolePopulation:
-    """The population of destinations a component reading `dataset` binds its destinations
-    to (`ComponentRecipe.destinations`), from the parties `index` publishes there as
-    destinations, built once per index.
+    """The destinations a component reading `dataset` binds, built once per index.
 
-    Raises `PopulationUnavailable` (`found_in="code_index"`) when `destination_side` places
-    none of a destination `dataset` publishes, whatever its kind. It names `composite` as the
-    composite refused, or by default the first declared composite whose component binds the
-    destinations of `dataset`. Raises `KeyError` for a dataset no declared component binds
-    the destinations of."""
+    Raises `PopulationUnavailable` when `destination_side` cannot place a destination the dataset
+    publishes, naming `composite` or else the first that binds the dataset. Raises `KeyError` for a
+    dataset no component binds.
+    """
     classified = _classified(index)[dataset]
     if classified.population is None:
         raise PopulationUnavailable(
@@ -580,8 +483,6 @@ def destination_population(
 
 
 def _first_binding(dataset: str) -> str:
-    """The provenance of the first declared composite whose component binds the destinations
-    of `dataset`."""
     return next(
         composite.provenance
         for composite in COMPOSITES
@@ -595,17 +496,10 @@ def _first_binding(dataset: str) -> str:
 def _bind_destinations(
     index: CodeIndex, derived: dict[str, object], *, recipe: ComponentRecipe, ref: str
 ) -> Mapping[str, RolePopulation]:
-    """Bind `derived`'s destination role, in place, as `recipe` reads it, and return the
-    `entities` key bound to a population, empty where none is. A recipe that binds no
-    destinations leaves `derived` as it is.
-
-    An open destination binds the population's members (`destination_population`). A named
-    one keeps its refs when the dataset publishes none of them as a destination off the
-    population (`RolePopulation.named`), and refuses with `CompositeNotServable` otherwise; a
-    ref the dataset does not publish as a destination passes, and reads no rows. An identity
-    that neither names nor opens the destination binds the population's total
-    (`RolePopulation.total`), since the dataset's total over every destination spans both
-    sides."""
+    """Binds `derived`'s destination role in place. A named ref the dataset does not publish as a
+    destination passes and reads no rows. An omitted destination binds the population's total,
+    since the dataset's total over every destination spans both sides.
+    """
     if recipe.destinations is None:
         return {}
     population = destination_population(index, recipe.dataset, composite=ref)
@@ -648,19 +542,11 @@ def _bind_destinations(
 
 @dataclass(frozen=True)
 class PopulationCheck:
-    """Whether the populations of one code index (`destination_population`) have every
-    destination one coverage index serves for their variables. `unclassified` maps each
-    dataset whose population is unavailable to why: the destinations `destination_side`
-    cannot place, found in the code index or, where it places every party it publishes, in
-    coverage, or the variables whose recipients coverage cannot list (`population_check`).
-    An empty map means every population is available."""
+    """`unclassified` maps each dataset whose population is unavailable to why."""
 
     unclassified: Mapping[str, UnclassifiedDestinations]
 
     def refusal(self, composite: str) -> UnclassifiedDestinations | None:
-        """Why the composite with provenance `composite` cannot be read, for the first of its
-        components whose population is unavailable in declaration order, or `None` where
-        every population it reads is available or it binds none."""
         declaration = DECLARED_COMPOSITES.get(composite)
         if declaration is None:
             return None
@@ -675,22 +561,17 @@ class PopulationCheck:
 
 
 class _Checks(dict[int, PopulationCheck]):
-    """The population checks of one code index built so far, by the `id` of the coverage index
-    each was built against (`population_check`). A subclass, since a plain `dict` cannot be
-    weakly referenced."""
+    """A subclass, since a plain `dict` cannot be weakly referenced."""
 
 
 @per_index
 def index_population_checks(index: CodeIndex) -> _Checks:
-    """The population checks of `index` built so far (`_Checks`)."""
     return _Checks()
 
 
 def _forget(
     checks: weakref.ReferenceType[_Checks], key: int, partner: list[weakref.finalize]
 ) -> None:
-    """Drop the entry `key` from `checks`, unless its code index has gone with it, and detach
-    the code index's finaliser of the pair (`partner`)."""
     if (held := checks()) is not None:
         held.pop(key, None)
     for finalizer in partner:
@@ -698,27 +579,13 @@ def _forget(
 
 
 def population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationCheck:
-    """Check every population `index` declares (`destination_population`) against the
-    recipients `coverage` lists for the population's variables: the rows of the dataset that
-    have every code a component binding the population binds (`ComponentRecipe.bind`). A
-    recipient the code index does not publish there as a destination is one
-    `destination_side` cannot place, and the population's members would leave it out without
-    a word, so the population is unavailable until the code index places it. A population the code
-    index itself cannot place (`destination_population`) is unavailable too, and so is one
-    with a variable whose recipients coverage cannot list (`UnclassifiedDestinations
-    .unlisted`): the check fails closed.
+    """Checks every population `index` declares against the recipients `coverage` lists, failing
+    closed: a recipient the index cannot place, or a variable whose recipients coverage cannot
+    list, makes the population unavailable.
 
-    Built once per pair of indexes: memoised per code index (`per_index`), then per coverage
-    index within it by `id`. Each pair checked includes two finalisers while both indexes live:
-    one on the coverage index, which drops its entry when the coverage index is collected, and
-    one on the code index, which detaches the first when the code index is collected, since a
-    coverage index taken over by later releases (`dfo_data_tools.release.serving.service.ViewReuse`) outlives
-    the code indexes it met. Whichever index goes first detaches the other's finaliser, so
-    neither index gathers finalisers of the pairs it outlived. The code index's memo goes
-    with the code index. The finalisers keep weak references. The release
-    service builds it when a release opens (`dfo_data_tools.release.serving.service.build_release_views`), so
-    a request reads it from the memo. The mint and Search refuse a composite reading an
-    unavailable population (`PopulationCheck.refusal`)."""
+    Memoised per pair of indexes with weak finalisers, each detaching the other, because a coverage
+    index reused by later releases outlives the code indexes it met.
+    """
     checks = index_population_checks(index)
     key = id(coverage)
     found = checks.get(key)
@@ -763,14 +630,10 @@ def _population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationCh
 def _covered_recipients(
     coverage: CoverageIndex, variable: str, dataset: str
 ) -> frozenset[str] | None:
-    """The recipients `coverage` lists for `variable` in the facets whose provenance is
-    `dataset`, or None when it has rows of `variable` but no facet of it names `dataset`:
-    rows with no provenance, or another one, whose recipients coverage cannot attribute.
-
-    A variable with no coverage row contributes no recipients. The check reads the
-    snapshot, so it is only as fresh as the snapshot: destinations from source rows absent from
-    the snapshot go unchecked until the
-    next coverage build."""
+    """None when coverage has rows of `variable` but none under provenance `dataset`, whose
+    recipients it cannot attribute. Destinations absent from the coverage snapshot go unchecked
+    until the next build.
+    """
     summary = coverage.facet_summary.variable(variable)
     if summary is None:
         return frozenset()
@@ -781,16 +644,12 @@ def _covered_recipients(
 
 
 def _published_destinations(index: CodeIndex, dataset: str) -> frozenset[str]:
-    """The parties `index` publishes as destinations of `dataset`, each of which a population
-    `index` builds places on a side."""
     return frozenset(
         dcid for dcid, row in index.parties.items() if row.publishes(_DESTINATION, (dataset,))
     )
 
 
 def population_variables(index: CodeIndex, dataset: str) -> tuple[str, ...]:
-    """The statistical variables of `dataset` used by a component binding its destinations:
-    those with every code that component binds (`ComponentRecipe.bind`)."""
     binds = [
         recipe.bind
         for composite in COMPOSITES
@@ -811,9 +670,7 @@ def population_variables(index: CodeIndex, dataset: str) -> tuple[str, ...]:
 def clipped_window(
     window: Mapping[str, object], periods: YearPeriod | None
 ) -> Mapping[str, object] | None:
-    """`window` clipped to `periods`, or `None` when the two do not share any year. A `latest`
-    window passes unclipped, as does any window when `periods` is `None`. The clipped
-    window keeps `window`'s `include`."""
+    """A `latest` window passes unclipped. Returns `None` when the two share no year."""
     if periods is None or window.get("kind") == "latest":
         return window
     start = cast("int | None", window.get("start_year")) if window.get("kind") == "range" else None
@@ -843,11 +700,10 @@ def _earlier(a: int | None, b: int | None) -> int | None:
 
 
 def can_be_from(source: str | None, stated: Iterable[str], *, index: CodeIndex | None) -> bool:
-    """Whether rows that state the sources `stated` can be from `source`, each a bare dcid. The id
-    of a declared composite stands for the table of each of its components. A declared dataset and
-    the provenances it is made of are one source, since every row of them has the dataset's id;
-    without an `index` each of those stands for itself. A `None` for `source` is any source, and
-    rows that state none can be from any."""
+    """Whether rows that state the sources `stated` can be from `source`, each a bare dcid. A
+    composite stands for each component's table, and with an `index` a declared dataset and its
+    provenances are one source. A `None` `source`, or no stated source, matches anything.
+    """
     if source is None or not (read := _datasets(stated, index)):
         return True
     return not read.isdisjoint(_datasets([source], index))

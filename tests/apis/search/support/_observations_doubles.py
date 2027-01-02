@@ -1,5 +1,3 @@
-"""Shared facet fixtures for observation, option, and facet-filter tests."""
-
 from __future__ import annotations
 
 from tests.apis.search.support._harness import materialise_double_from_obs
@@ -11,25 +9,17 @@ PER_SERIES_SV_B = "Count_Person_Female"
 SINGLE_FACET_SV = "Count_Person_Urban"
 TWO_ENTITY_SV = "Count_Person_Rural"
 
-# unit -> a base in-window point count. Combined with the per-measurementMethod
-# bonus below, every (unit, measurementMethod) combination gets its own
-# distinct point count, so ranking/tie-break logic always has real signal to
-# sort on.
+# Every (unit, measurementMethod) pair gets a distinct point count, so ranking always has signal.
 _UNIT_BASE_POINTS: dict[str, int] = {
     "USD": 6,
     "EUR": 5,
     "GBP": 4,
 }
-# GrossDisbursement always beats Commitment always beats GrantEquivalent, for
-# every unit -- so the single richest (unit, method) combination (USD +
-# GrossDisbursement) is the unconstrained winner across the whole 9-facet
-# group.
+# Makes USD with GrossDisbursement the unconstrained winner of the nine facets.
 _METHOD_BONUS: dict[str, int] = {"GrossDisbursement": 2, "Commitment": 1, "GrantEquivalent": 0}
 
 
 def _multi_axis_group() -> list[dict]:
-    """9 candidate facets for one (stat_var, entity) pair: every
-    measurementMethod x unit combination in _UNIT_BASE_POINTS."""
     facets = []
     for unit, base in _UNIT_BASE_POINTS.items():
         for method, bonus in _METHOD_BONUS.items():
@@ -78,7 +68,7 @@ FACET_AXIS_OBS: dict = {
             ],
         }
     ],
-    # This facet has no provenance for option-axis tests; a variant below supports materialise.
+    # No provenance, for option-axis tests; a variant below supports materialise.
     f"{SINGLE_FACET_SV}|country/USA": [
         {
             "earliestDate": "2020",
@@ -112,7 +102,6 @@ FACET_AXIS_OBS: dict = {
     ],
 }
 
-# Materialise preview requires a provenance facet; this variant adds one to the option-test fixture.
 MATERIALISE_SINGLE_FACET_OBS: dict = {
     f"{SINGLE_FACET_SV}|country/USA": [
         {**FACET_AXIS_OBS[f"{SINGLE_FACET_SV}|country/USA"][0], "provenanceId": "dc/base/testC"}

@@ -1,5 +1,3 @@
-"""Warm deployments can outlive an ingestion and still serve prebuilt catalogue swaps."""
-
 from __future__ import annotations
 
 from unittest.mock import AsyncMock
@@ -88,8 +86,8 @@ def test_catalogue_swap_preserves_prepared_entries_and_token_change_clears_them(
         documents._prepare(root, current_release().loaded, snapshot)()
         assert catalogue.snapshot_current().build_id == "build-b"
         assert cleared == ["build-b"]
-        # The enclosing request still binds build-a. Both generations use the same
-        # logical usage key but the generation stamp isolates their cache entries.
+        # The enclosing request still binds build-a; the generation stamp keeps the two builds'
+        # entries apart.
         assert deps.dataset_usage.cached_many([key])[key] is old_usage
         with bound_catalogue(catalogue.snapshot()):
             assert deps.dataset_usage.cached_many([key])[key] is not old_usage

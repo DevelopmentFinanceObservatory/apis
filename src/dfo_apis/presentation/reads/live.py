@@ -1,18 +1,7 @@
-"""Build the live `FrameStore` shared by the components, frames and shares doors, with the
-snapshot, recipe and description readers it reads through. Its pins spend from the limit
-ledger the door passes (`dfo_apis.datasets.admission.retention_admission`). Beside it comes a store over the
-same readers whose pins spend nothing, which the share import pins through. Both stores have
-the keeping deps (`dfo_apis.datasets.serving.builds.keeping`), on the same dataset store and the
-artefact store's buckets: with `DFO_V2_KEEPING` on they keep a v2 version they pin, and once any
-v2 version exists they load a v2 version and release its `hold` row with the setting on or off. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
-recipe readers.
-Each door borrows the ref-counted dataset pool independently. This function closes the pool
-borrow and graph client if construction fails.
-"""
+"""Build the live `FrameStore` of the share operations and its readers."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
@@ -46,14 +35,9 @@ __all__ = ["LiveFrames", "build_live_frame_store"]
 
 @dataclass(frozen=True)
 class LiveFrames:
-    """A live frame store, the graph client to close at teardown, and the readers over the
-    datasets pool the frame store was built on. `unmetered_frame_store` pins over the same
-    readers and spends no limit or budget, for the share import; it reads no graph.
-    `keeping` is what the frame stores keep v2 versions through, which the slot pass keeps
-    through too."""
+    """`keeping` is shared with the slot pass."""
 
     frame_store: LiveFrameStore
-    unmetered_frame_store: LiveFrameStore
     graph: OriginGraphClient
     snapshot_reader: SnapshotReader
     recipe_reader: RecipeReader
@@ -64,20 +48,14 @@ def build_live_frame_store(
     *,
     settings: PresentationSettings,
     allowances: SharedAllowanceLedger | None,
-    wrap_store: Callable[[DatasetStore], DatasetStore] | None = None,
 ) -> LiveFrames:
-    """Build a frame store over the datasets pool and return it with its graph client and
-    readers. Its pins spend from `allowances`, `None` for a door that never pins
-    (`LiveFrameStore`). Every reader reads the pool's store through `wrap_store` when one is
-    given. Success registers one pool borrow for the caller to release. Failure closes that
-    borrow and any graph client already built.
+    """`allowances` is `None` for a door that never pins. On success the caller releases one pool
+    borrow; failure closes it and any graph client.
     """
     connections = dataset_shared_pool()
     graph: OriginGraphClient | None = None
     try:
         store: DatasetStore = LiveDatasetStore(connections=connections)
-        if wrap_store is not None:
-            store = wrap_store(store)
         graph = build_graph_client(
             base_url=settings.datasets.graph_base_url,
             token=settings.graph_token,
@@ -96,8 +74,6 @@ def build_live_frame_store(
         )
         reference_writer = LiveArtifactReferenceWriter(store=store)
         spec_reader = LiveSpecReader(store=store)
-        # A pin of a v2 version keeps it while `DFO_V2_KEEPING` is on, read per pin. A load or
-        # release reads the v2 store on a v1 miss (`frame_record.resolve_frame`).
         keeping = KeepingDeps(
             store=store,
             copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
@@ -112,21 +88,10 @@ def build_live_frame_store(
             recipe_reader=recipe_reader,
             description_reader=description_reader,
             allowances=allowances,
-            # Both doors call `load()`, so the shorter wait bounds its graph reads.
+            # The shorter of the two waits bounds the graph reads of a load.
             read_budget_seconds=min(
                 PRESENTATION_COMPONENTS_TIMEOUT_SECONDS, PRESENTATION_FRAMES_TIMEOUT_SECONDS
             ),
-            frame1_max_bytes=settings.frame1_decode_max_bytes,
-            keeping=keeping,
-        )
-        unmetered_frame_store = LiveFrameStore(
-            snapshots=snapshot_reader,
-            artifacts=artifacts,
-            graph=None,
-            reference_writer=reference_writer,
-            allowances=None,
-            spec_reader=spec_reader,
-            recipe_reader=recipe_reader,
             frame1_max_bytes=settings.frame1_decode_max_bytes,
             keeping=keeping,
         )
@@ -137,7 +102,6 @@ def build_live_frame_store(
         raise
     return LiveFrames(
         frame_store=frame_store,
-        unmetered_frame_store=unmetered_frame_store,
         graph=graph,
         snapshot_reader=snapshot_reader,
         recipe_reader=recipe_reader,

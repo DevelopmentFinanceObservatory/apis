@@ -1,17 +1,4 @@
-"""What identifies a line of a base definition (`base_lines`), from which
-`dfo_analysis_engine.definition.lines` derives the lines of each step over it.
-
-A base definition's key columns are its open roles, each role bound to more than one member and
-each slot bound to a set of more than one node, since each member has a line. A definition that
-names no role of a measure observed at places reads every place
-(`stores.specs.runtime.holds_every_place`), and its key column is `place`. A step reads the rows of
-a party that the definition leaves unnamed without their group totals
-(`serving.builds.unstated_parties`). An `aggregate` directly over the definition may name a slot
-that the definition leaves unbound, or binds to one code (the rows then contain that code and those
-below it), where the slot's codes add up to the total (`stores.specs.runtime.left_out_codes`). The
-root of the `aggregate` is then summed by that slot too. An open role that is no party
-(`provider`, `recipient` or `place`), such as `sector`, and a slot bound to a set are properties of
-the statistical variables, which the build keeps as `stat_var_<slot>` columns."""
+"""What identifies a line of a base definition, from which the lines of each step are derived."""
 
 from __future__ import annotations
 
@@ -23,6 +10,8 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_analysis_engine.definition.lines import FLOW_PARTIES, PARTY_WORDS, Lines, is_named
 from dfo_analysis_engine.definition.values import Values
 from dfo_apis.stores.specs.definition import ROLES, public_definition
+from dfo_apis.stores.specs.derived import column_name
+from dfo_apis.stores.specs.node_names import bound_ids
 from dfo_apis.stores.specs.runtime import (
     bound_codes,
     holds_every_place,
@@ -34,17 +23,14 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
 
 def variables_between_parties(code_index: CodeIndex | None) -> Callable[[str], bool]:
-    """A function that says whether `code_index` observes a statistical variable between parties,
-    as `base_lines` asks (`observed_party_axes`)."""
     return lambda variable: bool(observed_party_axes(code_index, variable))
 
 
 def observed_party_axes(code_index: CodeIndex | None, variable: str) -> frozenset[RoleAxis]:
-    """The axes of the parties that `code_index` observes `variable` by. A variable the index lacks
-    is taken as observed at places.
+    """A variable the index lacks is taken as observed at places.
 
     Raises:
-        ValueError: there is no index to ask.
+        ValueError: There is no index to ask.
     """
     if code_index is None:
         raise ValueError(f"No code index says what {variable} is observed at")
@@ -53,24 +39,41 @@ def observed_party_axes(code_index: CodeIndex | None, variable: str) -> frozense
     return frozenset(axis for each in properties if (axis := role_key_axis(each)) is not None)
 
 
+def bound_members(
+    definition: Mapping[str, Any], *, aliases: Mapping[str, str]
+) -> dict[str, frozenset[str]]:
+    if legacy := definition.get("identity_version") == SPEC1:
+        definition = public_definition(dict(definition))
+    roles = {
+        _role_word(role, legacy=legacy): binding
+        for role, binding in definition.get("roles", {}).items()
+    }
+    bindings = {**definition.get("shape", {}).get("slots", {}), **roles}
+    return {
+        column_name(word, aliases): bound_ids(binding, aliases)
+        for word, binding in bindings.items()
+    }
+
+
+def _role_word(role: str, *, legacy: bool) -> str:
+    """A legacy pin keeps the caller's spelling of the role."""
+    axis = role_key_axis(role) if legacy else None
+    return role if axis is None else ROLES[axis]
+
+
 def base_lines(
     definition: Mapping[str, Any],
     *,
     between_parties: Callable[[str], bool],
     name: Callable[[str], str] = str,
 ) -> Lines:
-    """The lines of a public or legacy base definition, with the deployment's column aliases.
-    `between_parties` says whether a statistical variable is observed between parties, so that
-    it has no `place` column (`variables_between_parties`). The definition does not say whether its
-    rows are ratios, so `Lines.wholes` is empty (`stored_inputs.StoredInputs.lines`)."""
+    """The definition does not say whether its rows are ratios, so `Lines.wholes` is empty."""
     legacy = definition.get("identity_version") == SPEC1
     if legacy:
         definition = public_definition(dict(definition))
 
     def role_name(role: str) -> str:
-        # A legacy pin preserves the caller's graph role spelling, as named before materialisation.
-        axis = role_key_axis(role) if legacy else None
-        return name(role if axis is None else ROLES[axis])
+        return name(_role_word(role, legacy=legacy))
 
     opened = {role_name(role) for role in definition.get("open_roles", ())}
     keys: set[str] = set(opened)
@@ -131,9 +134,8 @@ def base_lines(
 
 
 def _base_values(shape: Mapping[str, Any]) -> Values | None:
-    """What the values of a base definition of `shape` are. A denominator is of a rate or of a
-    percentage, and the name of a variable says neither."""
+    """A denominator is of a rate or a percentage, which the name of a variable does not say."""
     return None if {"variable", "measurement_denominator"} & shape.keys() else Values.AMOUNTS
 
 
-__all__ = ["base_lines", "observed_party_axes", "variables_between_parties"]
+__all__ = ["base_lines", "bound_members", "observed_party_axes", "variables_between_parties"]

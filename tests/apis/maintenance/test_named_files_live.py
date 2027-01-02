@@ -1,7 +1,3 @@
-"""`datasets-maintenance admin write-names` (`dfo_apis.maintenance.named_files`) over a migrated
-Postgres clone and directory buckets: the versions it writes, those it leaves, and a run stopped
-part way."""
-
 from __future__ import annotations
 
 import csv
@@ -87,8 +83,6 @@ def _version(store: LiveDatasetStore, version_id: str) -> v2.Version:
 
 
 def _without_names(version_id: str) -> None:
-    """Leave a built version the files an image with no named Parquet recorded, with an xlsx
-    prepared from its CSV."""
     _sql(
         "UPDATE datasets.v2_version SET files = (files - 'data') "
         "|| jsonb_build_object('xlsx', files -> 'csv') WHERE id = %s",
@@ -97,7 +91,6 @@ def _without_names(version_id: str) -> None:
 
 
 def _state(rig: _Rig) -> list[object]:
-    """Every row and object a run can write."""
     return [
         _sql("SELECT to_jsonb(v) FROM datasets.v2_version AS v ORDER BY id"),
         _sql("SELECT to_jsonb(o) FROM datasets.operation AS o ORDER BY id"),
@@ -109,7 +102,6 @@ def _state(rig: _Rig) -> list[object]:
 
 
 def _working_and_kept(store: LiveDatasetStore, rig: _Rig) -> tuple[str, str]:
-    """A built working version with no named Parquet, and one a v1 pin was kept as."""
     _with_copies(rig)
     _, kept = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
@@ -159,10 +151,8 @@ def test_a_run_gives_working_and_kept_versions_their_named_files(store, tmp_path
             key: {"bytes": version.files[key].bytes, "sha256": version.files[key].sha256}
             for key in ("csv", "parquet")
         }
-        # Only the files, and what the facts state of them, are other than before.
         kept_facts = {**version.facts, "files": old.facts["files"]}
         assert replace(version, files=old.files, facts=kept_facts) == old
-        # The attempt that read the old CSV has failed for good, and new jobs wait.
         jobs = _sql(
             "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1, 2",
             version_id + ":%",
@@ -179,7 +169,6 @@ def test_a_run_gives_working_and_kept_versions_their_named_files(store, tmp_path
     tier, name = keeping.file_location(_version(store, kept), "csv")
     text = (rig.files.pinned.root / name).read_text()
     assert next(csv.DictReader(io.StringIO(text)))["recipient_label"] == "Kenya"
-    # Nothing is left, so a second run writes nothing.
     state = _state(rig)
     assert write_names(_writer(rig)) == NamesRun()
     assert _state(rig) == state
@@ -200,7 +189,7 @@ def test_a_unit_s_label_states_the_price_basis_that_the_build_stored(store, tmp_
     )
     _sql(
         "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,amounts}', %s::jsonb) "
-        "WHERE id = %s",
+        "#- '{build,units}' WHERE id = %s",
         json.dumps(stored_amounts(prices).document),
         version_id,
     )
@@ -210,6 +199,24 @@ def test_a_unit_s_label_states_the_price_basis_that_the_build_stored(store, tmp_
     name = _version(store, version_id).files["csv"].object_name
     text = (rig.files.objects.root / name).read_text()
     assert next(csv.DictReader(io.StringIO(text)))["unit_label"] == "Constant US dollars"
+
+
+def test_a_unit_has_the_label_that_the_build_stored(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    version_id = _built(rig)["id"]
+    _without_names(version_id)
+    _sql(
+        "UPDATE datasets.v2_version SET facts = "
+        "jsonb_set(facts, '{build,units,0,label}', to_jsonb('Dollars as stored'::text)) "
+        "WHERE id = %s",
+        version_id,
+    )
+
+    write_names(_writer(rig))
+
+    name = _version(store, version_id).files["csv"].object_name
+    text = (rig.files.objects.root / name).read_text()
+    assert next(csv.DictReader(io.StringIO(text)))["unit_label"] == "Dollars as stored"
 
 
 def test_the_files_are_those_a_build_writes(store, tmp_path: Path):
@@ -270,7 +277,6 @@ def test_a_version_it_cannot_write_is_left_and_counted(
     run = write_names(_writer(rig))
 
     assert (run.working, run.kept, run.written, dict(run.left)) == (1, 1, 1, {reason: 1})
-    # A dry run reads the canonical Parquet of each version and no graph.
     assert dict(dry.left) == ({} if reason == "names_unread" else {reason: 1})
     left = [v for v in (working, kept) if set(_version(store, v).files) != _NAMED]
     assert len(left) == 1
@@ -346,7 +352,6 @@ def test_a_version_taken_down_during_the_run_has_no_live_object_and_records_none
         names = bucket.names(f"{version_id}/")
         assert all(bucket.is_tombstone(name) for name in names)
         written = [name for name in names if "/names-" in name]
-        # Every registered name has a tombstone, written before the takedown or not.
         registered = step != "read_build_fields" and (
             tier is Tier.working or (step == "copy_to_pinned" and after)
         )
@@ -464,7 +469,6 @@ def test_a_bundle_attempt_running_when_the_files_are_replaced_records_nothing(
 
 
 def test_a_keep_of_the_files_read_before_the_run_places_no_hold(store, tmp_path: Path):
-    """The canonical Parquet, and so the build token, is the same before and after."""
     rig = _rig(store, tmp_path)
     version_id = _built(rig)["id"]
     _without_names(version_id)

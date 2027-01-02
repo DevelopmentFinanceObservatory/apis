@@ -1,4 +1,4 @@
-"""Checks Search and an independent sibling surface in the shared platform app."""
+"""Search and an independent sibling surface in the shared platform app."""
 
 from __future__ import annotations
 
@@ -12,10 +12,7 @@ from tests.apis.search.support._search_deps import set_search_deps
 
 
 class _Dummy:
-    """Stands in for the graph/llm clients; search_surface's lifespan skips
-    building live ones when both are injected, and this test never exercises
-    a route that reaches either client.
-    """
+    """With both clients injected, search's lifespan builds no live ones."""
 
     def __getattr__(self, name):
         raise AssertionError(f"this test must not reach the {name!r} client")
@@ -29,10 +26,6 @@ class _ForeignError(Exception):
 
 
 def _foreign_surface() -> Surface:
-    """A surface independent of search.*, mounted beside search's own
-    surface below to exercise composition against an arbitrary sibling API
-    rather than only the real search surface.
-    """
     router = APIRouter()
 
     @router.get("/api/foreign/ping")
@@ -62,7 +55,7 @@ def _foreign_surface() -> Surface:
 
 
 def _shared_search_surface(**kwargs):
-    surface = search_surface(with_doors=False, **kwargs)
+    surface = search_surface(**kwargs)
     assert not surface.router.routes
     return surface
 

@@ -1,9 +1,5 @@
-"""The closest-match rule, on inputs copied from recorded panel responses.
-
-Each row's variable text, StatVar names and bound codes come from the response the panel
-recorded for that query id, or from the dev answer its id names; the measure noun is the one
-the heading shows for its shape (`dfo_apis.search.render.facts.measure_noun`, or the CRS flow and partition
-names). The rule reads no retrieval score.
+"""The closest-match rule, on inputs copied from recorded panel responses. The rule reads no
+retrieval score.
 """
 
 from __future__ import annotations
@@ -58,8 +54,7 @@ _PRODUCT_TAX = "productTaxBasis"
 _HEALTH_PURPOSE = "CRSPurposeCode120"
 _INCLUDING_TAXES = GraphRef(ref="IncludingProductTaxes", label="Including product taxes")
 _GDP_PPP_SHAPE = "Gross domestic product (GDP), per capita, purchasing power parity (PPP)"
-# What weo-020 asks of that reading; "GDP" names the noun keyed on its price basis only beside
-# the basis.
+# "GDP" names the noun keyed on its price basis only beside the basis.
 _GDP_PPP_ASKED = "GDP per capita PPP"
 
 
@@ -437,9 +432,7 @@ def test_closest_match_fact_on_a_ratio(
     denominator: str,
     fires: bool,
 ) -> None:
-    """Every declared measure the words name must be held or be the base the reading
-    divides by (its denominator's name). The base counts whether or not the words asked for
-    it, so "GDP" answered with a share of GDP stays silent."""
+    """Every declared measure the words name must be held or be the base the reading divides by."""
     fact = closest_match_fact(
         variable_text=variable_text,
         evidence=ReadingEvidence(
@@ -457,8 +450,6 @@ def test_closest_match_fact_on_a_ratio(
 
 
 def _panel_reading(query_id: str, shape_label: str) -> Spec:
-    """The reading of `query_id` in the recorded sentence panel whose shape `shape_label`
-    names."""
     for path in sorted(_PANEL_DIR.glob("*.jsonl.gz")):
         for text in gzip.decompress(path.read_bytes()).splitlines():
             line = json.loads(text)
@@ -498,8 +489,9 @@ _INCLUDING_IMPORT_DUTIES = GraphRef(
 
 
 class _IndexWithChild:
-    """The code index, with `_INCLUDING_IMPORT_DUTIES` a child of `_INCLUDING_TAXES`: the
-    fixture index declares no child under any value a declared measure keys on."""
+    """The fixture index declares no child under any value a declared measure keys on, so one is
+    added.
+    """
 
     def __init__(self, index: object) -> None:
         self._index = index
@@ -515,8 +507,6 @@ class _IndexWithChild:
 
 
 def _open_axis(values: Sequence[GraphRef], *, undeclared: int = 0) -> OpenConstraintAxisFact:
-    """The open product tax basis axis whose served members declare `values`, one member
-    each, and `undeclared` members declare none."""
     distinct = list({value.ref: value for value in values}.values())
     return OpenConstraintAxisFact(
         property=_PRODUCT_TAX,
@@ -529,8 +519,6 @@ def _open_axis(values: Sequence[GraphRef], *, undeclared: int = 0) -> OpenConstr
 
 
 def _weo_reading_without_tax_slot(open_axis: OpenConstraintAxisFact | None) -> Spec:
-    """The weo-020 reading of GDP per capita at purchasing power parity, its product tax
-    basis on no slot and its members' tax bases `open_axis`."""
     spec = _panel_reading("weo-020", _GDP_PPP_SHAPE)
     resolved = spec.resolved
     slots = [
@@ -565,12 +553,9 @@ def _weo_reading_without_tax_slot(open_axis: OpenConstraintAxisFact | None) -> S
 def test_the_values_members_declare_on_an_open_axis_reach_the_verdict(
     open_axis: OpenConstraintAxisFact | None, verdicts: list[str], monkeypatch
 ) -> None:
-    """The weo-020 reading of GDP per capita at purchasing power parity binds its product
-    tax basis on a slot. Left on no slot, the values its served members declare on the open
-    axis (`ResolvedSpec.open_axis_facts`) are its evidence on the property, so "GDP per capita
-    PPP" holds where every member declares a value related to including the taxes, varied or not, and
-    some members holding it reads `some`, whether the rest exclude the taxes or declare no
-    basis."""
+    """Left on no slot, the values members declare on the open axis are the evidence on the
+    property.
+    """
     monkeypatch.setattr(measure_verdict, "get_index", lambda: _IndexWithChild(get_index()))
     reading = _weo_reading_without_tax_slot(open_axis)
 
@@ -589,7 +574,7 @@ def test_the_values_members_declare_on_an_open_axis_reach_the_verdict(
         ("health workers", False),
         ("health insurance coverage", False),
         ("health exports", False),
-        # Mostly a country's own money, though "spending" is a synonym of IATI's disbursements.
+        # Mostly money in national currency, though "spending" is a synonym of IATI's disbursements.
         ("health spending", False),
         ("German health aid", True),
         ("French health aid", False),
@@ -598,7 +583,6 @@ def test_the_values_members_declare_on_an_open_axis_reach_the_verdict(
 def test_a_code_label_shows_the_measure_only_with_every_other_word_shown(
     monkeypatch, variable_text, shown
 ) -> None:
-    """A reading of Germany's health ODA whose one bound code is the health purpose."""
     evidence = reading_evidence(
         population_type="FinancialFlow",
         measured_property="amount",
@@ -632,7 +616,7 @@ def test_a_code_label_shows_the_measure_only_with_every_other_word_shown(
         ("French aid", False),
         ("food aid", False),
         ("aid workers", False),
-        # A declared measure the reading does not hold decides, though "aid" names its code.
+        # A declared measure the reading does not have decides, though "aid" names its code.
         ("aid commitments", False),
         ("aid disbursements", True),
         # A publisher's code that stands for the reading.
@@ -664,10 +648,7 @@ def test_only_a_country_s_whole_adjective_counts_as_its_name(variable_text, show
 
 
 def test_rule_four_and_closest_match_read_a_split_reading_alike() -> None:
-    """A shape whose two members split on the product tax basis, one including the taxes
-    and one excluding them, and the reading those members serve read "GDP per capita PPP"
-    alike: `some`,
-    which rule 4 admits and closest match departs."""
+    """A split on the product tax basis reads `some`, which rule 4 admits and closest match departs."""
     reading = _weo_reading_without_tax_slot(_SPLIT_AXIS)
     evidence, _bound, _series = reading_inputs(reading, measure_noun="")
     shape = reading.resolved.shape
@@ -723,11 +704,7 @@ _GNI_PPP_SHAPE = "Gross National Income Based on Purchasing Power Parity Per Cap
 def test_rule_four_and_closest_match_read_a_reading_at_purchasing_power_parity_alike(
     shape_label: str, variable_text: str, verdicts: list[str], departs: bool
 ) -> None:
-    """weo-020's readings at purchasing power parity, the World Bank's GNI per capita and the
-    WEO's GDP per capita, each hold a noun keyed on that price basis ("GNI, PPP", "GDP, PPP").
-    "GNI" or "GDP" names that noun only where the request also names the basis, so the
-    reading reads `unknown` and departs on the bare name, and holds wherever the request
-    names the basis, before or after the measure. Rule 4 and closest match read it alike."""
+    """ "GNI" or "GDP" names its price-basis noun only where the request also names the basis."""
     reading = _panel_reading("weo-020", shape_label)
     evidence, _bound, _series = reading_inputs(reading, measure_noun=shape_label)
     shape = reading.resolved.shape
@@ -795,10 +772,7 @@ _GDP_NAMED = "Gross domestic product (GDP)"
 def test_rule_four_reads_a_denominator_s_name_only_where_none_of_its_pairs_are_known(
     denominator_pairs: tuple[tuple[str, str], ...], verdicts: list[str]
 ) -> None:
-    """A health expenditure series divided by a StatVar named "Gross domestic product (GDP)"
-    contradicts "GDP" before bind where the graph gives the StatVar pairs that hold no
-    declared measure. Where it gives none, the name is all that is known of the denominator,
-    and the series divides by GDP."""
+    """A denominator's name counts only where the graph gives none of its pairs."""
     denominators = {
         "Amount_Gdp_Unread": DenominatorRead(kind="other", name=_GDP_NAMED, pairs=denominator_pairs)
     }
@@ -850,9 +824,7 @@ _HEALTH_SHARE_EVIDENCE = ReadingEvidence(
 def test_rule_four_and_closest_match_read_a_denominator_known_by_name_alike(
     spec_evidence: ReadingEvidence,
 ) -> None:
-    """A shape whose denominator the graph gives no pairs, and a Spec of the same members,
-    which states its denominator by name alone, hold the same evidence and read "GDP" alike.
-    Empty pairs are no pairs known, and evidence built with them holds none."""
+    """Empty pairs are no pairs known."""
     named = declared_measures_named("GDP")
     denominators = {"Amount_Gdp_Unread": DenominatorRead(kind="other", name=_GDP_NAMED, pairs=())}
 

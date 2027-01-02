@@ -76,9 +76,7 @@ def provenance_row(
     segment: str | None = None,
     dataset: DatasetRef | None = None,
 ) -> ProvenanceRow | None:
-    """The provenance's row, or `None` with a refusal when it has no URL or
-    its URL has no hostname, since the domain filter matches facets by
-    their provenance URL's hostname."""
+    """`None`, with a refusal, without a URL hostname, since the domain filter matches facets by it."""
     url = first(arcs, "url")
     if url is None or _hostname(url) is None:
         refusals.append(
@@ -113,10 +111,9 @@ def dfo_rows(
     graph: CatalogueGraph,
     refusals: list[Refusal],
 ) -> dict[str, ProvenanceRow]:
-    """DFO rows with the source label from the registry when the source is
-    registered, and from the source node's `name` otherwise. A DFO
-    provenance under a registered source whose entry states no exclusions
-    is refused, since its overlap with that source was not reviewed."""
+    """A DFO provenance under a registered source with no stated exclusions is refused, since its
+    overlap with that source was not reviewed.
+    """
     entries: dict[str, BaseSource] = {entry.source: entry for entry in registry.base}
     sources = {p: first(arcs.get(p), "source") for p in sorted(dfo_provenances)}
     unregistered = sorted({s for s in sources.values() if s is not None and s not in entries})
@@ -165,8 +162,6 @@ def dfo_rows(
 def sources_without_variables(
     by_source: Mapping[str, tuple[str, ...]], base: BaseTables
 ) -> list[Refusal]:
-    """A refusal for each registered base source none of whose admitted
-    provenances has a variable in the base variable table."""
     holding = {pid for entry in base.base_variables.values() for pid in entry.provenances}
     return [
         Refusal(
@@ -184,15 +179,9 @@ def sources_without_variables(
 
 @dataclass(frozen=True, slots=True)
 class UnStage:
-    """The UN rows of the provenance table, the card facts and documentation
-    facts of each row's entry (keyed by `entry_ref`), the scan-set countries
-    the UN front door refuses to have named in an observation GET, and the
-    UN tables. `carried_forward` is set when all of them come from an
-    earlier build. `mirror_source` says where the UN tables come from: enumerated by
-    this build, copied from the published build under an unchanged
-    `un_mirror_key`, or reused after a failed UN read or an
-    incomplete enumeration. `incomplete` is set when the enumeration has an
-    incomplete fault beside one the registry causes, so each is a refusal."""
+    """`carried_forward` is set when everything comes from an earlier build. `incomplete` is set
+    when an incomplete enumeration sits beside a registry fault, so each is a refusal.
+    """
 
     rows: Mapping[str, ProvenanceRow]
     dataset_facts: Mapping[str, CardFacts]
@@ -205,8 +194,7 @@ class UnStage:
 
 
 class UnReadError(Exception):
-    """A read of the UN deployment failed or its enumeration is incomplete,
-    so the UN stage has no result."""
+    """A UN read failed or its enumeration is incomplete, so the stage has no result."""
 
 
 def read_un_stage(
@@ -219,15 +207,12 @@ def read_un_stage(
     published_mirror: Callable[[], UnMirror | None] | None = None,
     deadline: float | None = None,
 ) -> UnStage:
-    """Reads the UN rows with their entries' facts (`un_provenance_rows`), appending a
-    refusal for each row the checks reject, then, when none is refused,
-    probes the UN front door over the scan-set countries and reads the UN
-    tables: `published_mirror`'s when it returns them, and
-    `build_un_mirror`'s otherwise. A fault the registry causes is
-    a refusal, and beside one every other fault is too, so one run names
-    them all. Raises `UnReadError` when a UN read fails, when `deadline`, an
-    absolute `time.monotonic()` value, passes, and when every fault is an
-    incomplete enumeration."""
+    """Reads the UN rows, blocked places and tables.
+
+    A registry fault is a refusal, and beside one every other fault is too, so one run names them
+    all. Raises `UnReadError` when a read fails, `deadline` passes, or every fault is an incomplete
+    enumeration.
+    """
     try:
         found: list[Refusal] = []
         rows, dataset_facts, source_documentation = un_provenance_rows(
@@ -279,9 +264,6 @@ def read_un_stage(
 def un_registry_refusals(
     registry: Registry, *, dfo_provenances: frozenset[str], un_rows: Mapping[str, ProvenanceRow]
 ) -> list[Refusal]:
-    """A refusal for each excluded UN indicator whose `dfo_provenance` DFO does
-    not publish, and for each base provenance superseded by a UN agency the
-    build has no row for."""
     refusals = [
         Refusal(
             kind="un_exclusion_provenance_not_held",
@@ -312,10 +294,7 @@ def un_registry_refusals(
 
 
 def successor_refusals(successors: Successors, mirror: UnMirror) -> list[Refusal]:
-    """A refusal for each successor row naming a variable `mirror` does not
-    admit, one of an excluded indicator or one the UN tables do not have, and
-    for each superseded variable whose code and constraint pairs two UN
-    variables share."""
+    """Also refuses a superseded variable whose code and constraint pairs two UN variables share."""
     return [
         *(
             Refusal(
@@ -345,16 +324,9 @@ def successor_refusals(successors: Successors, mirror: UnMirror) -> list[Refusal
 def un_provenance_rows(
     registry: Registry, *, un_graph: CatalogueGraph, refusals: list[Refusal]
 ) -> tuple[dict[str, ProvenanceRow], dict[str, CardFacts], dict[str, SourceDocumentation]]:
-    """UN rows, each agency provenance serving as its source and named
-    by the registry's label, as the agency's parent Dataset on the UN
-    deployment is the UN Statistics Division for every agency, with each
-    row's licence and its entry's card facts and documentation facts read
-    from the UN deployment (`citation_facts`). Each row has no `dataset`,
-    so each agency is its entry and its publisher is the `name` of its
-    `source` arc on the UN deployment (`undata/s/UN`). An agency whose
-    root group `undata/g/<segment>` is absent is refused, and beside a
-    refusal the facts are not read, so a failed facts read cannot hide it:
-    the rows come back with empty facts."""
+    """Each agency is its entry, since the parent Dataset on the UN deployment is the Statistics
+    Division for all. Facts are not read beside a refusal, so a failed read cannot hide it.
+    """
     refused_before = len(refusals)
     groups = {agency.provenance: un_root_group(agency) for agency in registry.un_system}
     arcs = without_unresolved(
@@ -388,15 +360,10 @@ def un_provenance_rows(
 
 
 def probe_un_blocked_places(un_graph: UnGraph, scan_places: Sequence[str]) -> frozenset[str]:
-    """The scan-set countries the UN front door refuses to have named in an
-    observation GET.
+    """The scan-set countries the UN front door refuses in an observation GET.
 
-    One read of `UN_PROBE_VARIABLE` over the countries, through the GET
-    path the origin client uses, halves a refused request until each
-    refused place stands alone. The client then forgets what it found, and
-    each found place is read alone once more. A place counts as refused only
-    when the front door refuses it both times, so one stray 403 does not keep
-    a place's UN data out of a build.
+    A refused place is read alone a second time and counts only if refused again, so a stray 403
+    does not drop its UN data from a build.
     """
     countries = [place for place in scan_places if place.startswith(COUNTRY_PREFIX)]
     if not countries:

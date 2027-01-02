@@ -1,5 +1,3 @@
-"""Tests for the warning-code and input-door allowlist."""
-
 from typing import get_args
 
 from dfo_apis.search.models.terms.vocab import EntryPath
@@ -7,9 +5,7 @@ from search.engine.codes import WARNING_CODES
 from search.eval.assertable_warnings import (
     ASSERTABLE_WARNINGS,
     CASE_DOORS,
-    _pairs_not_registered,
     check_cases_assertable_warnings,
-    doors_not_registered,
     warning_violations,
 )
 from search.eval.cases import Case, validate_case
@@ -54,8 +50,7 @@ def test_role_scope_defaulted_on_dataset_resubmit_is_accepted():
 
 
 def test_stated_choice_not_applied_is_assertable_on_parsed_alone():
-    """The parsed door posts the part, so the stated scope warning follows from its words;
-    on raw_text the part depends on extraction."""
+    """The parsed door posts the part; on raw_text the part depends on extraction."""
     expect = {"definite": {"warnings": ["stated_choice_not_applied"]}}
     assert warning_violations(_case("parsed-case", "parsed", expect)) == []
     (violation,) = warning_violations(_case("raw-case", "raw_text", expect))
@@ -83,22 +78,7 @@ def test_check_cases_collects_violations_across_the_list():
     assert any("bad-2" in v for v in violations)
 
 
-def test_every_allowlisted_pair_is_registered_for_that_door():
-    """Every allowlisted code/door pair appears in the pinned registry."""
-    assert doors_not_registered() == []
-
-
-def test_a_code_absent_from_the_registry_is_reported_as_not_registered():
-    pairs = [("totally_made_up_code_xyz", "raw_text")]
-    assert _pairs_not_registered(pairs, {}) == [("totally_made_up_code_xyz", "raw_text")]
-
-
-def test_a_registered_code_with_no_doors_restriction_applies_to_every_door():
-    pairs = [("role_scope_defaulted", "raw_text"), ("role_scope_defaulted", "parsed")]
-    assert _pairs_not_registered(pairs, {"role_scope_defaulted": None}) == []
-
-
 def test_default_not_declared_is_not_assertable_because_completion_never_emits_it():
-    """Unit completion reads declared sources and refuses when they are absent."""
+    """Unit completion refuses when declared sources are absent."""
     case = _case("dead-warning", "parsed", {"definite": {"warnings": ["default_not_declared"]}})
     assert len(warning_violations(case)) == 1

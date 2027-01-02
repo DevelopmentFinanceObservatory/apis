@@ -1,16 +1,10 @@
-"""Write the packaged copy of the v2 contract, `src/dfo_apis/v2/openapi.json`, from
-`contract/v2/openapi.yaml`.
-
-The runtime image installs only the wheel, so `GET /v2/openapi.json` reads the contract from
-inside the package. Run this after every edit to the YAML document;
-`tests/apis/v2/test_service.py` fails while the two differ.
+"""Write `src/dfo_apis/v2/openapi.json` from `contract/v2/openapi.yaml`, since the runtime image
+installs only the wheel. Run after every edit to the YAML:
 
     .venv/bin/python scripts/sync_v2_openapi.py
 
-The document is refused while `faults` finds a schema object member that is no JSON Schema
-or OpenAPI keyword and no `x-` extension, a null value outside the data keywords, or a text
-keyword that is no string. A YAML flow mapping whose unquoted text holds a comma, such as
-`{ type: string, description: The words, as written. }`, splits into such a member.
+A YAML flow mapping with an unquoted comma in its text splits into a bogus member, which `faults`
+refuses.
 """
 
 import json
@@ -28,16 +22,12 @@ _SCHEMA = frozenset(
     {"not", "if", "then", "else", "items", "contains", "additionalProperties"}
     | {"propertyNames", "unevaluatedItems", "unevaluatedProperties", "contentSchema"}
 )
-"""Keywords whose value is one schema."""
 _SCHEMA_LISTS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
-"""Keywords whose value is a list of schemas."""
 _SCHEMA_MAPS = frozenset({"properties", "patternProperties", "$defs", "dependentSchemas"})
-"""Keywords whose value maps names to schemas."""
 _DATA = frozenset(
     {"enum", "const", "default", "examples", "example", "required", "dependentRequired"}
     | {"discriminator", "xml", "externalDocs"}
 )
-"""Keywords whose value is data, which may hold nulls and any keys."""
 _KEYWORDS = (
     _SCHEMA
     | _SCHEMA_LISTS
@@ -50,9 +40,7 @@ _KEYWORDS = (
     | {"title", "description", "deprecated", "readOnly", "writeOnly", "format"}
     | {"contentEncoding", "contentMediaType"}
 )
-"""The JSON Schema 2020-12 and OpenAPI 3.1 keywords a schema object may hold."""
 _TEXT = frozenset({"$ref", "$id", "$comment", "title", "description", "pattern", "format"})
-"""Keywords whose value is a string."""
 
 
 def _schema_faults(schema: object, pointer: str) -> Iterator[str]:
@@ -82,8 +70,6 @@ def _schema_faults(schema: object, pointer: str) -> Iterator[str]:
 
 
 def _faults(value: object, pointer: str) -> Iterator[str]:
-    """The faults under `value`, an OpenAPI object: each `schema` member and each entry of
-    `/components/schemas` is a schema object, and no other member is null."""
     if isinstance(value, list):
         for index, item in enumerate(value):
             yield from _faults(item, f"{pointer}/{index}")
@@ -106,17 +92,12 @@ def _faults(value: object, pointer: str) -> Iterator[str]:
 
 
 def faults(document: dict[str, Any]) -> list[str]:
-    """Each schema object member of `document` that is no keyword or `x-` extension or, for
-    a text keyword, no string, and each null outside the data keywords, as
-    `<JSON pointer>: <fault>`."""
     return list(_faults(document, ""))
 
 
 def render(source: str) -> str:
-    """The packaged JSON text of the YAML contract `source`.
-
-    Raises:
-        ValueError: the document has `faults`.
+    """Raises:
+    ValueError: the document has `faults`.
     """
     document = yaml.safe_load(source)
     if found := faults(document):

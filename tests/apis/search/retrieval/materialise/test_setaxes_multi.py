@@ -1,9 +1,3 @@
-"""Tests for standard multi-axis set bindings.
-
-A member must match one set value without contradicting another axis. Even after fail-open,
-only members that assert every bound property can win.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -39,7 +33,6 @@ _TYPE_VALS = ["TypeX", "TypeY"]
 
 
 def _two_axis_arcs(*, source: str | None = None, exp_type: str | None = None) -> dict:
-    """Arcs for a member that may carry either or both of the two constraint props."""
     constraint_props = []
     arcs: dict = {
         "populationType": {"nodes": [{"dcid": "TestExpenditureActivity"}]},
@@ -97,8 +90,6 @@ def _two_set_bindings() -> list[SlotBindingDraft]:
 
 
 class TestMultiSetAxesCoherentCase:
-    """A winning member must assert both set-bound properties."""
-
     def test_only_the_member_asserting_both_axes_survives(self):
         sv_both = "SV_both_axes_match"  # SourceA + TypeX: asserts both bound axes
         sv_source_only = "SV_source_only"  # SourceA, no expenditureType: silent on one axis
@@ -126,24 +117,13 @@ class TestMultiSetAxesCoherentCase:
 
         assert isinstance(result, Materialised)
         assert result.has_data is True
-        # sv_bad_source explicitly contradicts the source axis (SourceC not in
-        # {SourceA, SourceB}) -- it must never be collected as a co-answer.
-        # sv_source_only is silent on the expenditureType axis -- asserting
-        # only one of two simultaneously-bound axes is not enough to win;
-        # sv_both, which asserts both, is the sole survivor.
         assert result.sv_dcids == [sv_both]
 
 
 class TestMultiSetAxesUnrealisable:
-    """Members that contradict different set axes are not combined."""
-
     def test_discordant_members_are_not_combined_as_a_false_co_answer(self):
-        # sv_a matches the source axis but explicitly contradicts the type axis
-        # (TypeZ is outside {TypeX, TypeY}). sv_b is the mirror image: matches
-        # the type axis but explicitly contradicts the source axis (SourceC is
-        # outside {SourceA, SourceB}). Neither member is a coherent multi-axis
-        # match, so no member survives the bound-value filter and the resolve
-        # refuses, naming both axes for the caller to unbind.
+        # Each member matches one axis and contradicts the other, so neither survives and the
+        # refusal names both axes.
         sv_a = "SV_matches_source_only"
         sv_b = "SV_matches_type_only"
 
@@ -170,7 +150,6 @@ class TestMultiSetAxesUnrealisable:
         assert [c.properties for c in result.conflicts] == [{_TYPE_PROP}, {_SOURCE_PROP}]
 
     def test_member_matching_neither_axis_explicitly_is_not_collected(self):
-        """A sibling with neither property has no explicit set match."""
         sv_source_only = "SV_source_only_2"  # matches source axis explicitly
         sv_unrelated = "SV_unrelated"  # neither property at all
 

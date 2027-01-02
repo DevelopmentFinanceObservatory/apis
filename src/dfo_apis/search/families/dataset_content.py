@@ -1,30 +1,10 @@
-"""The names of what a dataset holds, by which a withdrawal under one id is seen under another.
+"""The names of what a dataset contains, so a withdrawal under one id is seen under another.
 
-`/api` issues a content at identity version 1. `/v2` issues it at version 2 in two ways: read
-afresh, in the family of the dataset the engine elected and with party totals left out, and
-imported from version 1, in the family the cutover taxonomy gives and with party totals kept
-(`dfo_apis.v2.edits.public_base`). Either can also name its source or leave it to its family. No
-table links these ids.
-
-So two definitions are compared by what they say. A content has one name for each family it can be
-in: the version 2 projection of the definition in that family, without its party totals, with the
-source it names or reads. Two definitions have the same content when they share a name
-(`content_names`), so the comparison is symmetric. It is not transitive: a definition that can be
-in two families shares a name with a dataset of each, and those two share none. Compare each pair
-by itself, and never follow a name to a third definition.
-
-Party totals kept and left out are one content here, since a wrong total can come from a wrong
-figure of either. So are a content in two units or at two price bases, since a figure that is wrong
-in the source is wrong in each. The unit a definition states, whether a conversion, a unit of the
-source or none declared, is therefore no part of a name, and a dataset whose conversion alone is
-wrong shares its names with those in the other units. Two definitions that say the same thing in
-different ways are two contents, such as a region beside the list of its members. Those are found by
-their rows alone (`stores.database.takedown_closure`).
-
-Every name and every id hashes the subject of its definition: the measure, the places, the years
-and the open roles. No slot, facet, family, source or party total changes those four on the way to
-a name. Two definitions with different subjects therefore share no name and no id, and
-`shares_no_subject` tells such a pair apart without working a name out.
+`/v2` issues one version 1 content under different ids that no table links, so definitions are
+compared by what they say: one name per family, without party totals or unit, as a figure wrong in
+the source is wrong in each. A shared name means the same content. It is not transitive, so compare
+pairs and never follow a name to a third definition. Every name and id hashes the subject (measure,
+places, years, open roles), so different subjects share neither.
 """
 
 from __future__ import annotations
@@ -39,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_spec_kit import identity as identity_core
 
-from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapePin
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.runtime import (
@@ -73,64 +53,46 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The protection `verify-compatible` asks an image for before a rollback to it: a name leaves out the
-# unit, so a withheld content stays withheld in each. `dataset_ids` states the weaker one, that
-# contents are compared, which a forward deploy may not drop.
+# `verify-compatible` asks a rollback image for this: a withheld content stays withheld in every
+# unit. A forward deploy may not drop `dataset_ids`, which states that contents are compared.
 HONOURS = "withdrawn_contents_in_every_unit"
 
 _CONTENT, _READS, _SUBJECT = "content_", "reads_", "subject_"
 
 SUBJECT_MEMBERS = ("shape", "entities", "requested_window", "open_roles")
-"""The members of an identity that `subject_name` reads."""
-
 _EVERY_SUBJECT = "every_subject_known"
-"""Stands in the names of the withdrawn datasets (`withdrawn_names`) that have the subject of each."""
+"""Marks in `withdrawn_names` that every dataset's subject is known."""
 
 
 def content_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> frozenset[str]:
-    """The names of the content of `identity`, at least one. `sources` are the datasets the engine
-    read, where the code index elects none for it.
+    """The names of `identity`'s content, at least one. `sources` are the datasets read, where the
+    code index elects none.
 
-    Each has a twin that says the dataset reads that content (`read_names`), where one family
-    alone is left or the code index elects one.
-
-    Raises:
-        IdentityError: `identity` is no identity the rules read.
-        ReleaseNotBound: no graph release is bound.
+    Raises `IdentityError`, or `ReleaseNotBound` when no graph release is bound.
     """
-    # A request on `/api` refuses to read a version 2 identity (`issued.admits_version_2`).
+    # A block admitting version 1 alone would refuse a version 2 identity.
     with admitting(2):
         return frozenset(_names(identity, sources))
 
 
 def lookup_names(identity: BaseIdentity, *, sources: Collection[str] = ()) -> frozenset[str]:
-    """`content_names` with the id of `identity`, for a look-up among withdrawn datasets: one whose
-    definition is gone is known by its id alone."""
+    """A withdrawn dataset whose definition is gone is known by its id alone."""
     with admitting(2):
-        return frozenset({unrecorded_spec_id(identity), *_names(identity, sources)})
+        return frozenset({identity_spec_id(identity), *_names(identity, sources)})
 
 
 def stored_names(
     definition: bytes, version: str, *, sources: Collection[str] = ()
 ) -> frozenset[str]:
-    """`content_names` of the canonical bytes of a stored definition at identity `version`, whose
-    rows were read from `sources`. None for a dataset made from others, which is known by its own
-    id.
+    """None for a dataset made from others, which is known by its id.
 
-    Raises:
-        IdentityError, ValueError: `definition` is no definition the rules read (`UNNAMED`).
-        ReleaseNotBound: no graph release is bound.
+    Raises `IdentityError`, `ValueError` or `ReleaseNotBound`.
     """
     identity = _stored_identity(definition, version)
     return frozenset() if identity is None else content_names(identity, sources=sources)
 
 
 def _stored_identity(definition: bytes, version: str) -> BaseIdentity | None:
-    """The identity a stored definition states, None for a dataset made from others.
-
-    Raises:
-        IdentityError, ValueError: as `stored_names` raises.
-    """
     document = json.loads(definition)
     if "inputs" in document:
         return None
@@ -142,20 +104,13 @@ def _stored_identity(definition: bytes, version: str) -> BaseIdentity | None:
 
 
 def _on_axes(entities: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`entities` keyed by flow axis, as Search keys them (`measure_election.entity_role_keys`).
-    The Datasets mint also takes a graph role name, such as `financingProvider`, and stores it.
-    Two roles on one axis keep their names, since the axis cannot tell them apart."""
+    """`entities` keyed by flow axis, as Search keys them. Two roles on one axis keep their names."""
     keyed = {axis_for_role(role) or role: refs for role, refs in entities.items()}
     return keyed if len(keyed) == len(entities) else entities
 
 
 def subject_name(identity: BaseIdentity) -> str:
-    """The name of what `identity` is about, whatever its slots, facets, family and party totals.
-    It has the form in which `content_names` and the id of `identity` hash the same members.
-
-    Raises:
-        IdentityError: `identity` is no identity the rules read.
-    """
+    """The name of what `identity` is about, whatever its slots, facets, family and party totals."""
     stated = identity.model_dump(mode="json", exclude_none=True, include={*SUBJECT_MEMBERS})
     query = {"identity_version": identity_core.IDENTITY_VERSION, "slots": [], **stated}
     projection = project_v1(query, enabled_rules())
@@ -165,20 +120,14 @@ def subject_name(identity: BaseIdentity) -> str:
 
 
 def shares_no_subject(subjects: Collection[str], withdrawn: frozenset[str]) -> bool:
-    """Whether no dataset behind the names `withdrawn` (`withdrawn_names`) has one of `subjects`
-    (`subject_name`), and so none has the content of a definition with one. False when the names do
-    not tell the subject of every dataset."""
+    """False when `withdrawn` does not tell every dataset's subject."""
     return _EVERY_SUBJECT in withdrawn and withdrawn.isdisjoint(subjects)
 
 
 def known_names(dataset: KnownDataset, *, sources: Iterable[str] = ()) -> frozenset[str]:
-    """The names of the content of `dataset`: those stored when it was taken down, and those its
-    definitions have under the graph release bound, since a release can move a content to another
-    family. An ERROR line names a dataset with a definition that cannot be read. `sources` are those a version of it was read from. None where nothing of it can be
-    read, and for a dataset made from others.
+    """Stored names plus those under the bound release, which can move a content to another family.
 
-    Raises:
-        ReleaseNotBound: no graph release is bound.
+    Raises `ReleaseNotBound`.
     """
     return _known_names(dataset, frozenset(sources), served_content_key())
 
@@ -197,20 +146,14 @@ def _known_names(dataset: KnownDataset, sources: frozenset[str], _release: str) 
 
 @lru_cache(maxsize=4096)
 def _log_unread(dataset: str, reason: str) -> None:
-    """Log, once for each process, a dataset compared by its ids and stored names alone."""
     log_event(logger, logging.ERROR, "dataset_definition_unread", dataset=dataset, reason=reason)
 
 
 def withdrawn_names(datasets: tuple[KnownDataset, ...]) -> frozenset[str]:
-    """What an answer looks its content up in (`lookup_names`): the ids of `datasets` and the names
-    of their contents, kept for as long as the same graph release content is served. An ERROR line
-    names those of which nothing but the ids is known.
+    """The ids and content names of withdrawn `datasets`, plus their subjects when all are known.
+    Subjects are only for `shares_no_subject`.
 
-    Their subjects are there too, for `shares_no_subject`, when that of every dataset is known. No
-    dataset is looked up by one.
-
-    Raises:
-        ReleaseNotBound: no graph release is bound.
+    Raises `ReleaseNotBound`.
     """
     return _withdrawn_names(datasets, served_content_key())
 
@@ -226,12 +169,11 @@ def _withdrawn_names(datasets: tuple[KnownDataset, ...], _release: str) -> froze
 
 
 def _subjects_held(datasets: Sequence[tuple[KnownDataset, frozenset[str]]]) -> frozenset[str]:
-    """The subjects of `datasets`, each given with its names, and `_EVERY_SUBJECT`. Empty when that
-    of one is unknown, and a WARNING line then names it.
+    """The subjects of all `datasets`, empty when one is unknown.
 
-    A dataset with no definition has the subject of one it shares a name with, since a name hashes
-    the subject. That is how the version 2 id a takedown behind `/api` blocks is known when nothing
-    was stored under it: its block keeps the names of the version 1 dataset."""
+    A dataset with no definition takes the subject of one it shares a name with, since a name hashes
+    the subject.
+    """
     held, named = {_EVERY_SUBJECT}, set[str]()
     untold: list[tuple[KnownDataset, frozenset[str]]] = []
     for dataset, names in datasets:
@@ -249,12 +191,9 @@ def _subjects_held(datasets: Sequence[tuple[KnownDataset, frozenset[str]]]) -> f
 
 
 def _stated_subjects(dataset: KnownDataset, names: frozenset[str]) -> set[str] | None:
-    """The subjects of `dataset`, whose names are `names`, by its definitions (`subject_name`). None
-    when they do not tell that of every id: one has no definition, or one that cannot be read.
-
-    A dataset made from others has the id and the content of no identity, and so has no subject.
-    Nor has an id of another form than a definition's (`mint_spec_id`), such as that of an
-    analysis: no identity has it."""
+    """`None` when the definitions do not tell the subject of every id. Datasets made from others
+    and non-definition ids have none.
+    """
     read, subjects = 0, set[str]()
     for version, definition in dataset.definitions:
         with suppress(*UNNAMED):
@@ -268,7 +207,6 @@ def _stated_subjects(dataset: KnownDataset, names: frozenset[str]) -> set[str] |
 
 
 def made_from_others(dataset: KnownDataset) -> bool:
-    """Whether `dataset` is made from others, by its definition."""
     for _, definition in dataset.definitions:
         with suppress(ValueError):
             if "inputs" in json.loads(definition):
@@ -277,13 +215,7 @@ def made_from_others(dataset: KnownDataset) -> bool:
 
 
 def version_2_ids(definition: Mapping[str, Any]) -> dict[str, str | None]:
-    """The version 2 ids `/v2` gives a version 1 `definition` when it reads it as a new question,
-    each with its family: one with party totals left out and one with them kept, where a party is
-    open or unstated.
-
-    Raises:
-        IdentityError, ValueError, ReleaseNotBound: as `stored_names` raises.
-    """
+    """The version 2 ids `/v2` gives a version 1 definition read as a new question, by family."""
     with admitting(2):
         first = _version_1(BaseIdentity.model_validate(definition))
         query = project_v1(_document(first), enabled_rules())
@@ -295,18 +227,16 @@ def version_2_ids(definition: Mapping[str, Any]) -> dict[str, str | None]:
                 stated = {**draft, "party_totals": totals}
                 with suppress(identity_core.IdentityError):
                     form = BaseIdentity.model_validate(search_projection(stated))
-                    ids[unrecorded_spec_id(form)] = form.family
+                    ids[identity_spec_id(form)] = form.family
         return ids
 
 
 def read_names(names: Iterable[str]) -> frozenset[str]:
-    """Those of `names` that say what the dataset reads. Two datasets that share one read the same
-    source, where two that share a content name alone can read different ones."""
+    """The names that say what is read, so sharing one means reading the same source."""
     return frozenset(name for name in names if name.startswith(_READS))
 
 
 UNNAMED = (identity_core.IdentityError, ValueError)
-"""What `stored_names` raises for a definition whose content cannot be told."""
 
 
 def _names(identity: BaseIdentity, sources: Collection[str]) -> Iterator[str]:
@@ -324,7 +254,6 @@ def _names(identity: BaseIdentity, sources: Collection[str]) -> Iterator[str]:
     query = project_v1(_document(first), rules)
     read = _dataset_read(first, sources)
     chosen, families = _families_of(query, (read,) if read is not None else sources)
-    # A family has one id in the working taxonomy and in the frozen one of the import.
     reads = {family.id for family in families if family is not None}
     if len(reads) > 1:
         reads = set() if chosen is None else {chosen.id}
@@ -343,7 +272,6 @@ def _names(identity: BaseIdentity, sources: Collection[str]) -> Iterator[str]:
 
 
 def _drafted(query: Mapping[str, Any], family: Family | None) -> dict[str, Any]:
-    """The version 1 `query` at version 2, in `family`."""
     draft = {**query, "identity_version": 2, "slots": list(query["slots"])}
     if family is not None:
         import_v1_slots(draft, family)
@@ -353,10 +281,7 @@ def _drafted(query: Mapping[str, Any], family: Family | None) -> dict[str, Any]:
 def _named(
     definition: Mapping[str, Any], family: Family | None, read: str | None, *, reads: bool
 ) -> Iterator[str]:
-    """The names of the content of the version 2 `definition` in `family`, of which it reads the
-    dataset `read` where that is known. One that names no source has the name with none, and the
-    one it would have if it named the dataset it reads, the family's own where it has one. One
-    that names all of several has the name with none too."""
+    """A definition naming no source also gets the name it would have naming the dataset it reads."""
     projection = canonical_projection(definition, rules=enabled_rules())
     published = frozenset() if family is None else family.datasets
     if refs := provenance_refs(projection):
@@ -368,7 +293,6 @@ def _named(
     if len(published) == 1:
         (read,) = published
     if read is not None and (not published or read in published):
-        # A named dataset can fix a slot, which the projection then leaves out.
         facets = {
             **definition.get("facets", {}),
             "provenance": {"state": "value", "ref": read},
@@ -381,8 +305,6 @@ _NO_SOURCE: frozenset[str] = frozenset()
 
 
 def _hashed(projection: Mapping[str, Any], refs: frozenset[str], *, reads: bool) -> Iterator[str]:
-    """The name of what `projection` says when `refs` are the sources it names, whatever its party
-    totals and its unit, and its twin when the dataset `reads` it."""
     stated = {
         key: value
         for key, value in projection.items()
@@ -399,8 +321,9 @@ def _hashed(projection: Mapping[str, Any], refs: frozenset[str], *, reads: bool)
 
 
 def _version_1(identity: BaseIdentity) -> BaseIdentity:
-    """`identity` as `/api` states it. A version 2 identity with no family has lost the slots
-    version 1 states unbound, and a name does without them."""
+    """A version 2 identity with no family has lost the slots version 1 states unbound, and a name
+    does without them.
+    """
     document = member_query(_document(identity)).document
     canonical = identity_core.build_projection(canonical_identity(get_index(), document))
     return BaseIdentity.model_validate(canonical)
@@ -409,12 +332,8 @@ def _version_1(identity: BaseIdentity) -> BaseIdentity:
 def _families_of(
     query: Mapping[str, Any], sources: Collection[str]
 ) -> tuple[Family | None, Sequence[Family | None]]:
-    """The family `/v2` reads the version 1 `query` in, None where that is not decided, and every
-    one it can place it in, None alone where its measure has none. The import, which knows no
-    `sources`, adds its family where it can choose one, and all of them only where a fresh read
-    cannot choose either. One that changed since the import is there as each has it."""
+    """The family `/v2` reads the query in, and every family it can be placed in."""
     rules = enabled_rules()
-    # A named provenance places the content by itself.
     if provenance_refs(query):
         sources = ()
     fresh = rules.mint_families(query, sources=sources)
@@ -429,9 +348,7 @@ def _families_of(
 
 
 def _dataset_read(first: BaseIdentity, sources: Collection[str]) -> str | None:
-    """The dataset that the version 1 identity `first`, which names no provenance, reads: the one
-    the code index elects, or that of `sources` where it does not decide the members. The election
-    is the Datasets mint's (`index_family`)."""
+    """The election is the Datasets mint's."""
     document = _document(first)
     if provenance_refs(document):
         return None
@@ -446,7 +363,6 @@ def _dataset_read(first: BaseIdentity, sources: Collection[str]) -> str | None:
 def _placed(
     query: Mapping[str, Any], families: tuple[Family, ...], sources: Collection[str]
 ) -> Family | None:
-    """The one family of `families` that has the content of `query`, read from `sources`."""
     if not families:
         return None
     try:

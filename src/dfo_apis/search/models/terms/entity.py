@@ -15,10 +15,6 @@ from dfo_apis.search.models.terms.vocab import (
     RoleAxis,
 )
 
-# ---------------------------------------------------------------------------
-# Entity and EntityRole
-# ---------------------------------------------------------------------------
-
 
 class EntityRoleSubject(StrictModel):
     """The entity is the primary subject of the data."""
@@ -126,8 +122,7 @@ class ResolvedEntity(StrictModel):
 
 
 _ENTITY_GROUP_LABEL_MAX_LENGTH = 120
-"""Code points a group's name may span. Real names ("least developed countries",
-"EU institutions") run under 40; the heading and departures echo the label."""
+"""Real group names run far shorter; the heading and departures echo the label."""
 
 
 class EntityGroup(StrictModel):
@@ -155,8 +150,8 @@ class EntityGroup(StrictModel):
     the residuals the group's total counts that the members leave out in `left_out`, and
     whether the source publishes its own figure for the group in `sum_differs`
     (`spec_build.with_members_left_out`). A Spec serves its groups on
-    `ResolvedSpec.entity_groups`, and a resubmit posts them beside the identity
-    (`ResubmitIdentityEntry.entity_groups`, `ResubmitCandidate.entity_groups`)."""
+    `ResolvedSpec.entity_groups`, and a merge's preview posts them beside the identity
+    (`DefinitionPayload.entity_groups`)."""
 
     ref: IdentityString | None = Field(
         default=None,

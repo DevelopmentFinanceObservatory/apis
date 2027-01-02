@@ -1,6 +1,3 @@
-"""The search vocabulary's `PartyKind` and `PartyClass` mirror the code index's, one value for
-one."""
-
 from __future__ import annotations
 
 from typing import get_args

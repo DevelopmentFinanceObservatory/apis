@@ -1,9 +1,5 @@
-"""The `text` arc arrives from the graph JSON-escaped and reaches the index as Markdown.
-
-`DecodedTextGraph` decodes it once at the read. The byte ceilings and the corpus
-budget count the decoded bytes, and front matter is read from the decoded text.
-An undecodable skill text leaves its skill out, and an undecodable reference is
-dropped, each with a named issue.
+"""The `text` arc arrives JSON-escaped and is decoded once at the read; byte ceilings and budgets
+count the decoded bytes.
 """
 
 from __future__ import annotations
@@ -29,8 +25,7 @@ from tests.data_tools.indexes.skills_index.conftest import (
     stored,
 )
 
-# A body as the pipelines store it: front matter and paragraphs joined by the
-# two characters `\n`, and quotes spelled as the six characters `\u0022`.
+# A body as the pipelines store it, with newlines as the two characters `\n` and quotes as six.
 STORED_BODY = (
     "---\\n"
     "name: crs-purpose-codes\\n"
@@ -52,7 +47,6 @@ DECODED_BODY = (
     'Use the "purpose" column.'
 )
 
-# A raw quote cannot appear inside a JSON string, so the decoder refuses it.
 UNDECODABLE = 'a raw "quote" in stored text'
 
 
@@ -61,8 +55,6 @@ def _roster(*skill_ids: str) -> dict[tuple[str, str], list[str]]:
 
 
 def _markdown_of_bytes(skill_id: str, size: int, *, filler: str = "x") -> str:
-    """Returns a valid `SKILL.md` for `skill_id` of exactly `size` decoded bytes,
-    padded with `filler`."""
     padding = size - len(skill_markdown(skill_id, body="").encode("utf-8"))
     return skill_markdown(skill_id, body=filler * padding)
 
@@ -246,7 +238,6 @@ def test_resource_ceiling_counts_decoded_bytes():
 
 @pytest.fixture
 def decoded_lengths(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Records the stored length of every `text` value the decoder receives."""
     lengths: list[int] = []
 
     def spy(value: str) -> str:
@@ -347,9 +338,8 @@ def test_resource_past_the_escaped_ceiling_is_rejected_and_never_decoded(
 
 
 def test_corpus_budget_counts_decoded_bytes(monkeypatch):
-    # The budget equals one skill's decoded text, which stores in more characters.
-    # Stored counting would spend it on the first skill; decoded counting spends
-    # it only after the second.
+    # The budget equals one skill's decoded text: counting stored characters would spend it on the
+    # first skill.
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     skill_ids = ("skill-a", "skill-b", "skill-c")
     texts = {skill_id: skill_markdown(skill_id, body="\n" * 40) for skill_id in skill_ids}

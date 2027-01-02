@@ -32,7 +32,6 @@ class FrameInput:
 
 
 def recorded_inputs(tx: Transaction, saved: SavedFrame) -> dict[str, FrameInput]:
-    """Read the recorded lineage without loading manifests or opening any data file."""
     rows = tx.fetch_all(
         "SELECT id, dataset_id, inputs, resolved_periods ->> 'period' AS period, "
         "resolved_periods -> 'from' AS growth_from FROM datasets.v2_version WHERE id = ANY(%s)",
@@ -51,8 +50,6 @@ def recorded_inputs(tx: Transaction, saved: SavedFrame) -> dict[str, FrameInput]
 
 @dataclass(frozen=True)
 class SavedFrameRefusal:
-    """The known state preventing an exact reference from being served."""
-
     code: Literal[
         "version_withdrawn", "version_replaced", "identity_quarantined", "version_expired"
     ]
@@ -74,11 +71,7 @@ class FrameLineage:
 def frame_lineage(
     tx: Transaction, pairs: set[tuple[str, str]], *, unknown: bool = False
 ) -> FrameLineage:
-    """Follow aliases, pinned mappings, and exact v2 inputs in one read.
-
-    A legacy frame need not have a v2 mapping. For a v2 version, every record
-    in its input chain must exist before we can serve the data.
-    """
+    """A legacy frame need not have a v2 mapping, but every record in a v2 input chain must exist."""
     datasets, versions = zip(*sorted(pairs), strict=True)
     rows = tx.fetch_all(
         """
@@ -128,7 +121,6 @@ def frame_lineage(
 def drawing_refusal(
     tx: Transaction, pair: tuple[str, str], *, mapped: str | None = None
 ) -> Literal["revoked", "unknown", "quarantined"] | None:
-    """Check the original drawing and all its inputs before trusting a mapped identity."""
     pairs = {pair}
     if pair[1].startswith("ocv_"):
         pairs.update(ops_proofs.recipe_roots_of(tx, {pair}).get(pair, set()))
@@ -150,12 +142,10 @@ def drawing_refusal(
 def resolve_saved_frame(
     tx: Transaction, *, dataset_id: str, version_id: str
 ) -> SavedFrame | SavedFrameRefusal | None:
-    """Read one proven exact version and check the recorded input chain.
+    """Read one proven exact version and check its input chain.
 
-    For a v1 rendering the recorded name identifies the underlying version. The name
-    alone does not prove a different aggregation or selection of rows. An ops definition
-    proof also needs the recorded frame digest and matching input versions. The release of
-    either says nothing more, since a version keeps the one it was first built under.
+    A v1 rendering's recorded name does not prove the same aggregation or rows. An ops proof also
+    needs the recorded frame digest and input versions.
     """
     pair = (dataset_id, version_id)
     if _SPEC.fullmatch(dataset_id) and _CV.fullmatch(version_id):
@@ -241,7 +231,6 @@ def _spec_target(
 
 
 def columns_only(rendering: object) -> bool:
-    """Additional metadata columns leave the underlying data intact."""
     if not isinstance(rendering, Mapping) or rendering.keys() - {"columns"}:
         return False
     columns = rendering.get("columns", [])
@@ -249,8 +238,9 @@ def columns_only(rendering: object) -> bool:
 
 
 def _ops_target(tx: Transaction, pair: tuple[str, str]) -> tuple[str, str] | None:
-    """The version with the rows and the inputs that were proven. Versions that differ only in what
-    a sum left out can share both, and the one kept longest is taken, then the first built."""
+    """Versions differing only in what a sum left out can share rows and inputs; the longest kept
+    wins.
+    """
     row = tx.fetch_one(
         """
         SELECT v.dataset_id, v.id AS version_id
@@ -274,10 +264,10 @@ def _ops_target(tx: Transaction, pair: tuple[str, str]) -> tuple[str, str] | Non
 
 
 def proven_dataset(tx: Transaction, frame: tuple[str, str]) -> str | None:
-    """The dataset that a proof (`datasets.ops_proof`) says the recipe of the analysis `frame`
-    computes, or `None`. Each refresh of a v1 share stores its analysis under another `ops_` id, of
-    one normal form with the first, so the proof is found by the recipe. An id that the id map
-    sends to another dataset has none."""
+    """The dataset a proof says the frame's recipe computes, or None.
+
+    Found by recipe, since each refresh of a v1 share stores a new `ops_` id.
+    """
     if not (_OPS.fullmatch(frame[0]) and _OCV.fullmatch(frame[1])):
         return None
     row = tx.fetch_one(

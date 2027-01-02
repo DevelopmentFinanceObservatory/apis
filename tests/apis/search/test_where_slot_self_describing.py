@@ -1,16 +1,10 @@
-"""Where slots carry subject entities. Latest re-resolves the year on resubmit."""
-
 from __future__ import annotations
 
 import pytest
 
 from dfo_apis.search.binding.bind import _build_universal_bind_prompt
 from dfo_apis.search.families.shape import shape_draft_from
-from dfo_apis.search.models.request import (
-    RawTextInput,
-    ResolveRequest,
-    ResubmitIdentityPayload,
-)
+from dfo_apis.search.models.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.entity import (
     Entity,
@@ -25,10 +19,11 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
     TimeWindow,
 )
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import (
     resolve_variable,  # noqa: F401 -- import smoke, unused directly
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     GDP_SHAPE,
@@ -64,7 +59,6 @@ _ACTIVITY_SOURCE_SLOT = _value_slot(
 
 class TestStandardWhereSlot:
     def test_raw_text_binds_subject_entity_into_where_slot(self):
-        """A definite result binds the subject entity in a property-less where slot."""
         r = offline_resolve(ResolveRequest(input=RawTextInput(query="total population India")))
         assert r.parts[0].status == "definite"
         spec = r.parts[0].spec
@@ -76,16 +70,14 @@ class TestStandardWhereSlot:
         assert where.binding.value.ref.ref == "country/IND"
 
     def test_round_trip_without_entity_dcids_fully_rematerialises(self):
-        """The posted where slot supplies the entity when the base identity omits it."""
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(
                 GDP_SHAPE,
                 slots=[_ACTIVITY_SOURCE_SLOT],
                 entities=[subject_entity(_ENTITY_DCID)],
             )[1],
-            # The where slot supplies the omitted base entity.
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -107,7 +99,6 @@ class TestWhereSlotDoesNotPerturbIdentity:
         return Entity(ref=_gref(dcid, dcid), entity_type=None, role=EntityRoleSubject())
 
     def test_bound_where_slot_same_id_as_no_where_slot_at_all(self):
-        """Adding a matching where slot leaves the entity-anchored spec id unchanged."""
         entities = [self._subject_entity("country/IND")]
         slots_pre_13c = [_ACTIVITY_SOURCE_SLOT]
         slots_post_13c = [
@@ -128,7 +119,6 @@ class TestWhereSlotDoesNotPerturbIdentity:
         assert id_pre == id_post
 
     def test_where_slot_binding_value_does_not_affect_id_when_entities_fixed(self):
-        """Changing the where-slot value leaves the id unchanged when entities stay fixed."""
         entities = [self._subject_entity("country/IND")]
 
         def _slots(where_dcid: str) -> list[Slot]:
@@ -159,7 +149,7 @@ class TestWhereSlotDoesNotPerturbIdentity:
         assert id_a == id_b
 
     def test_named_where_slot_unaffected(self):
-        """A directional where slot remains identity-bearing for distinct recipients."""
+        """A directional where slot stays identity-bearing."""
         directional = EntityRoleDirectional(
             role=_gref("FlowRecipient", "recipient"), axis="destination"
         )
@@ -190,7 +180,6 @@ class TestWhereSlotDoesNotPerturbIdentity:
 
 class TestBindPromptUnaffectedByWhereSlot:
     def test_where_slot_invisible_to_bind_prompt(self):
-        """The property-less where slot is excluded from the universal bind prompt."""
         shape_with_where = shape_draft_from(
             shape_id="economicactivity_amount_measuredvalue_nominal",
             label="Gross domestic product",
@@ -204,7 +193,6 @@ class TestBindPromptUnaffectedByWhereSlot:
             prop_observed_values={"activitySource": ["GrossDomesticProduction"]},
             recalled=False,
         )
-        # Remove the property-less where slot for the prompt comparison.
         shape_without_where = shape_with_where.__class__(
             **{
                 **shape_with_where.__dict__,
@@ -227,10 +215,10 @@ class TestBindPromptUnaffectedByWhereSlot:
 
 class TestLatestWindowSentinel:
     def test_latest_resubmit_reresolves_current_latest_not_pin(self):
-        """The latest sentinel resolves to 2024 despite the posted 2015 window: the latest
-        point of the facet a preview serves, the 65-observation series to 2024, rather than
-        the 2026 end of a 12-observation facet."""
-        inp_latest = ResubmitIdentityPayload(
+        """`latest` is the latest point of the facet a preview serves (to 2024), not the 2026 end of
+        a thinner facet.
+        """
+        inp_latest = DefinitionPayload(
             identity=make_base(
                 GDP_SHAPE,
                 slots=[_ACTIVITY_SOURCE_SLOT],
@@ -238,7 +226,7 @@ class TestLatestWindowSentinel:
                 requested_window="latest",
             )[1],
         )
-        region_latest = resolve_spec_resubmit(
+        region_latest = resolve_definition(
             identity_version="spec1",
             inp=inp_latest,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
@@ -251,7 +239,7 @@ class TestLatestWindowSentinel:
         assert spec_latest.resolved.coverage.window == TimeWindow(start_year=2024, end_year=2024)
         assert spec_latest.resolved.trace.requested_window == "latest"
 
-        inp_no_sentinel = ResubmitIdentityPayload(
+        inp_no_sentinel = DefinitionPayload(
             identity=make_base(
                 GDP_SHAPE,
                 slots=[_ACTIVITY_SOURCE_SLOT],
@@ -259,7 +247,7 @@ class TestLatestWindowSentinel:
                 requested_window=TimeWindow(start_year=2015, end_year=2015),
             )[1],
         )
-        region_pinned = resolve_spec_resubmit(
+        region_pinned = resolve_definition(
             identity_version="spec1",
             inp=inp_no_sentinel,
             graph=fake_graph_with_provenances(GDP_INDIA_PROVENANCES),
@@ -273,7 +261,6 @@ class TestLatestWindowSentinel:
         )
 
     def test_latest_distinguishable_from_no_date_requested_in_spec_id(self):
-        """With an unbound when slot, latest and no requested date produce distinct ids."""
         entities = [
             Entity(ref=_gref("country/IND", "India"), entity_type=None, role=EntityRoleSubject())
         ]

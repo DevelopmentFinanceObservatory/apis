@@ -1,5 +1,3 @@
-"""Checks currency-role identity vectors against the public `BaseIdentity` wire model."""
-
 from __future__ import annotations
 
 import json

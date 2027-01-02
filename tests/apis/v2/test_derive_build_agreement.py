@@ -1,14 +1,13 @@
-"""Route 5 refuses a derive exactly when every build of it refuses, whatever the data: each
-step shape gets route 5's verdict (`derive._check_steps`) beside the build's, from its compiler
-and engine (`tree.calculation_plan`, `compute_plan`) over frames stated by hand. A shape
-route 5 stores computes, or meets a refusal that depends on the data, as a `join` keyed beyond
-`by` over an input whose extra key holds two members."""
+"""Route 5 refuses a derive exactly when every build of it refuses. A stored shape computes, or
+meets a refusal that depends on the data.
+"""
 
 from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Collection, Iterator
+from collections.abc import Collection
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
@@ -31,7 +30,6 @@ from dfo_apis.datasets.analysis.builds.tree import (
 )
 from dfo_apis.datasets.execution import step_refusals
 from dfo_apis.datasets.execution.v2_jobs import step_refused_problem
-from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import derive
 from dfo_apis.v2.edit_checks import check_buildable
 from dfo_apis.v2.problems import ProblemError
@@ -95,7 +93,6 @@ def _by_sector(stat_var: str, sectors: tuple[str, ...]) -> object:
 
 
 def _one_line(role: str, codes: tuple[str, ...]) -> object:
-    """One row of 5,000 in 2020 for each of `codes` in the column `role`."""
     return frame_of_rows(
         ("stat_var", role, "time_period", "value", "unit"),
         [("dcid:G", code, "2020", 5000.0, "USD") for code in codes],
@@ -113,14 +110,6 @@ _FRAMES = {
     _VERSIONS["p"].version_id: _one_line("place", _RECIPIENTS),
     _VERSIONS["h"].version_id: _one_line("place", _RECIPIENTS[:1]),
 }
-
-
-@pytest.fixture(autouse=True)
-def _v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.opens_new_definitions.cache_clear()
-    yield
-    identity_runtime.opens_new_definitions.cache_clear()
 
 
 def _rank(period: object) -> dict:
@@ -171,9 +160,8 @@ def _change(operation: str, source: str) -> dict:
     return {"as": "c", "op": "growth", "input": source, "operation": operation, "period": period}
 
 
-# Each shape: its steps, the pointer route 5 refuses them at (`None` where it stores them), and,
-# for a shape route 5 stores, the engine code its build refuses with (`None` where it computes).
-# The build refuses every shape route 5 refuses.
+# Per shape: its steps, the pointer route 5 refuses them at (`None` if stored), and the build's
+# engine code for a stored shape (`None` if it computes).
 _SHAPES = [
     pytest.param([_rank({"last": 3})], None, None, id="rank-last-3"),
     pytest.param([_rank("all")], None, None, id="rank-every-year"),
@@ -256,7 +244,7 @@ _SHAPES = [
         None,
         id="sum-of-relative-growths-of-one-span",
     ),
-    # Each change has one row, of the same span, so no line of the total adds two periods.
+    # Each change has one row of one span, so no line adds two periods.
     pytest.param(
         [
             _share("t", "t", ["sector", "recipient"], operation="share", match="pooled"),
@@ -423,7 +411,7 @@ def _route_5(
     return None, document
 
 
-# A derived build gives memberships. No frame here has a group of parties or overlapping places.
+# No frame here has a group of parties or overlapping places.
 _UNCHECKED = Memberships(
     parties=lambda _ref: None,
     places=lambda _refs: (),
@@ -436,8 +424,6 @@ _UNCHECKED = Memberships(
 
 
 class _Asked(CellRules, _Frames):
-    """The frames of a build whose variables are in no code index, so no two are two measures."""
-
     units_as_stated = False
     is_ratio = StoredVersions.is_ratio
 
@@ -710,12 +696,22 @@ def test_a_code_to_leave_out_is_named_by_its_id(listed):
     code = load_index(INDEX_FIXTURE).codes_by_system["crsPurpose"][0].dcid
     left_out = [{"column": "crsPurpose", "values": [code if listed else "110"]}]
 
-    problem, _ = _route_5([_total(leave_out=left_out)], {"a": lines})
+    index = load_index(INDEX_FIXTURE)
+    runtime: Any = SimpleNamespace(
+        request_scope=nullcontext,
+        definition_deps=lambda: SimpleNamespace(code_index=index, graph=None),
+        settings=SimpleNamespace(definition_timeout_seconds=30.0),
+    )
 
+    problem, document = _route_5([_total(leave_out=left_out)], {"a": lines})
+
+    assert problem is None
     if listed:
-        assert problem is None
+        derive._check_members(runtime, document["steps"], pointer="/derive")
         return
-    assert problem is not None
+    with pytest.raises(ProblemError) as refused:
+        derive._check_members(runtime, document["steps"], pointer="/derive")
+    problem = refused.value
     assert (problem.code, problem.cause) == ("derive_step_invalid", "left_out_member_absent")
     assert problem.pointer == "/derive/steps/0/leave_out"
 
@@ -769,7 +765,6 @@ _PEOPLE = {
     "family": "@Person|count|measuredValue||",
     "shape": {"measure": "count", "population_type": "Person", "stat_type": "measuredValue"},
 }
-# A statistical variable the code index observes between parties.
 _BETWEEN = "Amount_BetweenParties"
 _PURPOSES = {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}
 
@@ -808,8 +803,6 @@ _PURPOSES = {"crsPurpose": {"set": ["CRSPurposeCode120", "CRSPurposeCode130"]}}
     ],
 )
 def test_a_role_is_a_column_of_route_5_exactly_where_the_build_has_it(definition, word, is_column):
-    """The frame of a base definition stated by hand: a column for the word where the build
-    gives one, else the one total the definition asks for."""
     held = base_lines(
         {"identity_version": 2, "window": {"kind": "all"}, **definition},
         between_parties=lambda variable: variable == _BETWEEN,
@@ -924,7 +917,6 @@ def _by_code(source: str, by: str = "crsPurpose") -> dict:
     ],
 )
 def test_only_an_aggregate_over_the_dataset_names_a_code_column_it_leaves_out(step):
-    """Each other step names the aggregate to add, which is stored and computes."""
     lines = {**_LINES, "a": _lines_of(_KENYA)}
     first = {"column": "provider", "in": ["country/DEU"]}
     under = [_of("x", "filter", "a", where=first)] if step["input"] == "x" else []
@@ -985,7 +977,6 @@ def test_a_code_column_whose_codes_some_variables_lack_is_a_line_for_each_code_o
 
 
 def test_a_code_column_not_declared_summable_is_read_from_a_set_of_its_codes():
-    """A dataset that leaves the column out has no line for each code, and one of a set has."""
     definition = {
         **_KENYA,
         "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
@@ -1030,7 +1021,6 @@ def test_a_code_column_not_declared_summable_is_read_from_a_set_of_its_codes():
 
 
 def test_a_column_a_definition_states_as_open_is_one_it_leaves_out():
-    """A definition restored from version 1 states each open column as a slot with no code."""
     slots = {"crsPurpose": None, _MODALITY: None}
     stated = {**_KENYA, "shape": {**_KENYA["shape"], "slots": slots}}
 
@@ -1039,7 +1029,6 @@ def test_a_column_a_definition_states_as_open_is_one_it_leaves_out():
 
 
 def test_a_definition_with_no_family_leaves_out_the_columns_of_the_families_with_its_slots():
-    """Debt and headline aid share the measure of aid by sector, and have no sector."""
     shape = {**_KENYA["shape"], "population_type": "FinancialFlow"}
     open_shape = {key: value for key, value in _KENYA.items() if key != "family"}
 
@@ -1071,7 +1060,6 @@ _CODES = load_index(INDEX_FIXTURE)
 
 
 def _bound_to(*codes: str, column: str = "crsPurpose") -> Lines:
-    """The lines of Germany's aid to Kenya with `column` bound to `codes`."""
     binding = codes[0] if len(codes) == 1 else {"set": [*codes]}
     return _lines_of({**_KENYA, "shape": {**_KENYA["shape"], "slots": {column: binding}}})
 
@@ -1085,11 +1073,9 @@ _LOAN = (
     "dcid:Amount_FinancialObligation_Commitment_CRSTypeOfFlow21_CRSTypeOfFinance421"
     "_CRSPurposeCode{}_Nominal"
 )
-"""The commitments of a measure whose index has a variable on education itself."""
 
 
 def _held(code: str) -> list[dict]:
-    """The recorded rows of `code` and those below it, which a dataset bound to it has."""
     under = _CODES.expansion(code)
     return [_built(row) for row in _recorded().table.to_pylist() if _purpose(row) in under]
 
@@ -1194,7 +1180,6 @@ def test_a_column_is_broken_down_only_where_the_dataset_holds_the_codes_below(
     assert dict(lines.bound) == ({"crsPurpose": codes} if held else {})
     assert (problem is None) == broken_down
     if problem is not None:
-        # No edit is offered that would break the code down.
         assert "has no column crsPurpose" in str(problem.detail)
         assert "Add an aggregate step" not in str(problem.detail)
 
@@ -1209,7 +1194,7 @@ def test_a_bound_code_column_that_does_not_add_up_is_refused_in_words_of_its_own
     )
 
     assert problem is not None
-    assert f"binds {column} to {code}" in str(problem.detail)
+    assert f"binds {column} to one code" in str(problem.detail)
     assert "leaves" not in str(problem.detail)
 
 
@@ -1220,12 +1205,11 @@ def test_a_filter_on_a_bound_code_column_is_told_of_the_aggregate():
         [_of("x", "filter", "a", where=where)], {**_LINES, "a": _bound_to("CRSPurposeCode110")}
     )
 
-    assert "binds crsPurpose to CRSPurposeCode110. Add an aggregate step" in str(problem.detail)
+    assert "binds crsPurpose to one code. Add an aggregate step" in str(problem.detail)
 
 
 @pytest.mark.parametrize("steps", [shape.values[0] for shape in _SHAPES if shape.values[1] is None])
 def test_no_accepted_derive_changes_its_definition_with_a_bound_code_column(steps):
-    """The canonical definition is what its id is made from."""
     codes, bound = frozenset({"crsPurpose"}), {"crsPurpose": frozenset({"CRSPurposeCode110"})}
     lines = {
         name: replace(held, codes=held.codes | codes, bound=bound) for name, held in _LINES.items()
@@ -1268,9 +1252,8 @@ _HUGE = {
 _PER_HEAD = _share("p", by={"recipient": "place"})
 _JOINED = _of("j", "join", "a", of="b", by="recipient")
 
-# Each refusal of a share, a compare or a join that names an edit of the steps: the refused steps,
-# the code of a build's refusal (`None` for route 5's), the words that name the edit, the steps
-# after it, and the frames other than `_FRAMES`.
+# Per refusal: the refused steps, the build's code (`None` for route 5's), the words naming the
+# edit, the steps after it, and any frames other than `_FRAMES`.
 _EDITS = [
     pytest.param(
         [_share("p")], None, 'match "pooled"', [_share("p", match="pooled")], {}, id="share-pooled"
@@ -1482,8 +1465,8 @@ _EDITS = [
         id="share-of-a-join",
     ),
 ]
-# The codes whose words name another input or an edit of an input's definition, and those no
-# share, compare or join refuses with.
+# Codes whose words name another input or an input's definition edit, and those no share, compare or
+# join refuses with.
 _NO_EDIT_OF_A_TWO_SIDED_STEP = {
     RefusalCode.UNIT_HETEROGENEOUS,
     RefusalCode.CROSS_FRAME_UNIT_MISMATCH,
@@ -1529,7 +1512,6 @@ def test_the_edit_a_two_sided_refusal_names_is_stored_and_computes(
         if problem is not None:
             assert problem.cause == code.value
             assert words in problem.detail
-    # The words tie the edit below to the text a caller reads.
     assert words in detail
 
     problem, document = _route_5(edited)
@@ -1553,7 +1535,6 @@ def test_a_share_is_told_of_a_map_only_where_the_of_input_has_a_column_for_it(of
 
 
 def _amounts(stat_var: str, by_year: dict[int, tuple[float, float]]) -> object:
-    """An amount of each recipient a year."""
     return frame_of_rows(
         ("stat_var", "recipient", "time_period", "value", "unit"),
         [
@@ -1564,7 +1545,7 @@ def _amounts(stat_var: str, by_year: dict[int, tuple[float, float]]) -> object:
     )
 
 
-# The first year of the whole has no part, and no year of the two has one ratio.
+# The first year of the whole has no part, and neither year has one ratio.
 _PARTS = {
     **_FRAMES,
     _VERSIONS["a"].version_id: _amounts("dcid:A", {2019: (1.0, 4.0), 2020: (90.0, 10.0)}),
@@ -1579,7 +1560,6 @@ _POOLED = {"country/KEN": 91 / 900 * 100, "country/UGA": 14 / 900 * 100}
 
 
 def _values(steps: list[dict], source: _Frames, checks: Memberships | None) -> dict[str, float]:
-    """The value of each recipient, by the last of `steps` over `source`."""
     _, document = _route_5(steps)
     request = calculation_plan(document, versions=_VERSIONS, lines=_LINES)
     frame = compute_plan(request, source=source, memberships=checks).evaluation.frame
@@ -1587,8 +1567,6 @@ def _values(steps: list[dict], source: _Frames, checks: Memberships | None) -> d
 
 
 def _refused_sum(steps: list[dict], at_one_date: Collection[str] = ()) -> dict:
-    """The problem that a build of `steps` over `_PARTS` stores, which route 5 refuses them with, but
-    for the request that needs the years of the rows."""
     problem, document = _route_5(steps, at_one_date=at_one_date)
     refused = _build(document, frames=_PARTS)
     assert refused is not None
@@ -1600,7 +1578,7 @@ def _refused_sum(steps: list[dict], at_one_date: Collection[str] = ()) -> dict:
         at_one_date=at_one_date,
     )
     assert problem is not None
-    assert (problem.code, problem.cause) == ("derive_step_invalid", stored["code"])
+    assert (problem.code, problem.cause) == (stored["code"], stored["cause"])
     assert problem.detail == stored["detail"].removesuffix(" The request in next divides the sums.")
     return stored
 
@@ -1627,7 +1605,8 @@ def _refused_sum(steps: list[dict], at_one_date: Collection[str] = ()) -> dict:
 def test_a_ratio_added_over_years_is_refused_with_the_ratio_of_the_totals(steps, totals):
     problem = _refused_sum(steps)
 
-    assert problem["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert problem["code"] == "derive_step_invalid"
+    assert problem["cause"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
     (request,) = problem["next"]
     settled = request["body"]["derive"]
     assert settled["inputs"].keys() == {"a", "b"}
@@ -1658,7 +1637,8 @@ def test_a_ratio_added_over_years_is_refused_with_the_ratio_of_the_totals(steps,
 def test_a_ratio_chosen_among_others_is_refused_with_no_request(steps):
     problem = _refused_sum([_PART, *steps])
 
-    assert problem["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert problem["code"] == "derive_step_invalid"
+    assert problem["cause"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
     assert "next" not in problem
 
 
@@ -1760,21 +1740,20 @@ _BY_YEAR = {**_over(_total(), "q"), "by": "period"}
     ],
 )
 def test_ratios_of_different_wholes_are_refused_with_no_request_that_gives_other_rows(steps):
-    """A keyed share leaves out a recipient that one side lacks, and a total of each side has it."""
+    """A keyed share leaves out a recipient one side lacks, and a total of each side has it."""
     problem, document = _route_5(steps)
     refused = _build(document)
     assert problem is not None and refused is not None
 
     stored = step_refused_problem(refused, definition=document, lines=_LINES, labels=lambda _: {})
 
-    assert problem.cause == stored["code"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
+    assert problem.code == stored["code"] == "derive_step_invalid"
+    assert problem.cause == stored["cause"] == RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED.value
     assert problem.detail == stored["detail"]
     assert problem.next_requests is None and "next" not in stored
 
 
 def _each_added(first: list[dict], second: list[dict], *, since: str | None) -> list[dict]:
-    """The sum of the last of `first` and of `second` by year, each cut to some years before or after
-    its own sum, as `since` says."""
     steps = [*first, *second]
     sides = []
     for source in (first[-1]["as"], second[-1]["as"]):
@@ -1791,7 +1770,6 @@ def _each_added(first: list[dict], second: list[dict], *, since: str | None) -> 
 
 
 def _part(name: str, source: str, of: str, member: str | None = None) -> list[dict]:
-    """The share `name` of `source`, or of its recipient `member`, in all of `of`."""
     kept = {**_filter({"column": "recipient", "in": [member]}), "as": f"{name}_of"}
     share = {**_share(of, source, operation="share", match="pooled"), "as": name}
     return [share] if member is None else [_over(kept, source), _over(share, kept["as"])]
@@ -1875,7 +1853,6 @@ def test_shares_of_one_recipient_in_two_wholes_are_not_matched_and_added():
 
 
 def test_shares_of_each_purpose_in_its_own_whole_do_not_add_up():
-    """A sum of health aid by the purposes under it has a row for each, and no one purpose."""
     lines = {**_LINES, "a": _aid_for(_HEALTH), "b": _aid_for(_HEALTH)}
     by_purpose = [
         {**_total(by="crsPurpose"), "as": name, "input": name.removeprefix("each_")}
@@ -1933,7 +1910,6 @@ _IN_UGANDA = {**_filter({**_IN_KENYA, "in": ["country/UGA"]}), "as": "u"}
     ],
 )
 def test_a_published_ratio_adds_up_within_one_recipient_alone(steps, refused):
-    """The version says that its rows are ratios, so a build alone knows it."""
     of_ratios = {name: replace(_LINES[name], wholes={"recipient": None}) for name in ("a", "b")}
     problem, document = _route_5(steps)
     assert problem is None
@@ -2054,7 +2030,7 @@ _POSITIONS = {**_RANK, "period": "all", "per_period": True, "output": "position"
             False,
             set(),
         ),
-        # A peak has the year of its line, so the sum of two peaks has two periods.
+        # A peak has its line's year, so the sum of two peaks has two periods.
         (
             [
                 _of("p", "aggregate", "a", by=["recipient"], operation="max", period="all"),

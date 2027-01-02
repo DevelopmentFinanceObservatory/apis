@@ -1,6 +1,6 @@
-"""A resubmit keeps a named group posted beside the identity only when it posts a dcid whose
-graph members are the role's entities, under the graph's label for the node. A group naming
-no graph node drops, and so does a group on a role the identity leaves unbound."""
+"""A resubmit keeps a named group only when the posted dcid's graph members are the role's entities,
+under the graph's label.
+"""
 
 from __future__ import annotations
 
@@ -8,19 +8,7 @@ import asyncio
 import logging
 
 import pytest
-from pydantic import ValidationError
 
-from dfo_apis.search.models.parts.asked import (
-    AskedSet,
-)
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
@@ -33,9 +21,9 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload, definition_named_groups
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -46,7 +34,7 @@ from tests.apis.search.support._base_identity import (
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import offline_resolve, walk_options
+from tests.apis.search.support._harness import walk_options
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -83,7 +71,6 @@ _NODES: dict = {
 
 
 def nodes(contained: tuple[str, ...]) -> dict:
-    """`_NODES` with each of `contained` placed in the group's node."""
     arcs = {"containedInPlace": {"nodes": [{"dcid": NODE}]}}
     return {
         dcid: {**node, "arcs": arcs} if dcid in contained else node for dcid, node in _NODES.items()
@@ -122,12 +109,11 @@ def _resubmit(
     contained: tuple[str, ...] = (),
     role: str = "observationAbout",
 ):
-    """Resubmit the identity binding `posted_dcids` with `group` posted beside it on `role`."""
     _spec_id, identity = group_identity(posted_dcids)
     graph = FakeGraph(nodes=nodes(contained), obs=OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity, entity_groups={role: group}),
+        inp=DefinitionPayload(identity=identity, entity_groups={role: group}),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -136,7 +122,7 @@ def _resubmit(
 
 
 def test_a_group_naming_no_graph_node_drops(caplog):
-    with caplog.at_level(logging.INFO, logger="search.engine.region.resubmit_request"):
+    with caplog.at_level(logging.INFO, logger="search.engine.region.definition_request"):
         region = _resubmit(TRIANGLE)
 
     assert region.status == "definite"
@@ -169,11 +155,7 @@ def test_a_group_naming_no_graph_node_drops(caplog):
 def test_a_group_posting_a_dcid_is_checked_and_labelled_by_the_graph(
     role, contained, kept, logged, caplog
 ):
-    """The posted label is ignored for the graph's label of the node, and a node whose graph
-    members are not the role's entities drops the group, so the role reads as its members.
-    A group on a role the identity binds no entity on drops the same way and the resubmit
-    still answers. A dropped group is logged with the reason."""
-    with caplog.at_level(logging.INFO, logger="search.engine.region.resubmit_request"):
+    with caplog.at_level(logging.INFO, logger="search.engine.region.definition_request"):
         region = _resubmit(TRIANGLE, EntityGroup(ref=NODE, label="Tampered label"), contained, role)
 
     assert region.status == "definite"
@@ -185,7 +167,7 @@ def test_a_group_posting_a_dcid_is_checked_and_labelled_by_the_graph(
 
 
 _EU_NODE = "EuropeanUnion"
-# The group registry confirms a resubmitted group by its members, so these are the EU's 27.
+# The group registry confirms a group by its members, so these are the EU's 27.
 _EU_MEMBERS = tuple(
     f"country/{iso}"
     for iso in [
@@ -221,16 +203,12 @@ _EU_MEMBERS = tuple(
 
 
 class _ElectSoleShape:
-    """Elects the sole shape without a recorded LLM response."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=None), None
 
 
 def _eu_graph() -> FakeGraph:
-    """A group with its own typed graph node and 27 members placed directly in it, two of
-    which hold data."""
     contained = {"containedInPlace": {"nodes": [{"dcid": _EU_NODE}]}}
     return FakeGraph(
         nodes={
@@ -248,9 +226,6 @@ def _eu_graph() -> FakeGraph:
 
 
 def test_a_first_answers_27_member_group_identity_resubmits_with_its_group():
-    """A first answer binds the European Union's 27 members under its group. The identity it
-    serves, posted back with that group, answers with the same `spec_id` and serves the
-    same group: its dcid, the graph's label and the graph type of its node."""
     graph = _eu_graph()
     group = Group(
         members=tuple(
@@ -291,9 +266,9 @@ def test_a_first_answers_27_member_group_identity_resubmits_with_its_group():
         )
     }
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=served.definition.identity, entity_groups=served.resolved.entity_groups
         ),
         graph=graph,
@@ -310,82 +285,6 @@ def test_a_first_answers_27_member_group_identity_resubmits_with_its_group():
 
 
 CONFIRMED = {"observationAbout": EntityGroup(ref=NODE, label="Northern Triangle")}
-
-
-def _resolve_entry(entry: ResubmitIdentityEntry | ResubmitCandidatesEntry):
-    """The one part a resubmit of `entry` answers, over a graph that places every triangle
-    country in the group's node."""
-    response = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-        graph=FakeGraph(nodes=nodes(TRIANGLE), obs=OBS),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
-    (part,) = response.parts
-    return part
-
-
-def test_a_group_posted_beside_an_identity_entry_reaches_the_answer():
-    """The served group carries the graph's label and type, whatever the posted group says."""
-    spec_id, identity = group_identity(TRIANGLE)
-    posted = EntityGroup(ref=NODE, label="posted", entity_type="PostedType")
-
-    part = _resolve_entry(
-        ResubmitIdentityEntry(
-            variable_text="population",
-            identity=identity,
-            entity_groups={"observationAbout": posted},
-        )
-    )
-
-    assert part.spec.spec_id == spec_id
-    assert part.spec.resolved.entity_groups == CONFIRMED
-
-
-def test_a_candidate_serves_only_the_group_posted_beside_its_own_identity():
-    """Both candidates bind the group's members, so the graph would confirm the group for
-    either. The candidate posting it serves it on `resolved.entity_groups`, and the
-    candidate posting none serves none."""
-    grouped_id, grouped = group_identity(TRIANGLE)
-    bare_id, bare = group_identity(TRIANGLE, "latest")
-
-    part = _resolve_entry(
-        ResubmitCandidatesEntry(
-            variable_text="population",
-            ordering="broadest_first",
-            truncated=False,
-            candidates=[
-                ResubmitCandidate(
-                    identity=grouped,
-                    entity_groups={"observationAbout": EntityGroup(ref=NODE, label="posted")},
-                ),
-                ResubmitCandidate(identity=bare),
-            ],
-        )
-    )
-
-    assert [(spec.spec_id, spec.resolved.entity_groups) for spec in part.candidates.specs] == [
-        (grouped_id, CONFIRMED),
-        (bare_id, None),
-    ]
-
-
-@pytest.mark.parametrize(
-    "model", [ResubmitIdentityPayload, ResubmitIdentityEntry, ResubmitCandidate]
-)
-def test_the_request_models_refuse_a_group_on_no_entity_role(model):
-    """A group's key is one of the three entity role keys, so any other name fails
-    validation on every model that carries the field."""
-    document = {
-        "variable_text": "population",
-        "identity": group_identity(TRIANGLE)[1].model_dump(mode="json", exclude_none=True),
-        "entity_groups": {"creditor": {"label": "Paris Club"}},
-    }
-    fields = {name: document[name] for name in model.model_fields if name in document}
-
-    with pytest.raises(ValidationError) as exc_info:
-        model.model_validate(fields)
-
-    assert {error["loc"][0] for error in exc_info.value.errors()} == {"entity_groups"}
 
 
 _AFRICA_MEMBERS = ("country/KEN", "country/NGA")
@@ -527,13 +426,9 @@ _ROLE_ENTITIES = {
 def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
     role, group, role_entities, kept, declare_regions
 ):
-    """A role binding the one party the code index declares the group's total, on a flow axis
-    the code index publishes it on, keeps the group with that `total` under the total's
-    label, whether or not the client posts it and whatever label it posts, so a resubmit of
-    a served group's label and dcid alone gets it back. A
-    role binding members reads the group as its members, and a total of another group, or
-    none, drops it, as does a total on another axis or on a subject role (`Count_Person`
-    about the G7)."""
+    """A role binding only the party declared the group's total keeps the group, posted or not, so a
+    client that resubmits the served label and dcid alone gets it back.
+    """
     declare_regions({"africa": _AFRICA_MEMBERS})
     shape, entity = _ROLE_ENTITIES[role]
     _spec_id, identity = build_spec_identity(
@@ -543,17 +438,15 @@ def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
         entities=[entity(dcid) for dcid in role_entities],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={role: group})
+    payload = DefinitionPayload(identity=identity, entity_groups={role: group})
 
-    named = resubmit_named_groups(payload, graph=_AFRICA_GRAPH, deadline=None)
+    named = definition_named_groups(payload, graph=_AFRICA_GRAPH, deadline=None)
 
     expected = [] if kept is None else [(*kept, frozenset(role_entities))]
     assert [(g.dcid, g.label, g.total, g.member_dcids) for g in named] == expected
 
 
 class _LabelsFail(FakeGraph):
-    """`_AFRICA_GRAPH`'s nodes, whose label read fails, quoting its ids. Records each read."""
-
     def __init__(self) -> None:
         super().__init__(nodes=_AFRICA_GRAPH._nodes)
         self.label_reads: list[list[str]] = []
@@ -573,9 +466,7 @@ class _LabelsFail(FakeGraph):
 def test_a_lost_label_read_keeps_a_group_read_as_its_total(
     role_entities, kept, label_reads, declare_regions, caplog
 ):
-    """A group read as its total takes the total's label, so its dcid stays out of the label
-    read and a lost label read keeps it. A group read as its members needs the graph's
-    label, and the lost read drops it, logged without the id it did not confirm."""
+    """A group read as its total takes the total's label, so a lost label read cannot drop it."""
     declare_regions({"africa": _AFRICA_MEMBERS})
     shape, entity = _ROLE_ENTITIES["destination"]
     _spec_id, identity = build_spec_identity(
@@ -585,23 +476,21 @@ def test_a_lost_label_read_keeps_a_group_read_as_its_total(
         entities=[entity(dcid) for dcid in role_entities],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=identity,
         entity_groups={"destination": EntityGroup(ref="africa", label="Posted")},
     )
     graph = _LabelsFail()
 
-    named = resubmit_named_groups(payload, graph=graph, deadline=None)
+    named = definition_named_groups(payload, graph=graph, deadline=None)
 
     assert [(g.dcid, g.label, g.total) for g in named] == kept
     assert graph.label_reads == label_reads
     assert "africa" not in caplog.text
 
 
-def test_a_node_the_graph_gives_no_label_keeps_the_posted_label_on_both_doors(declare_regions):
-    """A group posted beside the identity and a set posted in the question record, both on a
-    node the graph gives no label, keep the posted label: the first answer named the node
-    by the question's words, which nothing else holds."""
+def test_a_node_the_graph_gives_no_label_keeps_the_posted_label(declare_regions):
+    """The first answer named such a node by the question's words, which nothing else records."""
     declare_regions({"africa": _AFRICA_MEMBERS})
     graph = FakeGraph(nodes={**_AFRICA_GRAPH._nodes, "africa": {}})
     posted = EntityGroup(ref="africa", label="the continent")
@@ -613,15 +502,11 @@ def test_a_node_the_graph_gives_no_label_keeps_the_posted_label_on_both_doors(de
         entities=[entity(dcid) for dcid in _AFRICA_MEMBERS],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={"destination": posted})
-    recorded = AskedSet(role="destination", group=posted, members=list(_AFRICA_MEMBERS))
+    payload = DefinitionPayload(identity=identity, entity_groups={"destination": posted})
 
-    (group,) = resubmit_named_groups(payload, graph=graph, deadline=None)
-    (item,) = confirmed_named_sets([recorded], graph=graph, deadline=None)
+    (group,) = definition_named_groups(payload, graph=graph, deadline=None)
 
     assert (group.dcid, group.label) == ("africa", "the continent")
-    assert item is not None
-    assert (item.group.ref, item.group.label) == ("africa", "the continent")
 
 
 _TYPED = "callerTypedThisText"
@@ -651,31 +536,12 @@ def test_a_dropped_group_logs_its_role_without_the_callers_text(role, group, cap
         entities=[entity(dcid) for dcid in TRIANGLE],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={role: group})
+    payload = DefinitionPayload(identity=identity, entity_groups={role: group})
 
-    assert resubmit_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
+    assert definition_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
 
-    (record,) = [r for r in caplog.records if r.name == resubmit_named_groups.__module__]
+    (record,) = [r for r in caplog.records if r.name == definition_named_groups.__module__]
     assert role in record.getMessage()
-    assert _TYPED not in caplog.text
-
-
-@pytest.mark.parametrize(
-    "group",
-    [
-        pytest.param(EntityGroup(label=_TYPED), id="no-node"),
-        pytest.param(EntityGroup(ref=_TYPED, label=_TYPED), id="unknown-node"),
-        pytest.param(EntityGroup(group_id=_TYPED, label=_TYPED), id="unknown-group-id"),
-    ],
-)
-def test_a_dropped_set_logs_without_the_callers_text(group, caplog):
-    caplog.set_level(logging.DEBUG)
-    recorded = AskedSet(role="observationAbout", group=group, members=list(TRIANGLE))
-
-    graph = FakeGraph(nodes=_NODES)
-    assert confirmed_named_sets([recorded], graph=graph, deadline=None) == [None]
-
-    assert [r.name for r in caplog.records].count(confirmed_named_sets.__module__) == 1
     assert _TYPED not in caplog.text
 
 
@@ -687,9 +553,9 @@ def test_a_dropped_group_is_named_only_where_the_graph_holds_its_node(ref, caplo
         shape, [], identity_version="spec1", entities=[entity("country/KEN")], open_roles=()
     )
     group = EntityGroup(ref=ref, label=_TYPED)
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group})
+    payload = DefinitionPayload(identity=identity, entity_groups={"observationAbout": group})
 
-    assert resubmit_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
+    assert definition_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
 
     assert (ref in caplog.text) is (ref == NODE)
     assert _TYPED not in caplog.text

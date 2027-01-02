@@ -1,6 +1,3 @@
-"""Unit tests for the shared bound-unit evidence and the gate verdict, both read from the
-answer's read plan alone. Pipeline tests cover the call sites."""
-
 from __future__ import annotations
 
 import pytest
@@ -42,7 +39,6 @@ def _series(stat_var: str, *, served: bool) -> PlanSeries:
 
 
 def _plan(*, scope: bool = False) -> PairPlan:
-    """A and B each serve a series at Kenya; C's series holds no facet of its group."""
     series = (_series("A", served=True), _series("B", served=True), _series("C", served=False))
     return PairPlan(
         share_latest_year=False,
@@ -75,12 +71,12 @@ def test_an_answer_without_a_plan_confirms_nothing():
     ("plan", "entities", "stat_vars", "reason"),
     [
         pytest.param(_plan(), _KEN, ["A", "B"], None, id="every-statvar-served"),
-        # A group serves while one of its served members holds a point, as the mint serves it.
+        # A group serves while one of its served members has a point.
         pytest.param(_plan(), _KEN, ["A", "C"], None, id="one-served-statvar-confirmed"),
         pytest.param(_plan(), _KEN, ["C"], "facet_not_available", id="no-served-statvar-confirmed"),
         pytest.param(_plan(), {}, ["A"], "facet_not_available", id="no-entities"),
         pytest.param(None, _KEN, ["A"], "facet_not_available", id="no-plan"),
-        # A plan the elected units narrowed to nothing holds no series in the requested unit.
+        # The elected units narrowed this plan to nothing.
         pytest.param(
             PairPlan(
                 share_latest_year=False,

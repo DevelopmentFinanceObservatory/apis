@@ -1,5 +1,3 @@
-"""Transactional daily charges for one recoverable component write."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -13,15 +11,13 @@ type Count = tuple[str, str, int]
 
 
 def keyed_count_key(account: str) -> str:
-    """The caller key of the class counts of an account's API-key requests, while the account has
-    a raised daily limit (`v2.limits.ledger.caller_limits`). A subject has no space, so no
-    other caller key equals it."""
+    """An API-key account's counter key while it has a raised limit. The space keeps it apart from
+    subjects.
+    """
     return f"keyed {account}"
 
 
 class CountRefused(Exception):
-    """A component write would exceed a daily limit."""
-
     def __init__(self, count: Count, *, used: int, day: date, now: datetime) -> None:
         self.caller_key, self.metered_class, self.limit = count
         self.used = used
@@ -31,7 +27,7 @@ class CountRefused(Exception):
 
 
 def charge(tx: Transaction, counts: Sequence[Count], *, day: date, now: datetime) -> None:
-    """Charge each count once. A refusal rolls back the caller's transaction."""
+    """A refusal rolls back the caller's transaction."""
     for count in sorted(counts):
         caller, metered_class, limit = count
         added = tx.fetch_one(
@@ -59,7 +55,7 @@ def charge(tx: Transaction, counts: Sequence[Count], *, day: date, now: datetime
 
 
 def refund(tx: Transaction, counts: Sequence[Count], *, day: date) -> None:
-    """Refund the reserved day's counts while the caller owns the settlement row."""
+    """The caller must own the settlement row."""
     for caller, metered_class, _ in sorted(counts):
         tx.execute(
             """

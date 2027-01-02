@@ -1,6 +1,4 @@
-"""Tests open-axis facts across same-shape merges.
-Merged facts cover all served members, including silent members.
-"""
+"""Open-axis facts across same-shape merges cover all served members, silent ones included."""
 
 from __future__ import annotations
 
@@ -22,9 +20,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_a_merged_answer_derives_facts_from_the_merged_member_set_not_the_base():
-    """Two members each declare a different value for the same open axis;
-    the merge must union both, publishing varies=True, a read the base
-    member alone (varies=False, one value) could never produce."""
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
     spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
@@ -59,17 +54,11 @@ def test_a_merged_answer_derives_facts_from_the_merged_member_set_not_the_base()
     assert published[0].property == "crsPurpose"
     assert published[0].varies is True
     assert published[0].undeclared_count == 0
-    # Two distinct declared values across the merged group, disagreeing:
-    # no single agreed value to publish, but the served breadth still counts.
     assert published[0].value is None
     assert published[0].distinct_count == 2
 
 
 def test_every_member_declaring_nothing_agrees_and_counts_every_undeclared_member():
-    """Neither region's own served members declare a value for the axis at
-    all: declaring nothing is itself an agreeing value (varies=False),
-    and the merged undeclared_count must count every region's undeclared
-    members rather than reuse either region's own count alone."""
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
     spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
@@ -103,14 +92,11 @@ def test_every_member_declaring_nothing_agrees_and_counts_every_undeclared_membe
     assert published is not None
     assert published[0].varies is False
     assert published[0].undeclared_count == 3
-    # Every member agrees on declaring nothing: no value to publish.
     assert published[0].value is None
     assert published[0].distinct_count == 0
 
 
 def test_regions_sharing_a_statvar_count_it_once():
-    """A where merge of two regions served by the same StatVar, which leaves the axis
-    undeclared, publishes one undeclared member: the served member count."""
     shape = recipient_only_shape()
     spec_france = where_bound_spec(shape, "country/FRA", "sv_shared")
     spec_germany = where_bound_spec(shape, "country/DEU", "sv_shared")
@@ -137,10 +123,6 @@ def test_regions_sharing_a_statvar_count_it_once():
 
 
 def test_one_member_declaring_and_another_silent_still_varies():
-    """One region's own member declares a value, the other's declares
-    nothing at all: the merged read must still register as differing
-    (varies=True) rather than dropping the silent member's own signal, and
-    still carries its undeclared_count forward."""
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
     spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
@@ -167,18 +149,12 @@ def test_one_member_declaring_and_another_silent_still_varies():
     assert published is not None
     assert published[0].varies is True
     assert published[0].undeclared_count == 1
-    # Varying because the silent member disagrees with the declaring one:
-    # exactly one distinct declared value across the group, but no single
-    # agreed value since not every member reached it.
+    # One declared value, but not every member reached it.
     assert published[0].value is None
     assert published[0].distinct_count == 1
 
 
 def test_both_members_agreeing_on_one_real_value_publishes_it():
-    """Both regions' own served members declare the same single value: the
-    merged read still agrees (varies=False), and the agreed value survives
-    the merge as a GraphRef (dcid-as-label, since no label is fetched for
-    it here)."""
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
     spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
@@ -265,9 +241,7 @@ def test_a_merged_agreed_value_keeps_the_graph_name_either_region_carried():
 def test_merged_value_counts_and_undeclared_count_sum_to_the_served_statvars(
     ethiopia_serves, ethiopia_facts, counts, undeclared
 ):
-    """A where-axis merge can serve one StatVar at both places, and a part whose served
-    StatVars never assert the property has no fact for it. Each value's count and
-    undeclared_count still sum to the distinct served StatVars."""
+    """Counts must sum to the distinct served StatVars, though one may serve both places."""
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(shape, "country/KEN", "sv_shared", also_serves=("sv_kenya",))
     spec_ethiopia = where_bound_spec(
@@ -300,8 +274,6 @@ def test_merged_value_counts_and_undeclared_count_sum_to_the_served_statvars(
 
 
 def test_a_merge_unions_a_bound_axis_apart_from_the_open_ones():
-    """Members bound to one purpose, each serving another code inside it: the merged Spec
-    states the axis among its bound ones alone."""
     shape = recipient_only_shape()
     regions = [
         region_result(
@@ -326,8 +298,6 @@ def test_a_merge_unions_a_bound_axis_apart_from_the_open_ones():
 
 
 def test_a_group_with_no_open_axis_facts_at_all_publishes_none():
-    """Neither member declares any open constraint property: the merge
-    must not fabricate one, matching build_spec's own default."""
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
     spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")

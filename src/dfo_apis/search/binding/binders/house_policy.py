@@ -1,82 +1,12 @@
-"""House policies: the conventions that choose among menu shapes a phrase leaves open.
+"""House policies: conventions that choose among menu shapes a phrase leaves open.
 
-A bare "GDP", "aid" or "ODA" measures several menu shapes that differ by a house convention
-alone. The policies choose among the shapes a binder declares as measuring the phrase (its
-`PolicyPool`), whichever binder elected, so the answer follows the convention.
-Every fact the module reads comes from shape data, the frame, the part's measure-basis
-entries and the declared conventions.
+A bare "GDP", "aid" or "ODA" measures several shapes that differ by convention alone. Policies run
+in `POLICY_ORDER` over the survivors, narrowing only when some of a policy's domain fit. Convention
+policies run first, so a dataset default never sets aside a shape a convention keeps.
 
-A part that names a place, a sector or a restriction is counted on the measure basis the
-declared conventions give its shape and window (`scope.basis.elect_basis`), or the one an
-explicit or included entry asks for: `Context.basis`. That basis decides the three policies
-it bears on, whatever words name the measure. A part the conventions do not read
-falls back to the window and to gross.
-
-The eight policies run in order, each over the survivors of the one before:
-
-1. `nominal_vs_va`: among output (EconomicActivity `amount`) and value-added shapes,
-   nominal output (Nominal where only some output shapes are) over value added, when a
-   value-added shape is among the candidates.
-2. `amount_vs_ge`: among FinancialFlow shapes measuring `amount` or `grantEquivalent`, those
-   measuring the basis's measured property. With no basis, grant equivalent, or `amount`
-   when the window starts before grant-equivalent reporting does (`GE_STARTS`) or names no
-   start year, so the years before it stay in the answer. A part with no basis because a
-   place is named without a direction keeps both where its wanted dataset publishes one of
-   them, so the step after the election takes the one its wanted dataset publishes
-   (`phase_rank_bind._house_dataset_step`).
-3. `net_vs_gross`: among shapes with a `nettingBasis` slot, one that offers the basis's
-   netting basis, Gross for a basis that includes none and with no basis.
-4. `commit_vs_disb`: among FinancialObligation shapes and FinancialFlow shapes with a
-   `financialFlowType` slot, the obligations on a commitments basis, else a flow whose slot
-   offers Disbursement.
-5. `declared_basis`: among shapes that differ on a basis measure axis alone
-   (`differ_on_basis`), the value the phrase names when the axis's ``prefer`` leaves it
-   out (`Context.named_values`), else a value ``prefer`` lists, so attributed amounts
-   answer only a phrase naming them. Values ``prefer`` lists are left to the policies
-   above, as amount against grant equivalent is.
-6. `default_dataset`: a shape whose family the part's wanted dataset
-   (`Context.wanted_dataset`) publishes: the dataset the basis convention reads, else the
-   house default for the kind of question. An opt-in table is its dataset, so the
-   imputed multilateral sectors family fits no house default. A basis the wanted dataset
-   does not publish leaves none of its shapes standing, so the policy keeps the shapes of
-   the dataset that does. A recipient's grant equivalents are the CRS's. The bind step defers this policy: the move to the wanted dataset is decided once,
-   after the election, by the step that keeps this policy's shapes
-   (`phase_rank_bind._house_dataset_step`).
-7. `data_at_places`: a shape with data at the named places.
-8. `money_over_un_series`: sets aside each UN System series (population type `undata/`)
-   that a FinancialFlow or FinancialObligation shape of a declared dataset measures the
-   phrase as well as: a measure score (`PolicyPool.measures`) at least the series' less
-   `MEASURE_MARGIN`. It then also sets aside every shape, of any kind, scoring below a
-   set-aside series' measure less the margin, so only shapes that match as well remain. A UN series often
-   repeats the phrase ("climate-specific financial support") without the provider and
-   recipient breakdown the money dataset has, while a series that measures the phrase
-   better (a share of GDP beside dollars) stays. A money shape with no data at the named
-   places does not set a series aside. The policy does nothing when the part states a form, which
-   the scores do not read, or without scores. So
-   `chooses_on`, whose facts have none, does not count it as choosing on a measure axis.
-
-The five convention policies (`CONVENTION_POLICIES`) run first, so a dataset default
-never sets aside a shape a convention would keep: a provider's loans go to the disbursements
-of one dataset, not the commitments of the house default.
-
-Where a policy run over a binder's pool alone would choose on a measure axis (`chooses_on`),
-the binder narrows the pool on that axis only to a value the phrase names outright.
-
-The policies choose only among the pool shapes that have every constraint the binder
-recognised on its pick (`apply_house_policies`'s `holds`), so a policy never trades a value
-the phrase names for a convention. The pick always qualifies.
-
-A policy judges only the candidates in its domain, the shapes its convention compares, and
-keeps every other one. It narrows only when some, not all, of its domain fit it, and does
-nothing with one candidate left.
-
-Several shapes may survive. The tie-break picks one:
-
-- with election probabilities (`PolicyPool.election`), the most probable survivor;
-- else the binder's pick if it survives, else the highest-rated survivor.
-
-Equal probabilities or ratings go to the lower menu index, and a survivor the binder does not give any
-probability or rating reads as 0.
+Only shapes with every constraint the binder recognised on its pick are eligible, so a policy never
+trades a named value for a convention. Ties go to election probability, else the pick, else rating,
+then the lower menu index.
 """
 
 from __future__ import annotations
@@ -124,10 +54,7 @@ POLICY_ORDER: tuple[PolicyName, ...] = (
     "money_over_un_series",
 )
 
-# The policies that choose between measure values by a house convention. `default_dataset`,
-# `data_at_places` and `money_over_un_series` choose by the part's situation, its house
-# default, the data at its places and the publisher, so they do not set any reading of the
-# words.
+# The policies that read the words by convention. The others go by the part's situation.
 CONVENTION_POLICIES: tuple[PolicyName, ...] = (
     "nominal_vs_va",
     "amount_vs_ge",
@@ -136,16 +63,11 @@ CONVENTION_POLICIES: tuple[PolicyName, ...] = (
     "declared_basis",
 )
 
-# How far below a UN series' measure score a money shape's may fall and still set the series
-# aside. On seven days of dev decisions, the best money shape's score minus the series'
-# ran from -0.010 to +0.040 where both measure the phrase (climate support) and from -0.140
-# to -0.110 where the series is the better match (fossil fuel subsidies as a share of GDP).
+# Large enough to cover the gap when a money shape and a UN series both measure the phrase.
 MEASURE_MARGIN = 0.05
 
-# The first year providers report official development assistance as grant equivalent.
 GE_STARTS = GRANT_EQUIVALENT_HEADLINE_FROM
 
-# The `ShapeFacts` field each shape-kind measure axis reads.
 _AXIS_FACTS: Mapping[str, str] = {
     "populationType": "population_type",
     "measuredProperty": "measured_property",
@@ -154,8 +76,7 @@ _AXIS_FACTS: Mapping[str, str] = {
 
 
 def frame_stated_form(frame: Frame | None) -> str | None:
-    """The form the frame states the phrase asks for, None when it states only the
-    default."""
+    """`None` when the frame states only the default form."""
     norm = frame.normalisation if frame is not None else None
     if norm is None or norm.form.stated_by == "default" or not norm.form.value:
         return None
@@ -164,16 +85,8 @@ def frame_stated_form(frame: Frame | None) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class ShapeFacts:
-    """What the policies read of one menu shape.
-
-    `netting` and `flow_types` are the shape's `nettingBasis` and `financialFlowType`
-    taxonomies, `None` when it has no such slot. `datasets` are the provenances the part
-    may answer the shape from (`measure_election.shape_part_datasets`), in serving order, and
-    empty for a shape no declared dataset publishes. A shape fits a wanted dataset when the
-    wanted provenance is among them. `available` says whether the shape
-    has data at the named places, `None` when unknown or no place is named. `measure` is the
-    binder's score of how well the shape measures the phrase (`PolicyPool.measures`), `None`
-    from a binder that computes none.
+    """`datasets` are those the part may answer from, in serving order. `available` is `None` when
+    unknown or no place is named.
     """
 
     index: int
@@ -192,21 +105,8 @@ class ShapeFacts:
 class Context:
     """What the part asks, as the policies read it.
 
-    `pre_ge` says the window starts before `GE_STARTS` or names no start year. A window
-    open at its start, and a part that names no years, ask for every year with data
-    up to their end, those before `GE_STARTS` included, so both are pre-GE. A part that
-    asks for the latest year is not.
-    `dataset_case` is the kind of question the part is for the default-dataset policy.
-    `basis` is the measure basis the part is counted on, None when the conventions read no
-    shape of it (`scope.basis.part_shape`). `wanted_dataset` is the dataset the basis
-    convention reads, else the kind's declared house default. `dataset_case` and
-    `wanted_dataset` are `None` when the part names no place and admits no code that
-    declares a kind. `undirected` says a place is named without a direction, which gives
-    a part outside a sector no basis until election settles its shape. `named_values`
-    are the canonical measure values the part's words name
-    (`qualifier_match.measure_values_named`): its variable's, and on a single-variable
-    raw-text request those of the query's stretches no reader of the extraction claims.
-    `states_form` says the part states a form (`frame_stated_form`), such as a share.
+    `pre_ge` is set when the window starts before `GE_STARTS` or names no start, but not for a
+    latest-year ask. `undirected` leaves a non-sector part with no basis until election.
     """
 
     pre_ge: bool
@@ -220,12 +120,7 @@ class Context:
 
 @dataclass(frozen=True, slots=True)
 class PolicyPool:
-    """The shapes a binder declares as measuring the phrase.
-
-    `measuring` has their menu indices in the binder's order, its pick included.
-    `election` is a per-index probability when the binder computes one, and `measures` a
-    per-index score of how well each shape measures the phrase.
-    """
+    """`election` is per-index probability, `measures` a per-index score of fit with the phrase."""
 
     measuring: tuple[int, ...]
     election: Mapping[int, float] | None = None
@@ -234,9 +129,6 @@ class PolicyPool:
 
 @dataclass(frozen=True, slots=True)
 class PolicyChoice:
-    """The policy step's outcome: the elected menu index, the policies that narrowed in the
-    order they ran, the pool shapes they set aside, and the facts of every pool shape."""
-
     survivor: int
     fired: tuple[PolicyName, ...]
     dropped: frozenset[int]
@@ -250,8 +142,7 @@ def chooses_on(
     *,
     policies: Sequence[PolicyName] = POLICY_ORDER,
 ) -> bool:
-    """Whether one of `policies`, run over `facts` alone (`apply_policy`), reduces the set of values on the shape-kind
-    measure axis `axis`. The policy can then decide between those values."""
+    """Whether a policy run over `facts` alone reduces the values on `axis`."""
     read = attrgetter(_AXIS_FACTS[axis])
     held = {read(f) for f in facts}
     return len(held) > 1 and any(
@@ -266,11 +157,7 @@ def shape_facts(
     *,
     code_index: CodeIndex,
 ) -> tuple[ShapeFacts, ...]:
-    """The facts of the menu shapes at `indices`, in that order.
-
-    `availability` is the menu's data-where-asked list (`ResolveState.menu_availability`),
-    empty when the part names no place.
-    """
+    """`availability` is empty when the part names no place."""
     return tuple(
         _facts(shapes[i], i, availability[i] if availability else None, code_index) for i in indices
     )
@@ -295,7 +182,6 @@ def _facts(
 
 
 def slot_values(taxonomy: Mapping[str, list[str]], prop: str) -> tuple[str, ...] | None:
-    """The values a shape's slot taxonomy offers on `prop`, None when it has no such slot."""
     return next((tuple(v) for k, v in taxonomy.items() if k.endswith(f":{prop}")), None)
 
 
@@ -314,26 +200,8 @@ def context_of(
 ) -> Context:
     """The part's context over the pool before any policy narrows it.
 
-    `admitted_qualifiers` has each menu shape's admitted qualifiers, by menu index.
-    `wanted_datasets` maps each kind of question to its house default dataset
-    (`CodeIndex.house_defaults`), and `case_systems` each code system that declares a kind
-    to that kind (`CodeIndex.house_case_systems`). A code of such a system admitted on a
-    pool shape makes the part that kind of question (`sector` for a sector or purpose).
-    Otherwise a place on the destination axis, on both axes or on none makes it a
-    `recipient` question, and places that are all providers make it a `donor` question. An
-    axis the part asks member by member or an operation runs over reads as a place on it
-    (`Frame.asked_directions`).
-    The part's shape (read from the same places and admitted codes) and its window elect
-    its basis (`scope.basis.elect_part_basis`), as the part's basis record reads it, from the
-    datasets the pool's shapes are answered from (`pool_datasets`, in pool order): the
-    part's convention where they include its dataset, else the convention of the first
-    of them a convention reads. `basis_entries`, the part's measure-basis entries with explicit first
-    (`ScopeState.entries_on`), win over the convention. A place named without a direction
-    is read on `undirected_axis` where one is given (`undirected.settle_undirected_axis`), so the
-    part is the question its directed twin asks. `named_values` are the measure values the
-    part's phrase names. `breakdown_systems` are the code systems the part's words name as a
-    breakdown of a pool shape ("by sector"), which make it that kind of question and that
-    shape of part as an admitted code of the system does.
+    A code of a system declaring a kind of question settles the kind, else the places' directions
+    do. `basis_entries` (explicit first) win over the convention.
     """
     window = frame.window.value
     if window == "all":
@@ -411,11 +279,9 @@ def _netting(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
 
 
 def differ_on_basis(a: ShapeFacts, b: ShapeFacts) -> str | None:
-    """The basis measure axis (`MeasureAxis.role`) whose ``prefer`` ranks `a` against `b`:
-    the two have different values on that axis, declared measure values that ``prefer``
-    does not both list, and agree on every other fact but data at the places. None when
-    there is no such axis. Two values ``prefer`` lists are a convention's to choose
-    between (`amount_vs_ge`)."""
+    """The basis axis whose `prefer` ranks `a` against `b`, when they otherwise agree (ignoring data
+    at places). Two values `prefer` lists are `amount_vs_ge`'s to choose.
+    """
     measure_index = get_measure_index()
     for axis in measure_index.axes:
         field_name = _AXIS_FACTS.get(axis.axis)
@@ -460,9 +326,7 @@ def _declared_basis(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
 
 
 def default_dataset(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
-    """The shapes answered from the dataset the house rule names for the part
-    (`Context.wanted_dataset`), none when it names none, which the ``default_dataset``
-    policy keeps."""
+    """The shapes from the dataset the house rule names for the part."""
     if ctx.wanted_dataset is None:
         return []
     return [s.index for s in shapes if ctx.wanted_dataset in s.datasets]
@@ -484,8 +348,7 @@ def _with_data(shapes: Sequence[ShapeFacts], _ctx: Context) -> list[int]:
 
 def _money_not_un(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
     everything = [s.index for s in shapes]
-    # The measure questions ignore a share or ratio form, so a score cannot tell a series
-    # that has the stated form from money that lacks it.
+    # Scores ignore a share or ratio form, so they cannot tell a series with it from money without.
     if ctx.states_form:
         return everything
     money = [
@@ -496,7 +359,7 @@ def _money_not_un(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
     best = max(money, default=None)
     if best is None:
         return everything
-    # The tolerance keeps a gap of exactly the margin inside it despite float error.
+    # Keeps a gap of exactly the margin inside despite float error.
     slack = MEASURE_MARGIN + 1e-9
     outmatched = [
         s.measure
@@ -550,7 +413,6 @@ def _any_shape(_s: ShapeFacts) -> bool:
     return True
 
 
-# Each policy's domain, the shapes it compares, and the domain shapes it keeps.
 _POLICIES: Mapping[
     PolicyName,
     tuple[Callable[[ShapeFacts], bool], Callable[[Sequence[ShapeFacts], Context], list[int]]],
@@ -569,10 +431,7 @@ _POLICIES: Mapping[
 def apply_policy(
     policy: PolicyName, candidates: Sequence[ShapeFacts], ctx: Context
 ) -> list[ShapeFacts]:
-    """The candidates `policy` keeps: every candidate outside its domain, and of those in
-    it the ones that fit when some, not all, fit, else all of them. A policy compares only
-    the shapes its convention is about, so "imputed multilateral" outflows stay beside
-    the amount and grant-equivalent shapes `amount_vs_ge` chooses between."""
+    """The candidates `policy` keeps: all outside its domain, and those in it that fit if any do."""
     if len(candidates) < 2:
         return list(candidates)
     in_domain, fits = _POLICIES[policy]
@@ -594,16 +453,11 @@ def apply_house_policies(
     reported: Collection[int] | None = None,
     policies: Sequence[PolicyName] = POLICY_ORDER,
 ) -> PolicyChoice:
-    """The pool shape the house policies, `policies` in their order, and the tie-break
-    elect.
+    """The pool shape the policies and tie-break elect.
 
-    `facts` covers every pool shape (`shape_facts`), `chosen` is the binder's pick, and
-    `ratings` the binder's per-index rating of the pool when it does not give any election
-    probability. `holds` says, per pool shape, whether it has every constraint the binder
-    recognised on `chosen`. Run the policies on `chosen` and shapes with `holds[index]` true. An absent key
-    excludes the shape, and `holds=None` admits the full pool. The choice states the facts of the pool shapes among `reported`, and as fired the
-    policies that set one of them aside. Every pool shape when `reported` is None. Raises
-    `ValueError` when `chosen` or a pool shape's facts are missing.
+    `facts` must cover every pool shape and `chosen`. `holds=None` admits the whole pool, while a
+    key absent from `holds` excludes the shape. `reported` limits the facts returned. Raises
+    `ValueError` for missing facts.
     """
     if chosen not in pool.measuring:
         raise ValueError(f"chosen shape {chosen} is not in the pool {pool.measuring}")
@@ -632,15 +486,12 @@ def apply_house_policies(
         survivor=_tie_break(survivors, pool, chosen, ratings),
         fired=tuple(fired),
         dropped=frozenset(pool.measuring) - frozenset(survivors),
-        # Without the measure score, which is the binder's and is logged with its scores.
         facts=tuple(by_index[i] for i in pool.measuring if reported is None or i in reported),
     )
 
 
 def _servable(context: Context, candidates: Sequence[ShapeFacts]) -> Context:
-    """`context` counting on the convention's basis where the basis an entry asks for is
-    measured by none of `candidates`, so the policies fall back to the convention, not to
-    the window and gross."""
+    """Fall back to the convention's basis when no candidate measures the one an entry asks for."""
     basis = context.basis
     if basis is None or basis.entry is None:
         return context

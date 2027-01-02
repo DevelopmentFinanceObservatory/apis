@@ -1,10 +1,5 @@
-"""Pins the declarations a release is built with when opt-in datasets are withheld
-(`dfo_data_tools.release.parts.declarations.withhold_datasets`).
-
-The build runs on the recorded slice (`tests.data_tools.release.recorded`), whose graph holds no IATI
-node, member or transaction type, under the slice's declarations with IATI and its
-`iatiTransactionType` system declared as `DECLARATIONS` declares them, as production's graph
-stood when its import did not yet hold IATI.
+"""Builds with opt-in datasets withheld, from a graph without IATI under declarations that declare
+it, as production stood before IATI's import.
 """
 
 from __future__ import annotations
@@ -75,9 +70,9 @@ def test_a_graph_without_iati_builds_with_iati_withheld() -> None:
     ],
 )
 def test_a_graph_holding_iati_builds_with_iati_wholly_withheld(observed: bool) -> None:
-    """IATI withheld leaves its members' series and every StatVar binding its transaction type
-    out of the build, whatever the graph holds: here a member publishing a copy of a CRS
-    StatVar that the CRS spine reaches through their shared flow code."""
+    """Withheld IATI leaves out its members' series and every `StatVar` binding its transaction
+    type.
+    """
     declarations = withhold_datasets(slice_declarations_with_iati(), ["IATI"])
 
     built = build_dfo_parts(
@@ -140,8 +135,7 @@ def test_withholding_iati_removes_what_iati_alone_declares() -> None:
         _TRANSACTION_TYPE
     }
     assert not any(_IATI in config.declared_by_every_statvar_of for config in systems.values())
-    # The CRS states a modality on its newer StatVars, so the system stays though IATI alone
-    # states it on every one.
+    # The CRS states a modality on its newer StatVars, so the system stays.
     assert systems["crsCooperationModality"].declared_by_every_statvar_of == ()
     ((quantity, before),) = zip(withheld.quantities, DECLARATIONS.quantities, strict=True)
     assert quantity.datasets == tuple(d for d in before.datasets if d != _IATI)
@@ -229,7 +223,6 @@ def test_withholding_prunes_each_declaration_scoped_to_the_withheld_dataset() ->
 
 
 def _tied(code_system: str, *codes: str, tied: int) -> MemberCodes:
-    """An entry binding `codes`, the first `tied` of which only IATI defines."""
     return MemberCodes(code_system, codes, dataset_codes=((_IATI, codes[:tied]),))
 
 

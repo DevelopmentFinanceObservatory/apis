@@ -1,6 +1,4 @@
-"""Every ledger ask comes from `dfo_apis.datasets.admission.pricing`: each price computed from its constants,
-each verb classed, each refusal past a cap, and an AST check that no reservation in the
-service takes an ask from anywhere else."""
+"""Every ledger ask comes from `admission.pricing`, which an AST check enforces."""
 
 from __future__ import annotations
 
@@ -37,14 +35,11 @@ from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 
 _MIB = 2**20
-# The package that holds the ledger and most callers of it, and the maintenance modules that were
-# part of it.
 _SRC = Path(__file__).resolve().parents[3] / "src" / "dfo_apis" / "datasets"
 _MAINTENANCE_SRC = _SRC.parent / "maintenance"
 
 
 def _key(path: Path) -> str:
-    """`path` relative to the Datasets package, or to `src/dfo_apis` for a maintenance module."""
     return path.relative_to(_SRC if path.is_relative_to(_SRC) else _SRC.parent).as_posix()
 
 
@@ -67,9 +62,6 @@ def _ledger() -> ByteLedger:
     return build_ledger(DatasetsBuildSettings.from_env())
 
 
-# --- Prices from their constants -----------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("groups", "kept"),
     [
@@ -81,9 +73,6 @@ def _ledger() -> ByteLedger:
 def test_a_render_is_priced_by_its_rows_and_groups_and_a_frame1_document_at_least_by_its_decode(
     groups: int | None, kept: int
 ) -> None:
-    """A fold pays its share a row for the rows up to the fold ceiling and its share a group for
-    the groups its records bound, at most one a folded row and one a folded row where they
-    bound none."""
     canonical = pricing.render(
         _location(CANONICAL_FRAME_MEDIA_TYPE),
         rows=1_000,
@@ -125,8 +114,6 @@ def test_a_render_is_priced_by_its_rows_and_groups_and_a_frame1_document_at_leas
 def test_an_analysis_run_is_priced_by_its_roots_and_its_verbs_class(
     steps: list[Step], groups: int | None, per_row: int
 ) -> None:
-    """Base, each root's read, the root rows times the class's bytes a row: 2,130 for a tree
-    with any row-growing verb, 825 for reducers, 504 for reducers over few groups."""
     roots = [
         RootRead(rows=100_000, held=7, groups=groups),
         RootRead(rows=50_000, held=11, groups=groups),
@@ -153,8 +140,7 @@ def test_an_analysis_run_is_priced_by_its_roots_and_its_verbs_class(
 def test_each_join_adds_twice_its_smaller_side_at_most_the_join_row_bound(
     input_rows: tuple[int | None, ...], written: int
 ) -> None:
-    """A join writes two rows a matched key and matches each key once a side, so at most
-    twice its smaller input's rows, up to `analysis_max_join_rows`."""
+    """A join writes two rows a matched key and matches each key once a side."""
     roots = [RootRead(rows=10, held=0)]
     join = Step(Verb.JOIN, input_rows=input_rows)
     one = pricing.analysis_bytes(roots=roots, steps=[join], max_join_rows=250_000)
@@ -165,10 +151,6 @@ def test_each_join_adds_twice_its_smaller_side_at_most_the_join_row_bound(
 
 
 def test_the_engine_join_matches_each_key_once_a_side() -> None:
-    """What `pricing.join_output_rows` rests on: the engine refuses a join whose key repeats on
-    either side, here a donor's two recipients joined on the donor alone, and writes two rows
-    a matched key, so a join writes at most twice its smaller side's rows."""
-
     def frame(stat_var: str, rows: list[tuple[str, str]]) -> Frame:
         return Frame.build(
             role_keys=["donor", "recipient"],
@@ -194,9 +176,9 @@ def test_the_engine_join_matches_each_key_once_a_side() -> None:
 
 
 def test_a_recorded_filter_and_join_prices_from_its_roots_rows() -> None:
-    """A filter of each root joined on its roles, as an outside caller ran it on dev over
-    116,880 and 7,842 recorded rows, writing 6,714 rows: its join is priced at twice the
-    smaller side, which fits the outside cap, where the join row bound alone did not."""
+    """As run on dev: 116,880 and 7,842 recorded rows writing 6,714. The join row bound alone did
+    not fit it in the outside cap.
+    """
     tree = {
         "op_spec": {"verb": "join", "parameters": {"join_keys": ["donor", "recipient"]}},
         "inputs": {
@@ -288,11 +270,6 @@ def test_recorded_groups_multiply_the_roles_and_stat_vars_but_not_the_years() ->
             id="observations-of-unrecorded-series",
         ),
         pytest.param(
-            lambda: pricing.publish(1_000_000, text_bytes_per_byte=2),
-            (128 * _MIB + 7 * 1_000_000, PriceKind.publish),
-            id="publish",
-        ),
-        pytest.param(
             lambda: pricing.stat_var_read(
                 _location(CANONICAL_FRAME_MEDIA_TYPE), rows=1_000, ledger=None
             ),
@@ -338,13 +315,6 @@ def test_each_price_is_its_formula_over_its_constants(price, expected) -> None:
     assert (got.bytes, got.kind) == expected
 
 
-def test_observations_retain_their_points_and_series() -> None:
-    assert pricing.observations_retained_bytes(points=1_000, series=10) == 112_000 + 8_820
-
-
-# --- Verb classes --------------------------------------------------------------------------------
-
-
 def test_every_engine_verb_is_classed() -> None:
     """A verb added to the engine fails here until `pricing.VERB_CLASSES` classes it."""
     assert set(pricing.VERB_CLASSES) == set(Verb)
@@ -354,36 +324,6 @@ def test_every_engine_verb_is_classed() -> None:
         Verb.RANK,
         Verb.FILTER,
     }
-
-
-# --- Bounds and refusals -------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("caller", "operator", "roots", "joins", "rows"),
-    [
-        (CallerClass.outside, OperatorClass.reducer, 1, 0, 817_569),
-        (CallerClass.outside, OperatorClass.row_growing, 1, 0, 351_662),
-        (CallerClass.outside, OperatorClass.row_growing, 2, 1, 174_416),
-        (CallerClass.studio, OperatorClass.reducer, 1, 0, 1_328_551),
-        (CallerClass.studio, OperatorClass.row_growing, 2, 0, 527_493),
-    ],
-)
-def test_the_root_rows_a_class_fits(
-    caller: CallerClass, operator: OperatorClass, roots: int, joins: int, rows: int
-) -> None:
-    """The most root rows a tree fits at the default caps, from the constants alone."""
-    cap = _ledger().cap(caller)
-
-    fitting = pricing.analysis_rows_fitting(
-        cap, operator=operator, roots=roots, joins=joins, max_join_rows=250_000
-    )
-
-    assert fitting == rows
-    # Each join over two even sides writes a row a root row, within the 250,000 bound here.
-    per_row = 160 + (2_130 if operator is OperatorClass.row_growing else 825) + joins * 1_750
-    fixed = STORED_RENDER_BASE_BYTES * (1 + roots)
-    assert fixed + rows * per_row <= cap < fixed + (rows + 1) * per_row
 
 
 @pytest.mark.parametrize(
@@ -450,37 +390,22 @@ def test_the_root_rows_a_class_fits(
             ),
             id="stored-frame-compare",
         ),
-        pytest.param(
-            lambda ledger: pricing.facts_refill(
-                [_location(CANONICAL_FRAME_MEDIA_TYPE)],
-                rows=10_000_000,
-                file_bytes=1_000,
-                fold_max_rows=10_000_000,
-                ledger=ledger,
-            ),
-            id="facts-refill",
-        ),
     ],
 )
 @pytest.mark.parametrize("caller", [CallerClass.outside, CallerClass.background])
 def test_a_price_past_its_class_cap_refuses_before_any_reservation(priced, caller) -> None:
-    """Past the outside cap, which a background caller is held to as well, every price refuses
-    `over_ceiling` as a capacity refusal, which a comparison lets propagate, and the ledger
-    holds nothing."""
+    """A background caller is held to the outside cap as well."""
     ledger = _ledger()
 
     with admitting_as(caller), pytest.raises(CapacityOverCeiling) as refused:
         priced(ledger)
 
-    assert refused.value.code == "over_ceiling"
+    assert refused.value.code == "too_many_rows"
 
     assert sum(ledger.held_by_class().values()) == 0
 
 
 def test_a_fold_of_2_000_000_rows_to_100_groups_is_admitted_where_one_a_row_refuses() -> None:
-    """On a ledger whose outside class may hold 1,920 MiB, a render folding a 2,000,000-row frame
-    to the 100 groups its records bound fits, and the same render priced one group a row, as a
-    version recording no counts is, refuses `over_ceiling` on its rows."""
     ledger = ByteLedger(
         budget_bytes=2_400 * _MIB,
         studio_reserve_bytes=480 * _MIB,
@@ -522,10 +447,6 @@ def test_a_fold_of_2_000_000_rows_to_100_groups_is_admitted_where_one_a_row_refu
 def test_a_render_takes_its_facts_fold_only_where_the_sum_fits_its_class_cap(
     rows: int, cap_past_render: int | None, facts_fold: bool, sums: bool
 ) -> None:
-    """A render whose file's facts read its frame summed adds that read's fold, 600 bytes a
-    folded row and 800 a group its records bound, where the sum fits its class's cap, and says
-    so (`RenderAsk.sums_facts`). Past the cap, or with no summed read, it is priced alone, and
-    so is a frame of more rows than the fold ceiling, whose fold would refuse them."""
     location = _location(CANONICAL_FRAME_MEDIA_TYPE)
     alone = pricing.render(location, rows=rows, folds=False, fold_max_rows=600, ledger=None)
     fold = min(rows, 600) * ARROW_FOLD_BYTES_PER_ROW + 40 * ARROW_FOLD_BYTES_PER_GROUP
@@ -556,9 +477,7 @@ def test_a_render_takes_its_facts_fold_only_where_the_sum_fits_its_class_cap(
 
 
 def test_a_background_render_whose_facts_fold_passes_its_own_cap_reserves_alone() -> None:
-    """A background render that fits its own class's cap alone, and not with its facts' fold,
-    is priced alone with the facts deferred, though the outside class's cap would hold both,
-    so its reservation is granted: no render declines for its facts' fold."""
+    """No render declines for its facts' fold."""
     location = _location(CANONICAL_FRAME_MEDIA_TYPE)
     alone = pricing.render(location, rows=600, folds=False, fold_max_rows=600, ledger=None)
     fold = 600 * ARROW_FOLD_BYTES_PER_ROW + 40 * ARROW_FOLD_BYTES_PER_GROUP
@@ -589,16 +508,11 @@ def test_a_background_render_whose_facts_fold_passes_its_own_cap_reserves_alone(
     reservation.release()
 
 
-# --- Every ask from pricing ----------------------------------------------------------------------
-
-# The calls that ask the ledger for bytes, and where their ask sits: the keyword it is passed
-# by, and its position when it can be passed positionally.
 _ASKS: dict[str, tuple[str, int | None]] = {
     "bounded_materialise_slot": ("charge", None),
     "reserve": ("ask", 0),
     "try_reserve": ("ask", 0),
-    # `analysis.Permit`, which the analysis door, a verification's reserve and maintenance
-    # bind, a stored frame comparison's (`pricing.stored_frame_compare`) included.
+    # `analysis.Permit`, which the analysis door, a verification's reserve and maintenance bind.
     "permit": ("price", 0),
 }
 
@@ -619,8 +533,6 @@ def _name(node: ast.expr) -> str | None:
 
 
 def _price_fields(modules: list[tuple[Path, ast.Module]]) -> set[str]:
-    """The class fields in the service annotated `Price`, whose value only `pricing` builds
-    (`test_only_pricing_builds_a_price`)."""
     return {
         node.target.id
         for _path, module in modules
@@ -634,7 +546,6 @@ def _price_fields(modules: list[tuple[Path, ast.Module]]) -> set[str]:
 
 
 def _price_returning(modules: list[tuple[Path, ast.Module]]) -> set[str]:
-    """The functions in the service annotated to return a `Price`."""
     return {
         node.name
         for _path, module in modules
@@ -646,8 +557,6 @@ def _price_returning(modules: list[tuple[Path, ast.Module]]) -> set[str]:
 
 
 class _Asks(ast.NodeVisitor):
-    """Every ask in a module whose expression does not come from a price."""
-
     def __init__(
         self,
         path: Path,
@@ -696,7 +605,6 @@ class _Asks(ast.NodeVisitor):
             ):
                 return True
             if isinstance(func, ast.Name) and func.id in {"max", "min"} and node.args:
-                # The larger or smaller of prices, a generator of them included.
                 return all(
                     self._priced(arg.elt if isinstance(arg, ast.GeneratorExp) else arg)
                     for arg in node.args
@@ -707,14 +615,14 @@ class _Asks(ast.NodeVisitor):
         if isinstance(node, ast.Attribute) and node.attr in self.fields:
             return True
         if isinstance(node, ast.BinOp):
-            # A priced value less anything is at most its price; any other operation is priced
-            # only when both sides are.
+            # A priced value less anything is at most its price; any other operation is priced only
+            # when both sides are.
             if isinstance(node.op, ast.Sub):
                 return self._priced(node.left)
             return self._priced(node.left) and self._priced(node.right)
         if isinstance(node, ast.Name):
-            # The name resolves to the innermost scope that binds it, past any scope that
-            # declares it `nonlocal` or `global`.
+            # The name resolves to the innermost scope that binds it, past any scope that declares
+            # it `nonlocal` or `global`.
             for scope in reversed(self.scopes):
                 own = list(_own_nodes(scope))
                 if any(
@@ -730,9 +638,9 @@ class _Asks(ast.NodeVisitor):
         return False
 
     def _bound_to_price(self, scope: ast.AST, name: str) -> bool:
-        """Whether `name` in `scope` is a parameter annotated `Price` or is assigned a price,
-        and every other binding of it in `scope` binds a price too: a name rebound to anything
-        else, or bound by a loop, a `with`, an unpacking or an import, is unpriced."""
+        """A name rebound to anything else, or bound by a loop, a `with`, an unpacking or an import,
+        is unpriced.
+        """
         parameter = _parameter(scope, name)
         priced_parameter = (
             parameter is not None
@@ -744,7 +652,6 @@ class _Asks(ast.NodeVisitor):
         return (priced_parameter or bool(bound)) and all(bound)
 
     def _binds_price(self, node: ast.AST, name: str) -> bool | None:
-        """Whether `node` binds `name` to a price: `None` when it does not bind `name`."""
         if isinstance(node, ast.Assign | ast.AnnAssign | ast.NamedExpr):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if any(isinstance(target, ast.Name) and target.id == name for target in targets):
@@ -769,7 +676,6 @@ class _Asks(ast.NodeVisitor):
 
 
 def _parameter(scope: ast.AST, name: str) -> ast.arg | None:
-    """The parameter of `scope` named `name`, if it has one."""
     arguments = getattr(scope, "args", None)
     if not isinstance(arguments, ast.arguments):
         return None
@@ -779,8 +685,6 @@ def _parameter(scope: ast.AST, name: str) -> ast.arg | None:
 
 
 def _own_nodes(scope: ast.AST) -> Iterator[ast.AST]:
-    """The nodes of `scope`'s own body, past none of the functions, lambdas or classes nested
-    in it."""
     pending = list(ast.iter_child_nodes(scope))
     while pending:
         node = pending.pop()
@@ -790,16 +694,10 @@ def _own_nodes(scope: ast.AST) -> Iterator[ast.AST]:
 
 
 def _binds(target: ast.AST, name: str) -> bool:
-    """Whether the assignment target `target` binds `name`, inside an unpacking included."""
     return any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(target))
 
 
 def test_every_ledger_ask_takes_its_bytes_from_a_price() -> None:
-    """Every `bounded_materialise_slot`, `reserve`, `try_reserve` and `permit` call in the
-    service asks bytes that come from a `pricing` call: a call into `pricing`, a function that
-    returns a `Price`, a parameter or class field annotated `Price`, the larger or smaller of
-    those, or a name bound to one of those, or their `.bytes`. `ledger.py`, which defines the calls, is the plumbing that holds what it is
-    given."""
     modules = _modules()
     returning = _price_returning(modules)
     fields = _price_fields(modules)
@@ -833,53 +731,10 @@ def test_only_pricing_builds_a_price() -> None:
     assert built == []
 
 
-# Where bytes may be handed over to a send (`pricing`, rule 7): the derived file door, whose
-# response body outlives its render, and the ledger, which defines the hand-over.
-_HANDS_OVER = {"doors/computed/derived.py": "hand_over_held", "admission/ledger.py": "hand_over"}
-
-
-def _hand_overs(modules: list[tuple[Path, ast.Module]]) -> list[str]:
-    """Each call of `hand_over_held` or `hand_over` in `modules` outside the one module each
-    is allowed in (`_HANDS_OVER`)."""
-    return [
-        f"{_key(path)}:{node.lineno}: {ast.unparse(node)}"
-        for path, module in modules
-        for node in ast.walk(module)
-        if isinstance(node, ast.Call)
-        and _name(node.func) in {"hand_over_held", "hand_over"}
-        and _HANDS_OVER.get(_key(path)) != _name(node.func)
-    ]
-
-
-def test_only_the_derived_door_hands_bytes_over_to_a_send() -> None:
-    """Bytes handed over to a send are held by no holder (`pricing`, rule 7), so only the
-    derived file door hands a reservation over (`ledger.hand_over_held`), and only
-    `hand_over_held` calls `Reservation.hand_over`."""
-    assert _hand_overs(_modules()) == []
-
-
-@pytest.mark.parametrize(
-    ("where", "call"),
-    [
-        pytest.param(
-            "doors/computed/publish.py", "hand_over_held(body, keep=0)", id="held-elsewhere"
-        ),
-        pytest.param(
-            "doors/computed/derived.py", "held.hand_over(body, keep=0)", id="method-in-door"
-        ),
-        pytest.param("admission/ledger.py", "hand_over_held(body, keep=0)", id="held-in-ledger"),
-    ],
-)
-def test_the_hand_over_check_catches_a_call_outside_its_module(where: str, call: str) -> None:
-    module = ast.parse(f"def f(held, body):\n    {call}\n")
-
-    assert len(_hand_overs([(_SRC / where, module)])) == 1
-
-
 def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
-    """`config.stored_render_bytes` prices a render from a stored frame. A caller outside
-    `pricing.py` and `config.py`, which defines it and derives the row bounds from it, would
-    build a price of its own."""
+    """`config.stored_render_bytes` prices a stored render, so a caller outside `pricing.py` and
+    `config.py` would build a separate price.
+    """
     called = [
         f"{_key(path)}:{node.lineno}"
         for path, module in _modules()
@@ -957,10 +812,6 @@ def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
     ],
 )
 def test_the_ask_check_catches_an_unpriced_ask(tmp_path: Path, body: str, unpriced: int) -> None:
-    """The check above fails on an ask that is a bare count, an operation with an unpriced
-    side other than a subtraction from a price, an ask passed by keyword, a field that holds
-    no price, the larger of a price and a count, and a name rebound to an unpriced value, and
-    passes each priced form."""
     module = ast.parse(f"def f(ledger, n: int, c, sizes, price: Price):\n{body}")
     visitor = _Asks(tmp_path / "probe.py", set(), set(), {"price"})
     visitor.visit(module)

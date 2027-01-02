@@ -41,15 +41,12 @@ CORPUS_DIR = REPO / "corpus"
 GATE_WORKFLOW = REPO / ".github" / "workflows" / "eval-gate.yml"
 MEASURED_SHARD_CASES = 179
 MEASURED_SHARD_MINUTES = 15.6
-"""Gate run 47687039691 (6 Dec 2026), before tiers, ran every eligible case at three
-samples; its slowest shard ran 179 cases in 15.6 minutes, setup included."""
+"""Measured over 179 cases at three samples each, setup included."""
 GATE_HEADROOM = 0.5
-"""Share of the gate job's timeout the core run may take, leaving the rest for the cases
-a pull request changes."""
+"""The rest of the timeout is for the cases a pull request changes."""
 
 
 def implemented_checks() -> frozenset[str]:
-    """The check names `search.eval.checks.CHECKS` registers, or none before it exists."""
     try:
         checks = importlib.import_module("search.eval.checks")
     except ModuleNotFoundError as exc:
@@ -96,8 +93,6 @@ def check(corpus_dir: Path) -> int:
 
 
 def gate_time_warning(core: int, workflow_path: Path = GATE_WORKFLOW) -> str | None:
-    """A warning when one gate shard's core run, at the measured minutes per case, would
-    take more than ``GATE_HEADROOM`` of the gate job's timeout; None when it fits."""
     workflow = yaml.safe_load(workflow_path.read_text())
     shards = int(workflow["env"]["EVAL_SHARDS"])
     timeout_minutes = int(workflow["jobs"]["run"]["timeout-minutes"])

@@ -1,8 +1,3 @@
-"""No line the service writes to its log quotes a question.
-
-The offline `/v2` app answers questions that hold a marked word, under the loggers and levels
-of `log-config.json` and the formatter it installs, and the test reads every line written."""
-
 from __future__ import annotations
 
 import io
@@ -79,8 +74,6 @@ def test_an_answered_question_is_in_no_log_line(monkeypatch, stored_log, questio
 
 
 class _FailingLLM(QuestionLLM):
-    """Fails each read with an error that quotes the prompt, as pydantic and model clients do."""
-
     async def generate_structured(self, *, prompt: str, system: str, schema: Any) -> Any:
         try:
             schema.model_validate({"kind": prompt})
@@ -109,7 +102,6 @@ MARKED_REQUESTS = {
     "undeclared": ("GET", f"/v2/datasets/spec2_none?{_MARK}={_MARK}", {}, None, 400),
     "query": ("GET", f"/v2/unknown?question={_MARK}", {}, None, 404),
 }
-"""Requests that hold the marked word, as method, path, headers, body and the status each answers."""
 
 
 @pytest.mark.parametrize(
@@ -124,7 +116,6 @@ MARKED_REQUESTS = {
 def test_the_whole_service_logs_no_question_body_query_or_key(
     monkeypatch, stored_log, method, path, headers, body, status
 ):
-    """Through the platform's own layers, which log every request the public address takes."""
     question = f"{_MARK} rate in Kenya"
     monkeypatch.setitem(recorded_questions.READINGS, question, _READINGS[question])
     with offline.offline_app() as v2:

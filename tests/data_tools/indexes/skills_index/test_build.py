@@ -1,5 +1,3 @@
-"""Tests index construction, attachment kinds, graph limits, and content handling."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -118,8 +116,7 @@ def test_frontmatter_keeps_every_key_with_every_scalar_a_string():
             "anchor or alias",
         ),
         ("---\nname: skill-a\ndescription: &d Does things.\n---\n", "anchor or alias"),
-        # About 4 KB of nested flow sequences, deep enough to exhaust the
-        # interpreter's recursion limit if values were built from it.
+        # Deep enough to exhaust the recursion limit if values were built from it.
         pytest.param(
             f"---\nname: skill-a\ndescription: Does things.\nx: {'[' * 2000}{']' * 2000}\n---\n",
             "nests deeper than",
@@ -130,7 +127,7 @@ def test_frontmatter_keeps_every_key_with_every_scalar_a_string():
             "nests deeper than",
             id="mappings-nested-past-the-bound",
         ),
-        # A YAML escape yields a lone surrogate, which no JSON response can carry.
+        # A YAML escape yields a lone surrogate, which no JSON response can have.
         pytest.param(
             '---\nname: skill-a\ndescription: "\\ud800"\n---\n',
             "Skills API wire model",
@@ -174,8 +171,7 @@ def test_front_matter_nested_at_the_depth_bound_is_admitted():
 
 
 def test_a_parser_failure_outside_yaml_errors_still_rejects_only_that_skill(monkeypatch):
-    # With the depth bound lifted, composing the nested value exhausts the
-    # recursion limit, and that failure still leaves only skill-a out.
+    # With the depth bound lifted, composing exhausts the recursion limit.
     monkeypatch.setattr(frontmatter_module, "MAX_NESTING_DEPTH", 10**6)
     text = f"---\nname: skill-a\ndescription: Does things.\nx: {'[' * 2000}{']' * 2000}\n---\n"
     graph = FakeSkillsGraph(
@@ -477,7 +473,7 @@ def test_statvar_count_under_the_threshold_does_not_warn():
     entry = index.skills["skill-a"]
     assert entry.statvar_count == 2
     assert entry.statvar_count_truncated is False
-    # The fixture also raises `skill_content_absent`. This isolates the breadth warning.
+    # The fixture also raises `skill_content_absent`.
     assert not any(
         issue.code == "skill_breadth_high" for issue in index.issues if issue.skill_id == "skill-a"
     )
@@ -514,7 +510,6 @@ def test_budget_exhausted_breadth_page_truncates_below_the_warn_threshold():
     entry = index.skills["skill-a"]
     assert entry.statvar_count == 1
     assert entry.statvar_count_truncated is True
-    # A count floor omits nothing search can match.
     assert index.may_omit_published_skills is False
     assert any(
         issue.severity == "warning" and "page budget" in issue.message
@@ -524,7 +519,7 @@ def test_budget_exhausted_breadth_page_truncates_below_the_warn_threshold():
 
 
 def test_budget_exhausted_classification_probe_records_an_issue_not_absence():
-    # An exhausted empty page leaves the kind uncertain because another accepted arc may exist.
+    # An exhausted empty page leaves the kind uncertain, as another accepted arc may exist.
     graph = FakeSkillsGraph(
         subjects=roster("skill-a"),
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("mystery-target",)}},
@@ -590,7 +585,6 @@ def test_admissible_values_budget_exhausted_truncates_the_count():
     entry = index.skills["skill-a"]
     assert entry.statvar_count == 1
     assert entry.statvar_count_truncated is True
-    # A count floor omits nothing search can match.
     assert index.may_omit_published_skills is False
     assert any(
         issue.severity == "warning" and "page budget" in issue.message
@@ -600,7 +594,7 @@ def test_admissible_values_budget_exhausted_truncates_the_count():
 
 
 def test_capped_breadth_page_truncates_the_count_too():
-    # `capped` and `budget_exhausted` return partial pages. Only `complete` proves the count.
+    # Only `complete` proves the count.
     graph = FakeSkillsGraph(
         subjects={**roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
@@ -612,7 +606,6 @@ def test_capped_breadth_page_truncates_the_count_too():
     entry = index.skills["skill-a"]
     assert entry.statvar_count == 1
     assert entry.statvar_count_truncated is True
-    # A count floor omits nothing search can match.
     assert index.may_omit_published_skills is False
 
 
@@ -637,7 +630,6 @@ def test_capped_hierarchy_page_understates_reach_and_sets_the_flag():
 
 
 def test_capped_admissible_values_page_truncates_the_count_too():
-    # A `capped` `<-typeOf` page also gives only a lower bound on admissible values.
     graph = FakeSkillsGraph(
         subjects={
             **roster("skill-a"),
@@ -657,13 +649,11 @@ def test_capped_admissible_values_page_truncates_the_count_too():
     entry = index.skills["skill-a"]
     assert entry.statvar_count == 1
     assert entry.statvar_count_truncated is True
-    # A count floor omits nothing search can match.
     assert index.may_omit_published_skills is False
 
 
 def test_range_walk_budget_exhausted_flags_kind_as_unconfirmed_even_when_resolved():
     # An exhausted `rangeIncludes` page may hide a property that makes the target ambiguous.
-    # The attachment stays unconfirmed.
     graph = FakeSkillsGraph(
         subjects={
             **roster("skill-a"),
@@ -701,7 +691,6 @@ def test_roster_read_uses_its_own_cap_not_the_per_lead_one():
 
 
 def _markdown_of_bytes(skill_id: str, size: int) -> str:
-    """Returns a valid `SKILL.md` for `skill_id` that is exactly `size` bytes."""
     padding = size - len(skill_markdown(skill_id, body="").encode("utf-8"))
     return skill_markdown(skill_id, body="x" * padding)
 
@@ -774,23 +763,21 @@ def test_a_failing_chunk_leaves_its_skills_unknown_and_marks_the_index_incomplet
         ("skill_build_unconfirmed", "skill/skill-a")
     ]
     assert index.may_omit_published_skills is True
-    # The fake's error is no timeout, transport error or 5xx, so the chunk is read once.
+    # The fake's error is not one that may clear, so the chunk is read once.
     assert [dcids for dcids, _ in graph.arc_calls].count(("skill/skill-a",)) == 1
     assert [dcids for dcids, _ in graph.arc_calls].count(("skill/skill-b",)) == 1
 
 
 def _timed_out() -> GraphReadError:
-    """The error a graph client raises for a read whose HTTP request timed out."""
     error = GraphReadError("graph transport error calling '/v2/node': timed out")
     error.__cause__ = httpx.ReadTimeout("timed out")
     return error
 
 
 class _FailsFirstReads(FakeSkillsGraph):
-    """A `FakeSkillsGraph` whose first `failures` subject reads past the roster raise
-    `error()`, as a graph's reads do while an instance's cold start keeps it answering past
-    its timeouts. Each failed try advances `clock` by `try_seconds`, stopping at a bound
-    request deadline as the graph client does, where it raises the client's deadline error."""
+    """Reads past the roster fail `failures` times, as during a graph cold start. Each try advances
+    `clock`, stopping at a bound deadline as the graph client does.
+    """
 
     def __init__(
         self,
@@ -859,8 +846,8 @@ class _FailsFirstReads(FakeSkillsGraph):
             0.0,
             id="a-parse-error-fails-at-once",
         ),
-        # The first try times out at 30 s; the retry starts after 1 s and stops at the
-        # budget's deadline 5 s past the first failure, which leaves no room for a third.
+        # The first try times out at 30 s; the retry starts after 1 s and stops at the budget's
+        # deadline 5 s past the first failure.
         pytest.param(2, _timed_out, 30.0, [1.0], 1, 35.0, id="a-timing-out-read-is-bounded"),
     ],
 )
@@ -873,11 +860,6 @@ def test_a_graph_read_that_may_clear_is_tried_again_within_its_budget(
     ends_at: float,
     caplog: pytest.LogCaptureFixture,
 ):
-    """The skill's first read past the roster fails `failures` times. A timeout, transport
-    error or 5xx is tried again after 1 and 2 seconds within `SKILLS_GRAPH_READ_RETRY_BUDGET_SECONDS`
-    of the first failure, and a success on a later try logs a warning naming the read and the
-    try. A 4xx or a parse error fails at once. A read that fails for good counts failed,
-    leaves the skill unconfirmed and marks the index incomplete."""
     graph = _FailsFirstReads(
         failures=failures,
         error=error,
@@ -948,7 +930,6 @@ def test_single_chunk_corpus_whose_only_chunk_fails_reraises():
 
 def test_incomplete_probe_evidence_does_not_confirm_a_single_tuple_property():
     # An exhausted measuredProperty page leaves the target ambiguous.
-    # Unconfirmed attachments contribute no reach.
     graph = FakeSkillsGraph(
         subjects={
             **roster("skill-a"),
@@ -1007,13 +988,12 @@ def test_skillappliesto_past_the_target_cap_rejects_the_whole_skill(provenance_c
         for issue in index.issues
         if issue.skill_id == "skill-a"
     )
-    # The cap applies before graph reads for excess targets.
     assert not any(call[0] == too_many_targets for call in graph.calls)
 
 
 def test_node_budget_applies_once_across_every_counting_property_group():
-    # Each attachment reaches one node, under max_nodes=1, but their shared total is 2.
-    # A per-group check would admit both. The skill-wide bound excludes the skill.
+    # Each attachment reaches one node under max_nodes=1, so only a skill-wide bound excludes the
+    # skill.
     graph = FakeSkillsGraph(
         subjects={
             **roster("skill-a"),
@@ -1045,7 +1025,6 @@ def test_node_budget_applies_once_across_every_counting_property_group():
 
 
 def test_unsafe_constraint_property_token_is_rejected_not_raised():
-    # Reject unsafe property names before `_count_statvars` raises `ValueError`.
     unsafe_dcid = "bad:property"
     graph = FakeSkillsGraph(
         subjects={
@@ -1069,7 +1048,6 @@ def test_unsafe_constraint_property_token_is_rejected_not_raised():
 
 
 def test_unsafe_constraint_value_property_token_is_rejected_not_raised():
-    # A graph-derived `rangeIncludes` subject can also name an unsafe property.
     unsafe_property = "bad property"
     graph = FakeSkillsGraph(
         subjects={
@@ -1091,8 +1069,7 @@ def test_unsafe_constraint_value_property_token_is_rejected_not_raised():
 
 @pytest.mark.parametrize("unsafe_dcid", ["foo+", "foo*", ""])
 def test_graph_derived_transitive_or_empty_property_token_is_rejected_not_raised(unsafe_dcid):
-    # `+` and `*` broaden graph reads. An empty name makes a malformed expression.
-    # Reject these tokens before a graph call.
+    # `+` and `*` broaden graph reads, and an empty name makes a malformed expression.
     graph = FakeSkillsGraph(
         subjects={
             **roster("skill-a"),
@@ -1113,7 +1090,7 @@ def test_graph_derived_transitive_or_empty_property_token_is_rejected_not_raised
 
 
 def test_truncated_breadth_carries_through_to_node_to_skills_match():
-    # `match_dcids` ranks with `breadth_truncated`, so it must carry the skill's truncation flag.
+    # `match_dcids` ranks with `breadth_truncated`.
     many_statvars = [f"sv-{i}" for i in range(SKILLS_BREADTH_COUNT_MAX_RESULTS)]
     graph = FakeSkillsGraph(
         subjects={**roster("skill-a"), ("Person", "populationType"): many_statvars},
@@ -1128,7 +1105,6 @@ def test_truncated_breadth_carries_through_to_node_to_skills_match():
 
 def test_front_matter_chunk_size_leaves_headroom_for_worst_case_json_escaping():
     # 128 max-size bodies exceed the mixer cap when NULs expand to six JSON bytes.
-    # The configured chunk needs headroom.
     escape_heavy_body = "\x00" * SKILL_BODY_MAX_BYTES
     aggregate_response = json.dumps(
         {
@@ -1141,7 +1117,7 @@ def test_front_matter_chunk_size_leaves_headroom_for_worst_case_json_escaping():
 
 
 def test_skills_after_the_corpus_budget_is_spent_are_left_out(monkeypatch):
-    # With 5 bytes, skill-a's text spends the budget, and every later skill is left out.
+    # With 5 bytes, skill-a's text spends the budget.
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
@@ -1163,7 +1139,7 @@ def test_skills_after_the_corpus_budget_is_spent_are_left_out(monkeypatch):
     assert "corpus-wide budget" in index.issues[0].message
     assert index.may_omit_published_skills is True
     assert index.node_to_skills == {}
-    # The budget limits retained bytes. The build reads all three one-skill chunks.
+    # The budget limits retained bytes, not reads.
     assert len(graph.arc_calls) == 3
 
 
@@ -1426,8 +1402,7 @@ def test_a_reference_declared_twice_counts_once():
 
 
 def test_a_reference_node_not_listed_by_the_skill_is_never_read():
-    """The skill's forward arc is the only link; a node that merely claims to belong
-    (by dcid, or by a reverse arc) is not followed."""
+    """A node that merely claims to belong, by dcid or reverse arc, is not followed."""
     graph = FakeSkillsGraph(
         subjects={
             **roster("who-immunization"),
@@ -1538,7 +1513,6 @@ def test_manifest_past_the_ceiling_drops_only_the_excess():
         and "reference ceiling" in issue.message
         for issue in index.issues
     )
-    # The cap rejects this excess dcid before a graph request.
     requested = {dcid for chunk, _properties in graph.arc_calls for dcid in chunk}
     assert dropped_dcid not in requested
 
@@ -1677,7 +1651,6 @@ def test_reference_declaring_the_resource_type_still_resolves():
 
 def test_reference_chunk_size_leaves_headroom_for_worst_case_json_escaping():
     # 128 max-size resources exceed the mixer cap when NULs expand to six JSON bytes.
-    # The configured chunk needs headroom.
     escape_heavy_resource = "\x00" * SKILL_REFERENCE_MAX_BYTES
     aggregate_response = json.dumps(
         {
@@ -1711,8 +1684,8 @@ def _two_skills_with_one_reference_each() -> dict[str, dict[str, tuple[str, ...]
 
 
 def test_skill_left_out_by_the_corpus_budget_never_has_its_references_read(monkeypatch):
-    # A 5-byte budget admits skill-a's text, which spends it, so skill-b is left out
-    # before any of its references enters a read.
+    # skill-a's text spends the 5-byte budget, so skill-b is left out before its references are
+    # read.
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
@@ -1730,14 +1703,12 @@ def test_skill_left_out_by_the_corpus_budget_never_has_its_references_read(monke
     requested_dcids = {dcid for chunk, _properties in graph.arc_calls for dcid in chunk}
     assert "skill/skill-b/notes" not in requested_dcids
     assert "skill/skill-a/notes" in requested_dcids
-    # Calls cover two skill-node chunks and one reference chunk.
+    # Two skill-node chunks and one reference chunk.
     assert len(graph.arc_calls) == 3
 
 
 def test_reference_bytes_alone_can_exhaust_the_corpus_budget(monkeypatch):
-    # The budget equals skill-a's text, so both texts are admitted. skill-a's
-    # 8-byte reference then takes skill-b's baseline past the budget, and skill-b
-    # is left out before its reference is read.
+    # skill-a's 8-byte reference takes skill-b past a budget that equals skill-a's text.
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
     graph = FakeSkillsGraph(
@@ -1777,8 +1748,6 @@ def test_issues_recorded_for_a_skill_before_it_is_left_out_are_dropped(monkeypat
 def test_withheld_resource_content_is_absent_from_the_retained_structure_itself(
     monkeypatch,
 ):
-    # Inspect the state `_assemble_skills` receives: skill-a's reference content
-    # is held and skill-b's was never read.
     # One-reference chunks isolate skill-b's budget check.
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
@@ -1795,7 +1764,7 @@ def test_withheld_resource_content_is_absent_from_the_retained_structure_itself(
 
 
 def test_reference_dcids_past_the_budget_are_never_placed_in_a_read(monkeypatch):
-    # One-resource chunks isolate each budget check. The assertions inspect actual read requests.
+    # One-resource chunks isolate each budget check.
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
     graph = FakeSkillsGraph(
@@ -1839,9 +1808,7 @@ def test_reference_dcids_past_the_budget_are_never_placed_in_a_read(monkeypatch)
     assert "skill/skill-c/notes" not in requested_dcids
 
 
-# `may_omit_published_skills` is set by every issue that leaves a skill out or
-# partial for a budget or an unconfirmed read. Skills left out for their content
-# and rejected resources leave it false.
+# Skills left out for content and rejected resources leave the flag false.
 
 
 def test_default_build_leaves_the_flag_false():
@@ -1917,7 +1884,7 @@ def test_rejected_resource_alone_leaves_the_flag_false():
 
 
 def test_each_unusable_text_leaves_its_skill_out_under_its_own_code(monkeypatch):
-    # Under a 5-byte budget skill-ok's text is admitted first and spends it.
+    # skill-ok's text is admitted first and spends the 5-byte budget.
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
@@ -1952,13 +1919,11 @@ def test_each_unusable_text_leaves_its_skill_out_under_its_own_code(monkeypatch)
         ("skills_corpus_budget_exhausted", "skill/skill-budget"),
     ]
     assert all(issue.severity == "warning" for issue in index.issues)
-    # Only the budget leaves out a valid skill, so only it marks the index incomplete.
     assert index.may_omit_published_skills is True
 
 
 def test_texts_left_out_never_spend_the_corpus_budget(monkeypatch):
-    # Oversized and invalid texts contribute zero retained bytes, so the healthy
-    # skill still finds the 5-byte budget unspent.
+    # Oversized and invalid texts retain zero bytes.
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
@@ -1982,7 +1947,6 @@ def test_texts_left_out_never_spend_the_corpus_budget(monkeypatch):
 
 
 def _retained_reference_state(monkeypatch) -> dict[str, object]:
-    """Captures the build state `_assemble_skills` receives."""
     captured: dict[str, object] = {}
     original_assemble = build_module.assemble_skills
 
@@ -2003,9 +1967,6 @@ def _held_reference_bytes(state) -> int:
 
 
 def _assert_held_equals_counted_at_every_read(monkeypatch, graph: FakeSkillsGraph) -> list[int]:
-    """Checks, before every node read and once the stage ends, that retained
-    bytes equal the texts and reference content the build holds. Returns the
-    held reference bytes seen at each check."""
     captured: dict[str, object] = {}
     held_at_checks: list[int] = []
     original_read_front_matter = build_module.read_skill_front_matter
@@ -2044,9 +2005,7 @@ def _reference(path: str, content: str, *, type_dcid: str = REFERENCE_TYPE):
 
 
 def test_references_sharing_a_path_are_neither_held_nor_counted(monkeypatch):
-    # Twenty skills each declare two 1,000-byte references at one path. The
-    # budget leaves 10 bytes past the texts, so any counted pair would leave
-    # later skills out. Each pair is dropped as its second member is read.
+    # The budget leaves 10 bytes past the texts, so any counted pair would leave later skills out.
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 2)
     skill_ids = [f"skill-{n:02d}" for n in range(20)]
     monkeypatch.setattr(
@@ -2112,11 +2071,8 @@ def test_references_sharing_a_path_are_neither_held_nor_counted(monkeypatch):
 def test_a_straddling_list_never_starves_the_next_skill(
     monkeypatch, skill_a_references, served_paths
 ):
-    # Two-reference chunks read skill-a's first two references and leave the
-    # third pending at skill-b's budget check. A reference whose path partner is
-    # still pending is counted there, so a failing check first reads every
-    # pending reference and checks again. skill-b then fits a budget with 100
-    # bytes to spare.
+    # A reference whose path partner is pending is counted, so a failing check first reads every
+    # pending reference and checks again.
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 2)
     monkeypatch.setattr(
         build_module,
@@ -2136,15 +2092,12 @@ def test_a_straddling_list_never_starves_the_next_skill(
 
     assert set(index.skills) == {"skill-a", "skill-b"}
     assert [file.path for file in index.skills["skill-a"].files[1:]] == served_paths
-    # At assembly the build holds exactly the reference bytes skill-a serves.
     assert held_at_checks[-1] == sum(file.size for file in index.skills["skill-a"].files[1:])
     assert {issue.code for issue in index.issues} == {"skill_resource_rejected"}
 
 
 def test_a_skill_whose_references_straddle_a_chunk_counts_what_was_read(monkeypatch):
-    # Two-reference chunks read skill-a's first two 8-byte references and leave
-    # the third pending when skill-b's budget check runs. Those 16 read bytes
-    # count, so skill-b's baseline passes a budget with 10 bytes to spare.
+    # The 16 read bytes of the first two references count while the third is pending.
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 2)
     monkeypatch.setattr(
         build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a") + 10
@@ -2173,9 +2126,8 @@ def test_a_skill_whose_references_straddle_a_chunk_counts_what_was_read(monkeypa
 
 
 def test_references_dropped_for_a_shared_path_never_spend_the_corpus_budget(monkeypatch):
-    # The budget equals skill-dup's text. Its two references share one path, so
-    # both are dropped. Had their 16 bytes counted, skill-healthy's baseline would
-    # pass the budget and leave it out.
+    # Both references share one path and are dropped; had their 16 bytes counted, skill-healthy
+    # would be left out.
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(
         build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-dup")
@@ -2212,10 +2164,7 @@ def test_references_dropped_for_a_shared_path_never_spend_the_corpus_budget(monk
 def test_dropped_resources_never_spend_the_corpus_budget_they_are_dropped_from(
     monkeypatch,
 ):
-    # Oversized and wrong-type resources contribute zero retained bytes. One-item chunks place both
-    # ahead of the healthy resource.
-    # The budget admits every text. Reference bytes that counted would take
-    # skill-healthy's baseline past it.
+    # The budget admits every text, so any counted reference bytes would leave skill-healthy out.
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(
         build_module,
@@ -2427,9 +2376,8 @@ _CRS = "provenance/OECDCreditorReportingSystem"
     ("arc", "is_provenance_attachment"),
     [
         pytest.param("skillAppliesToProvenance", True, id="provenance-arc"),
-        # A provenance dcid on the ontology arc goes through classification like any
-        # other target. The dev graph's `Provenance <-rangeIncludes` names the
-        # publisher's own arc, which is no evidence, so the target is rejected.
+        # The dev graph's `Provenance <-rangeIncludes` names the publisher's arc, which is no
+        # evidence.
         pytest.param("skillAppliesTo", False, id="ontology-arc"),
     ],
 )
@@ -2514,10 +2462,6 @@ def test_failed_reach_read_keeps_the_skill_served_excluded_and_marks_the_index_i
     assert index.node_to_skills == {}
 
 
-# A read that raises during classification, reach, or counting leaves the skill
-# served, excluded, and counted at 0, and marks the index incomplete.
-
-
 def _served_and_unconfirmed(index, skill_id: str) -> None:
     entry = index.skills[skill_id]
     assert entry.reach.excluded is True
@@ -2544,8 +2488,7 @@ def test_a_raised_classification_probe_leaves_every_skill_in_its_batch_served_an
             "skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)},
             "skill/skill-b": skill_node("skill-b") | {"skillAppliesTo": ("Count",)},
             "skill/skill-c": skill_node("skill-c"),
-            # The same dcid skill-a's failed batch held, on the provenance arc,
-            # which needs no read.
+            # The provenance arc does not need a read.
             "skill/skill-d": skill_node("skill-d") | {"skillAppliesToProvenance": ("Person",)},
         },
         failing_subject_reads={("Person", "measuredProperty")},
@@ -2619,7 +2562,6 @@ def test_a_raised_statvar_count_read_leaves_its_skill_served_and_excluded():
 
 
 def _every_hierarchy_read_of(*targets: str) -> set[tuple[str, str]]:
-    """The reads of a graph outage confined to the reach of `targets`."""
     return {(target, prop) for target in targets for prop in HIERARCHY_PROPERTIES}
 
 
@@ -2635,8 +2577,8 @@ def _every_hierarchy_read_of(*targets: str) -> set[tuple[str, str]]:
     ],
 )
 def test_every_attempted_reach_read_raising_reraises(skill_b_arcs):
-    # An unattached or provenance-only skill reads nothing for its reach, so it
-    # cannot carry the build through a graph outage.
+    # An unattached or provenance-only skill reads nothing for its reach, so it cannot vouch for the
+    # graph in an outage.
     graph = FakeSkillsGraph(
         subjects={
             **roster("skill-a", "skill-b"),
@@ -2655,8 +2597,7 @@ def test_every_attempted_reach_read_raising_reraises(skill_b_arcs):
 
 
 def test_an_outage_beside_a_skill_attached_only_to_an_excluded_root_reraises():
-    # `Thing` is an excluded root, so skill-t's reach and count make no read and
-    # say nothing about whether the graph is answering.
+    # `Thing` is an excluded root, so skill-t makes no read.
     graph = FakeSkillsGraph(
         subjects={
             **roster("skill-a", "skill-t"),
@@ -2675,9 +2616,7 @@ def test_an_outage_beside_a_skill_attached_only_to_an_excluded_root_reraises():
 
 
 def test_a_raised_count_read_beside_answered_reach_reads_keeps_the_build():
-    # skill-a's hierarchy reads succeed and only its StatVar count read raises,
-    # so the graph is answering: skill-a is served unconfirmed and the
-    # provenance-only skill is served as usual.
+    # Only the count read raises, so the graph is answering.
     graph = FakeSkillsGraph(
         subjects={
             **roster("skill-a", "oda-crs"),
@@ -2712,8 +2651,7 @@ def test_every_classification_read_raising_reraises():
 
 
 def test_skills_read_their_reach_side_by_side():
-    """skill-a's hierarchy reads wait until skill-b's have started, which happens only when
-    the two skills' reach reads run at once."""
+    """skill-a's reads wait until skill-b's start, so this passes only when they run at once."""
     second_started = threading.Event()
     waits: list[bool] = []
 
@@ -2747,9 +2685,7 @@ def test_skills_read_their_reach_side_by_side():
 
 
 def test_a_skill_excluded_by_an_exhausted_page_counts_no_failed_read():
-    """skill-a's `isPartOf` page exhausts its budget, which settles the skill before its
-    `subClassOf` read, which would raise. The build counts only the reads it made, so a
-    rebuild-on-swap sees a clean build."""
+    """The build counts only the reads it made."""
     graph = FakeSkillsGraph(
         subjects={**roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
@@ -2765,9 +2701,9 @@ def test_a_skill_excluded_by_an_exhausted_page_counts_no_failed_read():
 
 
 def test_overlapping_identical_reads_share_one_read():
-    """skill-a and skill-b both apply to Person, so their reach reads are identical. The first
-    `isPartOf` read of Person holds for up to half a second for a second one to reach the
-    graph, which it does only when the two skills' reads are not coalesced."""
+    """The first read waits up to half a second for a second, which arrives only if reads are not
+    coalesced.
+    """
     second_arrived = threading.Event()
     arrivals: list[int] = []
 

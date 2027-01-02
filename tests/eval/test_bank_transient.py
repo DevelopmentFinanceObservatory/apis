@@ -1,5 +1,3 @@
-"""Only a completed live read can enter the bank."""
-
 from unittest.mock import Mock, patch
 
 import httpx

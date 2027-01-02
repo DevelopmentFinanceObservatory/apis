@@ -1,7 +1,6 @@
-"""Rendering immutability (I11): every rendering made from a version's stored canonical frame has
-the bytes the mint's own render of the fresh frame wrote, whatever chunks the materialiser
-yielded, and rendering it again from the stored frame gives the same bytes. The render converts
-each frame row to Python objects once, and a frame-layout file converts none."""
+"""Rendering immutability (I11): a rendering from a version's stored canonical frame has the bytes
+the mint's render of the fresh frame wrote.
+"""
 
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE
 from tests.data_tools.materialise._canonical_frame import (
     frame_of_document,
     stored_canonical_frame_959f8bc,
@@ -31,11 +30,13 @@ from tests.data_tools.materialise._canonical_frame import (
 
 _ROWS = 9_000
 """More rows than one 8,192-row render slice, so the fresh chunks and the stored frame split
-differently."""
+differently.
+"""
 
 _FIRST_CHUNK_ROWS = 3_000
-"""The fresh frame's first chunk, whose rows all leave `measurementMethod` null, so a writer that
-typed its columns from that chunk alone would type the column apart from a whole-frame read."""
+"""A writer that typed its columns from this chunk alone, whose `measurementMethod` is all null,
+would type the column apart from a whole-frame read.
+"""
 
 _GRAPH = FakeMintGraphReader(
     arcs={"country/R00001": {"name": ("Recipient one",), "typeOf": ("Country",)}}
@@ -78,9 +79,7 @@ def _render_digest(chunks, *, options: MintOptions, store: FakeArtifactStore) ->
         spec={"spec_id": "spec_immutable"},
         provenance_refs=[],
         citations={},
-        reproducing_call=None,
         content_version="cv_immutable",
-        prepared_at=PREPARED_AT,
         site=SITE,
         artifact_store=store,
         entity_columns=("recipient",),
@@ -95,13 +94,12 @@ def _render_digest(chunks, *, options: MintOptions, store: FakeArtifactStore) ->
 _OPTIONS = pytest.mark.parametrize(
     "options",
     [
-        MintOptions(format="csv"),
-        MintOptions(format="xlsx"),
-        MintOptions(format="parquet"),
+        MintOptions(format="csv", bundle=False),
+        MintOptions(format="xlsx", bundle=False),
+        MintOptions(format="parquet", bundle=False),
         MintOptions(format="parquet", bundle=False, layout="frame"),
-        MintOptions(format="csv", bundle=True),
     ],
-    ids=["csv", "xlsx", "parquet", "frame-layout", "bundle"],
+    ids=["csv", "xlsx", "parquet", "frame-layout"],
 )
 
 
@@ -131,15 +129,12 @@ def test_a_rendering_from_the_stored_frame_has_the_bytes_of_the_fresh_render(
 
     assert stored == fresh
     assert again == stored
-    # A frame-layout file is written from the frame's Arrow table, its decoded columns built in
-    # Arrow too, so it builds no row; every other rendering builds each row once.
     assert converted_by_stored == (0 if options.layout == "frame" else _ROWS)
 
 
 @_OPTIONS
 def test_a_frame_stored_before_unit_recipes_renders_as_its_rows_do(options: MintOptions):
-    """A canonical frame stored under frame grammar kit 959f8bc, whose unit `request` has no
-    `recipe`, renders the bytes of the same rows built by this release."""
+    """Frame grammar kit 959f8bc stored a unit `request` with no `recipe`."""
     data, _frame_sha256, document = stored_canonical_frame_959f8bc()
     store = FakeArtifactStore()
 
@@ -153,8 +148,6 @@ def test_a_frame_stored_before_unit_recipes_renders_as_its_rows_do(options: Mint
 
 
 def _count_converted_rows(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Counts the frame rows converted to Python objects, through `Frame.rows` or
-    `canonical_frame_rows`, in a one-element list."""
     converted = [0]
     frame_rows = Frame.rows.fget
     rows_of = formats.canonical_frame_rows

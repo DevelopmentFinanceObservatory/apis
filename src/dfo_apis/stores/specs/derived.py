@@ -23,16 +23,13 @@ from dfo_apis.stores.specs.definition import invalid
 from dfo_data_tools.platform.vocabulary.columns import RESERVED_COLUMN_NOUNS
 
 Name = Annotated[str, Field(min_length=1)]
-# A column, role or grouping name, bounded as the engine bounds it.
+# Bounded as the engine bounds it.
 ColumnName = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]
 CategoryCode = Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)]
 ThresholdString = Annotated[str, Field(max_length=MAX_ORDERED_THRESHOLD_STRING_CHARS)]
 DatasetId = Annotated[str, Field(pattern=r"^spec_[a-f0-9]{32}$")]
 MAX_PAIRS = 8
-# The most columns an `aggregate` groups by or a `rank` ranks within.
 MAX_COLUMNS = 8
-# The columns a two-sided step matches its `input` and `of` on: one column or a list, named alike
-# on both sides, or a map from each column of `input` to the column of `of` with the same members.
 Pairing = (
     ColumnName
     | Annotated[list[ColumnName], Field(min_length=1, max_length=MAX_PAIRS)]
@@ -58,11 +55,10 @@ class Latest(Closed):
 
 
 class Last(Closed):
-    # A window of n periods starts at offset 1 - n, which the engine bounds below.
+    # The engine bounds the offset 1 - n below.
     last: Annotated[int, Field(ge=1, le=1 - MIN_ROLLING_OFFSET)]
 
 
-# A year as the frame grammar writes it, four digits.
 Year = Annotated[int, Field(ge=1000, le=9999)]
 Bound = Literal["latest"] | Year | Latest
 
@@ -90,8 +86,7 @@ class Step(Closed):
     input: Name
 
 
-# What `_canonical_rank` checks of `operation`, as the published schema states it: it goes with a
-# period of several years, which one year, the latest among them, is not.
+# The published schema states what `_canonical_rank` checks of `operation`.
 _OPERATION_NEEDS_YEARS: JsonDict = {
     "dependentSchemas": {
         "operation": {
@@ -119,7 +114,6 @@ class Rank(Step):
     op: Literal["rank"]
     by: Literal["value"]
     order: NotRequired[Literal["asc", "desc"]]
-    # The engine's cap (`dfo_analysis_engine.spec.op_spec.MAX_RANK_LIMIT`).
     limit: NotRequired[
         Annotated[
             Annotated[int, Field(ge=1, le=1000)] | Literal["all"],
@@ -127,7 +121,6 @@ class Rank(Step):
         ]
     ]
     period: NotRequired[Bound | Last | Span | Literal["all"]]
-    # How the years of a line become the one value it ranks by.
     operation: NotRequired[Reduction]
     per_period: NotRequired[bool]
     output: NotRequired[Literal["amount", "position"]]
@@ -140,8 +133,7 @@ class Rank(Step):
 class LeftOut(Closed):
     """The members of a column that a sum leaves out, by name."""
 
-    # They leave each total, or the lines where the step's `by` names the column too.
-    # What each covered is a fact of each version (`stored_facts.LeftOutFacts`).
+    # What each step left out is a fact of each version (`stored_facts.LeftOutFacts`).
     column: ColumnName
     values: Annotated[list[CategoryCode], Field(min_length=1, max_length=MAX_LEFT_OUT_VALUES)]
 
@@ -168,9 +160,8 @@ class Share(Step):
     of: Name
     by: NotRequired[Pairing]
     operation: NotRequired[Literal["share", "quotient"]]
-    # How a share by `by` divides: `keyed` by the line of `of` with the same `by`, `pooled` by
-    # the total of `of`. A map is keyed. Route 5 states it from the inputs' lines for any other
-    # `by` whose caller does not.
+    # `keyed` divides by the line of `of` with the same `by`, `pooled` by the total of `of`. A map
+    # is keyed. Route 5 states it from the inputs' lines when the caller does not.
     match: NotRequired[Literal["keyed", "pooled"]]
 
 
@@ -183,8 +174,7 @@ class Growth(Step):
 class Compare(Step):
     op: Literal["compare"]
     of: Name
-    # Left out where the sides have the same key columns and match on all of them, which route 5
-    # reads from their lines.
+    # Route 5 reads it from the sides' lines when both have the same key columns.
     by: NotRequired[Pairing]
     operation: NotRequired[Literal["difference", "sum"]]
 
@@ -232,9 +222,7 @@ Operation = Annotated[
 OPERATIONS: tuple[str, ...] = tuple(
     get_args(step.__annotations__["op"])[0] for step in get_args(get_args(Operation)[0])
 )
-"""Every `op` a step can have."""
 PAIRED = frozenset({"share", "compare", "join"})
-"""The `op` of each step whose `by` pairs columns of `input` and `of` (`Pairing`)."""
 
 
 class DerivedDefinition(Closed):
@@ -247,8 +235,6 @@ DERIVED = TypeAdapter(DerivedDefinition)
 
 
 class StepInvalid(IdentityError):
-    """A step whose members contradict one another: the step's index and the member at fault."""
-
     def __init__(self, message: str, *, step: int, member: str) -> None:
         super().__init__("schema_violation", message)
         self.step = step
@@ -269,8 +255,7 @@ def _nfc(value: Any) -> Any:
 
 
 def column_name(name: str, aliases: Mapping[str, str]) -> str:
-    """Frame column tokens are stable even if a graph node has the same spelling. The class or type
-    column of a party or place, as a dataset's file heads it, is the word for its side."""
+    """Column tokens stay stable even when a graph node has the same spelling."""
     name = normalize("NFC", name)
     name = ATTRIBUTE_HEADERS.get(name, name)
     if name in RESERVED_COLUMN_NOUNS or name in {
@@ -288,13 +273,7 @@ def column_name(name: str, aliases: Mapping[str, str]) -> str:
 def canonical_pairing(
     by: str | list[str] | Mapping[str, str], aliases: Mapping[str, str]
 ) -> str | list[str] | dict[str, str]:
-    """The one form of the pairs `by` states: the column for one pair of the same name, a sorted
-    list for several, and a map where a pair names two columns.
-
-    Raises:
-        IdentityError: `by` repeats a column on either side, or names `period`, which every
-            step matches.
-    """
+    """One column, a sorted list, or a map where a pair names two. Raises `IdentityError`."""
     if isinstance(by, str):
         stated = [(by, by)]
     elif isinstance(by, list):
@@ -313,13 +292,10 @@ def canonical_pairing(
 
 
 def canonical_bound(bound: Any) -> Any:
-    """`bound` with the latest period in its one spelling, `"latest"`."""
     return "latest" if bound_offset(bound) == 0 else bound
 
 
 def canonical_period(period: Any) -> Any:
-    """The one form of a rank's `period`: the last n periods as `{"last": n}`, a span of one
-    period as that period, and the latest period as `"latest"`."""
     if period == {"last": 1}:
         return "latest"
     if not isinstance(period, Mapping) or "from" not in period:
@@ -334,7 +310,6 @@ def canonical_period(period: Any) -> Any:
 
 
 def runs_backwards(start: object, end: object) -> bool:
-    """Whether the bound `start` is after `end`, where the two alone say so."""
     first, last = bound_offset(start), bound_offset(end)
     if isinstance(start, int) and isinstance(end, int):
         return start > end
@@ -433,9 +408,6 @@ def _canonical_aggregate(step: dict, *, index: int, aliases: Mapping[str, str]) 
 
 
 def _canonical_leave_out(step: dict, *, index: int, aliases: Mapping[str, str]) -> None:
-    """The one form of what `step` leaves out: an entry for each column, in column order, with each
-    member once by its bare id. Left out where it names nothing."""
-
     def refuse(message: str) -> StepInvalid:
         return StepInvalid(message, step=index, member="leave_out")
 
@@ -479,7 +451,7 @@ def _canonical_filter(step: dict, *, index: int, aliases: Mapping[str, str]) -> 
 
 
 def canonical_derived(document: dict, *, aliases: Mapping[str, str]) -> bytes:
-    """Resolve references in declaration order. Relative periods stay symbolic."""
+    """Relative periods stay symbolic."""
     try:
         validated = DERIVED.validate_python(document, strict=True)
         result = _nfc(DERIVED.dump_python(validated, by_alias=True))

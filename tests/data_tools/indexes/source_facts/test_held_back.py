@@ -1,12 +1,7 @@
-"""A mint whose window opts in to nothing holds no row of a source's partial period and no
-projected row, so every computation over the frame reads complete, actual years
-(`dfo_data_tools.indexes.source_facts.held_back`, `dfo_data_tools.materialise.frames.columnar.held_back_mask`), and the record of an opted-in
-frame names what it holds (`dfo_apis.datasets.versions.manifests.coverage.incomplete_after`).
+"""A mint whose window opts in to nothing has no partial-period row and no projected row.
 
-Two fakes stand for the sources. A CRS-like source, marked partial for 2025 as the dev graph's
-CRS node marks it, holds ninety recipients from 2015, some ending in 2024 and some reaching
-2025. An IDS-like source holds three debtors with reported values to 2025 and `Estimated`
-values from 2026 to 2030, a projection pair `method_status.json` declares.
+The CRS-like fake is marked partial for 2025, as the dev graph's CRS node is. The IDS-like one has
+reported values to 2025 and `Estimated` projections from 2026 to 2030.
 """
 
 from __future__ import annotations
@@ -71,15 +66,12 @@ def test_serving_a_held_run_requires_opt_in_and_an_overlapping_year(
 
 @pytest.fixture(autouse=True)
 def _sdmx_serving_the_periods_asked(monkeypatch: pytest.MonkeyPatch) -> None:
-    """SDMX serves each series' newest row to a `LATEST` read and only the years a read of
-    a year asks for, so a `latest` read whose newest rows are held back must read again."""
+    """A `latest` read whose newest rows are held back must read again."""
     monkeypatch.setattr(_weo_recorded, "sdmx", partial(_weo_recorded.sdmx, honour_periods=True))
 
 
 @pytest.fixture(autouse=True)
 def _marked_catalogue() -> Iterator[None]:
-    """CRS marks 2025 partial, as its dev graph node does, and the monthly source June
-    2025; IDS and the other source mark nothing."""
     unmarked = {"lastDataRefreshDate": ("2026-10-29",)}
     monthly = {**unmarked, "partialObservationDate": ("2025-06",)}
     with bound_catalogue(
@@ -111,8 +103,7 @@ type Source = tuple[list[str], dict[str, list[Facet]], Values]
 
 
 def source_of(series: dict[str, list[tuple[str, str | None, range]]]) -> Source:
-    """The places, facets and values of `series`: each place's `(provenance, method, years)`
-    facets, each year's value its year."""
+    """Each value is its year."""
     facets = {
         place: [_facet(place, provenance=p, method=m, years=years) for p, m, years in held]
         for place, held in series.items()
@@ -249,8 +240,6 @@ def test_latest_serves_the_newest_complete_year_from_every_series(
 
 @_RAGGED
 def test_a_computation_over_the_default_frame_reads_no_partial_year(crs: Source) -> None:
-    """The rolling anchor, a sum across series and a growth to the anchor's year each read
-    the minted frame as the analysis engine reads it."""
     result = mint_source(crs, _OPEN)
     frame = only_chunk(result)
     root = admit(frame, content_version=result.content_version)
@@ -299,7 +288,6 @@ def test_a_range_past_the_last_reported_year_holds_no_projected_row(
 def _runs(
     result: MaterialisationResult, places: list[str], window: RequestedWindow
 ) -> list[tuple[object, ...]]:
-    """The `held_back` runs the mint states, without their shares."""
     request = _weo_recorded.request(places, window=window, facet_bindings=None)
     return [
         (held["kind"], held["served"], held["source"], held["start_year"], held["end_year"])
@@ -308,8 +296,6 @@ def _runs(
 
 
 def test_a_request_binding_the_projection_method_holds_no_row_without_the_opt_in() -> None:
-    """The read dispatches only projection facets, so their years are the projected run it
-    states held back, and the empty frame says why."""
     result = mint_source(IDS_DEBTORS, _TO_2030, **_BOUND_ESTIMATED)
 
     assert rows(result) == []
@@ -376,8 +362,6 @@ def months(first: str, last: str) -> list[str]:
 def test_latest_serves_a_monthly_series_the_newest_month_before_its_partial_month(
     read: Callable[[Source], Any],
 ) -> None:
-    """The source marks June 2025 partial, so January to May 2025 are complete, and a series
-    ending in 2024 holds none of them."""
     ends = {"country/M0": "2025-09", "country/M1": "2025-09", "country/M2": "2024-11"}
     facets = {
         place: [
@@ -407,8 +391,6 @@ def test_latest_serves_a_monthly_series_the_newest_month_before_its_partial_mont
 
 
 def _in_two_currencies(source: Source) -> tuple[Source, dict[str, list[str]]]:
-    """`source` with every other place's facets in euros and the rest in US dollars, and
-    each place's national currency, the one its facets state."""
     places, facets, values = source
     units = {place: "CurrencyEUR" if i % 2 else "CurrencyUSD" for i, place in enumerate(places)}
     facets = {place: [replace(f, unit=units[place]) for f in facets[place]] for place in places}
@@ -416,7 +398,6 @@ def _in_two_currencies(source: Source) -> tuple[Source, dict[str, list[str]]]:
 
 
 def _share(result: MaterialisationResult, places: list[str], window: RequestedWindow) -> object:
-    """The reported share of the partial run the mint's `held_back` states."""
     request = _weo_recorded.request(places, window=window, facet_bindings=None)
     (run,) = [
         held for held in held_back_coverage(result, requests=[request]) if held["kind"] == "partial"
@@ -429,7 +410,7 @@ _LATEST = RequestedWindow(kind="latest")
 _TEN_OF_NINETY = crs_source(ending_2024=80, reaching_2025=10)
 _TWO_CURRENCIES, _NATIONAL_CURRENCIES = _in_two_currencies(_TEN_OF_NINETY)
 _VALUE_SHARE = {"basis": "value", "share": 10 * 2025 / (90 * 2024), "against": 2024}
-"""Each value is its year, so 2025's ten series' values over 2024's ninety's."""
+"""Ten series' 2025 values over ninety series' 2024 values."""
 _SERIES_SHARE = {"basis": "series", "share": 10 / 90, "against": 2024}
 
 
@@ -466,10 +447,9 @@ def test_a_held_back_partial_year_states_the_share_its_read_counted(
     window: RequestedWindow,
     share: dict[str, object],
 ) -> None:
-    """The window holds 2025 back, so the share is counted over the rows the read held
-    before its cuts: 2025's held-back rows and the 2024 rows a range leaves out or a `latest`
-    read reads again, on the value basis on either window. Rows in two currencies count by
-    series, since no sum adds them."""
+    """The share is counted over the rows the read held before its cuts. Rows in two currencies
+    count by series, since no sum adds them.
+    """
     places, facets, values = source
     if entry == "group":
         result = mint_group(
@@ -500,9 +480,7 @@ def test_a_held_back_partial_year_states_the_share_its_read_counted(
 
 
 def test_a_projection_in_another_national_currency_states_its_run() -> None:
-    """Under a national-currency binding each debtor reads its own currency. Only the
-    euro debtor's series ends in 2022 and is projected from 2023, so the run starts there,
-    whichever debtor's facet leads the read."""
+    """Only the euro debtor's series ends in 2022, so the run starts at 2023 whichever facet leads."""
     places = ["country/D0", "country/D1"]
     facets = {
         "country/D0": [_facet("country/D0", provenance=IDS, method=None, years=range(2015, 2026))],
@@ -538,8 +516,7 @@ def test_a_projection_in_another_national_currency_states_its_run() -> None:
 
 
 def test_a_mint_with_no_catalogue_bound_refuses_even_when_it_opts_in_to_every_year() -> None:
-    """The cut of a window opting in to both kinds needs no catalogue, but the runs it states
-    read the partial marks, so it refuses as Search does rather than state none."""
+    """The runs a window states read the partial marks, so it refuses rather than state none."""
     window = RequestedWindow(
         kind="range", start_year=2015, end_year=2030, include=frozenset({"partial", "projected"})
     )
@@ -554,8 +531,6 @@ def test_a_mint_with_no_catalogue_bound_refuses_even_when_it_opts_in_to_every_ye
 def test_rows_of_a_source_the_catalogue_does_not_document_are_served_and_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """No mark can be read for the source, so its rows are served unjudged, and the cut says
-    so once."""
     source = "provenance/SomeUndocumentedSource"
     held_back_module.warn_undocumented.cache_clear()
 
@@ -597,9 +572,6 @@ def test_the_cut_of_a_facet_keeps_the_periods_the_judge_of_each_row_keeps(
     served: tuple[str | None, ...],
     include: tuple[str, ...],
 ) -> None:
-    """`served` states the newest period a read with no opt-in serves of a facet ending at each
-    of `_PERIODS`. Under every opt-in a period stands in the cut exactly where a mint keeps a
-    row of it."""
     dates = {"lastDataRefreshDate": ("2026-10-29",)}
     marks = {CRS: ("2025",), MONTHLY: ("2025-06",)}
     catalogue = documenting(
@@ -630,8 +602,7 @@ def test_the_cut_of_a_facet_keeps_the_periods_the_judge_of_each_row_keeps(
 
 @pytest.mark.unbound_release
 def test_a_judgement_with_no_release_bound_refuses_to_read_a_source_as_a_plain_table() -> None:
-    """A source's partial marks are its dataset members', which only the bound release's code
-    index names, so a judgement with none bound raises, as every member-map reader does."""
+    """Partial marks belong to dataset members, which only the bound release's code index names."""
     from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 
     with (

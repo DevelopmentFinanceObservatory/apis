@@ -1,5 +1,3 @@
-"""The first-party saved-frame reference reads only exact stored pairs."""
-
 import json
 from datetime import timedelta
 from types import SimpleNamespace
@@ -9,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.v2.datasets import REFERENCE_PATH, drawing_router
 from dfo_apis.v2.mount import RequestLine
@@ -29,13 +27,12 @@ from tests.apis.stores.database.test_v2_versions_live import (
     pytestmark,  # noqa: F401
     store,  # noqa: F401
 )
+from tests.service_accounts import granting, service_headers
 
 
 def reference_client(store) -> TestClient:  # noqa: F811
     runtime = cast(DatasetsRuntime, SimpleNamespace(store=store))
-    principals = Principals(
-        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("publish", Grant.publish))
-    )
+    principals = granting({"refresh": Grant.refresh, "publish": Grant.publish})
     app = FastAPI()
     install_problem_handlers(app)
     cell = RuntimeCell(runtime)
@@ -59,13 +56,13 @@ def test_reference_admits_refresh_and_returns_exact_pairs(store):  # noqa: F811
 
     route = path(_DATASET, _cv(1))
     unauthenticated = client.get(route)
-    forbidden = client.get(route, headers={"x-dfo-principal": "publish"})
+    forbidden = client.get(route, headers=service_headers("publish"))
     assert unauthenticated.status_code == 401
     assert forbidden.status_code == 403
     assert (
         unauthenticated.headers["cache-control"] == forbidden.headers["cache-control"] == "no-store"
     )
-    headers = {"x-dfo-principal": "refresh"}
+    headers = service_headers("refresh")
     for asked in (route, path(_OLD, _cv(2)), path(_OLD, _cv(9))):
         response = client.get(asked, headers=headers)
         assert response.status_code == 200
@@ -118,7 +115,7 @@ def test_reference_refuses_a_quarantined_identity(store, quarantined):  # noqa: 
             (quarantined, b"bad"),
         )
     path = REFERENCE_PATH.format(dataset_id=_OLD, version_id=_cv(9))
-    answer = reference_client(store).get(path, headers={"x-dfo-principal": "refresh"})
+    answer = reference_client(store).get(path, headers=service_headers("refresh"))
     assert (answer.status_code, answer.json()["code"]) == (409, "identity_quarantined")
     assert answer.headers["cache-control"] == "no-store"
 
@@ -133,7 +130,7 @@ def test_reference_expiry_names_a_rebuild_of_the_exact_canonical_version(store):
             tx, pinned_map.PinnedMapping(_OLD, _cv(3), _DATASET, _cv(1), "rows_equal")
         )
     path = REFERENCE_PATH.format(dataset_id=_OLD, version_id=_cv(9))
-    answer = reference_client(store).get(path, headers={"x-dfo-principal": "refresh"})
+    answer = reference_client(store).get(path, headers=service_headers("refresh"))
     assert (answer.status_code, answer.json()["code"]) == (410, "version_expired")
     assert answer.json()["next"] == [
         {"method": "POST", "href": f"/v2/datasets/{_DATASET}/versions", "body": {"rebuild": _cv(1)}}
@@ -200,8 +197,8 @@ def test_saved_recipe_requires_refresh_and_reads_the_original_pair(store):  # no
     path = REFERENCE_PATH.removesuffix("reference") + "recipe"
     route = path.format(dataset_id=archived["dataset"], version_id=archived["version"])
     assert client.get(route).status_code == 401
-    assert client.get(route, headers={"x-dfo-principal": "publish"}).status_code == 403
-    headers = {"x-dfo-principal": "refresh"}
+    assert client.get(route, headers=service_headers("publish")).status_code == 403
+    headers = service_headers("refresh")
     answer = client.get(route, headers=headers)
     assert answer.status_code == 200
     assert answer.json() == archived
@@ -239,7 +236,7 @@ def test_saved_recipe_follows_the_frame_certificate(store, fault, status, code):
     route = (REFERENCE_PATH.removesuffix("reference") + "recipe").format(
         dataset_id=archived["dataset"], version_id=archived["version"]
     )
-    refused = reference_client(store).get(route, headers={"x-dfo-principal": "refresh"})
+    refused = reference_client(store).get(route, headers=service_headers("refresh"))
     assert (refused.status_code, refused.json()["code"]) == (status, code)
     assert refused.headers["cache-control"] == "no-store"
     assert "recipe" not in refused.json()
@@ -262,7 +259,7 @@ def test_a_replaced_saved_frame_names_the_readable_successor(store, successor_ex
             (_cv(1), _cv(2)),
         )
     path = REFERENCE_PATH.format(dataset_id=_DATASET, version_id=_cv(1))
-    response = reference_client(store).get(path, headers={"x-dfo-principal": "refresh"})
+    response = reference_client(store).get(path, headers=service_headers("refresh"))
     assert (response.status_code, response.json()["code"]) == (410, "version_replaced")
     if successor_expired:
         assert "next" not in response.json()
@@ -294,7 +291,7 @@ def test_a_saved_version_of_a_v1_definition_reports_its_window(store):  # noqa: 
         )
     path = REFERENCE_PATH.format(dataset_id=_DATASET, version_id=_cv(1))
     result = reference_client(store).get(
-        path, params={"expand": "timing"}, headers={"x-dfo-principal": "refresh"}
+        path, params={"expand": "timing"}, headers=service_headers("refresh")
     )
     assert result.status_code == 200, result.text
     assert result.json()["timing"] == {

@@ -1,11 +1,6 @@
-"""Every production site that links an artifact, or looks one up by its link key, passes the
-serving code index's `enrichment_digest`.
-
-A file that can hold a party-kind cell is linked under a key salted with the digest
-(`version_store.enriched_rendering_key`). A site that computes the key without it links or
-looks up the unsalted one, so after the digest rotates it serves the old bytes or misses the
-new ones, with no error. This test reads the source of `src/` and lists every such site that
-passes no digest, except the few that handle a file no party kind reaches.
+"""Every production site that links an artifact or looks one up by its link key must pass the code
+index's `enrichment_digest`: without it, after the digest rotates, the site serves old bytes or
+misses new ones with no error. This reads `src/` for sites that pass none.
 """
 
 from __future__ import annotations
@@ -18,7 +13,6 @@ import pytest
 
 _SRC = Path(__file__).resolve().parents[3] / "src"
 
-# Callees that take `enrichment_digest` as a keyword and must be given it.
 _DIGEST_CALLEES = frozenset(
     {
         "artifact_rendering_keys",
@@ -26,34 +20,17 @@ _DIGEST_CALLEES = frozenset(
         "stored_artifact_entry",
     }
 )
-# `version_store.rendering_key` hashes a rendering unsalted. Only the function that decides
-# salting may call it for a link or lookup key.
+# `version_store.rendering_key` hashes a rendering unsalted. Only the function that decides salting
+# may call it for a link or lookup key.
 _UNSALTED = "rendering_key"
 
 type Site = tuple[str, str, str]
-"""A call as `(path under src, enclosing function, callee)`."""
-
 _EXEMPT: dict[Site, str] = {
-    ("dfo_apis/maintenance/frame1_backfill.py", "_frame1_only_versions", "rendering_key"): (
-        "looks up the canonical frame, which has no party-kind cell"
-    ),
-    ("dfo_apis/maintenance/frame1_backfill.py", "_hashless_versions", "rendering_key"): (
-        "looks up the canonical frame, which has no party-kind cell"
-    ),
-    ("dfo_apis/maintenance/frame1_backfill.py", "run_backfill_frame1", "ArtifactRecord"): (
-        "re-links a canonical frame document, which has no party-kind cell"
-    ),
     (
         "dfo_apis/datasets/render/render_and_store.py",
         "render_and_store_canonical_frame",
         "ArtifactRecord",
     ): ("links the canonical frame, which has no party-kind cell"),
-    ("dfo_apis/datasets/serving/operations/store.py", "compute_operation_id", "rendering_key"): (
-        "an operation id, not an artifact link key"
-    ),
-    ("dfo_apis/datasets/serving/builds/stored_v2.py", "_location", "rendering_key"): (
-        "names a v2 version's stored file, whose enrichment is frozen when the version is built"
-    ),
     ("dfo_apis/presentation/frames/locate.py", "v2_location", "rendering_key"): (
         "keys a v2 version's canonical frame, which has no party-kind cell"
     ),
@@ -76,8 +53,6 @@ def _callee(call: ast.Call) -> str | None:
 
 
 def _calls(tree: ast.AST) -> Iterator[tuple[str, ast.Call]]:
-    """Each call in `tree` with the name of the function enclosing it (`""` at module level)."""
-
     def walk(node: ast.AST, scope: str) -> Iterator[tuple[str, ast.Call]]:
         for child in ast.iter_child_nodes(node):
             inner = (
@@ -91,9 +66,6 @@ def _calls(tree: ast.AST) -> Iterator[tuple[str, ast.Call]]:
 
 
 def link_sites_without_a_digest(source: str, *, path: str) -> list[Site]:
-    """The calls in `source` that compute a link or lookup key, or build a link, with no
-    digest: a call to `rendering_key`, or to one of `_DIGEST_CALLEES` with no
-    `enrichment_digest` keyword."""
     found: list[Site] = []
     for scope, call in _calls(ast.parse(source)):
         callee = _callee(call)

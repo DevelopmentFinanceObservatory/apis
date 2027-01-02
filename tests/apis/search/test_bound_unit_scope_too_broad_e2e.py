@@ -1,8 +1,5 @@
-"""End-to-end tests of a bound-unit request whose per-series preview cannot be shown.
-
-The fixture groups SV_A and SV_B into one spec with native USD facets for Kenya. The bound-unit
-gate decides from the read plan (`bound_unit_gate`), so an over-cap preview or a failed preview
-read leaves the answer definite, with the preview's own omission or warning.
+"""A bound-unit request whose preview cannot be shown stays definite, since the gate decides from
+the read plan.
 """
 
 from __future__ import annotations
@@ -130,7 +127,6 @@ def _obs_facet(*, unit: str = "CurrencyUSD", value: float = 10.0) -> dict:
 
 
 def _materialise_sdmx(obs: dict) -> MaterialiseSdmxClient:
-    """Serve one CSV body per StatVar. Native USD facets need no rate lookup."""
     bodies: dict[str, str] = {}
     for key, facet_dicts in obs.items():
         sv, entity = key.split("|", 1)
@@ -161,7 +157,6 @@ def _materialise_sdmx(obs: dict) -> MaterialiseSdmxClient:
 
 
 def _run():
-    """SV_A and SV_B each have a native USD facet for Kenya, giving two preview pairs."""
     obs = {
         f"{_SV_A}|country/KEN": [_obs_facet()],
         f"{_SV_B}|country/KEN": [_obs_facet()],
@@ -211,9 +206,6 @@ def _run():
 def test_over_cap_spec_under_bound_unit_answers_definite_with_the_preview_omitted(
     search_settings,
 ):
-    """The read plan serves both StatVars under the USD unit, so the gate passes without a
-    fetch. The preview's two series exceed the cap of 1, so it omits them as it does without
-    a unit request; the answer neither refuses `scope_too_broad` nor escalates."""
     search_settings(obs_preview_max_pairs=1)
 
     result = asyncio.run(_run())
@@ -241,9 +233,6 @@ def test_over_cap_spec_under_bound_unit_answers_definite_with_the_preview_omitte
 def test_failed_preview_under_bound_unit_answers_definite_with_its_warning(
     monkeypatch, raised, code
 ):
-    """The plan decides the unit, so a failed preview read is a display failure: the answer
-    is definite and carries the preview's warning, as it does without a unit request."""
-
     def _fails(*args, **kwargs):
         raise raised
 

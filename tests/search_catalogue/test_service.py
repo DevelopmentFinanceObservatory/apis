@@ -1,5 +1,3 @@
-"""Pins how the search catalogue service loads, refreshes and keeps a build."""
-
 from __future__ import annotations
 
 import logging
@@ -88,7 +86,6 @@ def test_logs_the_counts_once_per_loaded_build(
     clock = _Clock()
     with caplog.at_level(logging.INFO, logger="search.catalogue.service"):
         service = SearchCatalogueService(artifact_uri=uri, recheck_seconds=300, clock=clock)
-        # A recheck that finds the same pointer loads nothing and logs nothing.
         clock.now = 300
         service.current()
         service.close()

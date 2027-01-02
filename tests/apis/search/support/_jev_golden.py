@@ -1,28 +1,8 @@
-"""Golden items of the Jev binder: stored Jev answers and the output they give.
+"""Golden items of the Jev binder, under tests/fixtures/jev/golden: bind arguments, stored Jev
+answers and `expected` engine output. JSON tags name each class by module and qualified name.
 
-Each file under tests/fixtures/jev/golden is one dev item of the evaluation set: the
-arguments of its bind call, the answers Jev gave to its questions, and the expected output
-(`expected`). Values the JSON cannot hold carry a
-tag (`decode`): ``$tuple``, ``$frozenset``, ``$dataclass``, ``$namedtuple``, ``$pydantic``
-and ``$dict``, each naming its class by module and qualified name.
-
-An item's answers are both rounds' of its bind (`jev_assemble.span_round`) when its first
-round calls for a second. An item whose shapes the readers leave words unread on stores
-them as ``nominated_words`` (`BindRequest.nominated_words`) with Jev's ``unread|`` answers;
-an item without them nominates none.
-
-`replay` runs an item through the Jev request builders and `jev_assemble`, reading the form
-the frame states (`jev_assemble.frame_stated_form`) as the engine does, then through the
-steps the engine applies after a binder returns (`bind.split_stray_bindings`, the menu-rank
-election among the house policies' survivors `phase_rank_bind._elected_index`, and the
-settlement of the elected shape's bindings `phase_election._settle_reply`), and reads
-the result in the form `expected` holds (`canonical`). The items store no query qualifier
-matches, so the settlement forces no query code.
-
-The expected output is engine output over the stored answers, so an engine change that
-moves it is re-recorded from `replay`: run the golden tests without xdist with
-``SEARCH_UPDATE_JEV_GOLDEN=1`` (`updating`), and each item's `expected` is rewritten
-(`store_expected`). The stored answers and arguments are never rewritten.
+An engine change that moves the output is re-recorded without xdist with
+`SEARCH_UPDATE_JEV_GOLDEN=1`. Stored answers and arguments are never rewritten.
 """
 
 from __future__ import annotations
@@ -98,7 +78,6 @@ def _resolve(name: str) -> Any:
 
 
 def decode(data: Any) -> Any:
-    """The object a tagged JSON value encodes, built from the current engine classes."""
     if isinstance(data, list):
         return [decode(v) for v in data]
     if not isinstance(data, dict):
@@ -119,13 +98,10 @@ def decode(data: Any) -> Any:
 
 
 def golden_paths(directory: Path = GOLDEN) -> list[Path]:
-    """The item files of `directory`, in name order."""
     return sorted(directory.glob("*.json"))
 
 
 def answers_of(stored: dict[str, Any]) -> JevAnswers:
-    """Stored answers as the Jev client returns them: each noul's probability and each
-    choice's probability per option."""
     return JevAnswers(
         nouls={k: float(v["noul"]) for k, v in stored.items() if v["type"] == "noul"},
         choices={
@@ -138,9 +114,6 @@ def answers_of(stored: dict[str, Any]) -> JevAnswers:
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class GoldenItem:
-    """One golden item: the bind request, the stored answers, and the stored expected
-    output."""
-
     item: str
     request: BindRequest
     policies: _HousePolicyStep
@@ -153,7 +126,6 @@ class GoldenItem:
 
 
 def load_item(path: Path) -> GoldenItem:
-    """The item `path` holds, its request asked with a query, as the stored answers were."""
     record = json.loads(path.read_text())
     args = {name: decode(record["args"][name]) for name in _BIND_FIELDS}
     args["nominated_words"] = decode(record["args"].get("nominated_words", []))
@@ -180,8 +152,6 @@ def load_item(path: Path) -> GoldenItem:
 
 
 def asked_ids(item: GoldenItem) -> tuple[list[str], list[str]]:
-    """The question ids of the bind request and of the span round its stored answers call
-    for."""
     menu = jev_menu(item.request)
     _state, bind = bind_request(menu)
     spans = span_round(menu, item.answers, stated_form=frame_stated_form(item.request.frame))
@@ -189,7 +159,6 @@ def asked_ids(item: GoldenItem) -> tuple[list[str], list[str]]:
 
 
 def stored_ids(item: GoldenItem) -> list[str]:
-    """The stored answer ids the requests ask: every one but ``topic`` and ``within|i``."""
     return sorted(k for k in item.stored if not k.startswith(_UNASKED_PREFIXES))
 
 
@@ -199,8 +168,6 @@ def canonical(
     elected: int | None,
     requested_all: frozenset[str],
 ) -> dict[str, Any]:
-    """The fields downstream reads, each in a form two outputs compare by equality, as the
-    golden files hold them."""
     return {
         "shape": elected if elected is not None else "ask",
         "bindings": sorted(
@@ -219,8 +186,6 @@ def canonical(
 
 
 def _state(result: BindResult, request: BindRequest) -> ResolveState:
-    """The part state the election reads once `request`'s binder returned `result`; the
-    services it never reads are unset."""
     state = ResolveState(
         identity_version="spec1",
         variable=request.variable,
@@ -239,11 +204,8 @@ def _state(result: BindResult, request: BindRequest) -> ResolveState:
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -260,10 +222,6 @@ def _state(result: BindResult, request: BindRequest) -> ResolveState:
 
 
 def after_bind(result: BindResult, request: BindRequest) -> dict[str, Any]:
-    """`canonical` of a binder's result after the steps the engine applies once the binder
-    returns: the stray split, the menu-rank election among the house policies' survivors
-    (`_elected_index`), and the settlement of the elected shape's bindings
-    (`_settle_reply`)."""
     shapes = request.shapes
     output, strays = split_stray_bindings(result.output.model_copy(deep=True), shapes)
     if output.ask or not 0 <= output.chosen_shape_index < len(shapes):
@@ -278,8 +236,6 @@ def after_bind(result: BindResult, request: BindRequest) -> dict[str, Any]:
 def replay(
     item: GoldenItem, *, answers: JevAnswers | None = None
 ) -> tuple[dict[str, Any], Confidence]:
-    """The item's output from its stored answers, or from `answers` when given, in the form
-    `expected` holds: the bind output and the election rules."""
     answers = answers or item.answers
     result, conf = bind_result(
         jev_menu(item.request), answers, stated_form=frame_stated_form(item.request.frame)
@@ -289,8 +245,7 @@ def replay(
 
 
 def updating() -> bool:
-    """Whether this run re-records each item's `expected` (``SEARCH_UPDATE_JEV_GOLDEN=1``).
-    Recording under xdist is refused, since workers would write the files concurrently."""
+    """Recording under xdist is refused, since workers would write the files concurrently."""
     if os.environ.get(_UPDATE_ENV) != "1":
         return False
     if os.environ.get("PYTEST_XDIST_WORKER"):
@@ -299,9 +254,7 @@ def updating() -> bool:
 
 
 def store_expected(path: Path, expected: dict[str, Any]) -> None:
-    """Rewrite the item file `path` with `expected` as its expected output, every other
-    field as stored, in the files' compact form. A file holding non-ASCII text keeps it
-    unescaped, as it was stored, and an item whose output has not moved is left as it is."""
+    """Keeps the files' compact, unescaped form, and leaves an unmoved item as it is."""
     text = path.read_text()
     record = json.loads(text)
     if record["expected"] == expected:

@@ -1,6 +1,5 @@
-"""Class admission shares the expected capacities and leases across request work."""
-
 import asyncio
+import logging
 import threading
 from collections.abc import AsyncGenerator
 from contextlib import ExitStack, asynccontextmanager
@@ -12,7 +11,6 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.admission import classes
 from dfo_apis.datasets.admission.class_executor import ClassExecutor
 from dfo_apis.datasets.admission.classes import (
-    AdmissionSettings,
     ClassAdmission,
     WorkClass,
     build_class_executors,
@@ -21,16 +19,16 @@ from dfo_apis.datasets.admission.classes import (
     using_classes,
 )
 from dfo_apis.datasets.admission.ledger import CallerClass, Tier, caller_class
+from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.problems import install_problem_handlers
-from dfo_apis.v2.runtime import OpenWaits
 from dfo_apis.v2.work import blocking, wait_slot
 from dfo_data_tools.platform.web.app import Surface, create_app
 
 
 def test_shared_classes_enforce_the_build_reserve_and_background_has_its_own_seats(monkeypatch):
     monkeypatch.setattr(classes, "instance_vcpus", lambda: 2)
-    admission = ClassAdmission(build_class_executors(AdmissionSettings(admission="classes")))
+    admission = ClassAdmission(build_class_executors())
     try:
         assert {work: executor.pool_size for work, executor in admission.executors.items()} == {
             WorkClass.answer: 50,
@@ -66,24 +64,20 @@ def test_shared_classes_enforce_the_build_reserve_and_background_has_its_own_sea
 
 def test_a_caller_with_every_wait_open_gets_no_other_and_no_error():
     caller = V2Caller(Tier.SIGNED_IN, "account")
-    module = OpenWaits(limit=1)
-    with wait_slot(module, caller) as admitted, wait_slot(module, caller) as second:
-        assert admitted and not second
-    admission = ClassAdmission(build_class_executors(AdmissionSettings(admission="classes")))
+    admission = ClassAdmission(build_class_executors())
     try:
         with using_classes(admission), ExitStack() as waits:
-            assert all(waits.enter_context(wait_slot(module, caller)) for _ in range(3))
-            with wait_slot(module, caller) as fourth:
+            assert all(waits.enter_context(wait_slot(caller)) for _ in range(3))
+            with wait_slot(caller) as fourth:
                 assert not fourth
-            assert waits.enter_context(wait_slot(module, V2Caller(Tier.SIGNED_IN, "another")))
-        with using_classes(admission), wait_slot(module, caller) as admitted:
+            assert waits.enter_context(wait_slot(V2Caller(Tier.SIGNED_IN, "another")))
+        with using_classes(admission), wait_slot(caller) as admitted:
             assert admitted
     finally:
         asyncio.run(admission.close())
 
 
 def test_class_lifespan_seats_requests_and_returns_retry_after_without_running_the_job(monkeypatch):
-    monkeypatch.setenv("DFO_ADMISSION", "classes")
     monkeypatch.setattr("dfo_apis.v2.work.PAGE_WAIT_SECONDS", 0.0)
     app = FastAPI()
     install_problem_handlers(app)
@@ -117,7 +111,7 @@ def test_class_lifespan_seats_requests_and_returns_retry_after_without_running_t
 
 
 def test_a_page_read_waits_for_a_seat_that_comes_free():
-    admission = ClassAdmission(build_class_executors(AdmissionSettings(admission="classes")))
+    admission = ClassAdmission(build_class_executors())
 
     async def read_while_full() -> str:
         with using_classes(admission), ExitStack() as held:
@@ -138,9 +132,7 @@ def test_a_page_read_waits_for_a_seat_that_comes_free():
 
 
 def test_a_failed_startup_drains_every_class_and_raises_its_own_error(monkeypatch):
-    """The platform's pool is shut down before the classes close, so their drains do not run
-    on it."""
-    monkeypatch.setenv("DFO_ADMISSION", "classes")
+    """The platform's pool is shut down first, so the drains do not run on it."""
     drained: list[str] = []
     monkeypatch.setattr(ClassExecutor, "drain", lambda self, _budget: drained.append(self.name))
 
@@ -163,3 +155,69 @@ def test_a_failed_startup_drains_every_class_and_raises_its_own_error(monkeypatc
     with pytest.raises(ValueError, match="the surface failed to start"), TestClient(app):
         pass
     assert len(drained) == len(WorkClass)
+
+
+def _shut_down_over_a_running_job(
+    monkeypatch: pytest.MonkeyPatch, *, release_when_draining: bool
+) -> tuple[list[str], set[int], int]:
+    """With `release_when_draining` each drain asks the event loop to release the job, so it ends
+    only if the loop runs while the drain waits.
+    """
+    order: list[str] = []
+    drained_on: set[int] = set()
+    entered, release = threading.Event(), threading.Event()
+    drain = ClassExecutor.drain
+
+    def job() -> None:
+        entered.set()
+        assert release.wait(timeout=5.0), "the event loop stalled while the drain waited"
+        order.append("job")
+
+    @asynccontextmanager
+    async def surface(_app: FastAPI) -> AsyncGenerator[None]:
+        yield
+        order.append("closed")
+
+    async def drive() -> int:
+        loop = asyncio.get_running_loop()
+
+        def recording_drain(executor: ClassExecutor, budget: ShutdownBudget) -> None:
+            drained_on.add(threading.get_ident())
+            if release_when_draining:
+                loop.call_soon_threadsafe(release.set)
+            drain(executor, budget)
+
+        monkeypatch.setattr(ClassExecutor, "drain", recording_drain)
+        app = FastAPI(lifespan=surface)
+        install_class_admission(app)
+        async with app.router.lifespan_context(app):
+            build = current_classes().executors[WorkClass.build]
+            call = asyncio.ensure_future(build.run(job, refuse=lambda: RuntimeError("full")))
+            await asyncio.to_thread(entered.wait, 5.0)
+        release.set()
+        await call
+        return threading.get_ident()
+
+    loop_thread = asyncio.run(drive())
+    return order, drained_on, loop_thread
+
+
+def test_shutdown_drains_running_work_off_the_event_loop_before_a_surface_closes(monkeypatch):
+    order, drained_on, loop_thread = _shut_down_over_a_running_job(
+        monkeypatch, release_when_draining=True
+    )
+
+    assert order == ["job", "closed"]
+    assert drained_on and loop_thread not in drained_on
+
+
+def test_shutdown_closes_a_surface_once_the_budget_expires_and_logs_the_held_seats(
+    monkeypatch, caplog
+):
+    monkeypatch.setattr(classes, "ShutdownBudget", lambda: ShutdownBudget(total_seconds=0.05))
+
+    with caplog.at_level(logging.WARNING):
+        order, _, _ = _shut_down_over_a_running_job(monkeypatch, release_when_draining=False)
+
+    assert order == ["closed", "job"]
+    assert "class-build executor's shutdown drain timed out" in caplog.text

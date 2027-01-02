@@ -1,5 +1,3 @@
-"""Saved-frame timing includes v1 definitions retained by v2."""
-
 import json
 from types import SimpleNamespace
 

@@ -1,34 +1,9 @@
 """The sentence each step record reads as, and the name of a computed version.
 
-`describe_steps` serves each stored step as its JSON plus `text`, one sentence worded by its
-operation's template and clipped to `LONG_TEXT_MAX_LENGTH`, since a template copies posted
-strings such as a source step's description. `name_computed` names what a step list computes, such as "gross ODA
-disbursements per gross national income", and `stored_chain` says whether its values are
-stored values of its one input. `left_out_of` words what one step left out, for a
-caveat that points at it. `bound_entities` lists the entities on a step's sides and those a sum
-leaves out, whose labels the vocabulary must contain for a sentence to name them. All are pure and read only the
-steps, the vocabulary, the stored input ids `stored_chain` is given and, for `describe_steps`,
-the labels the record kept at mint.
-
-Every noun comes from data. An input is named by the vocabulary's label of its version, then
-the label stored with the step, and an earlier step by the name of what it produced. A
-variable a step summed or chose, or an entity it covered, is named by the vocabulary's label,
-then the label stored with the step, then the label the record kept at mint. The two
-inputs of a comparison are told apart by the one role column of its `sides` (`{"left":
-{"donor": "dcid:country/GBR"}, ...}`) whose entity differs between them, each named by the
-vocabulary's label of its entity. A side the step itself narrows (`left_entity`,
-`numerator_entity`) is named with the labels of the entities it narrows to that its words
-do not state, in brackets (`_Words.side`), in every sentence and name built from that side.
-Parties are named by the role wording of the roles a step's parameters group by (`numerator_by:
-["recipient"]` reads "recipients"), else by what a count counts ("entities"). Periods are named
-by the version's grain ("year"), else "period". Counts come from `kept`, `left_out` and the
-coverage members only: "38 of 54" is the kept count plus the entities left out. A count of a
-pooled role's parties stays out of that total: party totals read as group totals ("left out
-1 group total"), residuals in Search's words ("25 unallocated amounts"), any other count by
-the role's noun.
-
-A reference no label names is served without one and named in `gaps`, as is an operation or a
-reason the templates cannot describe. Neither raises.
+Every noun comes from data: the vocabulary's label, then the one stored with the step or kept at
+mint. Counts come only from `kept`, `left_out` and coverage members. A reference no label names is
+served without one and named in `gaps`, as is an unknown operation or reason; neither raises. All
+functions are pure.
 """
 
 from __future__ import annotations
@@ -40,7 +15,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Final
 
-from dfo_frame_grammar import STAT_VAR_COLUMN
+from dfo_frame_grammar import STAT_VAR_COLUMN, FrameError, parse_time_period
 from pydantic import MISSING
 
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
@@ -67,6 +42,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import (
     COUNTRY_NOUN,
+    MEMBER_NOUN,
     FlowFamily,
     RoleNoun,
     attribute_members,
@@ -75,41 +51,26 @@ from dfo_data_tools.platform.vocabulary.roles import (
     party_noun,
     residual_members_text,
     role_key_axis,
+    unnamed_text,
 )
 
 type _Json = dict[str, Any]
-"""A step record's JSON as `model_dump(mode="json")` writes it."""
-
 type Join = Callable[[Name, str, Name], Name]
-"""Joins two sides of a name with the word between them: `(first, joiner, second)`, such as
-`("gross ODA disbursements", "per", "population")`."""
+"""Joins two sides of a name: `(first, joiner, second)`."""
 
 type PartyNouns = Mapping[str, Mapping[str, RoleNoun | None]]
-"""By content version of a dataset, each role that several parties fill in it, with the noun for
-them, `None` where they have none."""
+"""By dataset content version, the noun of each role that several parties fill."""
 
 type PartyCounts = Mapping[str, Mapping[str, tuple[int, RoleNoun]]]
-"""By content version of a dataset, how many parties it has in each role, with their noun."""
 
 
 def _spaced(first: Name, joiner: str, second: Name) -> Name:
-    """The two sides with the joiner between them, each separated by one space."""
     return first.joined(joiner, second)
 
 
 @dataclass(frozen=True, slots=True)
 class DescribedSteps:
-    """Steps as a description serves them.
-
-    `served` has each step record's JSON with its labels joined and its sentence in `text`,
-    or `None` when the record has no steps. `gaps` has the dotted description paths of what
-    could not be worded: `steps` when there are none, `steps.<id>.op` for an operation the
-    templates cannot describe, `steps.<id>.left_out.<n>.reason` for an unknown reason,
-    `steps.<id>.left_out.<n>.role` for a pooled count other than a group total on a role no
-    flow axis names,
-    `steps.<id>.params.description` for a source pipeline step recorded without its
-    description, and the `label` path of each reference no label names.
-    """
+    """Steps as a description serves them, `served` `None` when the record has none, and `gaps`."""
 
     served: list[dict[str, object]] | None
     gaps: list[str]
@@ -130,28 +91,9 @@ def describe_steps(
 ) -> DescribedSteps:
     """Word each step and join its labels.
 
-    Args:
-        steps: the record's steps in order, or `None` when it has none.
-        vocabulary: today's words.
-        grain: the version's period grain ("year"), which names its periods. Without one
-            they read "periods".
-        family: the flow family whose role wording names the parties. Without one the
-            generic wording ("providers", "recipients") applies.
-        evidence: the labels the record kept at mint, by dcid, which word a step reference
-            that has no label today and none stored with it, marked `at_mint`.
-        parties: the nouns of what each dataset version has several of. With them, even with
-            none for any version, the sentences are those of `/v2`: a count says what it counts,
-            a count of one is left out where the step dropped nothing, a filter names what it
-            keeps, a window of one period states it once, an aggregate names its operation, what
-            reads a change states the years of it, a threshold is in words, and a ranking names
-            the codes and places it ranks.
-        units: the served unit of each step, by id, whose unit has words of its own.
-        zero_years: the ids of the steps that count a year without a figure as zero, whose
-            sentences do not say that they leave it out.
-        counts: how many parties each dataset version has, which tell the two sides of a share of
-            `/v2` apart where they read alike.
-        families: the flow family of each version the steps retrieve, by id
-            (`input_families`), which words the members a sum of its variable leaves out.
+    `evidence` are mint-time labels, used where nothing else names a reference and marked `at_mint`.
+    Giving `parties`, even empty, selects the `/v2` sentences. `units` are served units by step id
+    and `zero_years` the steps that count a missing year as zero.
     """
     if steps is None:
         return DescribedSteps(served=None, gaps=["steps"])
@@ -189,11 +131,7 @@ def name_computed(
     *,
     families: Mapping[str, FlowFamily] | None = None,
 ) -> str | None:
-    """The name of what the last step produces, worded from its inputs and operations ("gross
-    ODA disbursements per gross national income"), or `None` when a step on its path has no
-    name: an unknown operation, a choice at mint, or an input no label names. `families` is as
-    `describe_steps`'s. A name that states members left out fits a title's length with them in
-    it."""
+    """The name of what the last step produces, `None` when a step on its path has no name."""
     name: Name | None = None
     for words in _walk(steps, vocabulary, grain=None, family=None, gaps=[], families=families):
         name = _output_name(words)
@@ -210,30 +148,18 @@ _NARROWING: Final = frozenset({"filter", "rank"})
 
 @dataclass(frozen=True, slots=True)
 class StoredChain:
-    """A computed version whose values are stored values of its one input (`stored_chain`).
+    """A computed version whose values are stored values of its one input.
 
-    `cut` is true when a step dropped rows by rank or by value, so a time series missing at a
-    period still has data there. `filtered_on` lists the columns the predicates of its
-    filters name other than `value`, with `""` for a predicate that names none; a filter
-    on a column that does not identify a time series can drop a time series' latest row and keep its
-    earlier ones, so the lead reads it as a cut (`lead_text.ComputedLead.cut`)."""
+    `cut` is true when a step dropped rows by rank or value. A filter on a column in `filtered_on`
+    that does not identify a series can drop its latest row, so it counts as a cut.
+    """
 
     cut: bool
     filtered_on: frozenset[str] = frozenset()
 
 
 def stored_chain(steps: Sequence[Step], *, inputs: Collection[str]) -> StoredChain | None:
-    """Whether `steps` keep stored values of one input, and whether they cut rows; `None`
-    when they compute any other value.
-
-    The steps qualify when the first is a `retrieve` of a `spec_` version whose record is
-    stored (its id is in `inputs`), with no `summed` and no `groupby` option, and each later
-    step reads the step before it and is a `filter` or a `rank` with no
-    `aggregation` that is per period with a `limit`. A `rank` over the whole window states
-    each value under the window's span, and one without a `limit` writes rank positions. No
-    step may have `reporters_summed`. A `rank`, and a `filter` with a predicate on `value`,
-    cut rows. The columns of the other predicates are `filtered_on`.
-    """
+    """Whether `steps` keep stored values of one input, `None` when they compute any other value."""
     if not steps or any(step.reporters_summed is not MISSING for step in steps):
         return None
     first, *rest = steps
@@ -263,8 +189,6 @@ def stored_chain(steps: Sequence[Step], *, inputs: Collection[str]) -> StoredCha
 
 
 def _filter_columns(step: Step) -> set[str]:
-    """The columns, other than `value`, the predicates of a `filter` name, with `""` for a
-    predicate that names none. Empty for any other step."""
     if step.op != "filter":
         return set()
     predicates = _params(step).get("predicates", [])
@@ -275,8 +199,7 @@ def _filter_columns(step: Step) -> set[str]:
 
 
 def _cuts(step: Step) -> bool | None:
-    """Whether a `filter` or `rank` that keeps stored values drops rows by rank or
-    by value. `None` for a step that writes other values or a filter that cannot be read."""
+    """Whether a step that keeps stored values drops rows. `None` for any other step."""
     params = _params(step)
     match step.op:
         case "rank":
@@ -301,16 +224,8 @@ def _cuts(step: Step) -> bool | None:
 class StepLeftOut:
     """What one step left out, in the words of its sentence.
 
-    `operation` names the step ("the division"), `singular` and `plural` its parties
-    ("recipient", "recipients"), and `reasons` each count of entities it left out with the
-    phrase its sentence gives the reason ("with no gross national income figure"). `pooled`
-    gives each count of a pooled role's parties it left out with its words in the step's
-    sentence (14, "14 group totals"). On a rank, `unranked` counts the members of the party
-    totals it left out of a role it ranks that have no rank, as a number and in words with
-    their noun (5, "5 providers"), or is `None` where no total counts any;
-    `undeclared_totals` counts those totals whose members are not known; and
-    `unchecked_totals` counts those totals the rank left out without counting either
-    (`LeftOut`).
+    On a rank, `unranked` counts unranked members of left-out party totals, `undeclared_totals`
+    those whose members are unknown, and `unchecked_totals` those counted neither way.
     """
 
     operation: str
@@ -332,8 +247,7 @@ def left_out_of(
     family: FlowFamily | None = None,
     parties: PartyNouns | None = None,
 ) -> StepLeftOut | None:
-    """What step `step_id` of `steps` left out, worded as `describe_steps` words it, or
-    `None` when no step has that id."""
+    """What step `step_id` left out, `None` when no step has that id."""
     for words in _walk(steps, vocabulary, grain=grain, family=family, gaps=[], parties=parties):
         step = words.step
         if step.id != step_id:
@@ -370,8 +284,7 @@ def left_out_of(
 
 
 def ranked_party_totals(step: Step, left_out: Sequence[LeftOut]) -> list[LeftOut]:
-    """The entries of `left_out` that count the party totals rank `step` left out of a role
-    it ranks (`rank_by`): the totals whose members a ranking checks against what it ranks."""
+    """The left-out party totals of a rank on a role it ranks."""
     if step.op != "rank":
         return []
     ranked = step.params.get("rank_by") if isinstance(step.params, dict) else None
@@ -385,9 +298,6 @@ def ranked_party_totals(step: Step, left_out: Sequence[LeftOut]) -> list[LeftOut
 
 
 def _unranked_text(words: _Words, ranked_totals: Sequence[LeftOut]) -> tuple[int, str] | None:
-    """The members of a rank's left-out totals that have no rank (`LeftOut.unranked_members`),
-    as a number and counted with their role's noun (5, "5 providers"), or `None` where no
-    total counts any."""
     counts: dict[str, int] = {}
     for gap in ranked_totals:
         if gap.unranked_members is MISSING or not gap.unranked_members or gap.role is MISSING:
@@ -406,9 +316,9 @@ _PARTY_RESIDUAL: Final = "party_residual"
 
 
 def bound_entities(step: Step) -> list[str]:
-    """The bare dcids of the entities on `step`'s sides, in role order (`_sides`), then of
-    those its `<role>_entity` parameters narrow a side to (`_bindings`), then of the members an
-    aggregate leaves out (`_left_out_members`)."""
+    """The bare dcids on a step's sides, its narrowed sides and the members it leaves out, whose
+    labels the vocabulary needs.
+    """
     return [
         *(dcid for side in _sides(step).values() for dcid in side.values()),
         *(dcid for binding in _bindings(step).values() for dcid in binding.values()),
@@ -417,13 +327,10 @@ def bound_entities(step: Step) -> list[str]:
 
 
 def _left_out_members(step: Step) -> list[tuple[str, list[str]]]:
-    """The members an aggregate leaves out by name (its `leave_out` parameter): each column, with
-    the bare dcids named in it. Empty for a step that leaves none out."""
     return _named_by_column(_params(step), "leave_out") if step.op == "aggregate" else []
 
 
 def _named_by_column(params: Mapping[str, object], param: str) -> list[tuple[str, list[str]]]:
-    """The `{column, values}` entries of `param`: each column, with the bare dcids named in it."""
     entries = params.get(param)
     return [
         (entry["column"], [str(value).removeprefix(_DCID_PREFIX) for value in entry["values"]])
@@ -435,8 +342,6 @@ def _named_by_column(params: Mapping[str, object], param: str) -> list[tuple[str
 
 
 def _sides(step: Step) -> dict[str, dict[str, str]]:
-    """`step`'s `sides` with each entity's bare dcid (`{"left": {"donor": "dcid:FRA"}}` reads
-    `{"left": {"donor": "FRA"}}`). A step that records none has none."""
     if step.sides is MISSING:
         return {}
     return {
@@ -449,9 +354,7 @@ _ENTITY_SUFFIX: Final = "_entity"
 
 
 def _bindings(step: Step) -> dict[str, dict[str, str]]:
-    """Each side `step` narrows with a `<role>_entity` parameter, by role, with each column's
-    entity as a bare dcid (`{"numerator_entity": {"donor": "dcid:GBR"}}` reads `{"numerator":
-    {"donor": "GBR"}}`). An empty binding narrows nothing and is left out."""
+    """Each side narrowed with a `<role>_entity` parameter. An empty binding narrows nothing."""
     bindings: dict[str, dict[str, str]] = {}
     for name, binding in _params(step).items():
         if not name.endswith(_ENTITY_SUFFIX) or not isinstance(binding, dict) or not binding:
@@ -480,8 +383,7 @@ def _walk(
     counts: PartyCounts = MappingProxyType({}),
     families: Mapping[str, FlowFamily] | None = None,
 ) -> Iterator[_Words]:
-    """The words of each step in order, each naming the earlier steps by what they produce,
-    with two-sided names joined by `join` and step references worded from `evidence` where nothing else labels them."""
+    """The words of each step in order, each naming earlier steps by what they produce."""
     names: dict[str, Name] = {}
     earlier: dict[str, Step] = {}
     for step in steps:
@@ -506,34 +408,24 @@ def _walk(
             names[step.id] = name
 
 
-# Words a template reads
-
 _KEEPS_VARIABLE: Final = frozenset(
     {"retrieve", "select", "filter", "rank", "aggregate", "sum_variables"}
 )
-"""The operations whose output is the variable of their input. It has the name of that variable,
-after the words of `lead_of` where the values are its ranks. A `sum_variables` step that names no
-input, as a dataset's own does, names no output."""
+"""Operations whose output is the variable of their input and takes its name."""
 
 
 def gives_positions(step: Step) -> bool:
-    """Whether `step` is a `rank` whose values are the ranks, 1 for the first, and no amounts: one
-    of each period without a `limit`."""
+    """Whether `step` is a per-period `rank` with no `limit`, whose values are rank positions."""
     params = _params(step)
     return step.op == "rank" and params.get("per_period") is True and params.get("limit") is None
 
 
 type Without = tuple[tuple[str, tuple[str, ...]], ...]
-"""The members a sum leaves out: each column, with the bare dcids named in it."""
-
 type Lead = str | Without
-"""What the name of a step's values says beyond the name of what the step reads: words before it, or
-the members left out, which follow it."""
+"""What a step's output name adds to its input's: words before it, or the members left out."""
 
 
 def lead_of(step: Step) -> Lead | None:
-    """The words before the name of what `step` reads, in the name of what it gives, or the members
-    it leaves out. `None` where its values are still of that, or it reads two."""
     if step.op == "growth":
         return "change in"
     if gives_positions(step):
@@ -548,11 +440,7 @@ def led_name(
     *,
     family: FlowFamily | None,
 ) -> Name:
-    """`name` with the `leads` (`lead_of`) of the steps over it, the first step's first: "rank by
-    change in gross ODA". The members a sum leaves out follow it: "gross ODA disbursements from
-    providers other than United Kingdom". On a column no flow axis names, and for a variable of no
-    known `family`, it reads "excluding health". The words hold whatever parties `name` already
-    states."""
+    """`name` with the `leads` of the steps over it, and the members left out after it."""
     led = Name.of(name) if isinstance(name, str) else name
     for lead in leads:
         if isinstance(lead, str):
@@ -562,21 +450,25 @@ def led_name(
             axis = role_key_axis(column) if family is not None else None
             noun = vocabulary.roles(family).noun(axis) if axis is not None else None
             joiner = f"{noun.preposition} {noun.plural} other than" if noun else "excluding"
-            led = led.without(_omission(joiner, members, vocabulary))
+            led = led.without(_omission(joiner, members, vocabulary, noun_said=noun is not None))
     return led
 
 
-def _omission(joiner: str, members: Sequence[str], vocabulary: Vocabulary) -> Omission:
+def _omission(
+    joiner: str, members: Sequence[str], vocabulary: Vocabulary, *, noun_said: bool
+) -> Omission:
+    noun = None if noun_said else MEMBER_NOUN
+
     def words(named: int) -> str:
-        return f"{joiner} {_capped_labels(members, vocabulary, cap=named)}"
+        return f"{joiner} {_capped_labels(members, vocabulary, cap=named, noun=noun)}"
 
     return Omission(words=words, count=len(members))
 
 
 def row_sources(steps: Sequence[Step]) -> list[tuple[Step, tuple[Lead, ...]]]:
-    """The steps whose variables the rows of the last of `steps` can be under, each with the leads
-    (`lead_of`) of the steps from there to the last: a step that writes a variable of its own, or
-    one that reads a stored version. A step is there twice where two sides of a join read it."""
+    """The steps whose variables the rows of the last step can be under, each with its leads. A step
+    appears twice when two sides of a join read it.
+    """
     by_id = {step.id: step for step in steps}
 
     def under(step: Step, leads: tuple[Lead, ...]) -> Iterator[tuple[Step, tuple[Lead, ...]]]:
@@ -595,8 +487,7 @@ def row_sources(steps: Sequence[Step]) -> list[tuple[Step, tuple[Lead, ...]]]:
 def summed_family(
     step: Step, steps: Mapping[str, Step], families: Mapping[str, FlowFamily]
 ) -> FlowFamily | None:
-    """The flow family, of `families` (`input_families`), of the version `step` reads through those
-    of `steps` with one input. `None` where one on the way has two."""
+    """The flow family of the version `step` reads through one-input steps, else `None`."""
     read = step.input
     while isinstance(read, str) and read in steps:
         read = steps[read].input
@@ -605,11 +496,7 @@ def summed_family(
 
 @dataclass(slots=True)
 class _Words:
-    """One step and the words around it: earlier steps' names, the period and party nouns,
-    how a two-sided name joins its sides, the labels the record kept at mint (`evidence`), by dcid,
-    and the flow family of each version retrieved (`families`), by id. With `parties` the sentence
-    is one of `/v2`, and `zero_years` says that the step counts a year without a figure as zero
-    (`describe_steps`)."""
+    """One step and the words around it. With `parties` the sentence is a `/v2` one."""
 
     step: Step
     vocabulary: Vocabulary
@@ -626,7 +513,6 @@ class _Words:
     families: Mapping[str, FlowFamily] = field(default_factory=dict)
 
     def input_name(self, role: str | None = None) -> Name | None:
-        """The name of the step's input, or of its input in `role`."""
         step_input = self.step.input if role is None else _inputs(self.step).get(role)
         if step_input is None or step_input is MISSING:
             return None
@@ -636,15 +522,12 @@ class _Words:
         return Name.of(mid_sentence(label)) if label is not None else None
 
     def summed_family(self) -> FlowFamily | None:
-        """The flow family of the variable the step reads, traced to the version retrieved
-        through steps of one input, else the described version's own."""
         return summed_family(self.step, self.steps, self.families) or self.family
 
     def variable(self, role: str) -> tuple[str, bool] | None:
-        """The variable the step's input in `role` includes, and whether its values are ranks by
-        it (`gives_positions`): the version it traces back to through the steps that keep a
-        variable, else the step that made it. A sum that leaves members out makes another
-        variable than the whole's. `None` when the role has no input."""
+        """The variable the input in `role` includes, and whether its values are ranks. A sum that
+        leaves members out is a different variable.
+        """
         step_input = _inputs(self.step).get(role)
         ranks = False
         while isinstance(step_input, str):
@@ -662,17 +545,14 @@ class _Words:
         return (step_input, ranks) if isinstance(step_input, str) else None
 
     def same_variable(self, role: str, other: str) -> bool:
-        """Whether the step's inputs in two roles include one variable."""
         variable = self.variable(role)
         return variable is not None and variable == self.variable(other)
 
     def entities_apart(self, role: str, other: str) -> tuple[str, str] | None:
-        """The labels of the entities that tell the step's inputs in two roles apart. They are
-        the entities in the one role column of the two sides (`_sides`) that differs, such as
-        `donor` in `{"donor": GBR, "recipient": KEN}` against `{"donor": FRA, "recipient":
-        KEN}`. `None` when no column, or more than one, differs, a value has no label, or the
-        steps under the two inputs differ in anything else (`_same_but`), such as a filter on
-        another code or year, which the entities alone would hide."""
+        """The entity labels that tell two inputs apart, from the one side column that differs.
+
+        `None` also when the steps under them differ in anything else, which entities would hide.
+        """
         sides = _sides(self.step)
         first, second = sides.get(role, {}), sides.get(other, {})
         differing = {
@@ -694,9 +574,6 @@ class _Words:
         return first_label, second_label
 
     def _same_but(self, column: str, entities: Mapping[str, str]) -> bool:
-        """Whether the steps under the inputs in the roles of `entities` are the same but for the
-        entity that each keeps in `column`. Stored inputs are the same where they read alike."""
-
         def under(step_input: StepInput | None, entity: str) -> object:
             if isinstance(step_input, VersionRef):
                 return version_label(step_input, self.vocabulary)
@@ -726,19 +603,12 @@ class _Words:
         return len(texts) == 1
 
     def narrowed_to(self, role: str, name: str) -> str | None:
-        """The labels of the entities the step itself narrowed its input in `role` to that
-        `name`, the words for that input, does not state (`_states`): the values of its
-        `<role>_entity` parameter (`left_entity: {"donor": "dcid:FRA"}`) in column order, each
-        as a bracket has it (`_entity_words`), joined by ", ". `None` when the parameter is
-        absent or empty, a value has no label, or `name` states every value. An input
-        retrieved for one entity has it in `sides` but binds none here. What the filters under
-        the side keep follows, whatever `name` says, where the two sides differ in it
-        (`side_filters`).
+        """Labels of the entities the step narrowed its input in `role` to, where `name` does not
+        state them.
 
-        Whether the input's version already binds an entity is not recorded with the step, so
-        the words decide: a version's label is composed from the entities it binds ("net
-        disbursements from United Kingdom to Ghana"), and the step's narrowing to one of them
-        adds nothing."""
+        The step does not record whether the input's version already binds an entity, so the words
+        decide.
+        """
         binding = _bindings(self.step).get(role, {})
         labels = [self.vocabulary.label(dcid) for dcid in binding.values()]
         if any(label is None for label in labels):
@@ -748,16 +618,15 @@ class _Words:
             for label in labels
             if label is not None and not _states(name, label)
         ]
-        # A name can have the text of a filter and not mean it: "constant 2020 prices" is no year.
+        # A name can contain a filter's text without meaning it: "constant 2020 prices" is no year.
         filters = dict.fromkeys(self.side_filters().get(role, ()))
         unstated += [_entity_words(word) for word in filters if word not in labels]
         return ", ".join(unstated) or None
 
     def side_filters(self) -> dict[str, list[str]]:
-        """What the filters under each of the step's two inputs keep, in words. Empty where both
-        keep the same, or where one filter has no words, so that both sides are stated or
-        neither. A comparison of two inputs that read alike states none: its name is the
-        entities' (`entities_apart`), since the inputs can differ in more than their filters."""
+        """What the filters under each input keep, in words, empty where they agree or one has no
+        words, so that both sides are stated or neither.
+        """
         inputs = _inputs(self.step)
         if len(inputs) != 2 or (
             self.step.op == "compare"
@@ -775,17 +644,14 @@ class _Words:
         return found
 
     def side(self, role: str, name: Name) -> Name:
-        """`name`, the words for the step's input in `role`, followed by the entities the step
-        narrowed that input to and `name` does not state (`narrowed_to`) in brackets: "gross
-        ODA disbursements (United Kingdom)". Two sides that read alike and are narrowed apart
-        read apart by this, since neither states the entity that differs. Every sentence and
-        name built from one side of a two-sided step reads that side by this."""
+        """`name` with the narrowed entities in brackets. Every sentence and name built from one
+        side of a two-sided step must use this.
+        """
         entity = self.narrowed_to(role, str(name))
         return name.followed_by(f" ({entity})") if entity is not None else name
 
     def same_series(self, role: str, other: str) -> bool:
-        """Whether the step's inputs in two roles are one observation group: one variable (`same_variable`)
-        that the step and the filters under it narrow alike on both sides, or on neither."""
+        """Whether two inputs are one series: one variable, narrowed alike."""
         bindings = _bindings(self.step)
         return (
             self.same_variable(role, other)
@@ -794,7 +660,6 @@ class _Words:
         )
 
     def input_words(self, role: str | None = None) -> Name:
-        """The input's name, else the id it is stored under."""
         if (name := self.input_name(role)) is not None:
             return name
         step_input = self.step.input if role is None else _inputs(self.step).get(role)
@@ -805,15 +670,15 @@ class _Words:
         return Name.of("its input")
 
     def read_words(self) -> str:
-        """The words for the step's one input. In `/v2` those of a change end with its years, which
-        are no part of its name: "change in gross ODA from 2015 to 2022"."""
+        """The words for the one input. In `/v2` a change's years follow, which are no part of its
+        name.
+        """
         name = self.input_words()
         grown = self._change_read()
         years = "" if self.parties is None or grown is None else _span_words(grown)
         return f"{name}{years}"
 
     def _change_read(self) -> Step | None:
-        """The `growth` whose values the step's one input has."""
         read = self.step.input
         while isinstance(read, str) and (step := self.steps.get(read)) is not None:
             if step.op == "growth":
@@ -824,8 +689,7 @@ class _Words:
         return None
 
     def counts_apart(self, role: str, other: str) -> tuple[str, str] | None:
-        """How many parties the step's inputs in two roles have, where the numbers differ: "2
-        providers" and "76 providers". `None` where they are alike or not known."""
+        """How many parties each input has, where known and different."""
         inputs = _inputs(self.step)
         first, second = (self._counts_of(inputs.get(each)) for each in (role, other))
         apart = [each for each in first if each in second and first[each][0] != second[each][0]]
@@ -841,8 +705,7 @@ class _Words:
         return one, two
 
     def _counts_of(self, read: StepInput | MISSING | None) -> Mapping[str, tuple[int, RoleNoun]]:
-        """The parties whose figures `read` has: those of the dataset version under it. Empty
-        where a step between can leave some of them out."""
+        """Empty where a step between can leave some parties out."""
         while isinstance(read, str):
             step = self.steps.get(read)
             if step is None or step.op not in ("retrieve", "aggregate") or _left_out_members(step):
@@ -855,9 +718,6 @@ class _Words:
         return noun if count == 1 else f"{noun}s"
 
     def entities(self, count: int = 2) -> str:
-        """The noun for the step's parties: that of the one role or the two it counts
-        (`_counted_noun`), else the plural of the one role its parameters group by, else
-        "entities"."""
         if (noun := self._counted_noun()) is not None:
             return noun.singular if count == 1 else noun.plural
         axes = {role_key_axis(role) for role in _grouped_roles(self.step)}
@@ -867,11 +727,7 @@ class _Words:
         return "entity" if count == 1 else "entities"
 
     def _counted_noun(self) -> RoleNoun | None:
-        """The noun of what the step counts: a party of one role, or a pair of two, the one that
-        gives first. `None` where the roles are more, or one is unknown or has no noun. An
-        aggregate counts the parties each of its totals adds, or those it keeps apart where it
-        states how many. A step of two sides counts the keys of the first, or, without keys, the
-        parties the second one adds."""
+        """The noun of what the step counts, `None` for more than two roles or an unknown one."""
         step, keys = self.step, _key_columns(self.step)
         kept = {} if step.kept is MISSING else step.kept
         pooled = False
@@ -899,15 +755,12 @@ class _Words:
         return None
 
     def share_of(self, whole: str) -> str:
-        """The share that each of the step's parties has of `whole`."""
         party = self.entities(1)
         if " " in party:
             return f"the share of each {party} in {whole}"
         return f"each {party}'s share of {whole}"
 
     def _roles_of(self, read: StepInput | MISSING | None) -> Mapping[str, RoleNoun | None] | None:
-        """The roles of which `read`, a dataset version or an earlier step, can have several
-        parties, each with its noun. `None` where they are unknown."""
         if self.parties is None or read is MISSING or read is None:
             return None
         if isinstance(read, VersionRef):
@@ -950,7 +803,6 @@ class _Words:
         }
 
     def ranked(self) -> str:
-        """The noun of what a `rank` orders, apart from the columns it ranks within."""
         within = _params(self.step).get("partition_by")
         roles = self._roles_of(self.step.input) or {}
         if not isinstance(within, list) or not within:
@@ -960,28 +812,19 @@ class _Words:
         return "entities" if noun is None else noun.plural
 
     def role_noun(self, role: str) -> RoleNoun | None:
-        """The wording of a graph role's parties ("providers"), or `None` for a role no flow
-        axis names."""
         axis = role_key_axis(role)
         return self.vocabulary.roles(self.family).noun(axis) if axis is not None else None
 
     def pooled_parties(self, role: str) -> tuple[str, str]:
-        """The singular and plural of a pooled role's parties: the role's noun, else
-        "party"."""
         noun = self.role_noun(role)
         return (noun.singular, noun.plural) if noun is not None else ("party", "parties")
 
 
 _COUNTRY_LEVEL: Final = "Country"
-"""The level of place at which a filter keeps countries alone."""
-
 _CODE_PREFIX: Final = "stat_var_"
-"""What a frame column of codes has before the property they are of."""
 
 
 def code_noun(index: CodeIndex, column: str) -> RoleNoun | None:
-    """The noun of the codes in `column`, a code property or a frame's column of one ("sector"),
-    `None` for a column that has none in `index`."""
     prop = column.removeprefix(_CODE_PREFIX)
     declared = index.declarations.get(prop)
     name = index.slot_plain_names.get(prop) if declared is None else declared.plain_name
@@ -989,7 +832,6 @@ def code_noun(index: CodeIndex, column: str) -> RoleNoun | None:
 
 
 def _plural_noun(name: str) -> str:
-    """The plural of the noun of a code: "sectors", "modalities", "types of finance"."""
     noun, of, rest = name.partition(" of ")
     if noun.endswith("y"):
         return f"{noun[:-1]}ies{of}{rest}"
@@ -997,8 +839,6 @@ def _plural_noun(name: str) -> str:
 
 
 def _span_words(step: Step) -> str:
-    """The years that `step` states it reads, " from 2015 to 2022" or " in 2022", empty where it
-    states none."""
     start, end = _params(step).get("start"), _params(step).get("end")
     if not isinstance(start, str) or not isinstance(end, str):
         return ""
@@ -1007,8 +847,6 @@ def _span_words(step: Step) -> str:
 
 @dataclass(frozen=True, slots=True)
 class _Kept:
-    """The `predicates` of the filters in a row over `of`."""
-
     predicates: frozenset[str]
     of: object
 
@@ -1017,7 +855,6 @@ class _Kept:
 
 
 def _grouped_roles(step: Step) -> set[str]:
-    """The columns the parameters of `step` list to group its rows by."""
     return {
         role
         for key, value in _params(step).items()
@@ -1028,7 +865,6 @@ def _grouped_roles(step: Step) -> set[str]:
 
 
 def _key_columns(step: Step) -> set[str]:
-    """The columns, other than the period, that `step` groups its rows by or pairs its sides on."""
     paired = _params(step).get("on")
     pairs = paired if isinstance(paired, dict) else {}
     return {*_grouped_roles(step), *pairs} - set(_PERIOD_COLUMNS)
@@ -1039,13 +875,11 @@ def _json_text(value: object) -> str:
 
 
 def _predicates(step: Step) -> list[object] | None:
-    """The predicates of a `filter`, `None` for any other step and for one that lists none."""
     held = _params(step).get("predicates") if step.op == "filter" else None
     return held if isinstance(held, list) else None
 
 
 def _kept_entity(predicate: object, column: str) -> str | None:
-    """The bare dcid of the one entity that `predicate` keeps in `column`, `None` for any other."""
     if not isinstance(predicate, dict) or predicate.get("column") != column:
         return None
     values = predicate.get("values")
@@ -1055,9 +889,9 @@ def _kept_entity(predicate: object, column: str) -> str | None:
 
 
 def _states(words: str, label: str) -> bool:
-    """Whether `words` name the entity `label` labels: the label stands in them whole, in any
-    case, between word boundaries, so "DAC countries" stands in "from DAC countries" and not
-    in "from non-DAC countries"."""
+    """Whether `label` stands whole in `words`, so "DAC countries" is not found in "non-DAC
+    countries".
+    """
     return re.search(rf"(?<![\w-]){re.escape(label)}(?![\w-])", words, re.IGNORECASE) is not None
 
 
@@ -1065,14 +899,11 @@ _NESTED_BRACKETS: Final = str.maketrans("()", "[]")
 
 
 def _entity_words(label: str) -> str:
-    """An entity's label as a side's brackets name it: its words, with any round brackets
-    replaced by square brackets, so one round bracket never sits in another ("non-DAC countries
-    (DAC)" reads "non-DAC countries [DAC]")."""
+    """Round brackets become square, so brackets never nest."""
     return label.translate(_NESTED_BRACKETS)
 
 
 def version_label(version: VersionRef, vocabulary: Vocabulary) -> str | None:
-    """A version's label: the vocabulary's, else the one stored with the step."""
     return vocabulary.label(version.id) or _held(version.label)
 
 
@@ -1089,9 +920,7 @@ def _held[T](value: T | MISSING) -> T | None:
 
 
 def mid_sentence(label: str) -> str:
-    """`label` as it reads inside a sentence: its first word lowered when it is plain Title
-    Case ("Gross ODA disbursements" reads "gross ODA disbursements"). An acronym or a
-    mixed-case word stays."""
+    """Lower the first word of plain Title Case, leaving acronyms and mixed case."""
     first, space, rest = label.partition(" ")
     if len(first) > 1 and first[0].isupper() and first[1:].islower():
         return f"{first.lower()}{space}{rest}"
@@ -1102,10 +931,6 @@ _UNIT_SINGULARS: Final = {plural: singular for singular, plural in UNIT_PLURALS.
 
 
 def plural_label(label: str) -> str:
-    """A unit label's plural, for the number before it: a label whose whole text is a
-    singular noun of `UNIT_PLURALS`, matched in any case, takes its plural in the label's
-    case ("year" gives "years", "Year" "Years", "YEAR" "YEARS"). Any other label stays as
-    written ("people", "kg", "tonnes CO2 equivalent")."""
     plural = UNIT_PLURALS.get(label.lower())
     if plural is None:
         return label
@@ -1117,9 +942,6 @@ def plural_label(label: str) -> str:
 
 
 def singular_label(label: str) -> str:
-    """A unit label's singular, for the number 1 before it: a label whose whole text is a
-    plural noun of `UNIT_PLURALS`, matched in any case, takes its singular in the label's
-    case ("people" gives "person", "Years" "Year"). Any other label stays as written."""
     singular = _UNIT_SINGULARS.get(label.lower())
     if singular is None:
         return label
@@ -1131,22 +953,16 @@ def singular_label(label: str) -> str:
 
 
 def counted(count: int, singular: str, plural: str) -> str:
-    """ "1 value", "2 values"."""
     return f"{count} {singular if count == 1 else plural}"
 
 
 def series_text(items: Sequence[str]) -> str:
-    """ "a", "a and b", "a, b and c"."""
     if len(items) <= 1:
         return "".join(items)
     return f"{', '.join(items[:-1])} and {items[-1]}"
 
 
-# What a step kept and left out
-
-
 def _kept_and_left(words: _Words) -> list[str]:
-    """The clauses that say what a step kept and what data gaps it left out, by count."""
     step = words.step
     kept = step.kept if step.kept is not MISSING else {}
     left_out = step.left_out if step.left_out is not MISSING else []
@@ -1182,8 +998,7 @@ def _kept_and_left(words: _Words) -> list[str]:
 
 
 def _fewer_periods(words: _Words, kept: Mapping[str, int]) -> str | None:
-    """How many kept entities have fewer periods than the window: from `kept`, else from a
-    rank's entity coverage. `None` when no count says so, or none falls short."""
+    """How many kept entities have fewer periods than the window, from `kept` or rank coverage."""
     fewer = kept.get("entities_with_fewer_periods")
     periods = kept.get("periods")
     coverage = words.step.entity_coverage
@@ -1198,7 +1013,6 @@ def _fewer_periods(words: _Words, kept: Mapping[str, int]) -> str | None:
 
 
 def _period_coverage(words: _Words) -> str | None:
-    """How many entities each period's total covers, when the step records it."""
     coverage = words.step.period_coverage
     if coverage is MISSING or not coverage:
         return None
@@ -1211,8 +1025,6 @@ def _period_coverage(words: _Words) -> str | None:
 
 
 def _left_out_clause(words: _Words, gaps: Sequence[tuple[int, LeftOut]], *, implicit: bool) -> str:
-    """One kind of count left out: "16 left out, 9 with no ..., 5 ... and 2 ...", or with one
-    reason "25 left out with no value in 2015 or 2024"."""
     of = gaps[0][1].of
     total = sum(gap.count for _, gap in gaps)
     if of == "entities":
@@ -1229,9 +1041,6 @@ def _left_out_clause(words: _Words, gaps: Sequence[tuple[int, LeftOut]], *, impl
 
 
 def _pooled_clause(words: _Words, role: str, gaps: Sequence[tuple[int, LeftOut]]) -> str:
-    """The parties of one pooled role left out, each count worded by `_pooled_parties_text`:
-    "left out 14 group totals and 25 unallocated amounts". A count the role's noun words, on a
-    role no flow axis names, reads "parties", with a gap."""
     if words.role_noun(role) is None:
         words.gaps.extend(
             f"steps.{words.step.id}.left_out.{index}.role"
@@ -1244,11 +1053,7 @@ def _pooled_clause(words: _Words, role: str, gaps: Sequence[tuple[int, LeftOut]]
 
 
 def _pooled_parties_text(words: _Words, index: int, gap: LeftOut) -> str:
-    """One count of a pooled role's parties left out: party totals as "14 group totals", the
-    noun dfo-ai's get_data lead gives them, residuals in the words Search gives them, "25
-    unallocated amounts" on the destination axis and "1 unspecified creditor" on the origin
-    axis (`dfo_data_tools.platform.vocabulary.roles.residual_members_text`), and any other count by the role's noun
-    with its reason."""
+    """A pooled count in words. Must match the words dfo-ai and Search give the same parties."""
     assert gap.role is not MISSING
     if gap.reason == _PARTY_TOTAL:
         return counted(gap.count, "group total", "group totals")
@@ -1261,7 +1066,6 @@ def _pooled_parties_text(words: _Words, index: int, gap: LeftOut) -> str:
 
 
 def _reason_phrase(words: _Words, index: int, gap: LeftOut) -> str:
-    """Why a count was left out, as a phrase that follows the count."""
     other = words.input_name("denominator")
     if other is not None:
         other = words.side("denominator", other)
@@ -1313,7 +1117,7 @@ def _sentence(head: str, words: _Words) -> str:
     return f"{head}: {'; '.join(clauses)}." if clauses else f"{head}."
 
 
-# One template per operation in the `spec-kit` repository's `operations.json`
+# One template per operation in `spec-kit`'s `operations.json`.
 
 
 def _retrieve(words: _Words) -> str:
@@ -1321,7 +1125,6 @@ def _retrieve(words: _Words) -> str:
 
 
 def _both_report(words: _Words) -> str:
-    """The periods that a step of two sides takes."""
     return f"for each {words.period()}{'' if words.zero_years else ' both report'}"
 
 
@@ -1386,11 +1189,8 @@ _TAKEN: Final[Mapping[object, str]] = {
     "max": "the highest value",
     "min": "the lowest value",
 }
-"""What an aggregate takes of the values it reads, by its `aggregation`."""
-
 
 NAMED_LEFT_OUT: Final = 8
-"""The most members a sentence on what a sum left out names, the others counted."""
 
 
 def _aggregate(words: _Words) -> str:
@@ -1418,21 +1218,20 @@ def _aggregate(words: _Words) -> str:
 
 
 def _own_notes(words: _Words) -> list[str]:
-    """The notes on the members the step's own `leave_out` names."""
     kept = words.step.kept if words.step.kept is not MISSING else {}
     return _left_out_notes(words, _params(words.step), kept, _without_figures(words.step))
 
 
 def _notes_before(words: _Words) -> list[str]:
-    """For each side of the step whose result drops a column an earlier step listed without
-    named members, who they are and what the step still adds of them
-    (`dfo_analysis_engine.spec.steps.LEFT_OUT_BEFORE_PARAM`)."""
+    """Notes on members an earlier step left out of a column this step drops."""
     entries = _params(words.step).get("left_out_before")
     texts: list[str] = []
     for entry in entries if isinstance(entries, list) else ():
         kept = entry.get("kept", {})
-        members = [one for _, named in _named_by_column(entry, "leave_out") for one in named]
-        names = _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT)
+        left_out = _named_by_column(entry, "leave_out")
+        members = [one for _, named in left_out for one in named]
+        noun = _left_out_noun(words, [column for column, _ in left_out])
+        names = _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT, noun=noun)
         texts.append(
             " ".join(
                 [
@@ -1445,12 +1244,21 @@ def _notes_before(words: _Words) -> list[str]:
 
 
 def _left_out_words(words: _Words) -> str | None:
-    """The members the step leaves out, as its sentence names them. `None` where it leaves none."""
     members = _members_named(words.step)
-    for member in members:
+    for place, member in enumerate(members):
         if words.vocabulary.label(member) is None:
-            words.gaps.append(f"steps.{words.step.id}.params.leave_out.{member}.label")
-    return _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT) if members else None
+            words.gaps.append(f"steps.{words.step.id}.params.leave_out.{place}.label")
+    if not members:
+        return None
+    noun = _left_out_noun(words, [column for column, _ in _left_out_members(words.step)])
+    return _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT, noun=noun)
+
+
+def _left_out_noun(words: _Words, columns: Sequence[str | None]) -> RoleNoun:
+    axis = role_key_axis(columns[0]) if len(columns) == 1 and columns[0] is not None else None
+    if axis is None:
+        return MEMBER_NOUN
+    return words.vocabulary.roles(words.summed_family()).noun(axis)
 
 
 def _members_named(step: Step) -> list[str]:
@@ -1458,9 +1266,7 @@ def _members_named(step: Step) -> list[str]:
 
 
 def _core_contributors(params: Mapping[str, object]) -> list[str]:
-    """The bare dcids of the members left out whose core contributions stay in the figures of the
-    multilaterals a step adds, as the engine states them beside `leave_out`
-    (`dfo_analysis_engine.spec.steps.CORE_CONTRIBUTORS_PARAM`)."""
+    """Left-out members whose core contributions stay in the multilaterals' figures."""
     stated = params.get("core_contributors")
     return [
         str(one).removeprefix(_DCID_PREFIX) for one in (stated if isinstance(stated, list) else ())
@@ -1468,10 +1274,7 @@ def _core_contributors(params: Mapping[str, object]) -> list[str]:
 
 
 def _without_figures(step: Step) -> list[tuple[str | None, list[str]]]:
-    """The members an aggregate leaves out that its data has no row for, as the engine states them
-    beside `leave_out` (`dfo_analysis_engine.run.call_steps.WITHOUT_FIGURES_PARAM`): each column,
-    with the bare dcids named in it. A step stored with the names alone has them under no
-    column."""
+    """Left-out members the data has no row for. Older steps store names under no column."""
     param = "left_out_without_figures"
     stated = _params(step).get(param) if step.op == "aggregate" else None
     names = [
@@ -1482,24 +1285,32 @@ def _without_figures(step: Step) -> list[tuple[str | None, list[str]]]:
     return [*([(None, names)] if names else []), *_named_by_column(_params(step), param)]
 
 
-def without_figures_text(names: str, *, count: int, noun: str | None = None) -> str:
-    """That the data has no figures of the `count` members `names`, each a `noun` where it is said,
-    which is no statement that they gave nothing."""
+def without_figures_text(
+    names: str, *, count: int, noun: str | None = None, named: bool = True
+) -> str:
+    """No figures for these members, which does not say they gave nothing."""
+    if not named:
+        return f"The data read here has no figures for {names}."
     under = " ".join([*([noun] if noun else []), "name" if count == 1 else "names"])
     return f"The data read here has no figures under the {under} {names}."
 
 
-def _capped_labels(members: Sequence[str], vocabulary: Vocabulary, *, cap: int) -> str:
-    """The labels of the first `cap` of `members`, each else its dcid, with the others
-    counted."""
-    names = [vocabulary.label(member) or member for member in members[:cap]]
+def _capped_labels(
+    members: Sequence[str], vocabulary: Vocabulary, *, cap: int, noun: RoleNoun | None
+) -> str:
+    """Labels of the first `cap` members, the rest and unnamed ones counted. A definition can name
+    any text, so no id is stated.
+    """
+    labels = [vocabulary.label(member) for member in members[:cap]]
+    names = [label for label in labels if label]
+    if unnamed := len(labels) - len(names):
+        names.append(unnamed_text(unnamed, noun))
     if (others := len(members) - cap) > 0:
         names.append(counted(others, "other", "others"))
     return series_text(names)
 
 
 def input_families(inputs: Sequence[DescriptionRecord]) -> dict[str, FlowFamily]:
-    """The flow family of each version of `inputs` whose variables belong to one, by id."""
     return {
         held.id: held.variables.family
         for held in inputs
@@ -1508,8 +1319,6 @@ def input_families(inputs: Sequence[DescriptionRecord]) -> dict[str, FlowFamily]
 
 
 def core_contributions_text(named: str | None) -> str:
-    """The note that core contributions stay in the figures a sum still adds: those of everyone
-    left out, or of the members `named` in words, where it is not all of them."""
     if named is None:
         return (
             "Core contributions to multilateral organisations from what was left out stay in "
@@ -1529,16 +1338,11 @@ def _left_out_notes(
     *,
     own: bool = True,
 ) -> list[str]:
-    """What a reader must know of a sum without the members the `leave_out` of `params` names,
-    `absent` of them with no figures, from the counts `kept` of its step
-    (`dfo_analysis_engine.run.call_steps`), what changes how the figure reads first: the
-    amounts that still are or may include a member's, the names with no figures in the data read,
-    which is no statement that they gave nothing, the periods another has no figure in, the
-    groups with no row, then groups read by their current members and the names the data has the
-    members under. A noun or a fact of one flow family is stated only where the summed variable
-    belongs to it (`_Words.summed_family`). On a column the sum groups by, each row that stays is
-    its own member's figure, so what may include a left-out member's is said of the others alone.
-    `own` is whether the step is the sum that leaves them out, and not a later one of any verb."""
+    """What a reader must know of a sum without its left-out members, most important first.
+
+    A fact of one flow family is stated only where the summed variable belongs to it. `own` is
+    whether this step is the sum that leaves them out.
+    """
     step, still = (
         ("the sum", "The sum still adds") if own else ("this step", "This step still reads")
     )
@@ -1551,7 +1355,8 @@ def _left_out_notes(
     family = words.summed_family()
     notes: list[str] = []
     if contributors := _core_contributors(params):
-        names = _capped_labels(contributors, words.vocabulary, cap=NAMED_LEFT_OUT)
+        noun = _left_out_noun(words, [column for column, _ in left_out])
+        names = _capped_labels(contributors, words.vocabulary, cap=NAMED_LEFT_OUT, noun=noun)
         notes.append(core_contributions_text(None if len(contributors) == named else names))
     if residuals := kept.get("left_out_residuals"):
         axis = next(iter(axes)) if len(axes) == 1 and family is not None else None
@@ -1580,9 +1385,12 @@ def _left_out_notes(
     # The column is said only where the sum leaves members of several out.
     several = len(left_out) > 1
     for column, members in absent:
-        names = _capped_labels(members, words.vocabulary, cap=NAMED_LEFT_OUT)
+        names = _capped_labels(
+            members, words.vocabulary, cap=NAMED_LEFT_OUT, noun=_left_out_noun(words, [column])
+        )
         noun = _column_noun(column, words, family) if several and column is not None else None
-        notes.append(without_figures_text(names, count=len(members), noun=noun))
+        named_any = any(map(words.vocabulary.label, members[:NAMED_LEFT_OUT]))
+        notes.append(without_figures_text(names, count=len(members), noun=noun, named=named_any))
     if short := kept.get("periods_short_of_left_out"):
         notes.append(
             f"In {counted(short, words.period(), words.period(2))} {step} covers, a member left "
@@ -1605,7 +1413,6 @@ def _left_out_notes(
 
 
 def _column_noun(column: str, words: _Words, family: FlowFamily | None) -> str | None:
-    """What a member of `column` is called: "recipient", "sector"."""
     if (axis := role_key_axis(column)) is not None:
         return words.vocabulary.roles(family).noun(axis).singular
     return words.vocabulary.axis_name(column.removeprefix(_DCID_PREFIX).removeprefix(_CODE_PREFIX))
@@ -1622,8 +1429,6 @@ _COMPARISONS: Final[Mapping[str, str]] = {
 
 
 def _predicate(predicate: object, *, in_words: bool = False) -> str | None:
-    """What `predicate` keeps by comparison, "above 10", with a number that a value is compared
-    with `in_words` ("above 1 trillion") or as it is stored."""
     if not isinstance(predicate, dict):
         return None
     column, op, operand = predicate.get("column"), predicate.get("op"), predicate.get("operand")
@@ -1636,9 +1441,17 @@ def _predicate(predicate: object, *, in_words: bool = False) -> str | None:
     return f"where {column} is {comparison} {operand}"
 
 
+def _is_period(value: object) -> bool:
+    """A stored filter can list any text."""
+    try:
+        parse_time_period(str(value))
+    except FrameError:
+        return False
+    return True
+
+
 def _condition(predicate: object, words: _Words) -> str | None:
-    """What `predicate` keeps, after the values it keeps them of: "for France and Germany", "for 12
-    providers", "from 2015", "above 10". `None` for one with no words."""
+    """What `predicate` keeps, `None` for one with no words."""
     if not isinstance(predicate, dict):
         return None
     column, values = predicate.get("column"), predicate.get("values")
@@ -1651,7 +1464,7 @@ def _condition(predicate: object, words: _Words) -> str | None:
     if not isinstance(values, list):
         return f"for {named}" if named and predicate.get("op") == "eq" else named
     period = column in _PERIOD_COLUMNS
-    if period and len(values) <= _NAMED_MEMBERS:
+    if period and len(values) <= _NAMED_MEMBERS and all(_is_period(value) for value in values):
         named = series_text([str(value) for value in values])
     if named is not None:
         return f"for {named}"
@@ -1670,7 +1483,6 @@ def _condition(predicate: object, words: _Words) -> str | None:
 
 
 def _attribute_words(predicate: Mapping[str, object], party: RoleNoun) -> str:
-    """The members of `party` that `predicate` on their class or type keeps: "official donors"."""
     column, values = predicate["column"], predicate.get("values")
     assert isinstance(column, str) and isinstance(values, list)
     return series_text([attribute_members(column, str(value), party) for value in values])
@@ -1695,9 +1507,6 @@ def _filter(words: _Words) -> str:
 
 
 def _compare(words: _Words) -> str:
-    """A comparison reads as its name (`_difference`), from its inputs' names, else the ids
-    they are stored under. One variable with nothing to tell its sides apart reads as the
-    difference between two observation groups for that variable."""
     left, right = words.input_words("left"), words.input_words("right")
     difference = _difference(words, left, right)
     head = (
@@ -1720,20 +1529,15 @@ def _ref_words(ref: StepRef, words: _Words) -> str:
 
 
 def _kept_label(ref: StepRef, words: _Words) -> str | None:
-    """The label the record kept at mint for a step reference, which words it when it has no
-    label today and none stored with it."""
     return words.evidence.get(ref.ref)
 
 
 def _source_words(ref: StepRef, words: _Words) -> str:
-    """A source's label, or words saying it has none."""
     current, kept = _source_labels(ref, words)
     return current or kept or "an unnamed source"
 
 
 def _source_labels(ref: StepRef, words: _Words) -> tuple[str | None, str | None]:
-    """A source's label today, and the one stored with the step or kept by its record, each
-    `None` where it does not name the source (`named_source`)."""
     return (
         named_source(ref.ref, words.vocabulary.label(ref.ref)),
         named_source(ref.ref, _held(ref.label), _kept_label(ref, words)),
@@ -1753,7 +1557,6 @@ def _choose_source(words: _Words) -> str:
 
 
 _SUMMED_NAMED: Final = 3
-"""How many summed variables a sentence names before counting the rest."""
 
 
 def _sum_variables(words: _Words) -> str:
@@ -1781,19 +1584,14 @@ def _convert(words: _Words) -> str:
     return _sentence(head, words)
 
 
-# The words a `state_unit` step names the measure by, keyed by the `statType` the unit was
-# stated for (`dfo_data_tools.materialise.frames.stated_unit`).
+# Keyed by the `statType` a unit was stated for in `stated_unit`.
 _STAT_TYPE_WORDS: Final[Mapping[str, str]] = {"growthRate": "growth rate"}
 
 
 def _state_unit(words: _Words) -> str:
-    """The unit the mint stated where the source states none, and the kind of measure that
-    fixes it: "Stated the unit as per cent, which the source leaves unstated for this growth
-    rate"."""
     step = words.step
     held = _held(step.unit)
-    # The mint stores the words it states the unit in (`dfo_data_tools.materialise.frames.stated_unit`), which read
-    # better than the graph's label of the unit's dcid.
+    # The words the mint stored read better than the graph's label of the unit.
     stored = _held(held.label) if isinstance(held, SimpleUnit) else None
     unit = stored or _unit_words(held, words.vocabulary)
     if unit is None:
@@ -1805,9 +1603,7 @@ def _state_unit(words: _Words) -> str:
 
 
 def _continue_series(words: _Words) -> str:
-    """The values read as estimated: the operation continues an observation group only with a method
-    `dfo_data_tools.indexes.source_facts.method_status` classes as estimated, so the sentence takes the word from the
-    operation and leaves the method's code in `params`."""
+    """The operation continues only with a method classed as estimated, so say "estimated"."""
     periods = _params(words.step).get("periods")
     head = "Took the same source's estimated values"
     match periods:
@@ -1821,8 +1617,7 @@ def _continue_series(words: _Words) -> str:
 
 
 def _source_step(words: _Words) -> str:
-    """A source pipeline step reads as its description as recorded. Without one it reads as
-    its title, with a gap."""
+    """A source step reads as its recorded description, else its title with a gap."""
     params = _params(words.step)
     description = params.get("description")
     if isinstance(description, str) and description.strip():
@@ -1854,8 +1649,6 @@ _CHANGE_NOUNS: Final = {"difference": "difference", "percent_change": "percent c
 
 
 def _change(words: _Words) -> str:
-    """A stat card's change: its derivation, in what it drew, between its two basis
-    periods."""
     params = _params(words.step)
     derivation = params.get("derivation")
     noun = _CHANGE_NOUNS.get(derivation, "change") if isinstance(derivation, str) else "change"
@@ -1868,8 +1661,6 @@ def _change(words: _Words) -> str:
 
 @dataclass(frozen=True, slots=True)
 class _Operation:
-    """How a step of one operation reads: its sentence, and how a caveat names it."""
-
     template: Callable[[_Words], str]
     noun: str
 
@@ -1894,19 +1685,13 @@ _OPERATIONS: Final[Mapping[str, _Operation]] = {
     "select": _Operation(_select, "the selection"),
     "change": _Operation(_change, "the change"),
 }
-"""The sentence template and noun of each operation `spec-kit` lists."""
 
 
 def templated_operations() -> frozenset[str]:
-    """The operations a sentence template words."""
     return frozenset(_OPERATIONS)
 
 
-# What each step produces
-
-
 def _output_name(words: _Words) -> Name | None:
-    """The name of what a step produces, from its inputs' names and its operation."""
     match words.step.op:
         case op if op == "growth" or op in _KEEPS_VARIABLE:
             name, lead = words.input_name(), lead_of(words.step)
@@ -1936,8 +1721,6 @@ def _output_name(words: _Words) -> Name | None:
 
 
 def _difference_name(words: _Words) -> Name | None:
-    """A comparison's output (`_difference`), else "difference in <variable>". `None` when an
-    input has no name."""
     left, right = words.input_name("left"), words.input_name("right")
     if left is None or right is None:
         return None
@@ -1945,12 +1728,7 @@ def _difference_name(words: _Words) -> Name | None:
 
 
 def _difference(words: _Words, left: Name, right: Name) -> Name | None:
-    """A comparison's output in the order it subtracts, from the words `left` and `right`
-    for its inputs. Each side reads as its words, followed by the entity the step itself
-    narrowed it to (`_Words.side`): "gross ODA disbursements (France)". Two
-    versions whose sides read differently give "<right> minus <left>". One version, or two
-    whose sides read alike, give "<variable>, <right entity> minus <left entity>" when one role
-    column indicates the sides apart (`entities_apart`). `None` when nothing tells them apart."""
+    """A comparison's name in subtraction order, `None` when nothing tells the sides apart."""
     left_side, right_side = words.side("left", left), words.side("right", right)
     if not words.same_variable("left", "right") and str(left_side) != str(right_side):
         return words.join(right_side, "minus", left_side)
@@ -1960,17 +1738,11 @@ def _difference(words: _Words, left: Name, right: Name) -> Name | None:
     return left.followed_by(f", {right_entity} minus {left_entity}")
 
 
-# Labels
-
-
 def ref_label(ref: StepRef, vocabulary: Vocabulary) -> str | None:
-    """A reference's label: the vocabulary's, else the one stored with the step."""
     return vocabulary.label(ref.ref) or _held(ref.label)
 
 
 def _current_unit_label(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str | None:
-    """Today's words for a unit side: a variable's label; for a unit, the currency noun of its
-    dcid, then the vocabulary's label of its dcid, then the noun of its currency code."""
     if isinstance(side, VariableSide):
         return vocabulary.label(side.stat_var)
     ref, currency = _held(side.ref), _held(side.currency)
@@ -1980,13 +1752,10 @@ def _current_unit_label(side: SimpleUnit | VariableSide, vocabulary: Vocabulary)
 
 
 def unit_label(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str | None:
-    """A unit side's words: today's, else the label stored with the step."""
     return _current_unit_label(side, vocabulary) or _held(side.label)
 
 
 def _unit_words(unit: Unit | None, vocabulary: Vocabulary) -> str | None:
-    """A unit as a sentence names it: "US dollars in constant 2023 prices", or
-    `"Nigerian naira in constant 2024 donor prices"` for a converted unit."""
     if isinstance(unit, ComposedUnit):
         numerator = unit_label(unit.numerator, vocabulary)
         denominator = unit_label(unit.denominator, vocabulary)
@@ -1998,9 +1767,6 @@ def _unit_words(unit: Unit | None, vocabulary: Vocabulary) -> str | None:
 
 
 def price_basis_words(unit: SimpleUnit) -> str | None:
-    """The price basis a unit states: "constant 2023 prices", `"constant 2024 donor prices"`
-    for a conversion that names whose prices deflated it, or "current prices". `None` when
-    the unit states none."""
     prices = _held(unit.prices)
     if prices is None:
         return None
@@ -2011,8 +1777,6 @@ def price_basis_words(unit: SimpleUnit) -> str | None:
 
 
 def _set_label(served: _Json, label: str | None, *, current: bool) -> bool:
-    """Write `label` into a served reference. A current label drops `at_mint`. A stored one
-    keeps it. Returns whether a label was found."""
     if label is None:
         return False
     served["label"] = label
@@ -2022,9 +1786,6 @@ def _set_label(served: _Json, label: str | None, *, current: bool) -> bool:
 
 
 def _join_ref(ref: StepRef | VersionRef, served: _Json, words: _Words, path: str) -> None:
-    """Join today's label, else the one stored with `ref`, else for a step reference the label
-    its record kept at mint (`_kept_label`), marked `at_mint`, into the served `ref`, or name
-    its `label` path in `gaps`."""
     key = ref.ref if isinstance(ref, StepRef) else ref.id
     current = words.vocabulary.label(key)
     stored = _held(ref.label)
@@ -2038,7 +1799,6 @@ def _join_ref(ref: StepRef | VersionRef, served: _Json, words: _Words, path: str
 
 
 def _join_source(ref: StepRef, served: _Json, words: _Words, path: str) -> None:
-    """As `_join_ref`, for a source, whose dcid is no label of it (`_source_labels`)."""
     current, kept = _source_labels(ref, words)
     served.pop("label", None)
     served.pop("at_mint", None)
@@ -2069,9 +1829,7 @@ def _join_unit_side(
 def _join_labels(
     step: Step, served: _Json, words: _Words, *, unit: Mapping[str, Any] | None
 ) -> None:
-    """Join today's label, else the stored one, into every reference a served step includes,
-    and name each reference left without one in `gaps`. `unit` is the step's unit where it has
-    words already."""
+    """Join labels into every reference of a served step, naming unlabelled ones in `gaps`."""
     path = f"steps.{step.id}"
     if isinstance(step.input, VersionRef):
         _join_ref(step.input, served["input"], words, f"{path}.input")
@@ -2099,9 +1857,6 @@ def _join_labels(
         _join_unit(step.converted_from, served["converted_from"], words, f"{path}.converted_from")
 
 
-# Names of the variables a computed version writes
-
-
 def step_output_names(
     steps: Sequence[Step],
     vocabulary: Vocabulary,
@@ -2109,10 +1864,7 @@ def step_output_names(
     join: Join = _spaced,
     families: Mapping[str, FlowFamily] | None = None,
 ) -> dict[str, Name]:
-    """The name of what each step produces, by step id, worded mid-sentence from its inputs
-    and operation as `name_computed` words the last one ("gross ODA disbursements per gross
-    national income"), each two-sided name joined by `join`, which a later step's name reads. A
-    step whose output has no name is left out."""
+    """The name of what each step produces, by step id. Steps with no name are left out."""
     names: dict[str, Name] = {}
     for words in _walk(
         steps, vocabulary, grain=None, family=None, gaps=[], join=join, families=families
@@ -2123,8 +1875,6 @@ def step_output_names(
 
 
 _NAMED_MEMBERS: Final = 3
-"""The most members of a filter that a name states."""
-
 _ORIGIN: Final = "origin"
 _PERIOD_COLUMNS: Final = ("period", "time_period")
 
@@ -2139,11 +1889,7 @@ def names_apart(
     vocabulary: Vocabulary,
     limit: int,
 ) -> dict[str, str]:
-    """`names`, the names of variables that one frame can hold, with words in brackets after each
-    of those that are alike, within `limit` characters: "share of gross ODA (Health)". The words
-    are the members and the years that the filters under one variable keep and those under the
-    others do not, on the side its name states first, else on the other side, else its place
-    among them. `written` is the id of the step that names each variable, where one does."""
+    """`names` with bracketed words after those that are alike, within `limit` characters."""
     by_id = {step.id: step for step in steps}
     apart = dict(names)
     alike: dict[str, list[str]] = {}
@@ -2172,25 +1918,21 @@ def names_apart(
 
 
 _ENDING: Final = re.compile(r" \([^()]*\)$|, [^,]* minus .*$")
-"""What a name says at its end of the members it is narrowed to: "(France, 2020)", or ", France
-minus Germany"."""
+"""What a name says at its end of the members it is narrowed to."""
 
 
 def split_name(name: str) -> tuple[str, str]:
-    """`name` without the members at its end (`_ENDING`), and those, empty where it has none."""
     found = _ENDING.search(name)
     return (name, "") if found is None else (name[: found.start()], name[found.start() :])
 
 
 def closed_name(name: str) -> str:
-    """`name`, the start of a longer one, without the words of a bracket that the cut left open."""
     is_open = name.count("(") > name.count(")")
     return (name[: name.rindex("(")] if is_open else name).rstrip()
 
 
 def cut_name(name: str, limit: int) -> str:
-    """`name` within `limit` characters, shortened before the members at its end, so no member is
-    cut. Members that leave less than a quarter of `limit` to the name are left out."""
+    """Shorten `name` before the members at its end, so no member is cut."""
     if len(name) <= limit:
         return name
     start, ending = split_name(name)
@@ -2200,8 +1942,7 @@ def cut_name(name: str, limit: int) -> str:
 
 
 def _bracketed(name: str, words: Sequence[str | None], *, limit: int) -> list[str] | None:
-    """`name` with each of `words` in brackets, and alone for an empty one. `None` where one is
-    unknown or too long, or two are the same."""
+    """`None` where a word is unknown or too long, or two names come out the same."""
     made: list[str] = []
     for word in words:
         if word is None or len(word) > limit // 2:
@@ -2217,13 +1958,10 @@ _SIDES: Final = {
     "compare": ("right", "left"),
     "sum": ("left", "right"),
 }
-"""The two sides of a step, the one that its name states first in front."""
-
 _OTHER_SIDE_WORDS: Final = {"share": "of", "quotient": "per", "sum": "plus"}
 
 
 def _two_sided(step_id: str | None, steps: Mapping[str, Step]) -> Step | None:
-    """The step of two sides that `step_id` is, or has its values from."""
     step = steps.get(step_id or "")
     while step is not None and step.op not in _SIDES:
         step = steps.get(step.input) if isinstance(step.input, str) else None
@@ -2233,8 +1971,6 @@ def _two_sided(step_id: str | None, steps: Mapping[str, Step]) -> Step | None:
 def _filter_words(
     of: Sequence[Step | None], steps: Mapping[str, Step], vocabulary: Vocabulary, *, second: bool
 ) -> list[str | None]:
-    """The words of the filters under one side of each step of `of`, the `second` or the first,
-    that are not under them all. A difference has those of both its sides, or none."""
     held = [
         {} if step is None else _kept_under(_inputs(step).get(_SIDES[step.op][second]), steps)
         for step in of
@@ -2262,8 +1998,6 @@ def _filter_words(
 def _kept_under(
     step_input: StepInput | None, steps: Mapping[str, Step], *, through: bool = True
 ) -> dict[str, object]:
-    """The predicates of the filters under a step, by their text. Those of a step of two sides are
-    the ones under the side that its name states first, or none unless `through`."""
     step = steps.get(step_input) if isinstance(step_input, str) else None
     if step is None:
         return {}
@@ -2275,14 +2009,12 @@ def _kept_under(
 
 
 def _all_words(kept: Mapping[str, object], vocabulary: Vocabulary) -> list[str] | None:
-    """The words of each predicate of `kept`, `None` where one has none."""
     worded = [_kept_words(each, vocabulary) for each in kept.values()]
     known = [word for word in worded if word is not None]
     return known if len(known) == len(worded) else None
 
 
 def _kept_words(predicate: object, vocabulary: Vocabulary) -> str | None:
-    """What `predicate` keeps, as a name states it: "Health", "France and Germany", "from 2015"."""
     if not isinstance(predicate, dict):
         return None
     values, column = predicate.get("values"), predicate.get("column")
@@ -2324,16 +2056,10 @@ _EQUAL_SIDES_PREFIXES: Final = {
 def composed_names(
     composed: Sequence[ComposedVariable], labels: Mapping[str, str], *, join: Join = _spaced
 ) -> dict[str, str]:
-    """The name of each composed variable an `ops_` body stored, by bare dcid, worded from its
-    sides: `<first> per <second>` for a quotient, `<first> plus <second>` for a sum,
-    `<first> minus <second>` for a difference, and `<first> as a share of <second>` for a
-    share. With equal sides a quotient reads `Ratio of <side>`, a difference
-    `Difference in <side>`, a share `Share of <side>` and a sum `<side>`.
+    """The name of each composed variable an `ops_` body stored, by bare dcid.
 
-    A side reads as its variables' names joined by " and ": an earlier entry's name, else its
-    label in `labels` (by bare dcid), else its dcid. `join` joins two unequal sides, and a
-    later entry reads an earlier entry's name as joined. A relation outside those four has no
-    name."""
+    A later entry reads an earlier one's joined name. Other relations have no name.
+    """
     names: dict[str, str] = {}
     for entry in composed:
         joiner = _COMPOSED_JOINERS.get(entry.relation)

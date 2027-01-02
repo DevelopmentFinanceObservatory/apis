@@ -1,15 +1,10 @@
-"""Description-arc lookups: the fallback for misses from resolvekit or dcid mapping, and the
-places that share a resolvekit hit's name.
+"""Description-arc lookups: the fallback for misses, and places sharing a resolvekit hit's name.
 
-The fallback tries Country, Continent, UNGeoRegion, then unrestricted description arcs. A rung
-admits the candidates whose `name` or `alternateName` lists the normalised query. When none
-does, it admits those that list it under `listing_key`, which folds dash, whitespace, soft
-hyphen, and apostrophe spellings. An exact listing on any rung settles the text, and the text
-leaves the later rungs. A text that no rung lists exactly takes its earliest folded match.
-Keep every match for ambiguity handling. Description arcs avoid unrelated `name` matches from
-`SDG_CounterpartEnum`, `Source`, `DebtFinancerEnum`, and EIA facilities.
-Each rung batches remaining queries into one `resolve_by_arc` call, and one `node_names_many`
-call when the arc answers any node."""
+The ladder tries Country, Continent, UNGeoRegion, then unrestricted description arcs, which avoid
+unrelated `name` matches from enums and facilities. An exact listing on any rung settles a text.
+Otherwise it takes its earliest match under `listing_key`, which folds dash, whitespace, soft hyphen
+and apostrophe spellings. Every match is kept for ambiguity handling.
+"""
 
 from __future__ import annotations
 
@@ -22,21 +17,17 @@ from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
 
 _DESCRIPTION_ARC = "<-description->dcid"
 
-# Apostrophe-like characters that fold to the straight apostrophe U+0027: U+2018, U+2019, U+02BC
-# and U+FF07. The okina U+02BB is a letter, and the grave accent U+0060 and the acute accent
-# U+00B4 are accents. All three stay as written.
+# The okina U+02BB is a letter, and U+0060 and U+00B4 are accents, so all three stay.
 _APOSTROPHES = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc\uff07", "'"))
 _SOFT_HYPHEN = str.maketrans("", "", "\u00ad")
 _LISTING_TRANSLATION = _APOSTROPHES | _SOFT_HYPHEN
-# The Unicode dash punctuation characters (category Pd in Unicode 16.0) and the minus sign U+2212
-# (category Sm). tests/data_tools/indexes/entity_resolution/test_graph.py checks the set against `unicodedata`.
+# Unicode category Pd and the minus sign U+2212. A test checks the set against `unicodedata`.
 DASHES = (
     "\u002d\u058a\u05be\u1400\u1806\u2010\u2011\u2012\u2013\u2014\u2015\u2e17\u2e1a\u2e3a"
     "\u2e3b\u2e40\u2e5d\u301c\u3030\u30a0\ufe31\ufe32\ufe58\ufe63\uff0d\U00010d6e\U00010ead"
     "\u2212"
 )
-# A run of whitespace and dashes between two other characters reads as one space. A run at the
-# start or end of the text stays as written.
+# A run at the start or end of the text stays as written.
 _SEPARATOR_CHARS = "\\s" + re.escape(DASHES)
 _INNER_SEPARATORS = re.compile(
     f"(?<=[^{_SEPARATOR_CHARS}])[{_SEPARATOR_CHARS}]+(?=[^{_SEPARATOR_CHARS}])"
@@ -60,16 +51,9 @@ def resolve_fallback(
 ) -> tuple[dict[int, tuple[str, ...]], frozenset[int]]:
     """Resolve indexed texts through the fallback ladder.
 
-    A rung admits the answering nodes that list a text under the supplied normaliser. An exact
-    listing settles the text, and the text leaves the later rungs. A text with no exact listing
-    on any rung takes the nodes that list it under `listing_key` on the earliest rung that has
-    any. Treat
-    `NormalizationError` as a miss. Normalize each distinct text and graph name once per rung.
-    Results preserve each arc's candidate order.
-
-    Pass the absolute monotonic `deadline` unchanged to graph reads. Propagate
-    `GraphDeadlineExceededError` so partial rung results cannot look complete. Return each
-    match's dcids and the indices admitted by `listing_key`."""
+    `NormalizationError` is a miss. `GraphDeadlineExceededError` propagates, so partial results
+    cannot look complete. Returns the matched dcids and the indices admitted by `listing_key`.
+    """
     remaining: dict[int, str] = dict(texts)
     found: dict[int, tuple[str, ...]] = {}
     first_folded: dict[int, tuple[str, ...]] = {}
@@ -95,13 +79,10 @@ def resolve_sharing(
     normalize: Callable[[str], str],
     deadline: float | None = None,
 ) -> dict[int, tuple[str, ...]]:
-    """The other nodes that list each indexed text, beside the dcids `known` lists for it.
-
-    Reads the fallback's last, unrestricted rung, which reaches the places resolvekit's packs
-    leave out (the US state `geoId/13` beside the country Georgia). One `resolve_by_arc` call
-    covers every text, and one `node_names_many` call follows only when the arc answers a node
-    outside `known`. A text with no such node is left out. `deadline` follows
-    `resolve_fallback`."""
+    """The other nodes listing each text, outside `known`, from the unrestricted rung, which reaches
+    places resolvekit's packs leave out (US state `geoId/13` beside Georgia). A text with none is
+    left out.
+    """
     exact, _ = _listing_nodes(
         graph,
         _DESCRIPTION_ARC,
@@ -124,12 +105,9 @@ def _listing_nodes(
     fold: bool,
     deadline: float | None,
 ) -> tuple[dict[int, tuple[str, ...]], dict[int, tuple[str, ...]]]:
-    """The nodes `arc` answers for each text, outside `known`, in the arc's order, as
-    `(exact, folded)`.
-
-    `exact` has the nodes whose normalised names list the text. With `fold`, `folded` lists,
-    for each text with no exact node, the nodes that list it under `listing_key`; otherwise it
-    is empty. A text with neither is left out."""
+    """Returns `(exact, folded)` by text, in the arc's order. `folded` is filled only with `fold`,
+    and only for texts with no exact node.
+    """
     names = list(dict.fromkeys(texts.values()))
     answers = graph.resolve_by_arc(names, arc=arc, deadline=deadline)
     answered: dict[int, list[str]] = {
@@ -167,7 +145,6 @@ def _listing_nodes(
 
 
 def normalize_or_none(normalize: Callable[[str], str], text: str) -> str | None:
-    """Return the normalised text, or `None` when normalisation raises `NormalizationError`."""
     try:
         return normalize(text)
     except NormalizationError:
@@ -175,13 +152,11 @@ def normalize_or_none(normalize: Callable[[str], str], text: str) -> str | None:
 
 
 def listing_key(normalize: Callable[[str], str], text: str) -> str | None:
-    """`text` under `normalize` and then `fold_listing`, or `None` when `normalize` raises
-    `NormalizationError` or the text folds to nothing, as a lone soft hyphen U+00AD does."""
+    """`None` also when the text folds to nothing, as a lone soft hyphen does."""
     return _fold_or_none(normalize_or_none(normalize, text))
 
 
 def _fold_or_none(normalized: str | None) -> str | None:
-    """`fold_listing` of normalised text, or `None` for a failed normalisation or an empty fold."""
     return None if normalized is None else fold_listing(normalized) or None
 
 

@@ -1,7 +1,7 @@
 [project]
 name = "dfo-spec-kit-client-contract"
-version = "0.1.0"
-description = "The DFO client contract: the served OpenAPI document, the strict fields, the caller actions per refusal code, the scenario and DatasetRef formats, the client rules and their vectors, shipped as package data."
+version = "0.2.0"
+description = "The DFO client contract: the caller actions per refusal code, the client, proxy and warning codes, the DatasetRef, saved-file and provenance formats, the client rules and their vectors, shipped as package data."
 authors = [
   { name = "ONE Campaign" }
 ]
@@ -25,17 +25,11 @@ build-backend = "uv_build"
 exclude-newer = "7 days"
 
 [tool.uv.build-backend]
-# The distribution name (dfo-spec-kit-client-contract) does not match the
-# import name (dfo_client_contract) uv_build would otherwise infer it from, so
-# it is pinned explicitly.
+# uv_build would infer another import name from the distribution name.
 module-name = ["dfo_client_contract"]
-# uv_build ships every non-.py file under the module root by default; this
-# pins the contract files explicitly.
+# Pins files that uv_build ships by default.
 source-include = [
     "src/dfo_client_contract/*.json",
-    "src/dfo_client_contract/served/*.json",
-    "src/dfo_client_contract/scenarios/*",
-    "src/dfo_client_contract/scenarios-v2/*",
     "src/dfo_client_contract/refs/*.json",
     "src/dfo_client_contract/saved-files/*.json",
     "src/dfo_client_contract/provenance/*.json",
@@ -98,14 +92,11 @@ ignore = [
     "ANN401",   # Allow `Any` in typed signatures
 ]
 
-# Allow autofix for all enabled rules
 fixable = ["ALL"]
 unfixable = []
 
 [tool.ruff.lint.per-file-ignores]
-# Tests don't need annotations or pylint-complexity gates.
 "tests/**/*.py" = ["ANN", "PLR2004"]
-# Notebooks: don't require annotations; allow REPL-style patterns.
 "**/*.ipynb" = ["ANN", "F401", "F811", "E402"]
 
 [tool.ruff.lint.pydocstyle]

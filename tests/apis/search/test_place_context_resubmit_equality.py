@@ -1,39 +1,11 @@
 """Every spec a first answer offers resubmits to the same place facts.
 
-Each case places data for the StatVars of one route on a fixture graph, by
-`itertools.product` over a table of placements (nowhere, Kenya, Tanzania, both, Earth only,
-Earth and Kenya), under a date window and, on some routes, an availability listing that disagrees
-with the facets in one of two ways (`_LIES`). Country facets run 2015 to 2022 and Earth's 2000 to 2010, so a window can
-hold one and not the other.
+Each case places data for one route's StatVars on a fixture graph, by `itertools.product` over
+`_PLACEMENTS`, some under an availability listing that disagrees with the facets (`_LIES`). Country
+facets run 2015 to 2022 and Earth's 2000 to 2010, so a window can include one and not the other.
 
-The routes are a first election with one shape of two members (unbound, and with gender
-bound to female), a nominated alternate (candidates, a lone alternate, a flagged no-data
-match), a nominated alternate of three members that the query's wording does not rival, a
-zero-observation re-election that adopts a sibling, a sibling menu, a sibling menu beside a
-nominated alternate, close-scoring readings of other measures the model does not nominate,
-a role-bearing sibling beside a subject sibling, a role-bearing elected shape beside a
-subject alternate, and two named controls: income from Norway, whose by-creditor series
-discovers its recipients beside a subject alternate with data in Norway, and income of
-Ghana from Norway, with the subject alternate's data at both.
-
-For every case the test checks:
-
-- the answer against an oracle computed from the placement table alone: the status, the
-  StatVars offered, and for each subject-only spec its scope, coverage label and places,
-  and its scope warning;
-- for every offered spec (`specs`, `flagged_match`, `alternate_match`, `nearest_real`), a
-  resubmit of it on the same graph: equal coverage, `resolved.entities`, `resolved.scope`,
-  resolved sources, scope warnings (attributed to the spec from the engine's place
-  contexts where the wire leaves a warning unstamped), the entities its observation reads
-  are built over, and its SDMX read path (bulk or per pair). A nearest-real suggestion
-  states no `resolved.scope`, so its scope is left out;
-- the StatVars whose availability each door reads (`_FIRST_ANSWER_READ` and
-  `_RELAXED_READ` for a first answer),
-  no presence read, since every scope is every place with data and none falls back to
-  countries, and one listing of Earth's countries by a first answer that reads a default
-  scope, none by a resubmit.
-
-Across the cases each route must reach the multi-spec answers it implies.
+The answer is checked against an oracle computed from the placement table alone, every offered spec
+against its resubmit, and the availability reads of each door.
 """
 
 from __future__ import annotations
@@ -53,23 +25,23 @@ from dfo_apis.search.families.places.place import default_place_scope_message
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import PLACE_SCOPE_DEFAULTED
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from search.engine.region import (
     candidate_grounding,
+    definition_finalize,
+    definition_ground,
     grounding,
     phase_answer,
     phase_place_materialise,
-    promote_finalize,
-    promote_ground,
 )
+from search.engine.region.definition_read import (
+    resolve_definition,
+)
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
-)
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from tests.apis.search import test_first_answer_place_scenarios as scenarios
@@ -91,11 +63,9 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _KEN, _GHA, _TZA, _EARTH = scenarios.KEN, scenarios.GHA, scenarios.TZA, scenarios.EARTH
-# Earth's countries (`scenarios._CHILDREN`).
 _COUNTRIES = tuple(scenarios.CHILDREN[_EARTH]["Country"])
 _SCOPE_CODES = (PLACE_SCOPE_DEFAULTED,)
 
-# One shape of deaths: of females, of males, and in total.
 _FEMALE = "Count_DeathEventScenario_Female"
 _MALE = "Count_DeathEventScenario_Male"
 _TOTAL = "Count_DeathEventScenario"
@@ -123,7 +93,6 @@ _NODES = {
     "Male": {"label": "Male", "type": "GenderType"},
 }
 
-# Where a StatVar's data sits, by name.
 _PLACEMENTS: dict[str, tuple[str, ...]] = {
     "none": (),
     "KEN": (_KEN,),
@@ -165,9 +134,6 @@ def _in_window(start: int, end: int, window: tuple[int, int] | None) -> bool:
 
 @dataclass(frozen=True)
 class _Route:
-    """One path through the engine: the query, the recalled StatVars, the bind step's
-    election, and which StatVars take a placement."""
-
     name: str
     query: str
     svs: tuple[str, ...]
@@ -176,23 +142,16 @@ class _Route:
     chosen: int = 0
     also_plausible: tuple[int, ...] = ()
     bindings: tuple[SlotBindingDraft, ...] = ()
-    # Data every case of the route holds besides the placed StatVars.
     fixed_obs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    # Role coverage rows: (variable, facet_id, donor, recipient, years).
     coverage_rows: tuple[tuple[str, str, str, str, list[int]], ...] = ()
     entities: tuple[str, ...] = ()
     directed: bool = False
-    # Placements a StatVar is held to on this route, where the route needs it.
     held: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    # Whether cases also run with each availability listing that disagrees with the facets
-    # (`_LIES`).
     lying: bool = False
-    # Answers the route implies and must reach across its cases (`_reached`).
     reaches: tuple[str, ...] = ()
 
 
 def _menu(*stat_vars: str) -> str:
-    """The label of a candidates answer offering `stat_vars` (`_reached`)."""
     return "candidates:" + "+".join(sorted(stat_vars))
 
 
@@ -340,9 +299,8 @@ _ROUTES = (
     ),
 )
 _ROUTES_BY_NAME = {route.name: route for route in _ROUTES}
-# The sibling menus hold the elected count to no data and the role-bearing sibling route its
-# elected Atlas reading; the three-member alternate's route holds the elected count to data
-# in Kenya.
+# The sibling menus and the role-bearing sibling route need their elected reading without data; the
+# three-member alternate's route needs it in Kenya.
 _HELD = {
     "flagged-three-member-alternate": {_M: (_KEN,)},
     "sibling-menu": {_M: ()},
@@ -356,7 +314,6 @@ class _Case:
     route: _Route
     placements: Mapping[str, str]
     window: str
-    # The way the availability listing disagrees with the facets (`_LIES`), or `None`.
     lie: str | None
 
     @property
@@ -367,7 +324,6 @@ class _Case:
 
     @property
     def facts(self) -> dict[str, tuple[str, ...]]:
-        """Where each StatVar holds facets."""
         return {
             **{sv: tuple(places) for sv, places in self.route.fixed_obs.items()},
             **_HELD.get(self.route.name, {}),
@@ -397,10 +353,8 @@ def _cases() -> list[_Case]:
     ]
 
 
-# The places a lying availability listing reports for the route's first placed StatVar, from the places it
-# has facets at. `ghana` adds Ghana, where it has none, and drops Earth, where it may have
-# some. `earth` reports Earth alone, so a StatVar with facets in a country reads as
-# worldwide only; one with facets nowhere still reads as nowhere.
+# `ghana` adds Ghana, where there are no facets, and drops Earth. `earth` reports Earth alone, so
+# facets in a country read as worldwide only.
 _LIES: dict[str, Callable[[tuple[str, ...]], frozenset[str]]] = {
     "ghana": lambda places: frozenset({*places, _GHA} - {_EARTH}) if places else frozenset(),
     "earth": lambda places: frozenset({_EARTH}) if places else frozenset(),
@@ -410,7 +364,6 @@ _CASES = _cases()
 
 
 def _presence(case: _Case) -> dict[str, frozenset[str]]:
-    """Where availability lists each StatVar's data."""
     presence = {sv: frozenset(places) for sv, places in case.facts.items()}
     if case.lie is not None:
         first = case.route.placed[0]
@@ -418,15 +371,8 @@ def _presence(case: _Case) -> dict[str, frozenset[str]]:
     return presence
 
 
-# The oracle: what the answer must be, from the placement table alone.
-
-
 @dataclass(frozen=True)
 class _Expected:
-    """One subject-only reading's answer under the placements: the StatVars it serves (or
-    the one it names when it has none), whether it has data, whether data sat at its probe
-    places, its settled scope, its coverage label and the places its coverage counts."""
-
     stat_vars: tuple[str, ...]
     has_data: bool
     held: bool
@@ -436,7 +382,6 @@ class _Expected:
 
     @property
     def stat_var(self) -> str:
-        """The first StatVar, which keys the reading."""
         return self.stat_vars[0]
 
 
@@ -450,11 +395,10 @@ def _points(case: _Case, stat_var: str, place: str) -> bool:
 
 
 def _reading(case: _Case, members: Sequence[str]) -> _Expected:
-    """A subject-only reading of `members`, the members the mint's family election keeps.
-    Each member is read at its own default scope, and the reading serves every member with
-    a point there, as a mint of it does, over the union of their scopes. Without one, it
-    names the first member holding data at its scope in other years, else the first member,
-    and states the scope of the member it names."""
+    """Each member is read at its default scope. The reading serves every member with a point there
+    over the union of scopes, as a mint does. Without one it names the first member with data in
+    other years, else the first member.
+    """
     presence = _presence(case)
     own = {sv: _scope(presence, [sv]) for sv in members}
     holding = [sv for sv in members if any(p in case.facts.get(sv, ()) for p in own[sv].places)]
@@ -487,8 +431,6 @@ class _Answer:
 
 
 def _answer(case: _Case) -> _Answer | None:
-    """The answer the placements imply for `case`, or `None` on a named control, whose
-    oracle is fixed (`_NAMED`)."""
     name = case.route.name
     if name.startswith("named-"):
         return None
@@ -497,14 +439,12 @@ def _answer(case: _Case) -> _Answer | None:
     if name == "two-member-shape-bound-female":
         return _with_nearest(_single(_reading(case, [_FEMALE])), _reading(case, [_FEMALE, _MALE]))
     if name == "flagged-alternate":
-        # The nominated alternate is a rival (status rule 2(b)) and rides on a refusal
-        # (rule 1).
+        # The nominated alternate is a rival (status rule 2(b)) and rides on a refusal (rule 1).
         far = _reading(case, [_FAR])
         return _with_alternates(_reading(case, [_M]), [far], riders=[far])
     if name == "flagged-three-member-alternate":
-        # The family election keeps the total, which every gendered member's constraints
-        # extend, so the alternate answers through the total alone. The nominated total is
-        # a rival (status rule 2(b)) and rides on a refusal (rule 1).
+        # The family election keeps the total, which every gendered member's constraints extend, so
+        # the alternate answers through the total alone.
         total = _reading(case, [_TOTAL])
         return _with_alternates(_reading(case, [_M]), [total], riders=[total])
     if name == "adopted-sibling":
@@ -520,15 +460,13 @@ def _answer(case: _Case) -> _Answer | None:
             riders=[far],
         )
     if name == "unnominated-other-measures":
-        # Readings of other measures the model does not nominate are never offered,
-        # however close their scores (status rules 2 and 5).
+        # Readings of other measures the model does not nominate are never offered, however close
+        # their scores (status rules 2 and 5).
         return _single(_reading(case, [_M]))
     if name == "role-bearing-sibling":
-        # The elected Atlas reading has no data, so its one qualifier-only sibling, GNI PPP,
-        # answers in its place (status rule 1). PPP's price basis is not the declared
-        # default, so the IDS series, differing from it on that open axis, is its rival
-        # (rule 2(a)). The IDS series is no stand-in for the Atlas reading, being
-        # role-bearing, and the model nominates nothing to ride on the refusal.
+        # The elected Atlas reading has no data, so GNI PPP answers in its place (status rule 1).
+        # PPP's price basis is not the declared default, so the IDS series is its rival (rule 2(a));
+        # being role-bearing, IDS is no stand-in.
         ppp = _reading(case, [_PPP])
         if not ppp.has_data:
             return _Answer("flagged_match", frozenset())
@@ -549,8 +487,6 @@ def _answer(case: _Case) -> _Answer | None:
 
 
 def _with_nearest(answer: _Answer, relaxed: _Expected) -> _Answer:
-    """`answer`, suggesting `relaxed`, the reading with the bound value dropped, as nearest
-    real when the elected reading has no data and the relaxed one has."""
     if answer.kind not in ("flagged_match", "no_data") or not relaxed.has_data:
         return answer
     return dataclasses.replace(answer, nearest={relaxed.stat_var: relaxed})
@@ -563,12 +499,9 @@ def _single(elected: _Expected) -> _Answer:
 def _with_alternates(
     elected: _Expected, rivals: Sequence[_Expected], *, riders: Sequence[_Expected] = ()
 ) -> _Answer:
-    """The elected reading beside its rivals and the nominated readings that ride on a
-    refusal (status rules 1 to 3). An elected reading with data is offered with every rival
-    with data. One without data offers the first rider with data as the alternate match.
-    With none, a reading whose data sits outside the years read answers no data for the
-    window, and one with no data at its places offers its representative as the flagged
-    match."""
+    """The elected reading beside its rivals, and the nominated readings that ride on a refusal
+    (status rules 1 to 3).
+    """
     if elected.has_data:
         with_data = [r for r in (elected, *rivals) if r.has_data]
         readings = {r.stat_var: r for r in with_data}
@@ -588,11 +521,9 @@ def _reelection(
     rivals: Sequence[_Expected] = (),
     riders: Sequence[_Expected] = (),
 ) -> _Answer:
-    """A zero-observation re-election (status rule 1): an elected reading with data at none
-    of its probe places tries its siblings that differ from it only on the measurement
-    qualifier. One sibling with data answers as the shape in play, beside `rivals`; several
-    are offered as candidates without the elected reading or its rivals. With none, the
-    elected reading answers, a rider with data riding on its refusal."""
+    """A zero-observation re-election (status rule 1): an elected reading without data tries its
+    siblings that differ only on the measurement qualifier.
+    """
     if elected.has_data or elected.held:
         return _with_alternates(elected, rivals, riders=riders)
     found = [s for s in siblings if s.has_data]
@@ -607,14 +538,7 @@ def _reelection(
     )
 
 
-# The doors, with the engine state each records.
-
-
 class _Graph(FakeGraph):
-    """The fixture graph. Records every availability read, presence read and listing of
-    Earth's countries, and answers availability and presence reads from `_presence` in
-    place of the facets."""
-
     def __init__(self, case: _Case) -> None:
         super().__init__(
             nodes=_NODES,
@@ -643,12 +567,10 @@ class _Graph(FakeGraph):
 
     @property
     def scope_availability(self) -> ScopeAvailability:
-        """Availability answered from the presence, so a lie reaches the default scope."""
         return self._availability
 
     @property
     def availability_reads(self) -> frozenset[str]:
-        """The StatVars whose default scope availability was read."""
         return frozenset(sv for read in self._availability.reads for sv in read)
 
     def entities_with_data_by_variable(self, variable_dcids, entity_dcids, *, deadline=None):
@@ -667,8 +589,6 @@ class _Graph(FakeGraph):
 
 
 class _Bind:
-    """Elects the route's chosen shape with its bindings and flags its alternates."""
-
     def __init__(self, route: _Route) -> None:
         self._route = route
 
@@ -692,11 +612,6 @@ def _shape_key(shape: ShapeDraft) -> tuple[str | None, ...]:
 
 @dataclass
 class _DoorRecord:
-    """What one door's engine state held per spec: the entities each observation read was
-    built over, by shape, the place context and bulk read each answer was read with, by the
-    StatVars it serves, and for each nearest-real suggestion, by its spec id, the place
-    context it was read over and the entities its observation read was built over."""
-
     observation_entities: dict[tuple[str | None, ...], list[Any]] = field(default_factory=dict)
     places: dict[tuple[str, ...], Any] = field(default_factory=dict)
     bulk: dict[tuple[str, ...], Any] = field(default_factory=dict)
@@ -708,19 +623,19 @@ def _record_door(monkeypatch: pytest.MonkeyPatch, modules: Sequence[Any]) -> _Do
     record = _DoorRecord()
     lock = threading.Lock()
     for module in modules:
-        if hasattr(module, "_observation_entities"):
-            real_entities = module._observation_entities
+        if hasattr(module, "answer_observation_entities"):
+            real_entities = module.answer_observation_entities
 
             @functools.wraps(real_entities)
-            def entities(shape, *, _real=real_entities, **kwargs):
-                built, warning = _real(shape, **kwargs)
+            def entities(shape, *args, _real=real_entities):
+                built, warning = _real(shape, *args)
                 with lock:
                     seen = record.observation_entities.setdefault(_shape_key(shape), [])
                     if built not in seen:
                         seen.append(built)
                 return built, warning
 
-            monkeypatch.setattr(module, "_observation_entities", entities)
+            monkeypatch.setattr(module, "answer_observation_entities", entities)
         if hasattr(module, "bulk_scope_for"):
             real_bulk = module.bulk_scope_for
 
@@ -737,9 +652,6 @@ def _record_door(monkeypatch: pytest.MonkeyPatch, modules: Sequence[Any]) -> _Do
 
 
 def _record_nearest_places(monkeypatch: pytest.MonkeyPatch, record: _DoorRecord) -> None:
-    """Record, for each nearest-real suggestion of the first door, the place context it is
-    read over and the entities its observation read is built over. The preview builds one
-    entity map per suggestion, in the order the suggestions are offered."""
     real_suggest = phase_place_materialise._suggest_nearest_real
     real_entities = phase_place_materialise._observation_entities
     pending: list[str] = []
@@ -768,10 +680,9 @@ def _coverage(case: _Case) -> FakeCoverageService:
 
 
 def _options(walked: Mapping[str, Mapping[str, tuple[str, ...]]]) -> EngineOptions:
-    """Both doors read observations and probe option coverage. The materialise graph holds
-    the StatVars of `walked` alone, so the mint's member walk settles exactly them: none on
-    a first answer, which answers from recall, and on a resubmit the members its spec
-    serves, as the walk over the live graph settles the family a first answer served."""
+    """The materialise graph holds the `walked` StatVars alone, so a resubmit's member walk settles
+    the family the first answer served.
+    """
     return EngineOptions(
         include_observations=True,
         include_option_coverage=True,
@@ -811,14 +722,12 @@ def _first_answer(case: _Case, graph: _Graph) -> RegionResult:
 def _resubmit(
     case: _Case, spec: Spec, graph: _Graph, stat_vars: Sequence[str] | None = None
 ) -> RegionResult:
-    """`spec` resubmitted over a graph whose family holds its StatVars, or `stat_vars` when
-    given."""
     identity = spec.definition.identity
     arcs = graph.member_arcs()
     walked = {sv: arcs[sv] for sv in stat_vars or _stat_vars(spec)}
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=identity,
         ),
         graph=graph,
@@ -854,15 +763,12 @@ def _stat_vars(spec: Spec) -> tuple[str, ...]:
 
 
 def _answered(result: RegionResult) -> Spec:
-    """The one spec a resubmit answers with."""
     offered = [spec for where, spec in _offered(result) if where != "nearest_real"]
     assert len(offered) == 1, result
     return offered[0]
 
 
 def _place_facts(spec: Spec) -> dict[str, Any]:
-    """The place facts a spec states. A nearest-real suggestion states no scope, so its
-    scope, and its resubmit's, are left out."""
     resolved = spec.resolved
     facts = {
         "coverage": resolved.coverage.model_dump(mode="json"),
@@ -883,10 +789,6 @@ def _scope_warnings(warnings: Sequence[Any]) -> list[tuple[str, str]]:
 def _attributed_scope_warnings(
     result: RegionResult, spec: Spec, record: _DoorRecord
 ) -> list[tuple[str, str]]:
-    """The scope warnings that belong to `spec`. A spec read in a place context the engine
-    recorded takes that context's warnings, each of which the wire must carry stamped with
-    the spec's id or unstamped in the block of the shape in play. A flagged no-data match,
-    read in no context, takes the unstamped block."""
     place = (
         record.nearest_places[spec.spec_id]
         if isinstance(spec, NearestRealSpec)
@@ -910,11 +812,9 @@ def _expected_warning(scope: DefaultPlaceScope) -> list[tuple[str, str]]:
     return [(PLACE_SCOPE_DEFAULTED, default_place_scope_message(scope))]
 
 
-# The StatVars whose availability a first answer reads, by route. A subject-only
-# elected shape's read covers the members its bindings serve, its rivals, the nominated readings that ride on a refusal
-# and its re-election siblings, whether or not the answer reaches them, and no reading the
-# status rule never offers. A role-bearing elected shape makes none; its subject-only
-# alternate's read covers the alternate alone.
+# The StatVars whose availability a first answer reads. A subject-only elected shape covers its
+# members, rivals, riders and re-election siblings; a role-bearing one reads only its subject-only
+# alternate.
 _FIRST_ANSWER_READ: dict[str, frozenset[str]] = {
     "two-member-shape": frozenset({_FEMALE, _MALE}),
     "two-member-shape-bound-female": frozenset({_FEMALE}),
@@ -928,15 +828,12 @@ _FIRST_ANSWER_READ: dict[str, frozenset[str]] = {
     "role-bearing-elected-subject-alternate": frozenset({_PPP}),
 }
 
-# The StatVars an answer that offers no data reads beside those, for the readings with a binding
-# relaxed that it may suggest.
 _RELAXED_READ: dict[str, frozenset[str]] = {
     "two-member-shape-bound-female": frozenset({_MALE}),
 }
 
 
 def _check_case(case: _Case, monkeypatch: pytest.MonkeyPatch) -> str:
-    """Run `case` through both doors and check it; return the answer's kind."""
     with monkeypatch.context() as patch:
         first_record = _record_door(patch, [phase_answer, candidate_grounding])
         _record_nearest_places(patch, first_record)
@@ -981,7 +878,7 @@ def _check_case(case: _Case, monkeypatch: pytest.MonkeyPatch) -> str:
                 assert read_over == list(expected.scope.places), (case.id, read_over)
 
         with monkeypatch.context() as patch:
-            resubmit_record = _record_door(patch, [promote_ground, promote_finalize])
+            resubmit_record = _record_door(patch, [definition_ground, definition_finalize])
             resubmit_graph = _Graph(case)
             replay = _resubmit(case, spec, resubmit_graph)
         replayed = _answered(replay)
@@ -1013,7 +910,6 @@ def _check_case(case: _Case, monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 def _shape_key_from(spec: Spec) -> tuple[str | None, ...]:
-    """The five-tuple of `spec`'s shape, as `_shape_key` keys a draft."""
     shape = spec.resolved.shape
     return (
         shape.population_type.ref if shape.population_type else None,
@@ -1025,8 +921,6 @@ def _shape_key_from(spec: Spec) -> tuple[str | None, ...]:
 
 
 def _shape_key_of(spec: Spec, record: _DoorRecord) -> tuple[str | None, ...] | None:
-    """The shape key the first door recorded observation reads under for `spec`, matched by
-    its StatVars' five-tuple."""
     key = _shape_key_from(spec)
     return key if key in record.observation_entities else None
 
@@ -1034,8 +928,6 @@ def _shape_key_of(spec: Spec, record: _DoorRecord) -> tuple[str | None, ...] | N
 def _check_reading(
     case: _Case, spec: Spec, expected: _Expected, warnings: list[tuple[str, str]]
 ) -> None:
-    """A subject-only spec states the oracle's scope, coverage label, places and warning. A
-    nearest-real suggestion states no scope, so its places go unchecked here."""
     context = f"{case.id} {_stat_vars(spec)}"
     assert warnings == _expected_warning(expected.scope), context
     if not expected.has_data:
@@ -1051,13 +943,10 @@ def _check_reading(
     assert sorted(m.ref for m in scope.members) == sorted(expected.served), context
 
 
-# The named controls' answers with data in the years read.
 _NAMED = {"named-n1": "candidates", "named-k1": "candidates"}
 
 
 def _reached(case: _Case) -> str:
-    """The oracle's answer to `case` as a label: its kind, and for candidates the StatVars
-    offered. Each case asserts the engine gives the oracle's answer."""
     answer = _answer(case)
     if answer is None:
         return _NAMED[case.route.name] if case.window != "early" else "no_data"
@@ -1070,8 +959,7 @@ def test_every_offered_spec_resubmits_to_the_same_place_facts(case, monkeypatch)
 
 
 def test_each_route_reaches_the_answers_it_implies(monkeypatch) -> None:
-    """Across its placements each route reaches every answer it implies, the multi-spec ones
-    included, so no route passes by answering one way only."""
+    """So that no route passes by answering one way only."""
     reached: dict[str, set[str]] = {route.name: set() for route in _ROUTES}
     for case in _CASES:
         reached[case.route.name].add(_reached(case))
@@ -1080,9 +968,6 @@ def test_each_route_reaches_the_answers_it_implies(monkeypatch) -> None:
 
 
 def test_a_resubmit_settles_on_the_members_it_serves() -> None:
-    """Female has data in Kenya and male in Tanzania. A resubmit whose family holds both
-    reads both countries and serves both, so it settles on Kenya and Tanzania; one whose
-    family holds female alone serves female and settles on Kenya."""
     case = next(
         c
         for c in _CASES
@@ -1103,10 +988,6 @@ def test_a_resubmit_settles_on_the_members_it_serves() -> None:
 
 
 def test_a_placeless_nearest_real_suggestion_is_read_over_its_own_places(monkeypatch) -> None:
-    """ "death count of females" with female deaths nowhere and male deaths in Kenya and
-    Tanzania: the bound reading's scope is empty, so the answer suggests male deaths as
-    nearest real. The suggestion's preview and its option-coverage probe read Kenya and
-    Tanzania, the places its own StatVars settle on, as its resubmit does."""
     case = next(
         c
         for c in _CASES

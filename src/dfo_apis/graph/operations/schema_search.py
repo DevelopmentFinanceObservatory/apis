@@ -1,53 +1,8 @@
-"""Serve `GET /api/graph/schema/search`, the graph nodes a search box query reaches.
+"""Find the graph nodes a search box query reaches.
 
-The legs run at once, each until `SCHEMA_SEARCH_LEG_SECONDS` from the request's start:
-
-- `dcid`: a query in dcid syntax (`dfo_apis.graph.wire.routing.DCID_PATTERN`) is read as a whole
-  dcid from the node view's readers, as `GET /api/graph/schema/node/{dcid}` reads it: a UN
-  id from the UN deployment, any other from the mixer and, when the mixer does not have it,
-  from the UN deployment. The UN deployment is read only with `un=1` and the UN origin served.
-  A deployment has the node by the node view's rule: its `name` and `typeOf` read answers,
-  or else its `->*` read, capped at `CENTRE_MAX_BYTES`, leaves an arc. A stored node is one hit.
-- `names`: the shared entity resolver as `POST /api/graph/resolve` runs it
-  (`dfo_apis.graph.operations.resolve.run_resolve`), without near matches. A resolved entity, or an
-  ambiguous result's candidates, are hits. A query past `RESOLVE_TEXT_MAX_LENGTH` skips it.
-  Its reads run on the shared DCP-read executor and resolvekit's one worker, which the
-  resolve and node routes use too, so at most `SCHEMA_SEARCH_NAME_LEGS` names legs run at
-  once per process. Another waits for its turn within the leg's cap.
-- `dfo`, `base` and `un_system`: one indicator `/v2/resolve` each: `custom_only` on the mixer,
-  with `base=1` `base_only` on the mixer, and with `un=1` `custom_only` on the UN deployment
-  where the bound catalogue serves the UN origin. Each keeps its first `INDICATOR_CANDIDATES`
-  candidates in the resolver's order that score at least `SCHEMA_SEARCH_SCORE_FLOOR` and are
-  typed `StatisticalVariable` or name no type
-  (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.parse_indicator_candidates`), skipping a candidate that fails the
-  parser's checks, and each fails independently.
-
-Hits come dcid first, then names, then every indicator leg's merged by descending score, ties
-in leg order (dfo, base, un_system) and then the resolver's, each ref once, the first kept. An
-indicator hit includes the resolver's score, the others none. Two reads of `name` and `typeOf`, one
-batch on the mixer and one on the UN deployment where the request reads it, give each name and
-indicator hit its label, types and `declared_by` (`dfo_apis.graph.schema.schema_document.declared_by` over
-its `typeOf` targets' Provenances), each finishing by `SCHEMA_SEARCH_TIMEOUT_SECONDS` from the
-start. An indicator hit a read that answered does not find is dropped, as is one the resolver
-named no type for whose graph types lack `StatisticalVariable`. A read that fails names
-`labels` in `unavailable`, and its hits stay with the label the resolver gave, none for an
-indicator, the types they had (none for a name hit, `StatisticalVariable` for an indicator
-typed so) and a null `declared_by`.
-
-A leg that raises or runs out of time is named in `unavailable`, and the rest still answer
-200. When every leg run fails the route answers retryable 503 `service_unavailable`, and when
-every failure was a graph read answered HTTP 429, it answers as the schema routes answer a
-rate-limited read, with `cause: {"code": "upstream_rate_limited"}` and the longest
-`Retry-After` the reads named (`SchemaSearchRateLimited`). The dcid, indicator and label reads
-run on an executor of `SCHEMA_SEARCH_WORKERS` workers of their that refuses a read when
-every worker is busy, which fails that leg. Every deadline counts from the request's start,
-before its generation refresh.
-
-An answer with no unavailable source is kept in an LRU of `SCHEMA_SEARCH_CACHE_SIZE` entries
-keyed by the mixer's generation stamp, the UN deployment's where the request reads it, the
-bound graph release, the origin catalogue's build, whether it serves the UN origin, the
-stripped query and both switches, expiring with the mixer's stamp. The lifespan registers it as
-`graph_api.schema_search`, so a mixer generation change clears it.
+Legs run at once under one cap from the request's start: a dcid read, the entity resolver, and one
+indicator resolve per origin. Hits come in that order, each ref once. A failed leg is named in
+`unavailable` and the rest still answer. Only an answer with no unavailable source is cached.
 """
 
 from __future__ import annotations
@@ -100,34 +55,25 @@ from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 logger = logging.getLogger(__name__)
 
 SCHEMA_SEARCH_LEG_SECONDS = 6.0
-"""How long each leg runs from the request's start. The website's proxy sets no timeout of its
-own, so the caller's timeout is the search box's; it should give up no sooner than 10 s."""
+"""The website's proxy sets no timeout, so the search box's caller should give up no sooner than 10
+s.
+"""
 
 SCHEMA_SEARCH_TIMEOUT_SECONDS = 8.0
-"""When the label reads of the hits must finish, from the request's start. The 2 s past the
-legs' cap is the reads' own budget."""
+"""The time past the legs' cap is left for the label reads."""
 
 SCHEMA_SEARCH_WORKERS = 16
-"""The workers the legs' graph reads run on, per instance. One request holds at most three at
-once (the dcid read and two indicator resolves), then two for the label reads, so five searches
-with slow upstreams run at once before a sixth finds its reads refused."""
+"""One request uses at most three workers at once, so about five slow searches fill them."""
 
 SCHEMA_SEARCH_CACHE_SIZE = 512
-"""The most search answers the cache keeps."""
-
 SCHEMA_SEARCH_NAME_LEGS = 1
-"""The most names legs that run at once per process. Each holds at most one of the shared
-DCP-read executor's `GRAPH_NODE_POOL_SIZE` workers (4) at a time and queues on resolvekit's one
-worker, so the resolve and node routes keep the rest."""
+"""Resolvekit has one worker and the DCP-read executor is shared, so resolve and node routes keep
+the rest.
+"""
 
 INDICATOR_CANDIDATES = 10
-"""The candidates each indicator leg keeps, in the resolver's order."""
-
 SCHEMA_SEARCH_SCORE_FLOOR = 0.60
-"""The least score an indicator candidate needs to be kept. On the dev graph, StatVars
-unrelated to the query score 0.50 to 0.59 (all ten UN hits for "WHO" score 0.54) and related
-ones 0.60 and above (the UN CO2 StatVars for "co2 emissions" score 0.61 to 0.64). The search
-engine's recall floor, `SearchSettings.recall_score_floor` (0.30), keeps both."""
+"""On the dev graph unrelated `StatVar`s score below 0.60 and related ones above it."""
 
 _STATVAR = "StatisticalVariable"
 _HIT_PROPERTIES = ("name", "typeOf")
@@ -135,13 +81,12 @@ _TYPE_OF = "typeOf"
 _RATE_LIMITED = 429
 _DCID = re.compile(DCID_PATTERN)
 
-# The failures a leg meets in normal running, logged without a traceback. Anything else is a
-# fault in this code or a malformed answer, logged with one.
+# Failures met in normal running are logged without a traceback.
 _EXPECTED_FAILURES: tuple[type[Exception], ...] = (
     TimeoutError,
     DcpExecutorSaturated,
     GraphReadError,
-    # A resolve answer whose shape the parser refuses, logged on every request it recurs on.
+    # A resolve answer whose shape the parser refuses.
     ValueError,
 )
 
@@ -152,18 +97,13 @@ type SearchQuery = Annotated[
 
 
 class IndicatorResolver(Protocol):
-    """The indicator `/v2/resolve` `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` posts."""
-
     def resolve_indicators(
         self, query: str, *, target: str, un: bool = False, deadline: float | None = None
     ) -> dict: ...
 
 
 class SearchKey(NamedTuple):
-    """The mixer's generation stamp key, the UN deployment's where the request reads it, the
-    bound graph release, whose code index the entity resolver admits by, the origin catalogue's
-    build, whether it serves the UN origin, the stripped query and the two switches.
-    `ttu_from_stamp_key` reads the first member."""
+    """`ttu_from_stamp_key` reads the first member."""
 
     stamp: str
     un_stamp: str | None
@@ -176,9 +116,9 @@ class SearchKey(NamedTuple):
 
 
 class SchemaSearchCache:
-    """At most `maxsize` complete search answers, each expiring with its generation stamp. One
-    lock covers every operation, since the generation provider calls `stats` and `clear` on its
-    refresh thread."""
+    """One lock covers every operation, since the generation provider calls `stats` and `clear` on
+    its refresh thread.
+    """
 
     def __init__(
         self,
@@ -205,7 +145,6 @@ class SchemaSearchCache:
             return found
 
     def put(self, key: SearchKey, answer: SchemaSearch) -> None:
-        """Store `answer` only while the generation has stamp `key.stamp`."""
         if self._generation.stamp().key != key.stamp:
             return
         with self._lock:
@@ -222,10 +161,7 @@ class SchemaSearchCache:
 
 @dataclass(frozen=True, slots=True)
 class SchemaSearchDeps:
-    """Dependencies for schema search. Without an indicator resolver, its indicator legs are
-    unavailable. The executor runs graph reads. The cache uses the UN deployment's
-    generation for results from that deployment. The semaphore admits up to
-    `SCHEMA_SEARCH_NAME_LEGS` name lookups at a time."""
+    """The cache uses the UN deployment's generation for results from that deployment."""
 
     indicators: IndicatorResolver | None
     executor: DcpReadExecutor
@@ -243,15 +179,12 @@ def new_search_executor() -> DcpReadExecutor:
 
 
 class SchemaSearchUnavailable(Exception):
-    """Every leg the search ran failed or ran out of time."""
-
     def __init__(self, legs: Sequence[SearchSource]) -> None:
         super().__init__(f"no search leg answered ({', '.join(legs)}); retry")
 
 
 class SchemaSearchRateLimited(Exception):
-    """Every leg the search ran failed on a graph read answered HTTP 429. `retry_after` is the
-    longest `Retry-After` those answers named, `None` where none named one."""
+    """`retry_after` is the longest the answers named, `None` where none named one."""
 
     def __init__(self, retry_after: float | None) -> None:
         super().__init__("the graph is limiting the rate of reads; retry")
@@ -259,7 +192,7 @@ class SchemaSearchRateLimited(Exception):
 
 
 class _LegUnavailable(Exception):
-    """A leg the surface cannot run, such as an indicator leg with no indicator resolver."""
+    """A leg the surface cannot run."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,8 +204,6 @@ class _Facts:
 
 @dataclass(frozen=True, slots=True)
 class _Readers:
-    """The node view's mixer reader and, the UN reader when the request uses that deployment."""
-
     mixer: NodeViewReader
     un: NodeViewReader | None
 
@@ -281,7 +212,6 @@ type _Entry = Mapping[str, Sequence[ArcTarget]]
 
 
 def _facts(dcid: str, entry: _Entry, catalogue: Catalogue) -> _Facts:
-    """`dcid`'s label, types and declaring origin from its `name` and `typeOf` targets."""
     type_targets = entry.get(_TYPE_OF, ())
     provenances = {p for target in type_targets for p in target.provenances}
     return _Facts(
@@ -294,7 +224,7 @@ def _facts(dcid: str, entry: _Entry, catalogue: Catalogue) -> _Facts:
 def _read_facts(
     reader: NodeViewReader, dcids: Sequence[str], *, catalogue: Catalogue, deadline: float
 ) -> dict[str, _Facts]:
-    """Read facts for each `dcids` entry in `reader`. Retry each empty result individually."""
+    """Each empty result is retried alone."""
     if not dcids:
         return {}
     entries = reader.node_arc_targets_many(
@@ -308,14 +238,11 @@ def _read_facts(
 def _held_facts(
     reader: NodeViewReader, dcid: str, *, catalogue: Catalogue, deadline: float
 ) -> _Facts | None:
-    """`dcid`'s facts where `reader` has the node by the node view's rule, else `None`. A node
-    the `name` and `typeOf` read answers with neither is read again for every outgoing arc
-    (`->*`), capped at the node view's `CENTRE_MAX_BYTES`, and counted as present when an arc other than an
-    unresolved target is left (`schema_document.resolved_entry`), as the node view finds its
-    centre. Such a node has no label, types or `declared_by`.
+    """A node with no `name` or `typeOf` is read again for every outgoing arc, as the node view
+    finds it.
 
     Raises:
-        GraphCapExceededError: the `->*` read passed its cap, where the node view refuses too.
+        GraphCapExceededError: that read passed its cap, where the node view refuses too.
     """
     found = _read_facts(reader, [dcid], catalogue=catalogue, deadline=deadline).get(dcid)
     if found is not None:
@@ -329,7 +256,6 @@ def _held_facts(
 def _read_dcid(
     readers: _Readers, dcid: str, *, catalogue: Catalogue, deadline: float
 ) -> _Facts | None:
-    """`dcid`'s facts as the node view route finds the node, `None` where no read has it."""
     if is_un_dcid(dcid):
         if readers.un is None:
             return None
@@ -341,9 +267,6 @@ def _read_dcid(
 
 
 def _kept_candidates(body: dict) -> list[IndicatorCandidate]:
-    """The first `INDICATOR_CANDIDATES` valid candidates of an indicator resolve answer that
-    score at least `SCHEMA_SEARCH_SCORE_FLOOR` and are typed `StatisticalVariable` or name no
-    type."""
     candidates = parse_indicator_candidates(body, skip_invalid=True)
     kept = [
         c
@@ -366,8 +289,6 @@ async def _within[R](awaitable: Awaitable[R], deadline: float) -> R:
 
 
 def _log_failure(what: str, query: str, exc: Exception) -> None:
-    """One warning naming the failed part and the query, with a traceback for a failure outside
-    `_EXPECTED_FAILURES` and `_LegUnavailable`."""
     expected = isinstance(exc, (*_EXPECTED_FAILURES, _LegUnavailable))
     logger.warning(
         "schema search %s failed for %r: %r", what, query, exc, exc_info=None if expected else exc
@@ -380,17 +301,12 @@ def _rate_limited(exc: Exception) -> bool:
 
 @dataclass(slots=True)
 class _Leg:
-    """One leg: the source it answers for and the coroutine function that runs it."""
-
     source: SearchSource
     run: Callable[[], Awaitable[list[SchemaSearchHit]]]
 
 
 @dataclass(frozen=True, slots=True)
 class _HitFacts:
-    """The label reads' answer: the facts found, by ref, the refs of every batch that answered,
-    and whether every batch answered."""
-
     found: dict[str, _Facts]
     checked: frozenset[str]
     answered: bool
@@ -405,9 +321,7 @@ async def _read_hit_facts(
     catalogue: Catalogue,
     deadline: float,
 ) -> _HitFacts:
-    """The facts of `refs` from one read per deployment: UN ids from the UN deployment, where
-    the request reads it, and the rest from the mixer. A read that fails leaves its refs
-    unchecked and the other read's facts stand."""
+    """A read that fails leaves its refs unchecked, and the other read's facts stand."""
     batches: list[tuple[NodeViewReader, list[str]]] = [
         (readers.mixer, [ref for ref in refs if not is_un_dcid(ref)])
     ]
@@ -449,8 +363,7 @@ async def _read_hit_facts(
 def _with_facts(
     hits: Mapping[str, SchemaSearchHit], facts: _HitFacts
 ) -> dict[str, SchemaSearchHit]:
-    """`hits` with the facts found, less each indicator hit a read that answered did not find,
-    or found with no `StatisticalVariable` type where the resolver named none."""
+    """An indicator hit that an answering read did not find is dropped."""
     kept: dict[str, SchemaSearchHit] = {}
     for ref, hit in hits.items():
         found = facts.found.get(ref)
@@ -479,11 +392,9 @@ async def _search(
     un: bool,
     started: float,
 ) -> SchemaSearch:
-    """The answer to `query`, its deadlines counted from `started`.
-
-    Raises:
-        SchemaSearchRateLimited: every leg failed, each on a graph read answered HTTP 429.
-        SchemaSearchUnavailable: every leg failed.
+    """Raises:
+    SchemaSearchRateLimited: every leg failed, each on a graph read answered HTTP 429.
+    SchemaSearchUnavailable: every leg failed.
     """
     leg_deadline = started + SCHEMA_SEARCH_LEG_SECONDS
     deadline = started + SCHEMA_SEARCH_TIMEOUT_SECONDS
@@ -626,8 +537,8 @@ async def _search(
         if kept is None:
             hits[hit.ref] = hit
         elif hit.types and not kept.types:
-            # Every source identifies the same node, so the type from one resolver applies to the
-            # hit kept at the best place, and the graph check below does not drop it untyped.
+            # Every source identifies the same node, so a later type applies to the kept hit, and
+            # the graph check does not drop it as untyped.
             hits[hit.ref] = kept.model_copy(update={"types": hit.types})
 
     unread = [ref for ref, hit in hits.items() if hit.via != "dcid"]

@@ -1,16 +1,8 @@
-"""Write `frame.parquet` and `frame.json`, a frame with no recipe in any
-cell as the installed `dfo_frame_grammar` stores it.
+"""Write `frame.parquet` and `frame.json`, a frame with no recipe as `dfo_frame_grammar` stores it.
 
-The committed files were written by kit 959f8bc, the last revision before
-the `recipe` member, whose `unit` column has no `recipe` child.
-`tests/test_stored_frame.py` builds the same rows with the current package
-and checks that it writes the same Parquet bytes, reads the stored file and
-mints the same `content_version`.
-
-The script uses only the public API both revisions share, so it runs against
-either. Regenerate the files from a checkout of 959f8bc, under the
-`pyarrow` version `uv.lock` pins, since a Parquet file records the writing
-library's version:
+The committed files come from kit 959f8bc, before the `recipe` member. Regenerate them from a
+checkout of it, under the `pyarrow` version `uv.lock` pins, since a Parquet file records the
+writer's version:
 
     cd <checkout at 959f8bc>/python/frame-grammar
     uv run --frozen python <this file> <this directory>
@@ -33,9 +25,7 @@ from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
 
 ROLE_KEYS = ("provider", "recipient")
 
-# Every `unit` form a frame with no recipe contains: null, a ref, a unit request
-# at current and at constant prices, and a composed unit with a request side,
-# beside both facet-identity columns.
+# Every `unit` form a frame with no recipe allows, beside both facet-identity columns.
 ROWS = (
     {
         "stat_var": "dcid:MalariaGrantDisbursements",
@@ -85,13 +75,11 @@ ROWS = (
 
 
 def build_frame() -> Frame:
-    """The frame `ROWS` build."""
     return Frame.build(role_keys=ROLE_KEYS, rows=ROWS)
 
 
 def parquet_bytes(frame: Frame) -> bytes:
-    """`frame.table` written as one Parquet file under its schema, as a
-    service streams a stored frame through `pq.ParquetWriter`."""
+    """Streamed as a service writes a stored frame."""
     sink = io.BytesIO()
     with pq.ParquetWriter(sink, frame.table.schema) as writer:
         writer.write_table(frame.table)
@@ -99,8 +87,6 @@ def parquet_bytes(frame: Frame) -> bytes:
 
 
 def main(out_dir: Path) -> None:
-    """Write the frame's Parquet bytes and a record of the revision, the
-    `pyarrow` version and the frame's hashes into `out_dir`."""
     frame = build_frame()
     package_dir = Path(dfo_frame_grammar.__file__).parent
     revision = subprocess.run(

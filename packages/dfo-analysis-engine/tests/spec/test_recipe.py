@@ -1,9 +1,3 @@
-"""Tests for `dfo_analysis_engine.spec.recipe`: the normal form and the two hashes.
-
-The tests of `build_recipe`, which reads a materialisation store, stay with that
-function.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -37,7 +31,6 @@ _TEN_BACK = {"anchor": "latest", "offset": -10, "rule": "half1"}
 
 
 def _node(verb: str, parameters: dict[str, Any]) -> dict[str, Any]:
-    """A hand-built derived node over one root."""
     frame_ref = _ROOT_NODE["frame"]
     return {
         "frame": {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32},
@@ -90,8 +83,9 @@ _ANCHORED_ROOTS = [*_ROOTS, {"dataset": {"spec_id": "spec_" + "b" * 32}, "option
 def test_the_normal_form_names_no_frame_and_no_root_version(
     anchors: dict[str, Any], expected: dict[str, Any]
 ) -> None:
-    """A node's anchor roots, which its tree's latest period is taken over, stay in the
-    normal form as roots do."""
+    """Anchor roots, over which a tree's latest period is taken, stay in the normal form as roots
+    do.
+    """
     assert normal_form(_growth("2013", "2023", None) | anchors, _ANCHORED_ROOTS) == {
         "identity_version": "ops1",
         "verb": "growth",
@@ -108,7 +102,6 @@ def test_the_normal_form_drops_each_literal_a_rolling_overlay_governs() -> None:
         "entity_by": ["r"],
         "rolling": both,
     }
-    # Only the governed end is dropped, and a fixed window keeps both.
     assert normal_form(_growth("2013", "2023", {"window_end": _LATEST}), _ROOTS)["parameters"] == {
         "window_start": "2013",
         "entity_by": ["r"],
@@ -172,8 +165,7 @@ def test_only_a_rolling_literal_can_move_without_moving_the_normal_form_hash(
 
 
 def test_the_two_hashes_are_sha256_of_their_documented_preimages() -> None:
-    """Pinned to bytes written out here: apis indexes both values, so a change to
-    either preimage orphans every stored recipe."""
+    """apis indexes both hashes, so a change to either preimage orphans every stored recipe."""
     normal = {"spec_id": "spec_" + "a" * 32, "rendering": {"layout": "frame"}}
     normal_bytes = (
         b'{"identity_version":"rnf1","recipe":{"rendering":{"layout":"frame"},'
@@ -200,7 +192,7 @@ def test_the_two_hashes_are_sha256_of_their_documented_preimages() -> None:
         )
         == f"rpk_{hashlib.sha256(replay_bytes).hexdigest()[:32]}"
     )
-    # Root order is part of the key: it says which root has which version.
+    # Root order says which root has which version.
     assert replay_key(
         normal_form_hash=hashed, root_datasets=roots[::-1], execution_identities=[_IDENTITY]
     ) != replay_key(normal_form_hash=hashed, root_datasets=roots, execution_identities=[_IDENTITY])
@@ -248,8 +240,7 @@ def test_the_replay_key_names_what_was_covered_only_where_a_member_is_left_out()
 def test_a_stored_rolling_entry_that_is_no_rolling_ref_raises(
     node: dict[str, Any], at: str
 ) -> None:
-    """A stored recipe whose rolling entry does not parse as `RollingRef` is corrupt. The
-    walk of its rolling places raises, naming the entry."""
+    """Such a stored recipe is corrupt."""
     parameters = node["op_spec"]["parameters"]
 
     with pytest.raises(RollingRefInvalid) as raised:
@@ -285,7 +276,6 @@ def test_rolling_places_read_any_sequence_of_predicates_and_refuse_a_string() ->
 
 
 def _without(node: dict[str, Any], *path: str | int) -> dict[str, Any]:
-    """`node` with the member at `path` removed."""
     copied = copy.deepcopy(node)
     holder = copied
     for key in path[:-1]:
@@ -373,7 +363,6 @@ def test_a_stored_tree_without_the_objects_the_walk_reads_raises_naming_the_node
 
 
 def _rank_left_out() -> dict[str, Any]:
-    """A stored anchored rank whose window bounds are left for `latest` to fill."""
     return _node(
         "rank",
         {"rank_by": ["r"], "rolling": {"window_start": _LATEST, "window_end": _LATEST}},
@@ -393,6 +382,5 @@ def _rank_left_out() -> dict[str, Any]:
     ],
 )
 def test_a_stored_tree_leaving_out_a_literal_latest_fills_passes(tree: dict[str, Any]) -> None:
-    """The literals `latest` fills (`op_spec.latest_fills`) are the ones a stored tree may
-    leave out, as `evaluate` reads it."""
+    """A stored tree may leave out the literals that `latest` fills (`op_spec.latest_fills`)."""
     check_rolling_entries(tree)

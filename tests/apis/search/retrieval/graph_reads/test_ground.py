@@ -1,5 +1,3 @@
-"""Tests for graphref and graphrefs grounding functions."""
-
 from __future__ import annotations
 
 import pytest

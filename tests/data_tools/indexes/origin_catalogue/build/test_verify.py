@@ -1,6 +1,3 @@
-"""`dfo_data_tools.indexes.origin_catalogue.build.verify.main`: the deploy-time gate that stops a deploy
-when no loadable origin catalogue has been published."""
-
 from __future__ import annotations
 
 import json

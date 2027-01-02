@@ -1,6 +1,3 @@
-"""Checks the candidates sentence and the axes that distinguish
-candidate specs."""
-
 from __future__ import annotations
 
 import pytest
@@ -46,13 +43,8 @@ from tests.apis.search.render._helpers import (
     assert_round_trip,
 )
 
-# ---------------------------------------------------------------------------
-# candidate_differences
-# ---------------------------------------------------------------------------
-
 
 def _rendered_spec(spec: Spec) -> Spec:
-    """Attach a rendered sentence and plan to a spec."""
     plan = render_sentence_plan(spec)
     return spec.model_copy(
         update={
@@ -64,7 +56,6 @@ def _rendered_spec(spec: Spec) -> Spec:
 
 
 def _how_value_slot(dcid: str, label: str) -> Slot:
-    """Build a purpose slot with a selectable DCID for comparison tests."""
     return Slot(
         key=_slot_key("how", "DevelopmentFinancePurpose", "Purpose", "purpose"),
         binding=BindingValue(value=SlotValue(ref=_ref(dcid, label), value_kind="entity")),
@@ -204,11 +195,9 @@ def test_candidate_differences_identical_specs_no_diff():
 
 
 def test_candidate_differences_how_axis_compares_values_not_capitalization():
-    """A pre-what adjectival fold present on only one candidate shifts which
-    token opens the sentence, and so which token gets capitalised, but that
-    is not why these two differ: the "gender" how-axis property itself is
-    bound on one candidate and left open on the other. Resolved values
-    decide a how-axis difference, not rendered text."""
+    """The folded adjective changes which token is capitalised; resolved values, not rendered text,
+    decide a how-axis difference.
+    """
     with_gender = _spec(
         measured_property=_ref("count", "count"),
         population_type=_ref("Population", "population"),
@@ -260,12 +249,6 @@ def test_candidate_differences_how_axis_compares_values_not_capitalization():
 
 
 def test_candidate_differences_ignores_how_property_silent_on_both():
-    """A declared-but-unbound how slot present on only one candidate, with
-    nothing (no binding, no served-member fact) asserted about it on EITHER
-    candidate, resolves to the same "nothing to say" signature on both: two
-    candidates whose only bound how phrase is identical must not be read as
-    differing just because one of them also declares that extra silent
-    slot."""
     bound_only = _rendered_spec(_spec(slots=[_how_slot("Health")]))
     with_extra_unbound = _rendered_spec(
         _spec(
@@ -284,9 +267,6 @@ def test_candidate_differences_ignores_how_property_silent_on_both():
 
 
 def test_candidate_differences_how_bucket_property_granular():
-    """distinguishes is property-granular for the how axis: a how-property
-    shared by every candidate never gets marked, even though another
-    how-property differs. Only the property that actually differs does."""
     modality_key = _slot_key("how", "DevelopmentFinanceModality", "Modality", "modality")
     grant_slot = Slot(
         key=modality_key,
@@ -318,12 +298,6 @@ def test_candidate_differences_how_bucket_property_granular():
 
 
 def test_candidate_differences_how_axis_agrees_when_one_leaves_it_to_a_fact():
-    """One candidate binds a how-property directly, the other leaves it
-    unbound but the served members agree on the same value via
-    open_axis_facts. An axis one sibling renders because it is bound and
-    another renders because a constant fact speaks for it (or doesn't render
-    at all) is not a difference when the resolved value is the same either
-    way."""
     from dfo_apis.search.models.spec.resolved_facts import OpenConstraintAxisFact
 
     bound_grant = Slot(
@@ -354,13 +328,7 @@ def test_candidate_differences_how_axis_agrees_when_one_leaves_it_to_a_fact():
 
 
 def test_candidate_differences_omits_property_this_run_has_no_noun_for():
-    """A how-axis property that differs across candidates, but that no
-    candidate declares a Slot for and axis_declarations carries no entry
-    for either, names no noun in the header: naming its dcid there would
-    leak the same internal identifier the per-clause rendering already
-    stays silent about for an undeclared noun. The property's resolved
-    values still differ, and its own tokens are still marked, even though
-    the header omits it."""
+    """Naming an undeclared property's dcid in the header would leak an internal identifier."""
     from dfo_apis.search.models.spec.resolved_facts import OpenConstraintAxisFact
 
     grant_fact = OpenConstraintAxisFact(
@@ -388,11 +356,6 @@ def test_candidate_differences_omits_property_this_run_has_no_noun_for():
         assert how_tok.distinguishes is True
 
 
-# ---------------------------------------------------------------------------
-# candidates_sentence_plan
-# ---------------------------------------------------------------------------
-
-
 def _gdp_reading(source: str, start: int, end: int) -> Spec:
     return _rendered_spec(
         _spec(
@@ -415,8 +378,6 @@ def _gdp_reading(source: str, start: int, end: int) -> Spec:
 
 
 def test_a_candidates_sentence_counts_the_readings_then_states_each_led_by_source_and_span():
-    """weo-019: "{N} readings." then each reading's heading, its span moved into a
-    byline led by the source; the plan's own departures close it. Every token is text."""
     readings = [_gdp_reading("WDI", 1960, 2024), _gdp_reading("IMF WEO", 1980, 2025)]
     departure = Departure(
         code="modelled_values", text="Some of these values are modelled estimates."
@@ -452,8 +413,6 @@ def test_a_reading_without_a_span_or_byline_keeps_its_heading():
 
 
 def _sdg_poverty_reading(population_type: str, label: str) -> Spec:
-    """A crs-022 reading, whose heading and byline name no value its population type
-    holds."""
     return _spec(
         slots=[
             _what_slot("Official development assistance grants for poverty reduction"),
@@ -465,8 +424,6 @@ def _sdg_poverty_reading(population_type: str, label: str) -> Spec:
 
 
 def test_crs_022_readings_that_read_alike_state_what_sets_them_apart():
-    """crs-022: two readings whose heading and byline read the same each add the value
-    that sets them apart, here their population type, to the byline."""
     readings = [
         _sdg_poverty_reading(
             "SDG_DC_ODA_POVLG",

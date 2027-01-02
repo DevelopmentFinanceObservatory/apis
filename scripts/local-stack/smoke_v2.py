@@ -1,26 +1,7 @@
-"""Check the /v2 data path over HTTP against the running local stack, with /v2 mounted.
+"""Check the /v2 data path over HTTP against the local stack and `contract/v2/openapi.yaml`.
 
-Run through `scripts/local-stack/stack.sh smoke-v2`, which restarts the server with the /v2
-settings on. Every /v2 response is checked against `contract/v2/openapi.yaml`: the status is
-declared, `Cache-Control` and `x-dfo-commit` are as declared, and the JSON body fits its schema.
-The journeys run over the seeded readings in `$LOCAL_STACK_SEEDED`:
-
-- route 6, `GET /v2/datasets/{id}`, answers a base dataset with no `members`;
-- route 8, `POST .../versions` with `Prefer: wait`, answers 201 and then 200 with the same
-  `cv_`, and two concurrent first requests on another dataset share one build job;
-- routes 10 and 11 serve the version and its files: parquet, frame and csv redirect at once and
-  hash to the version's facts, xlsx and bundle answer 503 `file_pending` until the in-process file jobs
-  finish and then redirect, and the bundle holds `README.md` and `data/codes.csv`;
-- a native table component and an independent search snapshot each keep the exact version;
-  its component and share pin holds are present, `retention` is `kept`, and `expires_at` is absent;
-- an expired version answers 410 `version_expired`, and a body `rebuild` with its `cv_` stores
-  it again under the same id with a later `built_at`;
-- `datasets-maintenance admin takedown` withdraws the kept version: routes 10 and 11 answer 410
-  `version_withdrawn`, and every object under the version is zero bytes with `dfo-withdrawn`
-  metadata.
-
-The takedown is permanent, so one `smoke-v2` run follows each `up`. Exits 1 on the first failed
-check.
+Run through `scripts/local-stack/stack.sh smoke-v2`. Its takedown is permanent, so run it once after
+each `up`.
 """
 
 from __future__ import annotations
@@ -48,6 +29,8 @@ from referencing import Registry, Resource
 from stack_support import SmokeFailure, _psql
 from upstream import load_fixture
 
+from tests.service_accounts import service_headers
+
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = yaml.safe_load((ROOT / "contract/v2/openapi.yaml").read_text())
 REGISTRY = Registry().with_resource(
@@ -70,7 +53,6 @@ POPULATION_READING = "kenya_population"
 
 
 def _absolute_refs(node: Any) -> Any:
-    """`node` with each local `$ref` made absolute against the registered spec."""
     if isinstance(node, dict):
         return {
             key: "urn:dfo" + value
@@ -95,9 +77,6 @@ def _deref(node: Any) -> Any:
 def contract_errors(
     method: str, path: str, status: int, headers: Mapping[str, str], body: object
 ) -> list[str]:
-    """Where a /v2 response departs from `openapi.yaml`: an undeclared status, a
-    `Cache-Control` other than the declared constant, a missing `x-dfo-commit` header, an
-    undeclared media type, or a body that fails its schema."""
     found = [
         operation
         for pattern, verb, operation in OPERATIONS
@@ -141,8 +120,7 @@ def call(
     params: Mapping[str, str] | None = None,
     body: object = None,
 ) -> tuple[httpx.Response, Any]:
-    """One request. Fails unless it answers a status of `expect` and, on a /v2 path, fits the
-    contract. Answers the response and its JSON body, `None` when it has none."""
+    """Fails unless the status is one of `expect` and, on /v2, fits the contract."""
     response = client.request(method, path, headers=headers, params=params, json=body)
     parsed = response.json() if "json" in response.headers.get("content-type", "") else None
     where = f"{method} {path} {dict(params) if params else ''}".strip()
@@ -161,8 +139,6 @@ def call(
 def create_version(
     client: httpx.Client, spec: str, *, expect: int | tuple[int, ...], rebuild: str | None = None
 ) -> tuple[httpx.Response, Any]:
-    """Route 8 with `Prefer: wait`, which builds the version or joins the build under way, or
-    with `rebuild` in the body rebuilds that version."""
     return call(
         client,
         "POST",
@@ -190,7 +166,6 @@ def read_data(
 
 
 def download(client: httpx.Client, response: httpx.Response) -> bytes:
-    """The bytes at a 302's location, which is on the API's own origin."""
     link = client.get(response.headers["location"])
     if link.status_code != 200:
         raise SmokeFailure(f"{response.headers['location']} answered {link.status_code}")
@@ -205,8 +180,6 @@ def check_route_6(client: httpx.Client, spec: str) -> str:
 
 
 def check_route_8(client: httpx.Client, spec: str) -> tuple[str, str, bool]:
-    """Builds the dataset's version, 201 on a fresh stack and 200 after a build, and asks again
-    for 200 and the same version. Answers the check's line, the version and whether it is new."""
     first, body = create_version(client, spec, expect=(200, 201))
     version = body["id"]
     location = f"/v2/datasets/{spec}/versions/{version}"
@@ -232,7 +205,6 @@ def check_route_8_again(client: httpx.Client, spec: str, version: str) -> str:
 
 
 def check_join(client: httpx.Client, spec: str) -> str:
-    """Two concurrent first requests answer one version and leave one build job."""
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(create_version, client, spec, expect=(200, 201)) for _ in range(2)]
         versions = {future.result()[1]["id"] for future in futures}
@@ -245,10 +217,8 @@ def check_join(client: httpx.Client, spec: str) -> str:
 
 
 def check_files(client: httpx.Client, spec: str, version: str, *, fresh: bool) -> list[str]:
-    """Route 10 and the six formats of route 11. Parquet, frame and csv hash to the version's facts;
-    xlsx and bundle are 503 `file_pending` on a fresh build, then redirect once the job ran."""
     lines = []
-    # Read first: the file jobs start two seconds after the build enqueues them.
+    # Read first: the file jobs start two seconds after the build.
     for fmt in ("xlsx", "bundle") if fresh else ():
         _, pending = read_data(client, spec, version, fmt, expect=503)
         if pending["cause"] != "file_pending" or pending["retry_after"] <= 0:
@@ -277,7 +247,6 @@ def check_files(client: httpx.Client, spec: str, version: str, *, fresh: bool) -
 
 
 def wait_for_redirect(client: httpx.Client, spec: str, version: str, fmt: str) -> httpx.Response:
-    """Route 11 for `fmt` until it redirects, as a client honouring `Retry-After` would."""
     deadline = time.monotonic() + FILE_WAIT_SECONDS
     while True:
         response, body = read_data(client, spec, version, fmt, expect=(302, 503))
@@ -289,7 +258,6 @@ def wait_for_redirect(client: httpx.Client, spec: str, version: str, fmt: str) -
 
 
 def check_keep(client: httpx.Client, spec: str, version: str, stat_var: str) -> list[str]:
-    """A native table and an independent search snapshot each keep this exact version."""
     if read_version(client, spec, version)["id"] != version:
         raise SmokeFailure(f"the version read did not return {version}")
     caller = {
@@ -306,7 +274,7 @@ def check_keep(client: httpx.Client, spec: str, version: str, stat_var: str) -> 
         body={"kind": "table", "source": {"dataset": spec, "version": version}},
     )
     token = "shw_" + secrets.token_urlsafe(16)
-    principal = {"x-dfo-principal": os.environ["LIVE_REFRESH_PRINCIPAL"]}
+    principal = service_headers("refresh")
     _, share = call(
         client,
         "POST",
@@ -361,8 +329,6 @@ def check_keep(client: httpx.Client, spec: str, version: str, stat_var: str) -> 
 
 
 def check_expiry(client: httpx.Client, spec: str, version: str) -> list[str]:
-    """An expired version answers 410 `version_expired`, and a body `rebuild` stores it
-    again."""
     built_at = read_version(client, spec, version)["built_at"]
     _psql(
         f"UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = '{version}'"
@@ -371,7 +337,7 @@ def check_expiry(client: httpx.Client, spec: str, version: str) -> list[str]:
     _, gone_data = read_data(client, spec, version, "csv", expect=410)
     if gone["code"] != "version_expired" or gone_data["code"] != "version_expired":
         raise SmokeFailure(f"expired {version} answered {gone} and {gone_data}")
-    # `built_at` is served to the second, so the rebuild starts in a later second than the build.
+    # `built_at` is served to the second, so rebuild in a later one.
     built = datetime.fromisoformat(built_at.replace("Z", "+00:00"))
     time.sleep(max(0.0, (built + timedelta(seconds=1) - datetime.now(UTC)).total_seconds()))
     _, rebuilt = create_version(client, spec, expect=201, rebuild=version)
@@ -389,7 +355,6 @@ def check_expiry(client: httpx.Client, spec: str, version: str) -> list[str]:
 
 
 def objects_under(version: str) -> list[dict[str, Any]]:
-    """Every object under `version/` in both buckets, from the GCS emulator's listing."""
     emulator = os.environ["STORAGE_EMULATOR_HOST"].rstrip("/")
     found = []
     for bucket in BUCKETS:
@@ -399,24 +364,37 @@ def objects_under(version: str) -> list[dict[str, Any]]:
     return found
 
 
-def check_takedown(client: httpx.Client, spec: str, version: str) -> list[str]:
-    """`admin takedown` exits 0, withdraws the version, and zeroes every object under it."""
-    # The stack runs from a checkout, which names no commit, so the command gets one to compare.
+def check_takedown(client: httpx.Client, spec: str, version: str, stat_var: str) -> list[str]:
+    # A checkout names no commit, so give the command one to compare.
     commit = "0" * 40
-    done = subprocess.run(
-        [
-            *(sys.executable, "-m", "dfo_apis.maintenance.cli", "admin", "takedown", version),
-            *("--reason", "smoke-v2", "--by", "smoke-v2", "--serving", commit),
-        ],
-        env={
-            **os.environ,
-            "DFO_BUILD_COMMIT": commit,
-            "DFO_TAKEDOWN_COMPONENTS": "true",
-            "DFO_EDGE_PURGE_DATASET_FILES": "false",  # The stack has no edge cache.
-        },
-        capture_output=True,
-        text=True,
-        check=False,
+
+    def takedown(*options: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                *(sys.executable, "-m", "dfo_apis.maintenance.cli", "admin", "takedown", version),
+                *("--reason", "smoke-v2", "--by", "smoke-v2", "--serving", commit),
+                *(f"--rows=variable={stat_var}", *options),
+            ],
+            env={
+                **os.environ,
+                "DFO_BUILD_COMMIT": commit,
+                "DFO_TAKEDOWN_COMPONENTS": "true",
+                "DFO_EDGE_PURGE_DATASET_FILES": "false",  # The stack has no edge cache.
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    planned = takedown("--dry-run")
+    lines = [json.loads(line) for line in planned.stdout.splitlines() if line.startswith("{")]
+    plan = next((each for each in lines if each["event"] == "datasets_takedown_planned"), None)
+    if plan is None:
+        raise SmokeFailure(f"no plan to take {version} down: {planned.stdout[-600:]}")
+    codes_of = plan["approvals"]
+    done = takedown(
+        *([f"--matches={codes_of['matches']}"] if codes_of["matches"] else []),
+        *([f"--unread=withdraw:{codes_of['unread']}"] if codes_of["unread"] else []),
     )
     if done.returncode != 0:
         raise SmokeFailure(f"takedown of {version} exited {done.returncode}: {done.stderr[-600:]}")
@@ -474,7 +452,7 @@ def main() -> int:
             run(lambda: check_keep(client, oda, version, stat_var))
             _, built = create_version(client, population, expect=(200, 201))
             run(lambda: check_expiry(client, population, built["id"]))
-            run(lambda: check_takedown(client, oda, version))
+            run(lambda: check_takedown(client, oda, version, stat_var))
     except SmokeFailure as failure:
         print(f"FAILED: {failure}", file=sys.stderr)
         return 1

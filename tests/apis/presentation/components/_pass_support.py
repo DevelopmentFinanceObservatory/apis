@@ -1,5 +1,3 @@
-"""Publication and pass helpers shared by v2 component tests."""
-
 import hashlib
 import io
 from datetime import UTC, datetime, timedelta
@@ -26,7 +24,7 @@ _NOW = datetime.now(UTC) - timedelta(hours=2)
 
 def _publish(store, copies, jobs, version_id, *, series="region", groups=1, step=0):
     data = io.BytesIO()
-    # Each row carries the canonical columns a served frame row requires.
+    # Each row has the canonical columns a served frame row requires.
     frame = {
         STAT_VAR_COLUMN: ["Amount_ODA"] * groups,
         TIME_PERIOD_COLUMN: ["2024"] * groups,
@@ -56,14 +54,11 @@ def _publish(store, copies, jobs, version_id, *, series="region", groups=1, step
 
 
 class _NoLabels:
-    """An `EnrichmentLookup` that knows no node, so every label cell is empty."""
-
     def lookup(self, refs, *, deadline=None):
         return {ref: {} for ref in refs}
 
 
 PASS_LABELS = SimpleNamespace(enrichment=_NoLabels(), code_index=None, deadline=None)
-"""The label read a test pass projects rows through (`PassDeps.definition`)."""
 
 
 def _run(presentation, store, copies, jobs, published):

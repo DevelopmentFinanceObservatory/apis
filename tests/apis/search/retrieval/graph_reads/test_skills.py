@@ -1,8 +1,3 @@
-"""Tests spec-to-skill matching and response attachment at assembly time.
-
-Hand-built specs and indexes avoid graph and LLM calls.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -72,11 +67,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
-
-
-# ---------------------------------------------------------------------------
-# Fixture builders
-# ---------------------------------------------------------------------------
 
 
 def _stat_var(dcid: str, slot_values: list[StatVarSlotValue] | None = None) -> StatVar:
@@ -178,13 +168,6 @@ def _assemble_kwargs(**overrides):
     } | overrides
 
 
-# ---------------------------------------------------------------------------
-# project_spec_dcids: the shape's five anchors plus, for each slot with a
-# constraint property and a value or set binding, the property and each bound
-# enum_value dcid
-# ---------------------------------------------------------------------------
-
-
 def _where_entity_slot(entity_dcid: str) -> Slot:
     return Slot(
         key=SlotKey(axis="where", property=None, label="recipient"),
@@ -194,9 +177,9 @@ def _where_entity_slot(entity_dcid: str) -> Slot:
 
 class TestProjectSpecDcids:
     def test_projects_the_bound_code_and_not_the_stat_vars_narrower_codes(self):
-        """A spec bound to purpose 930 draws StatVars coded 93010. The bound 930
-        projects, so the index's downward reach matches skills attached at or
-        above 930; the StatVars' 93010 and their own dcids never project."""
+        """Bound purpose 930 projects, and the index's downward reach matches skills at or above it;
+        the StatVars' narrower 93010 never projects.
+        """
         shape = shape_five_tuple("PopType", "measuredProp")
         stat_var = _stat_var(
             "sv/93010", slot_values=[_slot_value("crsPurpose", "crsPurpose/93010")]
@@ -239,8 +222,6 @@ class TestProjectSpecDcids:
         assert project_spec_dcids(spec) == {"PopType", "measuredProp", "measuredValue"}
 
     def test_where_axis_constraint_slot_projects_nothing(self):
-        """A place bound on a where-axis constraint property adds neither the
-        property nor the place."""
         shape = shape_five_tuple("PopType", "measuredProp")
         where_slot = Slot(
             key=SlotKey(axis="where", property=gref("comparisonRegion"), label="region"),
@@ -251,7 +232,6 @@ class TestProjectSpecDcids:
         assert project_spec_dcids(spec) == {"PopType", "measuredProp", "measuredValue"}
 
     def test_when_axis_constraint_slot_projects_nothing(self):
-        """A time window bound on a date-valued constraint property adds nothing."""
         shape = shape_five_tuple("PopType", "measuredProp")
         when_slot = Slot(
             key=SlotKey(axis="when", property=gref("dateOfEvent"), label="date"),
@@ -368,9 +348,6 @@ class TestProjectSpecDcids:
         assert project_spec_dcids(spec) == {"PopType", "measuredProp", "measuredValue"} | projected
 
     def test_reads_a_twins_own_positions_too(self):
-        """Called directly on a twin, the function returns that twin's own
-        positions. assemble.py's with_skills calls it per twin; this function
-        does not recurse into equivalent_readings."""
         twin_shape = shape_five_tuple("TwinPop", "twinMeasuredProp")
         twin = _spec_with(shape=twin_shape, stat_vars=[_stat_var("sv/twin")])
 
@@ -379,11 +356,6 @@ class TestProjectSpecDcids:
             "twinMeasuredProp",
             "measuredValue",
         }
-
-
-# ---------------------------------------------------------------------------
-# The attach: every position with_sentence reaches, guarded on include_skills
-# ---------------------------------------------------------------------------
 
 
 class TestSkillsAttach:
@@ -538,11 +510,6 @@ class TestSkillsAttach:
         assert set(response.skills) == {"skill-parent", "skill-twin"}
 
 
-# ---------------------------------------------------------------------------
-# Option absent / on-with-no-match: the None vs. [] / {} split
-# ---------------------------------------------------------------------------
-
-
 class TestSkillsFieldTwoValueContract:
     def test_option_absent_skills_none_everywhere(self):
         spec = _spec_with(
@@ -574,9 +541,7 @@ class TestSkillsFieldTwoValueContract:
         assert response.skills == {}
 
     def test_option_on_with_a_spec_less_response_is_empty_map_not_none(self):
-        """A no_data part with no nearest_real/flagged_match/alternate_match
-        carries no Spec at all -- the map must still read {} rather than
-        inferring "not requested" from the absence of any resolved.skills."""
+        """A no_data part with no match has no Spec, and the map must still read {}, not None."""
         index = _index({}, [])
         part = build_no_data_part(
             "variable_not_resolved",
@@ -602,11 +567,6 @@ class TestSkillsFieldTwoValueContract:
         assert response.skills == {}
 
 
-# ---------------------------------------------------------------------------
-# match_dcids' own hop-ascending order survives onto resolved.skills unchanged
-# ---------------------------------------------------------------------------
-
-
 class TestMatchOrderSurvivesOntoTheWire:
     def test_hop_ascending_order_is_preserved(self):
         shape = shape_five_tuple("PopType", "measuredProp")
@@ -629,8 +589,3 @@ class TestMatchOrderSurvivesOntoTheWire:
         part = response.parts[0]
         assert isinstance(part, DefinitePart)
         assert part.spec.resolved.skills == ["near", "far"]
-
-
-# ---------------------------------------------------------------------------
-# The envelope's own skills member on the published response schema
-# ---------------------------------------------------------------------------

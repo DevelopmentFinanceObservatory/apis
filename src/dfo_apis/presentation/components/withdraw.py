@@ -1,5 +1,3 @@
-"""Commit one withdrawal and deliver its release to Datasets."""
-
 from __future__ import annotations
 
 import logging
@@ -12,7 +10,6 @@ from dfo_apis.datasets.serving.builds.share_holds import release_share_slots
 from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.shares import MAX_SHARE_CARDS
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
@@ -23,15 +20,12 @@ def release_withdrawal(
     presentation: DatasetStore,
     datasets: DatasetStore,
     component_id: str,
-    deadline: float | None = None,
 ) -> bool:
-    """Deliver an unacknowledged release and mark it delivered, after those of the slots of a
-    mapped share and of the items withdrawn with a page.
+    """Deliver an unacknowledged release, after those of a mapped share's slots and page items.
 
-    Every connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
-    A release refused there stays unacknowledged for `recover_component_writes` to deliver.
+    A release cut by the request's deadline is left for `recover_component_writes`.
     """
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         pending = tx.fetch_one(
             """
             SELECT w.state_seq, ARRAY(
@@ -71,20 +65,15 @@ def release_withdrawal(
         return False
 
     for share_id in cast(list[str], pending["shares"]):
-        release_share_slots(
-            datasets, share_id=share_id, max_slots=MAX_SHARE_CARDS, deadline=deadline
-        )
+        release_share_slots(datasets, share_id=share_id, max_slots=MAX_SHARE_CARDS)
     for member in cast(list[str], pending["members"]):
-        release_withdrawal(
-            presentation=presentation, datasets=datasets, component_id=member, deadline=deadline
-        )
+        release_withdrawal(presentation=presentation, datasets=datasets, component_id=member)
     component_retention.release_withdrawn(
         datasets,
         component_id=component_id,
         state_seq=cast(int, pending["state_seq"]),
-        deadline=deadline,
     )
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.component_withdrawal SET released_at = now() "
             "WHERE component_id = %s AND released_at IS NULL",
@@ -108,20 +97,17 @@ def withdraw_component(
     expected_state_seq: int | None = None,
     expected_empty_slot: tuple[str, int] | None = None,
     drawing: Sequence[str] | None = None,
-    deadline: float | None = None,
 ) -> bool:
-    """Withdraw one component, optionally only at the sequence read by the caller, or only while
-    it counts as drawing on one of the versions `drawing` (`v2_components.STILL_DRAWS`). An
-    operator's `cause` takes over a withdrawal made for another one
-    (`v2_components.raise_to_operator`). Any other cause leaves an earlier one as it is. The
-    result is whether this call withdrew the component or took its withdrawal over.
+    """Withdraw one component, optionally only at a read sequence or while it draws one of
+    `drawing`.
 
-    Every connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
+    An operator's `cause` takes over an earlier withdrawal; others leave it. Returns whether this
+    call withdrew it or took it over.
 
     Raises:
         NoLongerDrawn: The component draws on none of `drawing`.
     """
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         if expected_empty_slot is None:
             v2_components.lock_legacy_components(tx, [component_id])
         else:
@@ -166,9 +152,7 @@ def withdraw_component(
                 reason=cause.removeprefix(v2_components.OPERATOR_CAUSE),
                 by=by,
             )
-    release_withdrawal(
-        presentation=presentation, datasets=datasets, component_id=component_id, deadline=deadline
-    )
+    release_withdrawal(presentation=presentation, datasets=datasets, component_id=component_id)
     return changed
 
 
@@ -185,34 +169,26 @@ def _still_draws(tx: Transaction, component_id: str, versions: Sequence[str]) ->
 def purge_tags(
     *, versions: Iterable[str] = (), components: Iterable[str] = (), pages: Iterable[str] = ()
 ) -> tuple[str, ...]:
-    """Collect the origin cache tags of a withdrawal."""
     return tuple(sorted({*versions, *components, *pages}))
 
 
 @dataclass(frozen=True, slots=True)
 class TakedownImpact:
-    """The component and page ids found by a Dataset takedown."""
-
     versions: tuple[str, ...]
     components: tuple[str, ...] = ()
     pages: tuple[str, ...] = ()
     failed: tuple[str, ...] = ()
     # Live charts left to the component pass, which moves them to clean data.
     moving: tuple[str, ...] = ()
-    # Live charts that no component pass is scheduled to move: withdrawn, or left up and in
-    # `failed` when the caller did not accept their withdrawal.
-    unscheduled: tuple[str, ...] = ()
 
     @property
     def tags(self) -> tuple[str, ...]:
-        """The origin tags that cover every affected representation."""
         return purge_tags(
             versions=self.versions, components=[*self.components, *self.moving], pages=self.pages
         )
 
 
 def pages_referencing(tx: Transaction, component_ids: Sequence[str]) -> dict[str, set[str]]:
-    """Page ancestors of each id across immutable page revisions."""
     if not component_ids:
         return {}
     rows = tx.fetch_all(
@@ -240,24 +216,16 @@ def withdraw_drawn_on(
     versions: Sequence[str],
     cause: str,
     by: str,
-    withdraw_live_slots: bool = True,
 ) -> TakedownImpact:
-    """Withdraw components indexed on these versions and collect affected page tags.
+    """Withdraw components indexed on these versions. Pages stay readable with their withdrawn ids.
 
-    Pages stay readable. Their withdrawn items stay as ids in every saved revision.
-    The immutable index covers prior drawings and components that never wrote a `hold` row. A
-    live chart that shows another version by the time it is locked stays up
-    (`v2_components.STILL_DRAWS`). One that shows a withdrawn version and that the component pass
-    can still move stays up too, and its pass job is queued
-    (`component_retention.moving_components`). Its reads refuse the withdrawn version until then.
-    While no pass is scheduled it is withdrawn, and named in `unscheduled`. Without
-    `withdraw_live_slots` it stays up and is named in `failed` too.
+    A live chart the component pass can still move stays up and its job is queued; its reads refuse
+    the withdrawn version until then.
     """
     withdrawn_versions = tuple(sorted(set(versions)))
     if not withdrawn_versions:
         return TakedownImpact(())
-    deadline = bounded_deadline(None)
-    with presentation.transaction(deadline=deadline) as tx:
+    with presentation.transaction() as tx:
         rows = tx.fetch_all(
             f"""
             SELECT c.id, c.kind, v.version_id,
@@ -291,22 +259,20 @@ def withdraw_drawn_on(
         )
 
     failed, moved = [], set()
-    moves = component_retention.SlotMoves()
+    moving: frozenset[str] = frozenset()
     slots = {cast(str, row["id"]) for row in rows if row["live"]}
     if slots:
         try:
-            with datasets.transaction(deadline=deadline) as tx:
-                moves = component_retention.moving_components(
+            with datasets.transaction() as tx:
+                moving = component_retention.moving_components(
                     tx, slots, versions=withdrawn_versions, job="add"
                 )
         except Exception:
             # Withdrawing them would close for good what the pass could still move.
             failed.extend(slots)
             logger.exception("the live charts of a takedown could not be checked")
-        if not withdraw_live_slots:
-            failed.extend(moves.unscheduled)
     for component_id, displayed_versions in sorted(components.items()):
-        if component_id in moves.moving or component_id in failed:
+        if component_id in moving or component_id in failed:
             continue
         tags = purge_tags(
             versions=displayed_versions,
@@ -322,7 +288,6 @@ def withdraw_drawn_on(
                 by=by,
                 tags=tags,
                 drawing=withdrawn_versions,
-                deadline=deadline,
             )
         except NoLongerDrawn:
             moved.add(component_id)
@@ -353,9 +318,8 @@ def withdraw_drawn_on(
         pages.update(linked)
     return TakedownImpact(
         versions=withdrawn_versions,
-        components=tuple(sorted(components.keys() - moved - moves.moving)),
+        components=tuple(sorted(components.keys() - moved - moving)),
         pages=tuple(sorted(pages)),
         failed=tuple(sorted(failed)),
-        moving=tuple(sorted(moves.moving)),
-        unscheduled=tuple(sorted(moves.unscheduled - moved)),
+        moving=tuple(sorted(moving)),
     )

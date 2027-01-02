@@ -1,31 +1,10 @@
-"""`python -m search.catalogue.verify` checks that the search catalogue build published at this
-image's format root under `SEARCH_CATALOGUE_URI` loads and was built against the graph release
-this image serves.
+"""Check that the published search catalogue build loads and was built against the served graph
+release: `python -m search.catalogue.verify`.
 
-It loads the build `current.json` names, as the search surface does (`load_published`), reads
-the release id the pointer under `GRAPH_RELEASE_URI` names at this image's graph release format,
-as the job does (`pointed_release_id`), and logs one `search_catalogue_verify` line with its
-outcome:
-
-- `opened`, exit 0: the build loads and its `coverage_build_id` is the served release. The line
-  names its version, key, build commit, start and release.
-- `refused`, exit 1: `current.json` is malformed, or the build it names is missing, does not
-  parse or includes another version or key. The line names the error.
-- `no_uri`, exit 2: `SEARCH_CATALOGUE_URI` is unset.
-- `no_pointer`, exit 3: no build is published at this image's format root.
-- `release_mismatch`, exit 4: the build loads but was built against another release than the
-  one the release pointer names. The line names both.
-- `no_release`, exit 5: `GRAPH_RELEASE_URI` is unset or blank (`reason`
-  `release_uri_missing`), or no release is published at this image's graph release format
-  (`no_release`).
-
-It checks which release a build read, not which run built it, so a deploy with a run that is
-refused or fails passes on an earlier build of the same release. The deploy runs it as an
-execution of the search catalogue job after the job's run, whatever that run's exit status,
-before the services move (deploy/search-catalogue.md). On exit 4 the deploy runs the job
-again and verify again, up to two more rounds, since a release published after the job's run
-reads as a mismatch until a run builds it; any other exit, or a mismatch after the last round,
-stops the deploy.
+The deploy runs it before the services move and acts on the exit code: 4 (release mismatch) is
+retried after another job run, and any other non-zero code stops the deploy
+(deploy/search-catalogue.md). It checks which release a build read, not which run built it, so a
+refused or failed run passes on an earlier build of the same release.
 """
 
 from __future__ import annotations

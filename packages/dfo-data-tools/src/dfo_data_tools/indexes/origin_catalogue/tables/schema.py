@@ -1,8 +1,6 @@
 """Layout, pointer and manifest of a published origin catalogue, without I/O.
 
-A catalogue is under `<ORIGIN_CATALOGUE_URI>/format-<N>/`, laid out as
-the coverage index is: `current.json` names one immutable build directory,
-`versions/<build_id>/`, which has the manifest and the tables it names.
+`current.json` under `<ORIGIN_CATALOGUE_URI>/format-<N>/` names one immutable build directory.
 """
 
 from __future__ import annotations
@@ -19,10 +17,9 @@ from dfo_data_tools.platform.publication.jobs import Ingestion
 from dfo_data_tools.platform.publication.reader_formats import CATALOGUE_FORMAT
 
 CATALOGUE_FORMAT_VERSION: Final[int] = CATALOGUE_FORMAT
-"""The on-disk shape: file names, Parquet schemas and manifest fields. Every
-artifact lives under its format's own root, so a change to this number
-starts a new, empty root that the next job run fills, and the loader refuses
-a manifest of any other format."""
+"""File names, Parquet schemas and manifest fields. Changing it starts a new, empty root that the
+next job run fills.
+"""
 
 FORMAT_ROOT: Final[str] = f"format-{CATALOGUE_FORMAT_VERSION}"
 MANIFEST_FILE: Final[str] = "manifest.json"
@@ -55,17 +52,14 @@ _BUILD_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def identity_key(inputs: Mapping[str, str]) -> str:
-    """SHA-256 over the sorted identity inputs. Two builds with equal
-    inputs describe the same catalogue, so the job skips the second."""
+    """Builds with equal inputs describe the same catalogue, so the job skips the second."""
     encoded = json.dumps(dict(inputs), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
 class ScanLevel:
-    """Places of `place_type` contained, at any depth, in `within`
-    (`<-containedInPlace+{typeOf:<place_type>}`), or every place of the type
-    when `within` is `None`."""
+    """`within=None` means every place of `place_type`."""
 
     place_type: str
     within: str | None = None
@@ -83,9 +77,7 @@ class CataloguePointer:
 
     @classmethod
     def from_json(cls, raw: bytes | str) -> CataloguePointer:
-        """Raises `ValueError` unless `raw` is a JSON object with a non-empty
-        string `identity` and a `build_id` that is one path segment of
-        letters, digits, `.`, `_` and `-` starting with a letter or digit."""
+        """Raises `ValueError` for a malformed pointer or unsafe `build_id`."""
         payload = json.loads(raw)
         if not isinstance(payload, dict):
             raise ValueError(f"pointer is not a JSON object: {payload!r}")
@@ -100,10 +92,7 @@ class CataloguePointer:
 
 @dataclass(frozen=True, slots=True)
 class UnCarryForward:
-    """Why a build serves an earlier build's UN rows and their entries'
-    facts, refused places and UN tables: `from_build` is the build that last
-    read them from the UN deployment, and `reason` is the UN stage failure that kept this build
-    from reading them."""
+    """Why a build serves an earlier build's UN rows and tables: the UN stage failed."""
 
     from_build: str
     reason: str
@@ -111,11 +100,9 @@ class UnCarryForward:
 
 @dataclass(frozen=True, slots=True)
 class UnAgencyCounts:
-    """One UN agency's part of the UN tables. `variables` counts every
-    member variable of the agency, the excluded ones included, and equals
-    the UN deployment's count for the agency's root group.
-    `excluded_series` counts the indicator its registry entry excludes and
-    `excluded_variables` their member variables."""
+    """`variables` includes the excluded ones and equals the UN deployment's count for the agency's
+    root group.
+    """
 
     series: int
     variables: int
@@ -125,10 +112,6 @@ class UnAgencyCounts:
 
 @dataclass(frozen=True, slots=True)
 class UnMirrorManifest:
-    """The UN tables' part of a manifest: each UN table's row count, the
-    counts of each agency by id segment, and the tables' size in memory once
-    decoded (`dfo_data_tools.indexes.origin_catalogue.serving.artifact.decode_un_mirror`)."""
-
     row_counts: Mapping[str, int] = field(default_factory=dict)
     agencies: Mapping[str, UnAgencyCounts] = field(default_factory=dict)
     resident_bytes: int = 0
@@ -136,36 +119,24 @@ class UnMirrorManifest:
 
 @dataclass(frozen=True, slots=True)
 class IndexPresence:
-    """How a build learned which subjects of our resolver index the mixer
-    does not contain (`dfo_data_tools.indexes.origin_catalogue.build.arc_reads.held_by_mixer`): `carried`,
-    the subjects the published build recorded absent and this build took as
-    absent without a read, and `read`, the subjects it sent a `->typeOf`
-    read for."""
+    """`carried` subjects were taken as absent from the published build without a read."""
 
     carried: int = 0
     read: int = 0
 
 
 NO_INDEX_PRESENCE: Final = IndexPresence()
-"""The index presence of a build that read nothing of our resolver index."""
 
 
 @dataclass(frozen=True, slots=True)
 class ArcTablesManifest:
-    """The arc tables' part of a manifest: each arc table's row count, the
-    tables' size in memory once decoded
-    (`dfo_data_tools.indexes.origin_catalogue.serving.artifact.decode_arc_tables`), and how the build
-    learned the presence of our resolver index's subjects (`index_presence`)."""
-
     row_counts: Mapping[str, int] = field(default_factory=dict)
     resident_bytes: int = 0
     index_presence: IndexPresence = field(default_factory=IndexPresence)
 
 
 class WalkRequest(NamedTuple):
-    """One reverse read of the member walk (`dfo_data_tools.indexes.statvar_members.reverse.reverse_request`):
-    the subjects whose `property` arc names `dcid`, narrowed by `filters`, each pair a
-    property and the value it must name, sorted by property."""
+    """`filters` are sorted by property."""
 
     dcid: str
     property: str
@@ -173,30 +144,22 @@ class WalkRequest(NamedTuple):
 
     @classmethod
     def of(cls, dcid: str, *, property: str, filters: Mapping[str, str] | None) -> WalkRequest:
-        """The request for `dcid` and `property` with `filters` in any order."""
         return cls(dcid=dcid, property=property, filters=tuple(sorted((filters or {}).items())))
 
 
 @dataclass(frozen=True, slots=True)
 class WalkSelection:
-    """The walk requests whose pages a build reads (`dfo_data_tools.indexes.origin_catalogue.build.walk_table`), and
-    whether they come from a sweep that read every base family's request
-    (`sweep_complete`), which the next build of the same base tables includes."""
+    """`sweep_complete` selections are carried by the next build of the same base tables."""
 
     requests: tuple[WalkRequest, ...] = ()
     sweep_complete: bool = False
 
 
 NO_WALK_SELECTION: Final = WalkSelection()
-"""The selection of a build that reads no walk page."""
 
 
 @dataclass(frozen=True, slots=True)
 class WalkPagesManifest:
-    """The walk pages' part of a manifest: their row counts, their size in memory once
-    decoded (`dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables.decode_walk_pages`), and the selection they were
-    read for. The walk arc rows count in `ArcTablesManifest`."""
-
     row_counts: Mapping[str, int] = field(default_factory=dict)
     resident_bytes: int = 0
     selection: WalkSelection = NO_WALK_SELECTION
@@ -204,10 +167,6 @@ class WalkPagesManifest:
 
 @dataclass(frozen=True, slots=True)
 class FamilyTablesManifest:
-    """The family tables' part of a manifest: the number of family rows over the arc
-    tables (`families`) and over the UN tables (`un_families`), and the tables' size in
-    memory once decoded (`dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables.decode_family_tables`)."""
-
     row_counts: Mapping[str, int] = field(default_factory=dict)
     resident_bytes: int = 0
 
@@ -216,22 +175,9 @@ class FamilyTablesManifest:
 class CatalogueManifest:
     """One build's manifest.
 
-    `identity_inputs` are what the build's identity hashes, as the job
-    chooses them (`dfo_data_tools.indexes.origin_catalogue.build.job_identity.identity_inputs`).
-    `resident_bytes` is the loaded tables' size in memory, which the loader
-    checks against its budget before reading them. `overlaps` lists every
-    variable the DFO variable set and an admitted base provenance both include.
-    `files` maps each table's logical name to its path in the build directory,
-    and `file_sha256` each logical name to the SHA-256 hex digest of that
-    file's bytes, which the loader checks every file it reads against.
-    `un_carried_forward` is set when the build includes its UN rows and their
-    entries' facts, refused places and UN tables from an earlier build, and
-    `None` when it read them from the UN. `un_mirror` describes the UN tables, `arc_tables` the arc
-    tables, `families` the family tables and `walk_pages` the walk pages, which `row_counts` and
-    `resident_bytes` leave out. `ingestion`
-    is the successful `IngestionHistory` row the build's import key names, which
-    the coverage manifest records too, and `None` for a build made outside
-    the job.
+    The loader checks `resident_bytes` against its budget before reading and each file against
+    `file_sha256`. `row_counts` and `resident_bytes` leave out the UN, arc, family and walk tables.
+    `ingestion` is `None` for a build made outside the job.
     """
 
     build_id: str
@@ -325,8 +271,9 @@ class CatalogueManifest:
 
     @classmethod
     def from_json(cls, raw: bytes | str) -> CatalogueManifest:
-        """Raises `ValueError` for a malformed manifest, `KeyError` naming a
-        missing field. `built_at` must include a UTC offset."""
+        """Raises `ValueError` if malformed and `KeyError` for a missing field. `built_at` needs a
+        UTC offset.
+        """
         payload = json.loads(raw)
         if not isinstance(payload, dict):
             raise ValueError(f"manifest is not a JSON object: {payload!r}")
@@ -407,7 +354,6 @@ def _walk_pages_manifest(payload: Mapping[str, Any]) -> WalkPagesManifest:
 
 
 def agency_counts_from_json(payload: Mapping[str, Any]) -> UnAgencyCounts:
-    """Raises `KeyError` naming a missing count, `ValueError` for a non-integer one."""
     return UnAgencyCounts(
         series=int(payload["series"]),
         variables=int(payload["variables"]),

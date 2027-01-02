@@ -1,7 +1,6 @@
-"""`WarningModel` as the `dev` image reads it (`src/dfo_apis/datasets/wire/models/manifest.py` on
-`origin/dev`), its fields and `extra="forbid"` with no descriptions. A rollback to that image
-reads every stored run warning row through it, so a row this image writes must validate.
-The nested models are unchanged since then and are imported."""
+"""`WarningModel` as the `dev` image reads it. A rollback to that image reads every stored run
+warning row through it, with `extra="forbid"`, so a row this image writes must validate.
+"""
 
 from __future__ import annotations
 

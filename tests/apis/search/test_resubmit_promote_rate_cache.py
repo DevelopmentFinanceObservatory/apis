@@ -1,17 +1,13 @@
-"""`rate_cache` reaches `_build_observations` through the standard promote
-path. Both a supplied cache and `None` preserve the definite result.
-"""
-
 from __future__ import annotations
 
 from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._builders import unbound_slot as _unbound_slot
@@ -51,7 +47,7 @@ _GDP_OBS = {
 
 def _run(*, rate_cache: RateTableCache | None):
     entities = [subject_entity(_GDP_ENTITY_DCID)]
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(
             GDP_SHAPE,
             [_unbound_slot("how", "activitySource", "activity source")],
@@ -59,7 +55,7 @@ def _run(*, rate_cache: RateTableCache | None):
         ),
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_GDP_OBS)
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(obs=_GDP_OBS),
@@ -78,10 +74,6 @@ def _run(*, rate_cache: RateTableCache | None):
 
 
 def test_rate_cache_reaches_build_observations():
-    """rate_cache passed to resolve_spec_resubmit lands on the _PromoteState
-    _resolve_standard_promote builds, and reaches _build_observations through
-    _phase_finalize's include_observations fetch site the same way
-    materialise_graph and materialise_sdmx do."""
     sentinel = RateTableCache()
     captured: list[object] = []
     real_build_observations = preview_dispatch._build_observations
@@ -99,8 +91,6 @@ def test_rate_cache_reaches_build_observations():
 
 
 def test_standard_promote_with_no_rate_cache_still_serves():
-    """None reaches _build_observations as None, and the promote path serves
-    the same definite answer."""
     captured: list[object] = []
     real_build_observations = preview_dispatch._build_observations
 

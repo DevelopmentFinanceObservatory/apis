@@ -35,7 +35,6 @@ def payload() -> dict:
 
 
 def _arcs(row: StatVarRow) -> tuple[UnArc, ...]:
-    """`row` as the `->*` arcs the graph answers for its variable."""
     arcs = [
         UnArc(property=prop, dcid=value)
         for prop, value in (
@@ -120,9 +119,6 @@ def test_served_variables_outside_the_index_get_families(payload):
 
 
 def test_a_un_variable_carries_its_agency_provenances_into_its_family(payload):
-    """A five-tuple whose variables come from a base provenance and from a UN agency: the
-    family of undeclared rows lists the agency's admitted provenances beside the base one, so
-    a definition of it admits the UN facets the graph serves under them."""
     shared = (
         UnArc(property="populationType", dcid="Person"),
         UnArc(property="measuredProperty", dcid="lifeExpectancy"),
@@ -206,7 +202,6 @@ def test_families_sharing_a_five_tuple_record_their_variables_and_code_readings(
     (crs,) = (
         f for f in recorded.values() if "provenance/OECDCreditorReportingSystem" in f.datasets
     )
-    # IATI is opt-in, so a query reads its family only when it names it or alone.
     (iati,) = (
         f
         for f in recorded.values()
@@ -223,7 +218,6 @@ def test_families_sharing_a_five_tuple_record_their_variables_and_code_readings(
     read = set(crs.expansions["CRSPurposeCode110"])
     assert read == set(index.expansion("CRSPurposeCode110")) & purposes - {"CRSPurposeCode110"}
     assert read & {v.get("crsPurpose") for v in crs.variables}
-    # A five-tuple with one family records nothing.
     assert all(
         not family.variables
         for family in taxonomy.families
@@ -299,7 +293,6 @@ def test_undeclared_provenances_share_one_family_and_declared_datasets_split(pay
             ("dc/base/Census", "dc/base/Survey"),
         ),
         _person("Count_Person_Upto5Years", {"age": "Upto5Years"}, ("dc/base/Survey",)),
-        # A UN series row has no provenance.
         _person("Count_Person_Disabled", {"disabilityStatus": "Disabled"}, ()),
         _person("Count_Person_Listed", {"educationalAttainment": "Primary"}, (ids,)),
     ]
@@ -319,7 +312,6 @@ def test_undeclared_provenances_share_one_family_and_declared_datasets_split(pay
     }
     assert union.datasets == {"dc/base/Census", "dc/base/Survey"}
     assert families[f"{ids}@Person|count|measuredValue||"].properties == {"educationalAttainment"}
-    # A base-only five-tuple has the one family, so it records no variables.
     only_base = rows[:3]
     alone = Taxonomy.model_validate(export_taxonomy(payload, "fixture", served=only_base))
     (family,) = _families(alone, "Person|count|measuredValue||")
@@ -357,9 +349,6 @@ _FEMALE = {"property": "gender", "binding": {"state": "value", "ref": "Female"}}
 
 @pytest.fixture
 def base_rules(payload, monkeypatch):
-    """Identity version 2 rules over a taxonomy where two base provenances publish one
-    variable of a five-tuple and carry different properties beside it, so a split by
-    provenance would place that variable in two families."""
     from dfo_apis.stores.specs import runtime
 
     rows = [
@@ -374,16 +363,11 @@ def base_rules(payload, monkeypatch):
     ]
     taxonomy = Taxonomy.model_validate(export_taxonomy(payload, "fixture", served=rows))
     rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
-    monkeypatch.setattr(runtime, "opens_new_definitions", lambda: True)
     monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
     return rules, [dict(row.constraint_properties) for row in rows]
 
 
 def test_a_base_five_tuple_mints_and_imports_with_its_one_family(base_rules):
-    """A fresh mint states the five-tuple's one family with no sources and keeps an
-    unbound slot unbound. The importer writes every family property a version 1 definition
-    leaves out as absent, so the legacy member query read back from the imported
-    definition admits the variables the version 1 definition admitted."""
     from dfo_spec_kit import identity
 
     from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
@@ -431,9 +415,7 @@ def test_a_base_five_tuple_mints_and_imports_with_its_one_family(base_rules):
 
 
 def test_a_later_write_adds_to_the_working_file_alone(payload, tmp_path: Path):
-    """The cutover file is frozen and the alias table keeps its rows, so a write over files
-    that exist only adds to the working taxonomy: a source, a family and a variable the graph
-    has dropped stay, beside the source it has added."""
+    """The cutover file is frozen, so a later write only adds: what the graph dropped stays."""
 
     def exported(release: str, source: str, *dropped: str) -> dict:
         count = {
@@ -457,7 +439,6 @@ def test_a_later_write_adds_to_the_working_file_alone(payload, tmp_path: Path):
     (tmp_path / "aliases.json").write_text('{"country/SEN_NEW": "country/SEN"}\n')
 
     second = exported("second", "dc/base/New", "Area_Thing")
-    # The release reads one variable fewer of a five-tuple with several families.
     split = next(family for family in second["families"] if family.get("variables"))
     del split["variables"][0]
     broader = next(iter(second["expansions"]))

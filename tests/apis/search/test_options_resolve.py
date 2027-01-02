@@ -1,5 +1,3 @@
-"""Tests options resolution refusals for role collisions, invalid identities, and anchors."""
-
 from __future__ import annotations
 
 import pytest
@@ -47,11 +45,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Two declared roles on one flow axis must raise a typed refusal.
-# ---------------------------------------------------------------------------
-
-
 def _population(declared_roles: tuple[str, ...]) -> OptionsPopulation:
     return OptionsPopulation(
         stat_var_dcids=("TESTFIXTURE/OptionsResolve/SameAxisCollision",),
@@ -62,7 +55,6 @@ def _population(declared_roles: tuple[str, ...]) -> OptionsPopulation:
 
 class TestDeclaredAxisRolesCatchesSameAxisCollision:
     def test_declared_axis_roles_refuses_role_signature_incompatible(self):
-        """A provider/creditor axis collision becomes a typed input error."""
         with pytest.raises(EngineInputError) as exc_info:
             _declared_axis_roles(_population(("provider", "creditor")))
         assert exc_info.value.code == "role_signature_incompatible"
@@ -72,11 +64,6 @@ class TestDeclaredAxisRolesCatchesSameAxisCollision:
     def test_non_colliding_roles_resolve_cleanly(self):
         result = _declared_axis_roles(_population(("financingProvider", "financingRecipient")))
         assert result == {"origin": "financingProvider", "destination": "financingRecipient"}
-
-
-# ---------------------------------------------------------------------------
-# A pinned-ask shape has no population to derive.
-# ---------------------------------------------------------------------------
 
 
 class TestPinnedAskRefusesBeforeDerivation:
@@ -101,8 +88,6 @@ class TestPinnedAskRefusesBeforeDerivation:
 
 class TestCompositeTheComponentsCannotServeRefusesBeforeDerivation:
     def test_a_bound_modality_on_the_inclusive_composite_refuses_request_invalid(self):
-        """The imputed component's rows declare no co-operation modality, so the composite
-        cannot serve one: the door refuses at the bound slot before it reads anything."""
         document = education_aid_identity(source="provenance/ONEBilateralAndImputedMultilateral")
         document["slots"][0]["binding"] = {"state": "value", "ref": "CRSCooperationModalityA01"}
         identity = BaseIdentity.model_validate(document)
@@ -118,10 +103,6 @@ class TestCompositeTheComponentsCannotServeRefusesBeforeDerivation:
         assert exc_info.value.pointer == "/identity/slots/0"
 
 
-# ---------------------------------------------------------------------------
-# The identity core rejects duplicate slot properties before population derivation.
-# ---------------------------------------------------------------------------
-
 _NON_INDEX_SHAPE = IdentityShapeSchema(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"
 )
@@ -129,7 +110,6 @@ _NON_INDEX_SHAPE = IdentityShapeSchema(
 
 class TestIdentityCoreValidationRunsBeforeDerivation:
     def test_duplicate_slot_properties_refuse_request_invalid(self):
-        """Duplicate slot properties must be refused before dict conversion can collapse them."""
         identity = BaseIdentity(
             shape=_NON_INDEX_SHAPE,
             slots=[
@@ -164,9 +144,7 @@ class TestIdentityCoreValidationRunsBeforeDerivation:
         ],
     )
     def test_an_identity_over_the_place_bound_refuses_before_any_read(self, counts, pointer):
-        """The options door holds the bound on the places a Spec binds, as the resubmit
-        does: distinct dcids per role, summed over the roles, refused before the graph
-        is read."""
+        """The bound counts distinct dcids per role, summed over the roles."""
 
         class _NoGraph:
             def __getattr__(self, name):
@@ -190,11 +168,6 @@ class TestIdentityCoreValidationRunsBeforeDerivation:
         assert exc_info.value.pointer == pointer
 
 
-# ---------------------------------------------------------------------------
-# Options requests do not support `exact` slot bindings.
-# ---------------------------------------------------------------------------
-
-
 class TestExactBindingRefusesBeforeDerivation:
     def test_exact_slot_binding_refuses_exact_binding_unsupported(self):
         identity = BaseIdentity(
@@ -215,11 +188,6 @@ class TestExactBindingRefusesBeforeDerivation:
         assert exc_info.value.code == "exact_binding_unsupported"
         assert exc_info.value.status == 501
         assert exc_info.value.pointer == "/identity/slots/0/binding"
-
-
-# ---------------------------------------------------------------------------
-# Anchor validation precedes population derivation.
-# ---------------------------------------------------------------------------
 
 
 class _ExplodingMaterialiseGraph:
@@ -248,11 +216,6 @@ class TestAnchorsAreTypedBeforePopulationIsDerived:
         assert exc_info.value.code == "invalid_role_ref"
         assert exc_info.value.status == 422
         assert exc_info.value.pointer == "/identity/entities/observationAbout"
-
-
-# ---------------------------------------------------------------------------
-# Anchors must match a role declared by the resolved population.
-# ---------------------------------------------------------------------------
 
 
 def _population_for_admission(declared_roles: tuple[str, ...]) -> OptionsPopulation:
@@ -307,7 +270,6 @@ class TestCheckEntityRoleAdmission:
         assert exc_info.value.pointer == "/identity/entities/observationAbout"
 
     def test_an_entity_on_an_axis_the_population_declares_no_role_for_refuses(self):
-        """An origin anchor is invalid when the population declares only a destination role."""
         identity = BaseIdentity(
             shape=_NON_INDEX_SHAPE,
             slots=[],
@@ -340,10 +302,6 @@ class TestEntityRoleAdmissionThroughResolveOptionsTarget:
         assert exc_info.value.pointer == "/identity/entities/destination"
 
 
-# ---------------------------------------------------------------------------
-# The door reads the population of the identity with the requested flow axis open.
-# ---------------------------------------------------------------------------
-
 _KEN_GRAPH_NODES = {"country/KEN": {"label": "Kenya", "type": "Country"}}
 
 
@@ -372,8 +330,6 @@ class TestRequestedFlowAxisOpensThePopulation:
     def test_an_ids_total_asked_for_origin_reads_the_by_creditor_twin(
         self, monkeypatch, unlisted_index, source
     ):
-        """The posted total declares only the debtor; asking for creditors reads the twin an
-        edit binding the creditor elects, so the role-target check accepts `origin`."""
         if source == "index":
             use_index(monkeypatch, ids_index(IDS_MEMBERS))
             reader = FakeMemberArcReader(arcs={})
@@ -397,8 +353,6 @@ class TestRequestedFlowAxisOpensThePopulation:
         assert target.identity.entities == {"destination": ["country/KEN"]}
 
     def test_a_debtor_of_a_kind_no_recipient_takes_refuses_naming_its_kind(self):
-        """A flow-role anchor whose kind none of the code index's recipients take refuses
-        once the population declares the role (`dfo_apis.search.models.terms.role_kinds`)."""
         req = OptionsRequest(
             identity=ids_identity({"destination": ["Count_Person"]}),
             **{"for": OptionsFor(role="origin")},
@@ -439,8 +393,6 @@ class TestRequestedFlowAxisOpensThePopulation:
         assert target.identity.open_roles == ["destination"]
 
     def test_a_subject_only_identity_asked_for_origin_still_refuses(self):
-        """No StatVar declares the opened axis, so the election drops it and the population
-        stays subject-only."""
         identity = BaseIdentity(
             shape=_NON_INDEX_SHAPE,
             slots=[IdentitySlot(property="gender", binding=IdentityBindingUnbound())],

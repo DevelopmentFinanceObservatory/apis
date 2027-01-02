@@ -1,6 +1,3 @@
-"""The `value_parents` block loads into `CodeIndex.value_ancestors`, and the loader refuses a
-value named twice and a parent chain that cycles."""
-
 from __future__ import annotations
 
 import json

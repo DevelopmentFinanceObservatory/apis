@@ -1,6 +1,3 @@
-"""The query a version build hands the build core (`builds.engine_query`), over the contract's
-fixture taxonomy and identity vectors."""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +30,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUS
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.region import resubmit_request
+from search.engine.region import definition_request
 
 _CONTRACT = Path(__file__).resolve().parents[5] / "contract"
 _TAXONOMY = runtime.Taxonomy.model_validate_json(
@@ -51,13 +48,11 @@ _SCHEMA_SHAPE = {
 def _fixture_rules():
     with (
         patch.object(runtime, "runtime_rules", return_value=_RULES),
-        patch.object(runtime, "opens_new_definitions", return_value=True),
     ):
         yield
 
 
 def _stored(definition: dict) -> StoredDefinition:
-    """`definition` as the registry reads it back (`reader.read_stored_definitions`)."""
     spec_id, canonical = prepare_definition(definition, rules=_RULES)
     return StoredDefinition(
         spec_id=spec_id,
@@ -204,10 +199,9 @@ def test_a_graph_read_member_reads_only_facets_of_the_stated_family():
 
 
 def test_the_describe_scope_and_the_build_admit_a_member_provenance_the_release_adds():
-    """A member provenance the bound release's code index lists under the family's dataset,
-    which the taxonomy's `Family.members` predates: the describe's and the options' catalogue
-    scope (`resubmit_request.plan_scoped_reads`) and the build's facet filter
-    (`scope_to_family`) both admit it, so an entity offered through it builds with data."""
+    """A member provenance the release's code index lists under the family's dataset, which the
+    taxonomy's `Family.members` predates.
+    """
     later = "member/testFlowLater"
     index = SimpleNamespace(
         provenances_of=lambda dataset: {"provenance/testFlow": (later,)}.get(dataset, (dataset,))
@@ -221,11 +215,11 @@ def test_the_describe_scope_and_the_build_admit_a_member_provenance_the_release_
 
     with (
         patch.object(definition_plan_module, "get_index", return_value=index),
-        patch.object(resubmit_request, "get_index", return_value=index),
-        patch.object(resubmit_request, "scoped_reads", side_effect=recorded),
+        patch.object(definition_request, "get_index", return_value=index),
+        patch.object(definition_request, "scoped_reads", side_effect=recorded),
     ):
         plan = definition_plan_module.definition_plan(stored.identity)
-        with resubmit_request.plan_scoped_reads(plan):
+        with definition_request.plan_scoped_reads(plan):
             pass
         (scoped,) = scope_to_family(stored, [_request(None)])
         assert scoped.candidate_filter is not None
@@ -248,9 +242,7 @@ def test_a_graph_read_family_keeps_the_filter_a_member_already_has():
 
 
 def test_a_searched_base_family_builds_from_its_graph_read_members():
-    """The definition route 4 answers for "Life expectancy at birth by place", over the
-    packaged taxonomy, whose family lists the base provenances publishing its variables.
-    Loading that taxonomy takes about a second."""
+    """Loading the packaged taxonomy takes about a second."""
     rules = runtime.load_rules(Path(runtime.__file__).with_name("taxonomy"))
     definition = {
         "family": "@Person|lifeExpectancy|measuredValue||",
@@ -293,9 +285,9 @@ def test_a_family_the_taxonomy_no_longer_states_refuses_the_build():
 
 
 def test_the_crs_inclusive_composite_builds_from_both_component_datasets():
-    """The shipped CRS-inclusive composite over the packaged taxonomy: its family is the
-    CRS's, and its imputed component reads ONE's imputed multilateral table, which the family
-    lists among its composite sources, not its datasets. A third dataset stays refused."""
+    """The imputed component reads ONE's table, which the family lists among its composite sources,
+    not its datasets. A third dataset stays refused.
+    """
     rules = runtime.load_rules(Path(runtime.__file__).with_name("taxonomy"))
     definition = {
         "facets": {"provenance": CRS_INCLUSIVE},

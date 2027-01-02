@@ -1,33 +1,13 @@
 """The members a change between two years has a figure for in one of them alone.
 
-A `growth` over a sum compares two totals. A donor that the first total adds and the second has
-no row for moves the change by its whole amount, and neither total shows it. `growth` names an
-entity of its own that lacks a year (`endpoint_missing`); the members a sum below it pooled are
-gone from the rows it reads. This module reads them from the rows each sum added.
+A `growth` over a sum compares two totals. A donor with no row in one year moves the change by its
+whole amount, and neither total shows it, so this reads the members from the rows each sum added. A
+row counts only when it is part of a total the change compares. A change over any other step's
+result has no such rows, and nothing is stated for it.
 
-The sums read are those the change is made of: the `aggregate` with aggregation `sum` below the
-`growth`, and below that sum the next one, through any `filter` between them (`carries_sums`). A
-row counts only when it is part of a total the change compares, so a member left out of the sum,
-or a row a filter or a later sum dropped, counts nowhere (`_rows_behind`). A root that is itself
-a sum has the rows its caller gives for it (`policy.Policy.root_sums`). A change over any other
-step's result, or over a root read already summed, has no such rows, and nothing is stated for it.
-A group a step above the change dropped is dropped here at that step (`Change.kept`), so a later
-step whose result no longer names the groups states those left.
-
-The rows a sum added are held until the `growth` above it has read them, and only where one
-does (`carries_sums`). It copies those of its two years alone, in the columns it reads
-(`change_of`). A `Change` holds figures and no rows.
-
-Every amount stated is finite: one past the float range refuses the call, as a sum's total does.
-
-A role's members are its places or flow parties (`_members_only`). A party total and an
-unallocated residual are none, and a place column with no type column may hold regions beside
-their countries, so it is not read. Each role is stated apart, since a row has one member of
-each and two roles' amounts count the same rows.
-
-Given `Memberships`, a place is told from a region by them, and a sum may keep a party total in
-one year alone. A member inside that total has its figure there, so a role is not stated where a
-total that stays may include one of its one-year members.
+Party totals, unallocated residuals and place columns that may mix regions with countries are not
+members. Each role is stated apart, since two roles' amounts count the same rows. A role is not
+stated where a total kept may include one of its one-year members.
 """
 
 from __future__ import annotations
@@ -53,7 +33,7 @@ from dfo_analysis_engine.kernel.common import BREAKDOWN_PREFIX, party_classes
 from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.kernel.party_totals import PartyCells, totals_over
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_analysis_engine.run.summary import facts_json
+from dfo_analysis_engine.run.facts_json import facts_json
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.verbs.growth import GrowthResult
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -85,8 +65,6 @@ __all__ = [
 ]
 
 MAX_GROUPS = 100
-"""The most groups one entry lists."""
-
 MAX_NAMED = 3
 """The most members one group names for one year."""
 
@@ -190,16 +168,12 @@ class OneYearMembers(BaseModel):
 
 @dataclass(frozen=True, kw_only=True)
 class SummedRows:
-    """The rows one sum added, after its totals, units and left-out members, and the columns it
-    grouped them by."""
-
     rows: pa.Table = field(repr=False)
     group_by: tuple[str, ...]
 
 
 def carries_sums(verb: object, *, wanted: bool) -> bool:
-    """Whether the sums below a step of `verb` are read: a `growth`'s are, and a `filter`'s and
-    an `aggregate`'s where the step above reads its own (`wanted`)."""
+    """Whether the sums below a step of `verb` are read. Their rows are held only where they are."""
     return verb == "growth" or (wanted and verb in ("filter", "aggregate"))
 
 
@@ -212,7 +186,6 @@ class _Group:
     end_only: dict[str, float] = field(default_factory=dict)
 
     def share(self) -> float:
-        """How large the one-year amounts are beside the change."""
         net = abs(summed_total([*self.end_only.values(), *(-v for v in self.start_only.values())]))
         change = abs(self.value_end - self.value_start)
         if change:
@@ -222,8 +195,6 @@ class _Group:
 
 @dataclass(frozen=True, kw_only=True)
 class Change:
-    """One `growth`'s totals and, per role its sums pooled, the groups with a one-year member."""
-
     frame: FrameRef
     window_start: str
     window_end: str
@@ -231,14 +202,12 @@ class Change:
     unit: UnitCell | None
     end_is_latest: bool | None
     roots: tuple[RootRead, ...]
-    # The key of every group compared that the steps above have kept, those with a one-year
-    # member among them.
+    # Every group compared that the steps above have kept, with or without a one-year member.
     compared: tuple[_Key, ...] = field(repr=False)
     roles: Mapping[str, Mapping[_Key, _Group]] = field(repr=False)
 
     def kept(self, rows: pa.Table, names: Mapping[str, str]) -> Change:
-        """The change less the groups `rows` name no more. `names` gives the column of `rows`
-        that holds each of the change's columns, and a group is told by those `rows` has."""
+        """The change less the groups `rows` no longer name."""
         places = [
             at
             for at, column in enumerate(self.columns)
@@ -253,8 +222,6 @@ class Change:
         )
 
     def joined(self, other: Change) -> Change:
-        """This change with the groups that `other`, the same change read by another input of a
-        step, kept too."""
         return replace(self, compared=tuple(dict.fromkeys((*self.compared, *other.compared))))
 
 
@@ -269,14 +236,13 @@ def change_of(
     newest_year: int | None,
     memberships: Memberships | None = None,
 ) -> Change:
-    """The one-year members behind `growth`, which read the frame `totals` named `ref`, whose
-    rows are the totals of the first of `sums`, each sum reading the totals of the next.
-    `newest_year` is the newest year the sources of `roots`, whose rows are `root_rows`, report,
-    None when it is unknown.
+    """The one-year members behind `growth`, over the frame `totals`, the totals of the first of
+    `sums`.
 
     Raises:
         AnalysisRefused: `non_finite_result`, for a member whose rows of one year add past the
-            float range."""
+            float range.
+    """
     start, end = growth.window_start, growth.window_end
     keyed = [
         (tuple(value for _, value in one.entity_key), one.value_start, one.value_end)
@@ -311,8 +277,8 @@ def change_of(
     )
     roles: dict[str, dict[_Key, _Group]] = {}
     for summed in sums:
-        # A column that describes a grouped one, such as a party's kind, can read otherwise in the
-        # total than in the rows, so entities are told apart by the grouped columns alone.
+        # A column describing a grouped one, such as a party's kind, can read otherwise in the total
+        # than in the rows, so entities are told apart by the grouped columns alone.
         places = [at for at, column in enumerate(columns) if column in summed.group_by]
         entities = {tuple(key[at] for at in places): key for key, _, _ in keyed}
         if len(entities) < len(keyed):
@@ -356,15 +322,15 @@ def change_of(
 
 
 def newest_known(years: Collection[int | None]) -> int | None:
-    """The newest of `years`, those of several sources, `None` where one of them is not known."""
+    """The newest of the sources' years, `None` where one of them is not known."""
     known = [year for year in years if year is not None]
     return max(known) if known and len(known) == len(years) else None
 
 
 def reaches(period: str, newest_year: int | None) -> bool:
-    """Whether `period` is the year `newest_year`, False when that is unknown. A period after it
-    is one the sources do not report yet, and a shorter period of it may have later ones, which
-    a year does not tell."""
+    """Whether `period` is the year `newest_year`. False for a later or shorter period, which may be
+    followed by ones not yet reported.
+    """
     return (
         newest_year is not None
         and len(period) == 4
@@ -374,8 +340,6 @@ def reaches(period: str, newest_year: int | None) -> bool:
 
 
 def _variable_columns(root_rows: Sequence[pa.Table]) -> tuple[str, ...]:
-    """The columns of `root_rows` that tell one variable from another: `stat_var` and its codes,
-    less one with a single cell."""
     return tuple(
         column
         for column in dict.fromkeys(name for rows in root_rows for name in rows.column_names)
@@ -387,8 +351,7 @@ def _variable_columns(root_rows: Sequence[pa.Table]) -> tuple[str, ...]:
 def _reads_every_variable(
     behind: pa.Table, root_rows: Sequence[pa.Table], columns: Sequence[str], *, since: str
 ) -> bool:
-    """Whether `behind`, the rows behind a change, name in `columns` every variable `root_rows`
-    has a row of in `since` or later. A variable with none there is not reported later either."""
+    """Whether the rows behind a change name every variable with a row in `since` or later."""
     for column in columns:
         if column not in behind.column_names:
             return False
@@ -404,8 +367,7 @@ def _reads_every_variable(
 
 
 def _rows_behind(rows: pa.Table, totals: pa.Table, columns: Sequence[str]) -> pa.Table:
-    """The `rows` whose `columns` name one of `totals`. `rows` has no struct column such as a
-    unit, which a join does not take."""
+    """`rows` has no struct column such as a unit, which a join does not take."""
     keys = list(dict.fromkeys(columns))
     if not keys:
         return rows
@@ -413,13 +375,10 @@ def _rows_behind(rows: pa.Table, totals: pa.Table, columns: Sequence[str]) -> pa
 
 
 def _described_by(role: str) -> str:
-    """The column that tells a member of `role` from a group of them."""
     return kind_column(role) if role in PARTY_ROLES else type_column(role)
 
 
 def _members_only(rows: pa.Table, role: str, *, memberships: Memberships | None) -> pa.Table | None:
-    """The rows of `role`'s members, None where `rows` cannot tell a member from a group of
-    them."""
     if memberships is not None and role not in PARTY_ROLES and role in rows.column_names:
         told = all(memberships.single(role, place) for place in distinct(rows, role))
         return rows if told else None
@@ -434,7 +393,6 @@ def _members_only(rows: pa.Table, role: str, *, memberships: Memberships | None)
 def _inside_a_total(
     members: Collection[str], rows: pa.Table, role: str, *, memberships: Memberships
 ) -> bool:
-    """Whether a party total of `rows` may include amounts of any of `members` of `role`."""
     if not members or role not in PARTY_ROLES:
         return False
     classes = party_classes(rows, role)
@@ -450,13 +408,13 @@ def _inside_a_total(
 
 
 def _one_year_amounts(rows: pa.Table, columns: Sequence[str]) -> list[tuple[_Key, str, float]]:
-    """Each combination of `columns` with rows in one period alone, that period, and the sum of
-    those rows. `rows` has two periods at most.
+    """`rows` has two periods at most.
 
     Raises:
-        AnalysisRefused: As `_finite_total`."""
-    # One number a combination, since a table of the combinations themselves, of the string
-    # columns and beside their periods, takes several times the memory of the rows.
+        AnalysisRefused: `non_finite_result`.
+    """
+    # One integer code per combination: a table of the string combinations takes several times the
+    # memory of the rows.
     codes = unit_codes(
         pa.StructArray.from_arrays(
             [rows.column(name).combine_chunks() for name in columns], names=list(columns)
@@ -485,11 +443,6 @@ def _one_year_amounts(rows: pa.Table, columns: Sequence[str]) -> list[tuple[_Key
 
 
 def _finite_total(values: Sequence[float], *, key: Mapping[str, str]) -> float:
-    """The total of `values`, the figures behind the group `key`.
-
-    Raises:
-        AnalysisRefused: `non_finite_result`, naming `key`, for a total past the float range.
-    """
     total = summed_total(values)
     if not math.isfinite(total):
         raise AnalysisRefused(Refusal.non_finite_result(group_key=dict(key), aggregation="sum"))
@@ -497,12 +450,12 @@ def _finite_total(values: Sequence[float], *, key: Mapping[str, str]) -> float:
 
 
 def one_year_members(changes: Iterable[Change]) -> tuple[OneYearMembers, ...] | None:
-    """The entries of `changes` with a one-year member, each over the groups that reach the
-    answer (`Change.compared`). None when no change pooled a role whose members its rows tell.
+    """The changes with a one-year member. `None` when no change pooled a role whose rows tell its
+    members.
 
     Raises:
-        AnalysisRefused: `non_finite_result`, for a group whose one-year members' figures add
-            past the float range."""
+        AnalysisRefused: `non_finite_result`, for a group past the float range.
+    """
     read = [change for change in changes if change.roles]
     if not read:
         return None
@@ -517,7 +470,6 @@ def one_year_members(changes: Iterable[Change]) -> tuple[OneYearMembers, ...] | 
 
 
 def _keys_of(rows: pa.Table, columns: Sequence[str]) -> Collection[_Key]:
-    """The distinct keys of `columns` in `rows`."""
     keys = group_rows(rows, columns).keys
     return set(
         zip(*(cast("list[str]", keys.column(name).to_pylist()) for name in columns), strict=True)

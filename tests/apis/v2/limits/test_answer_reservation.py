@@ -1,7 +1,3 @@
-"""Route 4's model spend in the ledger, end to end: one answer over the recorded bank makes one
-reservation and one settlement, however many model calls it makes, and every way an answer
-ends leaves nothing reserved in a migrated Postgres clone."""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,8 +34,6 @@ from tests.apis.v2.answer.test_route import (
 
 
 class _CountingLedger(Ledger):
-    """The route's ledger double, counting settlements beside reservations."""
-
     def __init__(self) -> None:
         super().__init__()
         self.settled = 0
@@ -49,7 +43,6 @@ class _CountingLedger(Ledger):
 
 
 def _stage_cap(schema: type) -> int:
-    """The output-token cap of the stage that asks for `schema`, as `for_stage` sets it."""
     stage = {"Target": "query_read", "StatedWordsOutput": "stated_words"}.get(
         schema.__name__, "bind"
     )
@@ -57,9 +50,6 @@ def _stage_cap(schema: type) -> int:
 
 
 class _CountingLLM(SpendingLLM):
-    """The spending bank, reserving each call at its stage's cap as `LLM._fetch_text` does,
-    and counting the calls."""
-
     calls = 0
 
     async def generate_structured(self, *, prompt: str, system: str, schema):
@@ -94,10 +84,6 @@ def test_one_answer_makes_one_ledger_reservation_and_one_settlement():
 
 
 class _SettlingLLM(SpendingLLM):
-    """The spending bank, settling each call at 100 input and 20 output tokens. The
-    `fail_on`th call reserves and then raises `failure`, or with no failure waits until its
-    answer is cancelled."""
-
     def __init__(self, inner: object, *, fail_on: int = 0, failure: Exception | None = None):
         super().__init__(inner)
         self.fail_on = fail_on
@@ -132,8 +118,6 @@ class _SettlingLLM(SpendingLLM):
 @pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests")
 @pytest.mark.parametrize("exit", ["success", "exception", "cancellation", "disconnect", "deadline"])
 def test_every_way_an_answer_ends_settles_its_reservations_to_their_cost(exit, monkeypatch):
-    """The answer's rows hold nothing reserved once it ends, and their spent totals are what
-    the settled calls cost and the full draw of the call left open."""
     pool = ConnectionPool(connect=connect_live, size=4)
     store = LiveDatasetStore(connections=pool)
     failure = RuntimeError("the model failed") if exit == "exception" else None
@@ -163,7 +147,7 @@ def test_every_way_an_answer_ends_settles_its_reservations_to_their_cost(exit, m
             await asyncio.wait_for(llm.waiting.wait(), timeout=30)
             expire_deadlines()
         if exit == "cancellation":
-            # As a shutdown does: the run is cancelled mid-call, and so is the response.
+            # As a shutdown does.
             await asyncio.wait_for(llm.waiting.wait(), timeout=30)
             for task in route._RUNS:
                 task.cancel()
@@ -195,5 +179,4 @@ def test_every_way_an_answer_ends_settles_its_reservations_to_their_cost(exit, m
     }
     assert all(row["held"] == 0 for row in rows), rows
     assert all(row["spend_micros"] == charged for row in rows), rows
-    # The question read's parts reach the scope, which tops up any past those asked.
     assert found == [1]

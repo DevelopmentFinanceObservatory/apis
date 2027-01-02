@@ -46,24 +46,9 @@ def materialise(
 ) -> Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft:
     """Resolve a shape through the standard or role-bearing path.
 
-    Role-bearing shapes use ``graph_confirm_resolve`` with entities keyed by
-    their declared role names. Others use ``standard_resolve``. ``entities`` is the
-    shape's binding of the query's places (`region.place_roles.bind_place_roles`).
-    An unplaced role entity becomes ``role_incompatible``. Roles absent from this
-    deployment's flow-axis vocabulary yield ``role_not_resolved``. An open
-    destination, or an unbound origin on an origin-only shape, is discovered
-    only when ``discover_scope`` is true. A bound origin with no destination
-    remains ``role_not_resolved``.
-    ``open_axes`` are the role path's open flow axes, and ``within`` the members an open
-    axis is discovered within (`graph_confirm_resolve`).
-
-    Returns a materialised result, surviving candidates, an unsupported-scope
-    refusal, or a named no-data outcome. ``coverage`` is the request's snapshot
-    and is read only by the role path. ``sdmx`` and ``discover_scope`` are also
-    role-path inputs. ``place_dcids``, ``default_presence`` and ``facet_batch`` are used
-    only by the standard path, where ``default_presence`` derives a default place scope in
-    place of ``place_dcids`` and ``facet_batch`` shares the facet reads of a Spec whose
-    place sets are settling (`standard_resolve`).
+    Returns a materialised result, surviving candidates, an unsupported-scope refusal or a named
+    no-data outcome. Open places are discovered only under `discover_scope`, and a bound origin with
+    no destination stays `role_not_resolved`.
     """
     if is_role_bearing(shape):
         names = role_names_by_axis(shape)

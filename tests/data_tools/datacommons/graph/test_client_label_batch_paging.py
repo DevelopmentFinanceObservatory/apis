@@ -1,6 +1,3 @@
-"""Pins label/type batching and halving recovery when raw provenance rows exceed the graph page cap.
-Small chunks exercise multi-request paths without large fixtures."""
-
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
@@ -22,11 +19,6 @@ def _type_body(dcids: list[str]) -> dict:
             dcid: {"arcs": {"typeOf": {"nodes": [{"dcid": f"Type-{dcid}"}]}}} for dcid in dcids
         }
     }
-
-
-# ---------------------------------------------------------------------------
-# node_labels_batch
-# ---------------------------------------------------------------------------
 
 
 def test_node_labels_batch_miss_list_larger_than_one_chunk_issues_multiple_requests(
@@ -68,7 +60,6 @@ def test_node_labels_batch_chunk_reporting_continuation_raises(monkeypatch) -> N
 
 
 def test_node_labels_batch_chunk_continuation_recovers_by_halving(monkeypatch) -> None:
-    """A four-dcid chunk reports a continuation. Two-dcid halves fit and recover the full result."""
     posted: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -148,11 +139,6 @@ def test_node_labels_batch_second_call_same_dcids_issues_no_request(monkeypatch)
     assert call_count[0] == calls_after_first, "a fully warm cache must issue no POST"
 
 
-# ---------------------------------------------------------------------------
-# node_types_batch
-# ---------------------------------------------------------------------------
-
-
 def test_node_types_batch_miss_list_larger_than_one_chunk_issues_multiple_requests(
     monkeypatch,
 ) -> None:
@@ -190,7 +176,7 @@ def test_node_types_batch_chunk_reporting_continuation_raises(monkeypatch) -> No
 
 
 def test_node_types_batch_chunk_continuation_recovers_by_halving(monkeypatch) -> None:
-    """A 241-dcid `->typeOf` chunk can exceed the 500-row cap through duplicate provenance rows."""
+    """Duplicate provenance rows can push a 241-dcid `->typeOf` chunk past the 500-row cap."""
     posted: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -248,8 +234,6 @@ def test_node_types_batch_preserves_input_order_across_chunks_and_cache_warm_sta
 def test_node_types_batch_reads_every_type_and_node_type_the_first_from_its_cache(
     monkeypatch,
 ) -> None:
-    """A node of several types keeps them all, distinct and in the graph's order, though
-    provenance rows repeat one; `node_type` then answers the first from the shared cache."""
     posted: list[list[str]] = []
 
     def fake_post(self, path, payload, *, deadline=None):

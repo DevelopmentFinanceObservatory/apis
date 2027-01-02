@@ -1,7 +1,3 @@
-"""`TableScan` reads Arrow frames and row tables alike, and leaves a column out of the codes
-table when one of its cells could not key it. `bundle_codes` reports whether its label read
-completed, and names the headings of a pivot that spread a coded column."""
-
 from __future__ import annotations
 
 import pytest
@@ -57,8 +53,7 @@ _CONVERTED = {"currency": "EUR", "prices": "constant", "base_year": 2024}
 
 @pytest.mark.parametrize(("unit", "unit_codes"), [(None, {"CurrencyUSD"}), (_CONVERTED, set())])
 def test_a_frame_and_its_rows_scan_to_the_same_facts(unit, unit_codes):
-    """A converted unit is a struct `request` in the frame and a `UnitRequest` in its rows; on
-    both paths it keeps the unit column out of the codes table."""
+    """A converted unit is a struct in the frame and a `UnitRequest` in rows."""
     rows_in = [_ROWS[0], {**_ROWS[1], "unit": unit}] if unit is not None else _ROWS
     frame = build_frame(role_keys=("recipient",), rows=rows_in)
     rows = Table(columns=frame.columns, rows=frame.rows)
@@ -107,7 +102,7 @@ _NAMED = {"Amount_A": {"label": "Amount A"}, "country/KEN": {"label": "Kenya", "
     ("lookup", "complete", "kenya"),
     [
         (lambda refs: _NAMED, True, CodeEntry(code="country/KEN", label="Kenya", kind="place")),
-        # A code the graph holds no name for is a complete read.
+        # A code the graph has no name for is a complete read.
         (lambda refs: {}, True, CodeEntry(code="country/KEN", label="country/KEN", kind="place")),
         (None, True, CodeEntry(code="country/KEN", label="country/KEN", kind="entity")),
         (
@@ -166,7 +161,7 @@ def test_a_pivot_on_a_coded_column_names_its_headings_in_the_codes_table(
     heading_kinds = {entry.code: entry.kind for entry in codes.entries if entry.code in headings}
     assert heading_kinds == (dict.fromkeys(headings, kind) if kind else {})
     for heading in headings:
-        # A heading is a column name, so it takes no foreign key. A doc names it as written.
+        # A heading is a column name, so it takes no foreign key.
         doc = docs[spreadsheet_safe(heading)]
         assert not doc.coded
         assert ("Names are in `data/codes.csv`." in doc.description) is (kind is not None)
@@ -179,7 +174,7 @@ def test_a_pivot_on_a_coded_column_names_its_headings_in_the_codes_table(
         ("financingRecipient", "Recipient"),
         # IATI's extender shares the provider's flow axis and reads as the extending agency.
         ("financingExtender", "Agency"),
-        # A creditor shares the provider's flow axis and keeps its own noun.
+        # A creditor shares the provider's flow axis and keeps its noun.
         ("creditor", "Creditor"),
         ("debtor", "Debtor"),
         ("observationAbout", "Place"),

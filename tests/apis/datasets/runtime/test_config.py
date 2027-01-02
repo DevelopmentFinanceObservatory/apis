@@ -1,12 +1,7 @@
-"""Settings tests cover environment defaults, overrides, and fast failures for invalid or
-missing required values. Each test changes the environment before constructing settings.
-"""
-
 from __future__ import annotations
 
 import asyncio
 import itertools
-from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
@@ -16,19 +11,13 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, admitting_as
-from dfo_apis.datasets.admission.pricing import class_cap, facts_refill, stored_render_charge
-from dfo_apis.datasets.doors.computed.publish import (
-    MAX_PUBLISH_BODY_BYTES,
-    publish_charge,
-    publish_decoded_cap,
-)
+from dfo_apis.datasets.admission.pricing import stored_render_charge
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.doors.worker.app import build_worker_app
 from dfo_apis.datasets.execution.deps import build_ledger
 from dfo_apis.datasets.models.options import MintOptions
 from dfo_apis.datasets.runtime.config import (
     FRAME1_DECODE_BYTES_PER_BYTE,
-    REFILL_FILE_BYTES_PER_ROW,
     STORED_RENDER_BASE_BYTES,
     DatasetsBuildSettings,
     DatasetsConfigError,
@@ -39,7 +28,6 @@ from dfo_apis.datasets.runtime.config import (
     check_pool_covers_holders,
     refuse_ledger_past_memory,
 )
-from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
@@ -48,9 +36,8 @@ from dfo_apis.datasets.serving.reads.stored_reads import (
     StoredRenderPlan,
     located_frame_charge,
 )
-from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
-from dfo_apis.maintenance.frame1_backfill import job_budget_bytes
+from dfo_apis.maintenance.job_budget import job_budget_bytes
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -60,7 +47,12 @@ from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import env_validation_errors
 from dfo_data_tools.release.serving.service import Release
-from tests.apis.datasets._app_factories import make_app, offline_allowances, offline_recipe_stores
+from tests.apis.datasets._app_factories import (
+    ledger_sized,
+    make_app,
+    offline_allowances,
+    offline_recipe_stores,
+)
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._reference_doubles import FakeArtifactReferenceWriter
@@ -68,14 +60,16 @@ from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 
-def test_account_principal_source_requires_an_audience(monkeypatch):
-    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "account")
-    monkeypatch.delenv("DATASETS_SERVICE_TOKEN_AUDIENCE", raising=False)
-    with pytest.raises(DatasetsConfigError, match="DATASETS_SERVICE_TOKEN_AUDIENCE"):
-        DatasetsBuildSettings.from_env()
-
-
-@pytest.mark.parametrize("value", ["", "{bad json"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "{bad json",
+        '{"refresh": ["Site@project.iam.gserviceaccount.com"]}',
+        '{"refresh": ["serviceAccount:site@project.iam.gserviceaccount.com"]}',
+    ],
+    ids=["empty", "not json", "capital letter", "with an IAM prefix"],
+)
 def test_invalid_principal_account_settings_get_a_datasets_configuration_error(monkeypatch, value):
     monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", value)
     with pytest.raises(DatasetsConfigError, match="DATASETS_PRINCIPAL_ACCOUNTS"):
@@ -92,21 +86,12 @@ def test_sync_budget_requests_env_override(monkeypatch: pytest.MonkeyPatch) -> N
     assert DatasetsBuildSettings().sync_budget_requests == 7
 
 
-@pytest.mark.parametrize(
-    "field",
-    [
-        # Revisions that cannot read `groupby.codes` may still serve.
-        "analysis_sum_selected_codes",
-        # Writers of version 1 recipes may still serve until the reference gate passes.
-        "analysis_refuse_unmigrated_recipes",
-    ],
-)
-def test_an_analysis_switch_is_off_until_the_environment_turns_it_on(
-    monkeypatch: pytest.MonkeyPatch, field: str
+def test_unmigrated_recipes_are_refused_only_when_the_environment_turns_it_on(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert getattr(DatasetsBuildSettings(), field) is False
-    monkeypatch.setenv(f"DATASETS_{field.upper()}", "true")
-    assert getattr(DatasetsBuildSettings(), field) is True
+    assert DatasetsBuildSettings().analysis_refuse_unmigrated_recipes is False
+    monkeypatch.setenv("DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES", "true")
+    assert DatasetsBuildSettings().analysis_refuse_unmigrated_recipes is True
 
 
 def test_the_recipe_write_fence_is_on_only_when_the_environment_turns_it_on(
@@ -150,65 +135,6 @@ def test_datasets_graph_token_env_override(monkeypatch: pytest.MonkeyPatch) -> N
     assert DatasetsBuildSettings().graph_token == "shh-secret"
 
 
-def test_head_recheck_at_or_past_max_age_fails_fast_naming_both_variables(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("DATASETS_HEAD_RECHECK_SECONDS", "900")
-    monkeypatch.setenv("DATASETS_HEAD_MAX_AGE_SECONDS", "900")
-    with pytest.raises(
-        DatasetsConfigError,
-        match=r"DATASETS_HEAD_RECHECK_SECONDS.*DATASETS_HEAD_MAX_AGE_SECONDS",
-    ):
-        DatasetsBuildSettings.from_env()
-
-
-@pytest.mark.parametrize(("margin", "refused"), [("2592000", True), ("2591999", False)])
-def test_a_renew_margin_at_or_past_working_retention_fails_fast_naming_it(
-    monkeypatch: pytest.MonkeyPatch, margin: str, refused: bool
-) -> None:
-    monkeypatch.setenv("DATASETS_RENEW_MARGIN_SECONDS", margin)
-    if refused:
-        with pytest.raises(DatasetsConfigError, match=r"DATASETS_RENEW_MARGIN_SECONDS"):
-            DatasetsBuildSettings.from_env()
-    else:
-        assert DatasetsBuildSettings.from_env().renew_margin_seconds == int(margin)
-
-
-@pytest.mark.parametrize(
-    ("ceiling", "named"),
-    [
-        ("86400", "DATASETS_HEAD_MAX_AGE_SECONDS"),
-        ("3600", "DATASETS_HEAD_MAX_AGE_SECONDS"),
-        ("604800", "DATASETS_HEAD_IMPORTED_DATA_MAX_AGE_SECONDS"),
-    ],
-)
-def test_serve_stale_ceiling_at_or_under_a_max_age_fails_fast_naming_the_variables(
-    monkeypatch: pytest.MonkeyPatch, ceiling: str, named: str
-) -> None:
-    monkeypatch.setenv("DATASETS_HEAD_SERVE_STALE_MAX_AGE_SECONDS", ceiling)
-    with pytest.raises(
-        DatasetsConfigError,
-        match=rf"DATASETS_HEAD_SERVE_STALE_MAX_AGE_SECONDS.*{named}",
-    ):
-        DatasetsBuildSettings.from_env()
-
-
-@pytest.mark.parametrize(("principal", "refused"), [("probe-secret", True), ("", False)])
-def test_a_verify_grant_with_one_analysis_thread_fails_fast_naming_the_variable(
-    monkeypatch: pytest.MonkeyPatch, principal: str, refused: bool
-) -> None:
-    """A verification leaves one analysis thread free, so with one it could never run."""
-    monkeypatch.setenv("VERIFY_PRINCIPAL", principal)
-    monkeypatch.setenv("DATASETS_ANALYSIS_MAX_CONCURRENCY", "1")
-    if not refused:
-        assert DatasetsBuildSettings.from_env().analysis_max_concurrency == 1
-        return
-    with pytest.raises(
-        DatasetsConfigError, match=r"DATASETS_ANALYSIS_MAX_CONCURRENCY.*VERIFY_PRINCIPAL"
-    ):
-        DatasetsBuildSettings.from_env()
-
-
 _MIB = 2**20
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _BUDGET = "DATASETS_MATERIALISE_BUDGET_BYTES"
@@ -244,10 +170,7 @@ _FOLD = "DATASETS_GROUPBY_FOLD_MAX_ROWS"
 def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], pool_size: int, refused: bool
 ) -> None:
-    """The ledger a process builds admits budget over the smaller charge holders at once and
-    one more kept for Studio, two connections each and two more for reads, and refuses a
-    smaller pool. A single-build ledger, the worker's, needs four connections whatever the
-    API's budget admits."""
+    """A single-build ledger, the worker's, needs four connections whatever the API's budget admits."""
     for variable, value in {**env, "DATASET_STORE_POOL_SIZE": str(pool_size)}.items():
         monkeypatch.setenv(variable, value)
     settings = DatasetsBuildSettings.from_env()
@@ -324,34 +247,11 @@ def test_the_ledger_refuses_a_pool_that_cannot_serve_its_holders(
             rf"{_FRAME1}\b.*{_FLAT}",
             id="decode-cap-past-a-lowered-flat-charge",
         ),
-        pytest.param(
-            {"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY": "6"},
-            r"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY\b.*DATASETS_WORK_MAX_CONCURRENCY",
-            id="outside-seats-leave-studio-none",
-        ),
-        pytest.param(
-            {"DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY": "5"},
-            r"DATASETS_WORK_BACKGROUND_MAX_CONCURRENCY\b",
-            id="background-seats-past-outside",
-        ),
-        pytest.param(
-            {"DATASETS_WORK_MAX_CONCURRENCY": "1"},
-            r"DATASETS_WORK_MAX_CONCURRENCY\b",
-            id="one-work-thread",
-        ),
-        pytest.param(
-            {"DATASETS_WORK_MAX_CONCURRENCY": "2", "DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY": "2"},
-            r"DATASETS_WORK_OUTSIDE_MAX_CONCURRENCY\b.*DATASETS_WORK_MAX_CONCURRENCY",
-            id="two-threads-all-outside",
-        ),
     ],
 )
-def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
+def test_ledger_settings_refuse_what_the_ledger_cannot_admit(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], named: str | None
 ) -> None:
-    """Every class cap covers a build, the pool serves every build the budget admits, the work
-    seats leave Studio one, a render folding `groupby_fold_max_rows` rows fits the outside
-    class's cap, and a frame1 decode at `frame1_decode_max_bytes` fits the flat charge."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     if named is None:
@@ -376,9 +276,9 @@ def test_ledger_and_seat_settings_refuse_what_the_ledger_cannot_admit(
 def test_an_unset_decode_cap_and_fold_ceiling_fit_the_ledger(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], decode_cap: int, fold_rows: int
 ) -> None:
-    """Unset, the frame1 decode cap is the largest document whose decode fits the flat charge,
-    and the fold ceiling is the most rows a render folding them to one group fits in the outside
-    class's cap at the defaults, or in a smaller ledger's, so it loads with smaller bounds."""
+    """Unset, the decode cap and fold ceiling must fit the ledger, so a smaller ledger loads with
+    smaller bounds.
+    """
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
 
@@ -407,12 +307,6 @@ def _location(media_type: str) -> StoredArtifactLocation:
 
 
 def _render_outcomes(settings: DatasetsBuildSettings, ledger: ByteLedger) -> set[str]:
-    """Drive the one reserve site of a render from a stored frame (`located_frame_charge`, then
-    `bounded_materialise_slot`) for every class, both stored media types, with and without a
-    fold, its groups recorded as one or not at all, at recorded rows up to `async_max_rows`,
-    the most an operation stores. Each render fits its class's cap, refuses `over_ceiling` on
-    its rows before it reserves, or, for a background caller, declines. `AskAboveCap` escapes
-    nothing here."""
     deps = cast("DefinitionDeps", SimpleNamespace(settings=settings, materialise_ledger=ledger))
     outcomes: set[str] = set()
     row_counts = {1, settings.groupby_fold_max_rows, settings.async_max_rows}
@@ -465,14 +359,7 @@ class _Served:
 def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_asks_it(
     monkeypatch: pytest.MonkeyPatch, env: dict[str, str], outcomes: set[str]
 ) -> None:
-    """At the bounds the settings load with, each charge is within the cap of every class that
-    asks it: a build and the flat charge for every class, a publish at its class's decoded cap
-    within the cap its price is checked against (`pricing.class_cap`), the outside class's for
-    a background caller, whose reservation declines past its own, a render folding
-    `groupby_fold_max_rows` rows to one group for Studio and outside callers, and a frame1
-    decode at `frame1_decode_max_bytes` within the flat charge. A render of any recorded rows
-    up to `async_max_rows` fits, refuses or declines before it asks (`_render_outcomes`).
-    Raising either render bound past what its cap fits fails here or at loading."""
+    """Raising either render bound past what its cap fits fails here or at loading."""
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     settings = DatasetsBuildSettings.from_env()
@@ -482,9 +369,6 @@ def test_every_charge_at_the_configured_bounds_fits_the_cap_of_the_class_that_as
         cap = ledger.cap(caller)
         assert settings.materialise_build_charge_bytes <= cap, caller
         assert settings.materialise_flat_charge_bytes <= cap, caller
-        decoded_cap = publish_decoded_cap(ledger, caller=caller)
-        assert 0 < decoded_cap <= MAX_PUBLISH_BODY_BYTES, caller
-        assert publish_charge(decoded_cap) <= class_cap(ledger, caller=caller), caller
     fold = stored_render_charge(
         _location(CANONICAL_FRAME_MEDIA_TYPE),
         rows=settings.groupby_fold_max_rows,
@@ -545,13 +429,10 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices(
     async_rows: int,
     refused: bool,
 ) -> None:
-    """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows`,
-    the parsed `async_max_rows` when unset, on a one-holder ledger of `single_holder_bytes`,
-    which fits every render up to `async_max_rows` rows, so none refuses on its rows. A worker
-    fold ceiling set below `async_max_rows` refuses where it is folded under, at worker start
-    and in a maintenance task's budget, and the serving and Presentation surfaces load with it.
-    A frame past `async_max_rows`, which an estimate does not rule out, still refuses `rows` at
-    the fold after its fetch."""
+    """The operations worker and a maintenance run fold up to `worker_groupby_fold_max_rows` on a
+    one-holder ledger. A frame past `async_max_rows`, which an estimate does not rule out, still
+    refuses `rows` at the fold.
+    """
     for variable, value in env.items():
         monkeypatch.setenv(variable, value)
     settings = DatasetsBuildSettings.from_env()
@@ -576,25 +457,6 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices(
     ledger = ByteLedger.single(worker.single_holder_bytes)
 
     assert _render_outcomes(worker, ledger) == {"fits"}
-    # A move facts refill of a version of `async_max_rows` rows, its groups unbounded, its file
-    # at `REFILL_FILE_BYTES_PER_ROW` a row and its stored frame a frame1 document at the decode
-    # cap or a canonical frame, fits the same ledger as the background class it reserves as.
-    rows = worker.async_max_rows
-    copies = [
-        replace(_location(FRAME1_MEDIA_TYPE), size_bytes=worker.frame1_decode_max_bytes),
-        _location(CANONICAL_FRAME_MEDIA_TYPE),
-    ]
-    with admitting_as(CallerClass.background):
-        refill = facts_refill(
-            copies,
-            rows=rows,
-            file_bytes=rows * REFILL_FILE_BYTES_PER_ROW,
-            fold_max_rows=worker.groupby_fold_max_rows,
-            ledger=ledger,
-        )
-    reservation = ledger.try_reserve(refill.bytes, caller=CallerClass.background)
-    assert reservation is not None
-    reservation.release()
 
 
 _V1_UNLIMITED = "9223372036854771712\n"
@@ -642,12 +504,11 @@ _V1_UNLIMITED = "9223372036854771712\n"
 def test_a_one_holder_ledger_past_the_container_memory_refuses(
     tmp_path, files: dict[str, str], limit: int | None, refused: bool
 ) -> None:
-    """The limit is the cgroup limit, v2 then v1, lowered to `MemTotal` where that is smaller.
-    At the 2,000,000-row default the one-holder ledger, 3,341 MiB, and the idle process,
-    1,190 MiB, pass a 4 GiB container and fit a 6 GiB one. With no cgroup limit readable the
-    limit is unknown, whatever `MemTotal` says: a Linux host, where meminfo exists, refuses
-    with no limit carried, and a host without `/proc` passes the unknown limit to the caller to
-    log. The override starts a process the check would refuse."""
+    """The limit is the cgroup limit, v2 then v1, lowered to `MemTotal` where smaller. At the
+    2,000,000-row default the one-holder ledger (3,341 MiB) and the idle process (1,190 MiB) pass
+    a 4 GiB container and fit a 6 GiB one. With no cgroup limit, a Linux host refuses and a host
+    without `/proc` passes the unknown limit on.
+    """
     for name, text in files.items():
         (tmp_path / name).write_text(text)
     paths = (tmp_path / "memory.max", tmp_path / "memory.limit_in_bytes")
@@ -718,12 +579,7 @@ def test_datasets_settings_from_env_fails_fast_naming_each_empty_var(
 def test_datasets_settings_from_env_is_actually_invoked_by_the_surfaces_own_lifespan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Proves `DatasetsSettings.from_env()` is live wiring, not a call site
-    that exists in prose only: a `from_env` that raises must fail the
-    surface's lifespan entry once it builds a live client, the same way a
-    real required setting added to `DatasetsSettings` would. Every store is
-    injected, so the live graph client is the first thing built.
-    """
+    """Every store is injected, so the live graph client is the first thing built."""
 
     def _raise() -> DatasetsSettings:
         raise DatasetsConfigError("missing required env var DATASETS_SOMETHING_FUTURE")
@@ -734,9 +590,6 @@ def test_datasets_settings_from_env_is_actually_invoked_by_the_surfaces_own_life
         registry=LiveSpecRegistry(store=store),
         spec_reader=LiveSpecReader(store=store),
         snapshot_reader=FakeSnapshotReader(),
-        version_writer=NullVersionRecordWriter(),
-        head_writer=NullHeadWriter(),
-        operation_store=NullOperationStore(),
         reference_writer=FakeArtifactReferenceWriter(),
         artifact_store=FakeArtifactStore(),
         task_client=FakeTaskClient(),
@@ -771,20 +624,19 @@ def test_the_datasets_surface_refuses_to_build_without_the_public_site_url(
 
 
 def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
-    """`make_app` and `settings_with` validate the settings they build, so a test cannot run on
-    one work thread, which the service refuses to load, while a valid update applies."""
+    """So a test cannot run on a ledger that the service refuses to load."""
     registry = LiveSpecRegistry(store=FakeDatasetStore())
     with pytest.raises(ValidationError) as from_make_app:
-        make_app(registry=registry, work_max_concurrency=1)
+        make_app(registry=registry, materialise_builds=0)
     base = DatasetsBuildSettings.from_env()
     with pytest.raises(ValidationError) as from_settings_with:
-        settings_with(base, update={"work_max_concurrency": 1})
+        settings_with(base, update=ledger_sized(0))
     for refused in (from_make_app.value, from_settings_with.value):
         [error] = refused.errors()
         assert error["type"] == "value_error"
-        assert "DATASETS_WORK_MAX_CONCURRENCY" in str(error["ctx"]["error"])
-    updated = settings_with(base, update={"work_max_concurrency": 3, "store_pool_size": 12})
-    assert (updated.work_max_concurrency, updated.store_pool_size) == (3, 12)
+        assert "DATASETS_MATERIALISE_BUDGET_BYTES" in str(error["ctx"]["error"])
+    updated = settings_with(base, update={"store_pool_size": 12})
+    assert updated.store_pool_size == 12
 
 
 @pytest.mark.parametrize(
@@ -797,8 +649,6 @@ def test_the_test_helpers_refuse_settings_the_service_refuses() -> None:
 def test_settings_with_derives_again_only_a_bound_its_base_left_unset(
     base: dict[str, int], worker_rows: int
 ) -> None:
-    """A worker fold ceiling `base` derived follows an updated `async_max_rows`, and one `base`
-    set is kept."""
     updated = settings_with(DatasetsBuildSettings(**base), {"async_max_rows": 2_500_000})
 
     assert updated.worker_groupby_fold_max_rows == worker_rows
@@ -808,15 +658,12 @@ def test_settings_with_derives_again_only_a_bound_its_base_left_unset(
     ("variable", "env_name"),
     [
         ("DATASET_STORE_POOL_SIZE", "DATASET_STORE_POOL_SIZE"),
-        ("DATASETS_ANALYSIS_MAX_CONCURRENCY", "DATASETS_ANALYSIS_MAX_CONCURRENCY"),
-        ("DATASETS_DERIVED_SEND_STALL_SECONDS", "DATASETS_DERIVED_SEND_STALL_SECONDS"),
+        ("DATASETS_OPERATION_BACKLOG_MAX", "DATASETS_OPERATION_BACKLOG_MAX"),
     ],
 )
 def test_an_invalid_setting_is_reported_under_the_variable_it_is_read_from(
     monkeypatch: pytest.MonkeyPatch, variable: str, env_name: str
 ) -> None:
-    """A field read from its own variable (`validation_alias`) is named without the `DATASETS_`
-    prefix, and any other field with it."""
     monkeypatch.setenv(variable, "0")
     with pytest.raises(ValidationError) as raised:
         DatasetsBuildSettings()

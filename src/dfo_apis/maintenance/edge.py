@@ -51,7 +51,6 @@ def configured_purge() -> EdgePurge | None:
 def purge_dataset_files(
     content_versions: Iterable[str], *, config: EdgePurge, client: httpx.Client | None = None
 ) -> int:
-    """Remove only the requested dataset version tags, in Cloudflare's bounded batches."""
     tags = sorted(set(content_versions))
     if not tags:
         return 0

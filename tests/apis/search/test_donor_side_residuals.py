@@ -1,8 +1,6 @@
-"""A donor-side residual, such as IDS's unidentified creditors, that a donor role binds beside
-a group's members is no member of the group, as a recipient-side residual is on a recipient
-role (`scope.region.is_residual` on the role's axis). Each reader of the residuals a role
-binds reads them on that role's axis: the departures, the spec's named groups and a
-resubmit's posted groups."""
+"""A donor-side residual, such as IDS's unidentified creditors, is no group member, and every reader
+reads residuals on the role's axis (`scope.region.is_residual`).
+"""
 
 from __future__ import annotations
 
@@ -10,14 +8,13 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity
 from dfo_apis.search.retrieval.units import departures
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from search.engine import spec_build
-from search.engine.region import resubmit_request
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region import definition_request
+from search.engine.region.definition_request import DefinitionPayload, definition_named_groups
 from search.engine.spec_build import NamedGroup
 from tests.apis.search.retrieval.units.test_departures import served_spec
 from tests.apis.search.support._base_identity import DECLARING_SHAPE, origin_entity
@@ -45,8 +42,6 @@ _BOUND = frozenset({*_MEMBERS, _RESIDUAL.dcid})
 
 
 class _WithResidual:
-    """The served code index with `_RESIDUAL` among its party rows."""
-
     def __init__(self, index: Any) -> None:
         self._index = index
         self.parties = {**index.parties, _RESIDUAL.dcid: _RESIDUAL}
@@ -58,7 +53,7 @@ class _WithResidual:
 @pytest.fixture
 def _residual_indexed(monkeypatch: pytest.MonkeyPatch) -> None:
     index = _WithResidual(departures.get_index())
-    for module in (departures, spec_build, resubmit_request):
+    for module in (departures, spec_build, definition_request):
         monkeypatch.setattr(module, "get_index", lambda: index)
 
 
@@ -92,12 +87,12 @@ def test_a_resubmit_keeps_a_donor_group_whose_role_binds_a_residual_beside_its_m
         entities=[origin_entity(dcid) for dcid in sorted(_BOUND)],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=identity,
         entity_groups={"origin": EntityGroup(ref="donorRegion", label="Donors")},
     )
 
-    named = resubmit_named_groups(payload, graph=FakeGraph(), deadline=None)
+    named = definition_named_groups(payload, graph=FakeGraph(), deadline=None)
 
     assert [(group.dcid, group.member_dcids) for group in named] == [
         ("donorRegion", frozenset(_MEMBERS))

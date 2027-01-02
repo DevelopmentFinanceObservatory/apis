@@ -1,12 +1,5 @@
-"""The closest-match rule replayed over every reading the recorded sentence panel shows.
-
-`tests/fixtures/sentence_panel/*.jsonl.gz` holds each panel query's parts with their Specs
-(`scripts/sentence_golden.py`), each Spec with its members' sentence facts. Each Spec of a
-definite or candidates part is one reading, judged as assembly judges it
-(`spec_closest_match_fact`): its heading's measure noun (`heading_for`) and the inputs
-`closest_match.reading_inputs` builds from the Spec. The rule runs on each at every
-retrieval score, and the readings it fires on must be exactly `PANEL_FIRES`. The offline corpus asserts its own firing set beside its other invariants
-(`tests/eval/test_corpus_offline.CLOSEST_MATCH_FIRES`).
+"""The closest-match rule replayed over every reading of the recorded sentence panel
+(`tests/fixtures/sentence_panel`) must fire on exactly `PANEL_FIRES`.
 """
 
 from __future__ import annotations
@@ -36,13 +29,12 @@ PANEL_DIR = Path(__file__).parents[2] / "fixtures" / "sentence_panel"
 
 PANEL_FIRES = frozenset(
     {
-        # "loans from Japan to Vietnam for transport" answered with gross ODA disbursements
-        # of every finance type.
+        # "loans from Japan to Vietnam for transport" answered with gross ODA disbursements of every
+        # finance type.
         ("crs-033", "loans"),
-        # One reading of two: DAC1's contribution to regional development banks, for the
-        # declared measure "imputed multilateral ODA".
+        # One reading of two: DAC1's contribution to regional development banks.
         ("mls-030", "imputed multilateral ODA"),
-        # The declared measure GDP answered with GNI at purchasing power parity per capita.
+        # GDP answered with GNI at purchasing power parity per capita.
         ("weo-020", "GDP per capita PPP"),
         ("weo-035", "GDP per capita PPP"),
         ("weo-043", "GDP per capita PPP"),
@@ -51,7 +43,8 @@ PANEL_FIRES = frozenset(
     }
 )
 """The (query id, variable text) readings the rule fires on. "aid" answered with ODA gross
-disbursements, from CRS, DAC1 or DAC2a, stays silent."""
+disbursements stays silent.
+"""
 
 
 PANEL_STAYS_MARKED = frozenset(
@@ -77,9 +70,9 @@ PANEL_STAYS_MARKED = frozenset(
         "total debt service",
     }
 )
-"""The variable texts of a panel answer that would state a closest match were neither binder
-sure of it, beside `PANEL_FIRES`. Each names no declared measure, and has a word that its
-heading and the names of its bound codes lack."""
+"""Panel variable texts that would state a closest match were neither binder sure of it. Each names
+no declared measure and has a word its heading and bound codes lack.
+"""
 
 
 def _fires(spec: Spec, variable_text: str) -> bool:

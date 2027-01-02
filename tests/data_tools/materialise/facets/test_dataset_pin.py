@@ -1,9 +1,5 @@
-"""Facet selection for a member of an index-resolved family reads its elected dataset alone.
-
-The family's provenance is pinned from the election before any candidate is compared, so
-another dataset's observations on a member neither refuse the group nor win the selection,
-and a member the probe finds only under provenances the code index does not record for it
-is a fault naming the dataset.
+"""A family's provenance is pinned from the election before candidates are compared. A member found
+only under provenances the code index does not record is a fault naming the dataset.
 """
 
 from __future__ import annotations
@@ -88,8 +84,6 @@ def _member(stat_var: str, *, recorded: tuple[str, ...] = (_ELECTED,), pinned: b
 
 
 def test_a_group_whose_members_span_datasets_selects_the_elected_provenance():
-    """Member B holds observations at the bound entities under another dataset the index
-    records for it, and none under the elected one, so it is unpopulated."""
     requests = [_member(STAT_VAR_A), _member(STAT_VAR_B, recorded=(_ELECTED, _OTHER))]
     candidates = [[_facet(_ELECTED)], [_facet(_OTHER, obs_count=9)]]
 
@@ -101,8 +95,6 @@ def test_a_group_whose_members_span_datasets_selects_the_elected_provenance():
 
 
 def test_the_same_group_without_an_election_serves_the_broader_source_and_names_the_other():
-    """With no elected dataset the members share no source, so the broader one serves its
-    member and the mint names the other as unserved."""
     requests = [_member(STAT_VAR_A, pinned=False), _member(STAT_VAR_B, pinned=False)]
     candidates = [[_facet(_ELECTED)], [_facet(_OTHER, obs_count=9)]]
 
@@ -174,8 +166,6 @@ def test_a_member_selects_the_elected_provenance_over_a_larger_facet_of_another_
 
 
 def test_a_member_ranks_only_the_elected_dataset_however_many_places_another_covers():
-    """The election leads with each facet's series count (`rank_candidates`), and it ranks
-    only the elected dataset's facets, so another dataset covering more places never wins."""
     request = _member(STAT_VAR_A, recorded=(_ELECTED, _OTHER))
     candidates = [_facet(_OTHER, obs_count=9), _facet(_ELECTED)]
 
@@ -248,7 +238,6 @@ _DAC2A = "provenance/OECDDAC2A"
 
 
 def test_excluding_crs_on_a_role_bearing_member_serves_no_crs_facet():
-    """A source-scoped role-bearing probe admits its coverage rows before it ranks facets."""
     coverage = build_coverage_index(
         [
             (BARE_A, "f-crs", "country/DONOR", ENTITY, [2014, 2015]),
@@ -329,13 +318,10 @@ def test_role_facet_candidates_ignore_source_scope_but_exclude_globally_unavaila
 
     assert [facet.provenance_id for facet in served_facets or []] == [served]
     assert {facet.provenance_id for facet in candidates or []} == {served, other}
-    # Read by donor in one grouped pass, the choices are the same, ranked the same.
     assert by_donor == {BARE_A: {"country/DONOR": candidates, "country/NONE": []}}
 
 
 def test_facet_candidates_of_many_members_read_the_index_once_per_bound_roles(monkeypatch):
-    """Members sharing bound roles are read in one pass, and each answer, its order and
-    its absences equal the one-member reads."""
     served, other = "provenance/Served", "provenance/Other"
     debt = "Debt_Bare_A"
     unlisted = "Unlisted_Bare_A"
@@ -388,7 +374,6 @@ def test_facet_candidates_of_many_members_read_the_index_once_per_bound_roles(mo
 
 
 def test_role_facet_candidates_keep_known_provenance_less_method_and_unit():
-    """A known unsourced facet remains a valid method or unit candidate."""
     coverage = build_coverage_index(
         [(BARE_A, "f-unsourced", "country/DONOR", ENTITY, [2015])],
         role_names={BARE_A: RoleNames(donor="donor", recipient="recipient")},
@@ -414,9 +399,7 @@ def test_role_facet_candidates_keep_known_provenance_less_method_and_unit():
 
 
 def test_scoped_role_coverage_admits_every_origin_per_pair_everywhere_it_is_read():
-    """A DFO/base overlap with one base-only pair stays pair-specific for probes and plans, and
-    the base facet is admitted at the pair DFO also holds: the election chooses the origin
-    (#1271)."""
+    """The base facet is admitted at the pair DFO also has (#1271)."""
     dfo, base = "provenance/DFO", "provenance/Base"
     coverage = build_coverage_index(
         [
@@ -456,8 +439,6 @@ def test_scoped_role_coverage_admits_every_origin_per_pair_everywhere_it_is_read
 
 
 def test_coverage_facets_of_many_members_read_the_index_once(monkeypatch):
-    """`bound_coverage_facets_of` reads every member in one pass under a source scope, and
-    each answer equals the one-member read, `[]` for a member with no row."""
     served, other = "provenance/Served", "provenance/Other"
     coverage = build_coverage_index(
         [
@@ -501,10 +482,7 @@ def test_coverage_facets_of_many_members_read_the_index_once(monkeypatch):
 
 
 def test_a_group_probe_reads_members_alike_in_bound_roles_together(monkeypatch):
-    """Members with the same bound roles share one read of their candidates and one of each
-    window's counts. A member of other roles or another entity reads its own, and under a
-    source scope each count is read under the catalogue bound at the time. Every probe equals
-    the one its member has alone."""
+    """Under a source scope each count is read under the catalogue bound at the time."""
     served, other = "provenance/Served", "provenance/Other"
     no_rows, one_role = "No_Rows", "One_Role"
     pair = RoleNames(donor="donor", recipient="recipient")

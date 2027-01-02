@@ -1,14 +1,16 @@
 """Private operations on shares that predate component pages.
 
-The service grant admits the website. Only the original write token authorises
-a snapshot or deletion. Creation uses the caller's existing limit and the
-website's token for idempotent retries, including a retry during rollback.
+The service grant admits the website, but only the original write token authorises a snapshot or
+deletion. The website's token makes creation retries idempotent, rollback included.
 """
 
+import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import contextmanager
-from typing import Annotated, Literal
+from dataclasses import replace
+from functools import partial
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Header, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -17,21 +19,24 @@ from pydantic import BaseModel
 from dfo_apis.contract import code_rules
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
+from dfo_apis.presentation.components.mapping import card_answers
 from dfo_apis.presentation.shares import operations as shares
 from dfo_apis.presentation.shares.models import CreateAnswerShareBody
+from dfo_apis.presentation.shares.search_parts import DatasetNotCarriedOver
 from dfo_apis.presentation.shares.slots import HISTORY_PAGE_DEFAULT, HISTORY_PAGE_MAX, SlotFormat
+from dfo_apis.presentation.store.ids import SHARE_ID_PATTERN
 from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_apis.presentation.wire.path_params import PathParamInvalid
-from dfo_apis.presentation.wire.routes import SHARES_ENDPOINT
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.components import saved_drawing, search_part_references
+from dfo_apis.v2.known import not_carried_over
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.service import first_party_route_class
+from dfo_data_tools.assembler.core.ports import EditConflict
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
-from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import log_problem
 
 logger = logging.getLogger(__name__)
@@ -58,8 +63,8 @@ class Download(Pin):
 
 
 _REDRAW_REFUSALS = frozenset({"binding_invalid", "constraint_violation", "resource_exhausted"})
-"""Refusals of a stored chart that this release can no longer draw. No share operation of the
-contract lists them, so the answer is `request_invalid` with the code as its cause."""
+"""No share operation lists these refusals, so they answer `request_invalid` with the code as cause.
+"""
 
 
 @contextmanager
@@ -72,15 +77,15 @@ def _operation(request: Request, runtime: DatasetsRuntime):
     except ShareNotFound:
         # A missing route or slot cannot prove that the owner can discard the write token.
         raise ProblemError("not_found", cause="share_not_found") from None
+    except DatasetNotCarriedOver as exc:
+        raise not_carried_over(exc.dataset_id) from None
     except PathParamInvalid as exc:
         raise ProblemError("request_invalid", parameter=exc.name) from None
     except Exception as exc:
-        # The registry gives some of these codes another status on other endpoints.
-        with bound_registry_endpoint(SHARES_ENDPOINT):
-            failure = shares.classify_shares_exception(exc)
+        failure = shares.classify_shares_exception(exc)
         if failure is None:
             raise
-        log_problem(failure, exc, logger=logger, context="presentation")
+        log_problem(failure, exc, logger=logger, context="Stored share refused")
         code = failure.code
         reason = failure.cause.code if failure.cause else None
         if reason == "revoked":
@@ -90,7 +95,6 @@ def _operation(request: Request, runtime: DatasetsRuntime):
         elif code == "frame_expired":
             code = "version_expired"
         elif reason == "expired":
-            # The website then shares a canvas or a conversation with the figures the page holds.
             code = "not_found"
         elif code in _REDRAW_REFUSALS:
             code = "request_invalid"
@@ -119,13 +123,55 @@ def _operation(request: Request, runtime: DatasetsRuntime):
         ) from None
 
 
+async def withdraw_with_token(
+    request: Request,
+    *,
+    runtime: DatasetsRuntime,
+    presentation: DatasetStore,
+    component_id: str,
+    token: str,
+) -> tuple[str, ...]:
+    """Take down a version 1 share, by its id or its page's. Returns the withdrawn cache tags.
+
+    Raises:
+        ProblemError: `404 not_found` for no such share, `403 forbidden` for another token or a
+            page an account owns.
+    """
+
+    def read() -> tuple[str, str | None, bool]:
+        with presentation.transaction() as tx:
+            row = tx.fetch_one(
+                "SELECT m.old_id, m.comp_id, c.owner_kind FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component c ON c.id = m.comp_id "
+                "WHERE m.kind = 'share' AND (m.old_id = %s OR m.comp_id = %s) LIMIT 1",
+                (component_id, component_id),
+            )
+        if row is None:
+            return component_id, None, False
+        return cast(str, row["old_id"]), cast(str, row["comp_id"]), row["owner_kind"] is not None
+
+    share_id, page_id, owned = await asyncio.to_thread(read)
+    if page_id is None and not SHARE_ID_PATTERN.fullmatch(share_id):
+        raise ProblemError("not_found")
+    with _operation(request, runtime) as deps:
+        try:
+            if owned:
+                raise EditConflict(share_id)
+            await shares.delete_share(share_id, deps, token)
+        except EditConflict:
+            raise ProblemError(
+                "forbidden",
+                detail="An account owns this page. Withdraw it with a token of that account.",
+            ) from None
+    return (share_id, page_id) if page_id else (share_id,)
+
+
 def stored_shares_router(
     *,
     presentation: Callable[[], DatasetStore],
     datasets: Callable[[], DatasetsRuntime],
     principals: Callable[[], Principals],
 ) -> APIRouter:
-    """Expose the website operations without the public share importer or sample."""
     router = APIRouter(route_class=first_party_route_class(principals), include_in_schema=False)
 
     @router.post(_COLLECTION)
@@ -133,8 +179,6 @@ def stored_shares_router(
         with _operation(request, datasets()) as deps:
             if not body.write_token:
                 raise ProblemError("request_invalid", pointer="/write_token")
-            if body.answer is not None and not deps.answer_shares:
-                raise ProblemError("request_invalid", pointer="/answer")
             if (
                 body.kind == "search"
                 and body.answer is None
@@ -206,7 +250,7 @@ def stored_shares_router(
         with _operation(request, runtime) as deps:
             return await shares.read_share_slot_data(
                 share_id,
-                deps,
+                replace(deps, card_answers=partial(card_answers, presentation())),
                 slot,
                 download.format,
                 download.bundle,
@@ -246,6 +290,7 @@ def stored_shares_router(
                     revision_store=deps.revision_store,
                     frame_store=deps.frame_store,
                     site_url=deps.site.public_site_url,
+                    linked=bundle and card_answers(presentation(), component_id, revision),
                 )
                 return Response(
                     file.data,

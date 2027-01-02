@@ -10,8 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from dfo_apis.datasets.admission.principals import Grant, Principal, granted_route_class
-from dfo_apis.datasets.runtime.config import PrincipalSource
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.serving.builds.component_retention import ReservationCancelled
 from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished
 from dfo_apis.presentation.components.accounts import delete_account, move_guest
@@ -25,13 +24,14 @@ from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import key_count_key
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
+from dfo_apis.v2.service import first_party_route_class
 
 MOVE_GUEST = "/internal/components/move-guest"
 DELETE_ACCOUNT = "/internal/components/delete-account"
 KEY_USAGE = "/internal/accounts/key-usage"
 RESET_KEY_USAGE = "/internal/accounts/reset-key-usage"
 KEYS_MAX = 500
-"""The keys one usage request names, as many as the website lists on a page."""
+"""As many keys as the website lists on a page."""
 
 
 class _Counted(BaseModel):
@@ -50,21 +50,11 @@ def account_router(
     *,
     presentation: Callable[[], DatasetStore],
     datasets: Callable[[], DatasetsRuntime],
-    writes: bool,
+    principals: Callable[[], Principals],
 ) -> APIRouter:
-    """Account cleanup stays available while writes are frozen."""
-
-    def authorize(request: Request) -> Principal:
-        principal = datasets().principals.parse(request)
-        if (
-            principal.source is not PrincipalSource.ACCOUNT
-            or not principal.service_account
-            or Grant.component_accounts not in principal.grants
-        ):
-            raise ProblemError("forbidden", detail="The website account service is required.")
-        return principal
-
-    router = APIRouter(route_class=granted_route_class(authorize))
+    router = APIRouter(
+        route_class=first_party_route_class(principals, grant=Grant.component_accounts)
+    )
     read = json_body()
 
     async def subjects(request: Request, *, move: bool) -> dict[str, str]:
@@ -121,8 +111,6 @@ def account_router(
 
     @router.post(MOVE_GUEST, include_in_schema=False)
     async def move(request: Request) -> Response:
-        if not writes:
-            raise ProblemError("service_unavailable", detail="Guest moves are paused.")
         data = await subjects(request, move=True)
         runtime = datasets()
         copies = runtime.build_services.copies

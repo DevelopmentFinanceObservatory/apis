@@ -1,6 +1,6 @@
-"""A resolve's graph read tally (`dfo_data_tools.datacommons.graph.read_tally`) sees every request a member walk sends,
-though the walk runs on `_WALK_POOL` and its read fans out on the graph client's chunk pool and
-the process-wide probe pool, none of which a context variable crosses by itself."""
+"""A resolve's graph read tally sees every request a member walk sends, across the thread pools that
+context variables do not cross by themselves.
+"""
 
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _CHUNK = 5
-# Three chunks of five, two of whose StatVars the graph answers empty, so the client reads
-# each again alone on the probe pool.
+# Three chunks of five, two of whose StatVars the graph answers empty, so the client reads each
+# again alone on the probe pool.
 _DCIDS = [f"sv/{i}" for i in range(3 * _CHUNK)]
 _EMPTY = frozenset({"sv/2", "sv/7"})
 
@@ -84,10 +84,6 @@ def test_a_walk_on_the_walk_pool_tallies_every_request_its_transport_sees(monkey
 
 
 def test_an_inner_tally_counts_a_lone_group_retry_as_a_probe_and_adds_to_the_outer() -> None:
-    """A batch read with a probe budget whose answer leaves one dcid empty reads that dcid
-    again alone as its group retry, which counts as a probe; a tally bound inside another adds
-    its requests and probes to the outer one too."""
-
     def answer(request: httpx.Request) -> httpx.Response:
         nodes = json.loads(request.content)["nodes"]
         data = {
@@ -118,13 +114,9 @@ def test_an_inner_tally_counts_a_lone_group_retry_as_a_probe_and_adds_to_the_out
 @pytest.mark.parametrize(
     ("dcids", "budget", "unread"),
     [
-        # The batch's empty and omitted dcids are left unconfirmed.
         (["sv/1", "sv/2", "sv/gone"], 0, {"sv/2", "sv/gone"}),
-        # A single dcid's empty answer is confirmed; an omitted one is not.
         (["sv/2"], 0, set()),
         (["sv/gone"], 0, {"sv/gone"}),
-        # The group retry leaves three dcids empty, the first is probed and the others are left
-        # unprobed.
         (["sv/1", "sv/2", "sv/7", "sv/12"], 1, {"sv/7", "sv/12"}),
         (["sv/1", "sv/2", "sv/7", "sv/12"], 3, set()),
         (["sv/1", "sv/2", "sv/7", "sv/12"], None, set()),
@@ -133,9 +125,6 @@ def test_an_inner_tally_counts_a_lone_group_retry_as_a_probe_and_adds_to_the_out
 def test_a_read_holds_the_dcids_it_answers_none_unconfirmed_as_unread(
     dcids: list[str], budget: int | None, unread: set[str]
 ) -> None:
-    """A read holds on the bound tally each dcid it maps to `None` without reading it alone:
-    with a budget of 0 every empty or omitted dcid of a batch, and past a positive budget each
-    dcid left unprobed. A dcid read alone, whose empty answer stands, is not held."""
     empty = {"sv/2", "sv/7", "sv/12"}
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -160,9 +149,6 @@ def test_a_read_holds_the_dcids_it_answers_none_unconfirmed_as_unread(
 
 
 def test_only_the_innermost_tally_holds_the_dcids_a_read_left_unread() -> None:
-    """The unread dcids a read leaves are held by the tally bound around it, which asks for
-    them, and not added to an outer tally, which counts its requests all the same."""
-
     def answer(request: httpx.Request) -> httpx.Response:
         nodes = json.loads(request.content)["nodes"]
         data = {

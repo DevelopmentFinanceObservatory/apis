@@ -5,17 +5,38 @@ from __future__ import annotations
 import sys
 
 if __name__ == "__main__":
-    # The driver is in head even when the app is in base. Never import from head's scripts.
+    # The driver is in head even when the app is in base, so never import from head's scripts.
     sys.path.pop(0)
 
 import argparse
+import importlib.util
 import os
 from dataclasses import asdict
 from pathlib import Path
+from types import ModuleType
 
 import httpx
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
+
+
+def service_accounts() -> ModuleType:
+    """By path, since a base checkout can lack them."""
+    path = Path(__file__).resolve().parents[1] / "tests" / "service_accounts.py"
+    spec = importlib.util.spec_from_file_location("eval_service_accounts", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"{path} does not load")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def records_proof() -> dict[str, str]:
+    secret = os.environ.get("RECORDS_PRINCIPAL")
+    return {
+        **service_accounts().service_headers("records"),
+        **({"x-dfo-principal": secret} if secret else {}),
+    }
 
 
 def install_guide_proof(app):
@@ -44,8 +65,6 @@ def install_guide_proof(app):
 
 
 def forward_request_ids(app):
-    """Send each question's `x-eval-request` id on to the parser replay, which counts reads
-    by it."""
     from contextvars import ContextVar
 
     from dfo_apis.search.runtime.clients import parser_service
@@ -82,16 +101,13 @@ def forward_request_ids(app):
 
 def check_launch() -> None:
     from dfo_apis.app import v2_route_groups
-    from dfo_apis.stores.specs.runtime import opens_new_definitions
 
     missing = {"service", "datasets", "search"} - set(v2_route_groups())
     if missing:
         raise RuntimeError(f"Native eval requires the v2 route groups {', '.join(sorted(missing))}")
-    if not opens_new_definitions():
-        raise RuntimeError("Native eval requires DFO_V2_IDENTITY for new questions and parts")
 
 
-def check_reads(port: int, *, principal: str, client: httpx.Client) -> None:
+def check_reads(port: int, *, headers: dict[str, str], client: httpx.Client) -> None:
     from dfo_data_tools.indexes.binding.release import bound_served_release
     from dfo_data_tools.release.serving.service import get_release_service
     from search.eval.bank_cli import case_requests
@@ -104,13 +120,13 @@ def check_reads(port: int, *, principal: str, client: httpx.Client) -> None:
     document = response.json()
     check_native_routes(document)
 
-    # The fixture writer seeds this unchanged resubmit into both evaluation databases.
+    # The fixture writer seeds this resubmit into both evaluation databases.
     control = "spec-std-01"
     with bound_served_release(get_release_service()):
         dataset = unchanged_base(case_requests((control,))[control])
     if dataset is None:
         raise RuntimeError(f"Member control {control} no longer names a seeded dataset")
-    if not members_reader(url, principal=principal, client=client)(dataset, {}):
+    if not members_reader(url, headers=headers, client=client)(dataset, {}):
         raise RuntimeError(f"Member control {control} returned no members")
 
 
@@ -120,6 +136,7 @@ def replay_v2_app():
     from search.eval import reader_bank
 
     check_launch()
+    service_accounts().serve_local_accounts()
     store = Path(os.environ[reader_bank.STORE_ENV])
     misses = Path(os.environ[reader_bank.MISSES_ENV])
     reader_bank.fallback_reads(store, misses=misses).__enter__()
@@ -131,7 +148,6 @@ def replay_v2_app():
 
 
 def check_source(root: Path) -> None:
-    """Refuse to run unless the service modules were imported from the checkout at `root`."""
     import dfo_apis.app as entrypoint
     import dfo_apis.stores.specs.runtime as identity
     import dfo_data_tools
@@ -153,7 +169,7 @@ def main():
     check_source(Path(os.environ["EVAL_SELECTED_CHECKOUT"]))
     if args.check_reads:
         with httpx.Client(timeout=90, trust_env=False) as client:
-            check_reads(args.port, principal=os.environ["RECORDS_PRINCIPAL"], client=client)
+            check_reads(args.port, headers=records_proof(), client=client)
         return
     uvicorn.run(replay_v2_app(), host="127.0.0.1", port=args.port)
 

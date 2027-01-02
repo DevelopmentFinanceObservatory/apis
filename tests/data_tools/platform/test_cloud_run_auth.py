@@ -1,7 +1,3 @@
-"""Which requests carry a Cloud Run ID token, its audience, caching and refresh, the held
-token after a failed refresh, per-audience locking, the credentials each kind of ADC mints
-with, and the loud failure when no token can be had."""
-
 from __future__ import annotations
 
 import base64
@@ -38,7 +34,7 @@ _EMAIL = "reader@project.iam.gserviceaccount.com"
 
 
 def _jwt(*, audience: str, exp: float, serial: int) -> str:
-    """An unsigned JWT carrying `exp`, enough for the minter's unverified read."""
+    """Unsigned: has only the `exp` the minter reads unverified."""
     claims = {"aud": audience, "exp": exp, "serial": serial}
     body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     return f"header.{body}.signature"
@@ -53,9 +49,6 @@ class _Clock:
 
 
 class _Fetcher:
-    """Mints a token valid for an hour from the clock's current time, recording each audience.
-    Refuses while `refusing` is set."""
-
     def __init__(self, clock: _Clock) -> None:
         self.audiences: list[str] = []
         self.refusing = False
@@ -245,8 +238,9 @@ def _request() -> google.auth.transport.requests.Request:
 def test_impersonated_gcloud_adc_mints_as_the_impersonated_account(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`gcloud auth application-default login --impersonate-service-account` writes the
-    well-known ADC file, which GOOGLE_APPLICATION_CREDENTIALS does not name."""
+    """Impersonated ADC is in the well-known file, which GOOGLE_APPLICATION_CREDENTIALS does not
+    name.
+    """
     (tmp_path / "application_default_credentials.json").write_text(
         json.dumps(
             {
@@ -276,9 +270,9 @@ def test_impersonated_gcloud_adc_mints_as_the_impersonated_account(
 def test_external_account_adc_mints_as_its_service_account_on_itself(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """google-github-actions/auth writes an external_account file that impersonates a
-    service account. The ID token is asked of the IAM Credentials API for that account, for
-    the audience, with the email claim Cloud Run and the request log read."""
+    """google-github-actions/auth writes an external_account file; the token is asked for its
+    service account, with the email claim Cloud Run reads.
+    """
     credentials_file = tmp_path / "gha-creds.json"
     credentials_file.write_text(
         json.dumps(
@@ -306,7 +300,7 @@ def test_external_account_adc_mints_as_its_service_account_on_itself(
     assert credentials._target_audience == _DCP
     assert credentials._include_email is True
     assert credentials._target_credentials.signer_email == _EMAIL
-    # Unscoped from the file, the source is scoped for the IAM Credentials call.
+    # Unscoped in the file, the source must be scoped for the IAM Credentials call.
     assert credentials._target_credentials._source_credentials.scopes == [
         "https://www.googleapis.com/auth/iam"
     ]
@@ -334,8 +328,7 @@ def test_adc_that_cannot_mint_raises_naming_the_audience_and_the_routes(
 
 
 class _FailingRefresh:
-    """ID token credentials whose refresh raises `error`, as the impersonation route's
-    unwrapped IAM Credentials call does."""
+    """Raises `error`, as the impersonation route's unwrapped IAM Credentials call does."""
 
     token = None
 
@@ -357,8 +350,7 @@ class _FailingRefresh:
 def test_a_refresh_failing_outside_google_auth_keeps_the_held_token(
     monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
-    """The first mint succeeds, then ADC minting fails: the failure is a `CloudRunAuthError`
-    naming the audience, and the held token keeps serving inside the refresh margin."""
+    """A later mint failure raises `CloudRunAuthError` only when no held token can serve."""
     held = [_jwt(audience=_DCP, exp=_ISSUED_AT + _LIFETIME_S, serial=1)]
     clock = _Clock()
     auth = _auth(lambda audience: held.pop() if held else mint_from_adc(audience), clock)

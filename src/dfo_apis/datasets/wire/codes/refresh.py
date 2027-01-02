@@ -1,6 +1,4 @@
-"""Refusal codes owned by the frame refresh door. It reuses `codes_core`'s `spec_not_found`,
-`codes_snapshot`'s `snapshot_not_found`, and the platform's `refresh_not_permitted`, which the
-Presentation render routes serve too."""
+"""Refusal codes owned by the frame refresh door."""
 
 from __future__ import annotations
 

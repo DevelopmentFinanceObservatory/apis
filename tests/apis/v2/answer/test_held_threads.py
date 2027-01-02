@@ -1,19 +1,10 @@
-"""Each worker thread an answer's reads start outside the default executor goes to the answer's
-thread holder (`executor.holding_threads`), so route 4's permit stays taken until it ends: a
-graph read and its hedge, a place-check probe, an SDMX send on its own thread and a
-same-shape read on its private loop."""
-
 from __future__ import annotations
 
 import asyncio
-import threading
 from concurrent.futures import Future
-from time import monotonic
 from typing import Any
 from unittest.mock import patch
 
-from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
-from dfo_data_tools.datacommons.graph.read_policy import ReadPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.reads import place_scope
 from dfo_data_tools.platform.runtime.executor import holding_threads
@@ -29,29 +20,6 @@ from tests.data_tools.datacommons.sdmx.test_hedge import (
 def _held() -> tuple[list[Future[Any]], Any]:
     held: list[Future[Any]] = []
     return held, holding_threads(held.append)
-
-
-def test_a_graph_read_and_its_hedge_are_held():
-    policy = ReadPolicy(bound_reads=True, hedge_p90_ms={"/v2/node": 10})
-    sent, release = threading.Event(), threading.Event()
-    calls: list[float] = []
-
-    def read(end: float) -> str:
-        calls.append(end)
-        if len(calls) == 1:
-            release.wait(2)
-            return "late"
-        sent.set()
-        return "hedged"
-
-    held, holding = _held()
-    try:
-        with holding:
-            assert policy.run("/v2/node", monotonic() + 1.5, read, GraphDeadlineExceededError)
-    finally:
-        release.set()
-        policy.close()
-    assert len(held) == 2
 
 
 def test_a_place_check_probe_is_held():

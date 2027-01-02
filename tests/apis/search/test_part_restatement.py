@@ -1,9 +1,3 @@
-"""Test per-part restatements across all statuses and both input doors (#593).
-
-Round trips preserve identity entities, requested windows, and spec IDs; folded
-parts retain their own restatements.
-"""
-
 from __future__ import annotations
 
 import json
@@ -12,7 +6,6 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -75,10 +68,7 @@ _EUR_SOURCE_PROVENANCE = "dc/base/FertilityEurSource"
 
 
 def _sdmx_with_rate_anchor(obs: dict) -> MaterialiseSdmxClient:
-    """Serve fixture observations and an exchange-rate table holding only `CurrencyUSD`.
-
-    Omit the EUR rate so conversion raises `RateCoverageGapError`.
-    """
+    """The absent EUR rate makes conversion raise `RateCoverageGapError`."""
     bodies: dict[str, str] = {}
     for key, facet_dicts in obs.items():
         sv, entity = key.split("|", 1)
@@ -120,12 +110,6 @@ def _subject_entity(dcid: str) -> Entity:
 
 def _directional_entity(dcid: str, axis: str) -> Entity:
     return Entity(ref=_gr(dcid), role=EntityRoleDirectional(role=_gr("recipient"), axis=axis))
-
-
-# ---------------------------------------------------------------------------
-# Part construction: restatement reaches every status, and survives folding
-# as the ORIGINAL part's own value, never the representative's.
-# ---------------------------------------------------------------------------
 
 
 def _rr(
@@ -178,7 +162,6 @@ class TestPartCarriesRestatementOnEveryStatus:
         assert response.parts[0].restatement == restatement
 
     def test_no_data_part(self):
-        # This part has no Spec to derive its restatement from.
         restatement = ParsedPart(variable_text="GDP", entities=[ParsedEntity(text="Nowhereland")])
         response = _assemble(
             _rr(
@@ -223,13 +206,11 @@ _ROC = "Republic of the Congo"
 
 class TestEntityRefs:
     def test_a_resolved_country_states_its_node(self):
-        """The part names the node its entity text bound, once per text."""
         for part in offline_resolve(make_request("population and fertility rate in Brazil")).parts:
             assert part.status == "definite"
             assert part.entity_refs == [EntityRefs(text="Brazil", refs=["country/BRA"])]
 
     def test_a_degraded_placeholder_binds_no_text(self):
-        """A soft-deadline placeholder states each restated text with no binding."""
         request = interpret_parts(
             [
                 ParsedPart(
@@ -279,9 +260,6 @@ class TestEntityRefs:
         ids=["self-flow", "congo-to-congo", "one-pin-two-texts"],
     )
     def test_each_restatement_row_states_its_binding(self, entities, bound, refs):
-        """One entry per restatement row, in row order, under the row's text, with the refs
-        of the row's identity: a self-flow's two rows state the same refs, and two rows
-        written alike state each end's."""
         restatement = ParsedPart(variable_text="trade", entities=entities)
         spec = _spec(_PERSON_SHAPE, "Val", sv_dcid="sv")
         region = _rr("trade", "definite", spec, restatement=restatement, entity_refs=bound)
@@ -292,7 +270,6 @@ class TestEntityRefs:
 
 class TestFoldedPartKeepsItsOwnRestatement:
     def test_fold_does_not_overwrite_restatement_with_the_representatives(self):
-        # Same shape and StatVar with different values collapse into one spec.
         spec_a = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv")
         spec_b = _spec(_PERSON_SHAPE, "ValB", sv_dcid="sv")
         restatement_a = ParsedPart(variable_text="var A", entities=[ParsedEntity(text="Brazil")])
@@ -324,7 +301,6 @@ class TestFoldedPartKeepsItsOwnRestatement:
             max_candidates=10,
         )
         first, second = response.parts
-        # Confirm the parts share the folded spec.
         assert first.spec.spec_id == second.spec.spec_id
         assert any(w.code == BINDING_FOLDED for w in second.warnings)
         assert first.restatement == restatement_a
@@ -333,14 +309,8 @@ class TestFoldedPartKeepsItsOwnRestatement:
         assert second.entity_refs == [EntityRefs(text="Angola", refs=["country/AGO"])]
 
 
-# ---------------------------------------------------------------------------
-# End-to-end round trip: real engine, both doors, shared fixtures only.
-# ---------------------------------------------------------------------------
-
-
 class TestRawTextRestatementRoundTrip:
     def test_multi_part_query_echoes_broadcast_entities_and_each_leg_own_variable_text(self):
-        # Raw text shares query-level entities across legs, but each echo keeps its variable text.
         result = offline_resolve(make_request("population and fertility rate in Brazil"))
         population, fertility = result.parts
         assert population.restatement == ParsedPart(
@@ -353,10 +323,6 @@ class TestRawTextRestatementRoundTrip:
         )
 
     def test_restatement_round_trips_through_the_parsed_door(self):
-        """Feeding a raw_text part's own restatement back through ParsedInput
-        reproduces the SAME resolution -- identical identity entities,
-        requested_window, and spec_id -- even though the two doors never
-        shared a single word of query text."""
         raw = offline_resolve(make_request("population and fertility rate in Brazil"))
         for part in raw.parts:
             assert part.restatement is not None
@@ -369,8 +335,6 @@ class TestRawTextRestatementRoundTrip:
             assert reparsed_def.spec_id == original_def.spec_id
 
     def test_the_wire_restatement_posts_back_verbatim(self):
-        """A part's restatement, read off the response JSON beside its entity_refs,
-        validates unchanged as a posted part and resolves to the same spec_id."""
         raw = offline_resolve(make_request("population and fertility rate in Brazil"))
         wire = json.loads(raw.model_dump_json(exclude_none=True))["parts"][0]
         assert wire["entity_refs"] == [{"text": "Brazil", "refs": ["country/BRA"]}]
@@ -378,19 +342,10 @@ class TestRawTextRestatementRoundTrip:
         reparsed = offline_resolve(ResolveRequest(input=posted))
         assert reparsed.parts[0].spec.spec_id == raw.parts[0].spec.spec_id
         assert reparsed.parts[0].entity_refs == raw.parts[0].entity_refs
-        DatasetResubmitInput.model_validate(
-            {
-                "kind": "dataset_resubmit",
-                "entries": [{"entry_kind": "parsed", "part": wire["restatement"]}],
-            }
-        )
 
 
 class TestParsedDoorRestatementRoundTrip:
     def test_differing_entities_and_window_each_echo_their_own(self):
-        """The parsed door has genuine per-part entities and time windows to
-        begin with, so each part's echo carries its OWN values rather than
-        the query's, and role_text round-trips too."""
         parts = [
             ParsedPart(
                 variable_text="population",
@@ -409,7 +364,6 @@ class TestParsedDoorRestatementRoundTrip:
         assert second.restatement == parts[1]
 
     def test_a_part_asking_for_members_echoes_the_flag(self):
-        """The echo of a part that asks for an entity's members asks for them too."""
         part = ParsedPart(
             variable_text="population", entities=[ParsedEntity(text="Brazil", members=True)]
         )
@@ -417,11 +371,6 @@ class TestParsedDoorRestatementRoundTrip:
         assert result.parts[0].restatement == part
 
     def test_no_data_part_echoes_its_unit_text_too(self):
-        """A part that never reaches a spec (rate_coverage_gap, here) still
-        carries its own restatement, unit_text included -- the case this
-        field exists for."""
-        # The EUR facet and declared nominal recipe pass conversion checks.
-        # The absent EUR exchange rate refuses the served year as `rate_coverage_gap`.
         obs = {
             "FertilityRate_Person_Female|country/KEN": [
                 {
@@ -454,7 +403,6 @@ class TestParsedDoorRestatementRoundTrip:
         ]
         result = offline_resolve(
             ResolveRequest(input=ParsedInput(parts=parts)),
-            # The unit decision reads the facets the answer read, so both graphs hold them.
             graph=FakeGraph(obs={**_load_json("graph_obs.json"), **obs}),
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,

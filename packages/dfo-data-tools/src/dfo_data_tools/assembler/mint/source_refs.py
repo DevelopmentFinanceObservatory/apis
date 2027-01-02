@@ -1,10 +1,7 @@
-"""How a component names its sources: each `source_ref` and `source_refs` entry.
+"""How a component names its sources.
 
-A card with a description identifies a source by its dcid, the `ref` of an entry in
-`description.sources`. A card without one names it by the `src_` id of an entry in
-`provenance.sources`, which records the dcid as its `ref`. `check_source_refs` refuses an
-envelope where an entry names neither, and `renamed_source_refs` over `source_dcids` turns the
-second form into the first.
+A card with a description names a source by its dcid, a `description.sources[].ref`. One without
+names it by the `src_` id of a `provenance.sources` entry.
 """
 
 from __future__ import annotations
@@ -20,8 +17,6 @@ _SOURCE_REFS = "source_refs"
 
 
 def source_refs(value: object, pointer: str = "") -> Iterator[tuple[str, str]]:
-    """Each `source_ref` and `source_refs` entry at any depth of `value`, with its JSON
-    pointer under `pointer`."""
     if isinstance(value, Mapping):
         for key, item in cast("Mapping[str, object]", value).items():
             at = f"{pointer}/{key}"
@@ -38,8 +33,6 @@ def source_refs(value: object, pointer: str = "") -> Iterator[tuple[str, str]]:
 
 
 def renamed_source_refs(value: object, names: Mapping[str, str]) -> object:
-    """Replace each `source_ref` or `source_refs` string found in `names` with its mapped ref,
-    including in nested values."""
     if isinstance(value, Mapping):
         renamed: dict[str, object] = {}
         for key, item in cast("Mapping[str, object]", value).items():
@@ -56,7 +49,6 @@ def renamed_source_refs(value: object, names: Mapping[str, str]) -> object:
 
 
 def source_dcids(provenance: Mapping[str, object]) -> dict[str, str]:
-    """Each `provenance.sources[]` id that records its source's dcid, mapped to it."""
     sources = cast("Sequence[Mapping[str, object]]", provenance.get("sources") or ())
     return {
         cast(str, source["id"]): cast(str, source["ref"]) for source in sources if "ref" in source
@@ -64,11 +56,10 @@ def source_dcids(provenance: Mapping[str, object]) -> dict[str, str]:
 
 
 def check_source_refs(envelope: Mapping[str, object]) -> None:
-    """Refuses `envelope` when a component entry names no source the envelope lists: on a card
-    with a description, a `description.sources[].ref`; otherwise a `provenance.sources[].id`.
+    """Refuse `envelope` when a component entry names no source the envelope lists.
 
     Raises:
-        SchemaInvalid: at the first entry that names no listed source.
+        SchemaInvalid: at the first such entry.
     """
     description = cast("Mapping[str, object] | None", envelope.get("description"))
     if description is not None:

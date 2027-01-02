@@ -1,5 +1,3 @@
-"""`/v2/observation` reads by GET under a URL budget, and the observation-facet cache."""
-
 from __future__ import annotations
 
 import gc
@@ -37,7 +35,6 @@ _OBSERVATION_PATH = "/core/api/v2/observation"
 
 
 def _answer(variables: list[str], entities: list[str], select: list[str]) -> dict:
-    """Answer an observation read over a synthetic graph where every pair holds one facet."""
     dated = "date" in select
     by_variable: dict[str, dict] = {}
     facets: dict[str, dict] = {}
@@ -57,8 +54,6 @@ def _answer(variables: list[str], entities: list[str], select: list[str]) -> dic
 
 
 class _ObservationServer:
-    """Answer GET and POST observation reads and record what each request asked for."""
-
     def __init__(self, *, get_only: bool) -> None:
         self.get_only = get_only
         self.requests: list[httpx.Request] = []
@@ -167,7 +162,6 @@ def test_get_groups_fit_the_budget_and_cover_every_pair_once(
 
     requests = server.observation_requests()
     assert all(len(request.url.query) <= budget for request in requests)
-    # The plan names the variable groups the read sends, in order, without a request.
     assert groups == [
         list(group)
         for group in dict.fromkeys(
@@ -235,7 +229,7 @@ def test_a_dcid_longer_than_the_budget_refuses_before_any_request():
 
 
 def test_byte_cap_counts_every_get_request_together():
-    """A cap each response fits under alone still trips once the responses add up past it."""
+    """Each response fits under the cap alone."""
     variables = _long_dcids("sv", 40)
     uncapped = _ObservationServer(get_only=True)
     _client(uncapped, budget=2_000).observation_facets_batch(variables, ["country/KEN"])
@@ -317,8 +311,6 @@ def test_observation_facets_batch_many_stays_uncached():
 
 
 def test_undated_read_marks_dates_complete_and_dated_read_flags_missing_dates():
-    """`dates_complete` is `False` only when a dated read returned fewer dates than obsCount."""
-
     def handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
         block = {"facetId": "f1", "obsCount": 3, "earliestDate": "2019", "latestDate": "2021"}
@@ -364,7 +356,6 @@ def test_the_observation_cache_keys_on_the_domain_filter():
 
 
 def test_a_request_reads_a_pair_once_and_the_next_request_reads_it_again():
-    """The cache holds one pair, so it evicts the first read's pairs before the second asks."""
     server = _ObservationServer(get_only=False)
     client = _client(server, budget=None, obs_cache_size=1)
     places = ["country/KEN", "country/GHA"]
@@ -388,8 +379,7 @@ def test_a_request_reads_a_pair_once_and_the_next_request_reads_it_again():
 
 
 def test_a_request_keeps_a_pair_the_cache_served_and_then_evicted():
-    """A pair an earlier request cached is a hit of this request's first read, whose other
-    pairs evict it before the second read."""
+    """The first read's other pairs evict the hit before the second read."""
     server = _ObservationServer(get_only=False)
     client = _client(server, budget=None, obs_cache_size=1)
     client.observation_facets_batch(["sv/A"], ["country/KEN"])
@@ -426,20 +416,19 @@ def test_a_request_reads_again_after_a_failed_read_and_under_a_byte_cap():
         read = client.observation_facets_batch(["sv/A", "sv/B"], ["country/KEN"])
         assert read["sv/A"]["country/KEN"][0].obs_count == 2
 
-        # The cache holds `sv/B` alone, so only the record has `sv/A`.
+        # The cache has `sv/B` alone, so only the request record has `sv/A`.
         with pytest.raises(GraphCapExceededError):
             client.observation_facets_batch(["sv/A"], ["country/KEN"], max_bytes=1)
 
 
 def test_a_kept_pair_evicts_no_cache_hit_of_the_same_read():
-    """The cache holds two pairs. The request kept `sv/A` and `sv/B`, which later reads
-    evicted. Serving them must leave `sv/Z`, which the same read asks for last, in the cache."""
+    """Serving the kept `sv/A` and `sv/B` must not evict `sv/Z` from a two-pair cache."""
     server = _ObservationServer(get_only=False)
     client = _client(server, budget=None, obs_cache_size=2)
 
     with keeping_request_facets():
         client.observation_facets_batch(["sv/A", "sv/B"], ["country/KEN"])
-        # Another request, outside this one's record, caches two pairs.
+        # Another request, outside this one's record.
         with keeping_request_facets():
             client.observation_facets_batch(["sv/Y", "sv/Z"], ["country/KEN"])
         sent = len(server.observation_requests())
@@ -449,8 +438,7 @@ def test_a_kept_pair_evicts_no_cache_hit_of_the_same_read():
 
 
 def test_a_client_without_its_cache_sends_whole_batches_within_a_request():
-    """The eval bank turns the observation cache off so that a batch is recorded and replayed
-    whole."""
+    """The eval bank turns the cache off to record and replay a batch whole."""
     server = _ObservationServer(get_only=False)
     client = _client(server, budget=None, obs_cache_size=0)
 
@@ -509,8 +497,7 @@ _FRONT_DOOR_PAGE = (
 
 
 class _Refusing(_ObservationServer):
-    """Refuses any GET naming a place in `refused` with `status` and `page`, by default the UN
-    front door's refusal."""
+    """Refuses any GET naming a place in `refused`."""
 
     def __init__(
         self,
@@ -657,8 +644,9 @@ def _block(facet_id: str, *dates: str) -> dict:
 
 
 def _mixed_blocks(place: int) -> list[dict]:
-    """Two facets in an order that varies by place, one of them in two blocks, a facet only the
-    last places hold, and every seventh place with none."""
+    """Facet order varies by place, one facet is in two blocks, one only in the last places, and
+    every seventh place has none.
+    """
     if place % 7 == 0:
         return []
     blocks = [
@@ -672,9 +660,9 @@ def _mixed_blocks(place: int) -> list[dict]:
 
 
 class _PlacesServer:
-    """Answer dated POST reads of `place/<n>` from `_mixed_blocks`. A reply's `facets` map
-    names the ids it holds. With `two_provenances`, "shared" takes a second provenance in any
-    reply holding a place past 1,900, as an id two provenances share does."""
+    """With `two_provenances`, "shared" has a second provenance in any reply with a place past
+    1,900.
+    """
 
     def __init__(self, *, two_provenances: bool = False) -> None:
         self.two_provenances = two_provenances
@@ -702,8 +690,6 @@ class _PlacesServer:
 
 
 def test_a_cut_dated_read_equals_the_whole_read(monkeypatch: pytest.MonkeyPatch):
-    """The cut read gives each place the facets, order, counts, dates and metadata one request
-    gives."""
     places = [f"place/{n}" for n in range(2_000)]
 
     def read(server: _PlacesServer) -> dict:
@@ -729,7 +715,7 @@ def test_a_cut_dated_read_equals_the_whole_read(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_an_id_two_provenances_share_has_one_of_them_in_every_part_of_a_cut_read():
-    """As in one whole reply, whose `facets` map holds an id once."""
+    """A whole reply's `facets` map has each id once."""
     server = _PlacesServer(two_provenances=True)
     client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(server.handler))
 
@@ -777,7 +763,6 @@ def test_a_large_dated_read_goes_as_up_to_four_requests_at_once(
 
 
 def test_a_batch_many_read_of_many_dated_places_is_one_request():
-    """Its callers limit their requests by their reads."""
     places = [f"place/{n}" for n in range(2_647)]
     server = _PlacesServer()
     client = GraphClient(base_url=_BASE_URL, transport=httpx.MockTransport(server.handler))
@@ -840,7 +825,6 @@ def test_a_refused_part_fails_the_dated_read_before_the_others_answer():
 
 
 def _until_every_request_is_free() -> None:
-    """A failed read leaves its other parts running, and each holds a request until it ends."""
     until = time.monotonic() + 5
     while observations._free_requests._count < 16 and time.monotonic() < until:
         time.sleep(0.01)
@@ -873,8 +857,7 @@ def test_a_part_that_cannot_start_gives_back_its_requests(monkeypatch):
 
 
 def test_a_read_goes_whole_while_sixteen_requests_of_cut_reads_are_in_flight():
-    """Four cut reads take every free request. The next read is one request, sent at once, and is
-    cut again when the four have ended, one of them by a failure."""
+    """Four cut reads take every free request, so the next goes whole."""
     _until_every_request_is_free()
     lock = threading.Lock()
     sizes: list[int] = []

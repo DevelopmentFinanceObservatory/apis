@@ -1,15 +1,6 @@
-"""Read the operations a request's parts ask for and do not post.
-
-The parser contract states no operations, so the door derives them from each part's
-qualifiers, breakdowns, entities and dates (`read_operations`). Every part of the request
-is read together, so a forecast one part states is that part's alone. Each operation is
-derived from one phrase of one part, its `phrase`, and rides on that part; the phrase
-leaves the part's dropped qualifiers (`parsed_fields.read_qualifiers`), except a
-threshold's, which still reaches the bind.
-
-The cue words are listed in the five languages the parser serves, kept folded
-(`role_text.fold_word`). `tests/apis/search/test_read_operations.py` measures them on the
-recorded reader bank (`corpus/readers.jsonl`).
+"""Read the operations a request's parts ask for and do not post, since the parser contract states
+none. All parts are read together, so a forecast one states is that part's alone. Cue words are
+kept folded, in the five languages the parser serves.
 """
 
 from __future__ import annotations
@@ -55,8 +46,7 @@ def _folded_set(*words: str) -> frozenset[str]:
     return frozenset(fold_word(word) for word in words)
 
 
-# The words that rank ("top 10 donors", "the most", "rank", "los 5 principales donantes",
-# "wafadhili 5 wakuu").
+# Words that rank.
 RANK_CUES: frozenset[str] = _folded_set(
     "top", "largest", "biggest", "main", "leading", "most", "highest", "major", "bottom",
     "lowest", "smallest", "rank", "ranked", "ranking", "rankings",
@@ -71,9 +61,7 @@ RANK_CUES: frozenset[str] = _folded_set(
     # Swahili
     "wakuu", "wakubwa",
 )  # fmt: skip
-# Words a ranked phrase may contain beside its cue, count and nouns: articles, the
-# comparative words of a superlative ("les plus grands", "los más grandes"), the question
-# words of a which-question ("which sectors get the most") and the verbs it asks with.
+# Words a ranked phrase may contain beside its cue, count and nouns.
 _RANK_FILLERS: frozenset[str] = _folded_set(
     "the", "los", "las", "el", "la", "les", "le", "os", "as", "o", "a", "die", "der",
     "den", "de", "des", "du", "del", "más", "plus", "mais", "am", "by", "por", "par", "nach",
@@ -87,29 +75,24 @@ _RANK_FILLERS: frozenset[str] = _folded_set(
     "recebem", "dá", "dão", "tem", "têm", "erhält", "erhalten", "gibt", "geben", "hat",
     "haben", "hupokea", "wanapokea", "hutoa", "wanatoa",
 )  # fmt: skip
-# The number words a ranked phrase may count with.
 _NUMBER_WORDS: frozenset[str] = _folded_set(
     "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
     "eleven", "twelve", "fifteen", "twenty", "fifty", "hundred",
     "tres", "cinco", "diez", "veinte", "trois", "cinq", "dix", "vingt", "três", "dez",
     "drei", "fünf", "zehn", "zwanzig", "tatu", "watatu", "tano", "watano", "kumi",
 )  # fmt: skip
-# The nouns that name places as a class ("top 10 countries"), singular and plural.
 _PLACE_NOUNS: frozenset[str] = _folded_set(
     "country", "countries", "nation", "nations", "economy", "economies", "place", "places",
     "país", "países", "nación", "naciones", "economía", "economías", "pays", "nation",
     "économie", "économies", "nação", "nações", "economia", "economias", "Land", "Länder",
     "Staat", "Staaten", "nchi", "taifa", "mataifa",
 )  # fmt: skip
-# The comparison words that open a threshold ("above 1 billion", "more than 0.7%").
 _THRESHOLD_CUES: frozenset[str] = _folded_set(
     "above", "over", "below", "under", "exceeding", "exceeds", "exceeded", "than", "least",
     "most", "encima", "debajo", "superior", "inferior", "dessus", "dessous", "acima",
     "abaixo", "über", "unter", "mindestens", "höchstens", "zaidi", "chini", "angalau",  # codespell:ignore unter
 )  # fmt: skip
-# The words that state a forecast ("forecast", "pronóstico"). Projection words stay out:
-# "debt service projections" names the indicator a publisher projects, which a forecast
-# does not compute.
+# Projection words stay out: "debt service projections" names an indicator a publisher projects.
 FORECAST_CUES: frozenset[str] = _folded_set(
     "forecast", "forecasts", "forecasted", "prediction", "predictions", "predicted",
     "pronóstico", "pronósticos", "predicción", "predicciones", "prévision", "prévisions",
@@ -120,9 +103,6 @@ FORECAST_CUES: frozenset[str] = _folded_set(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Words:
-    """A qualifier's folded words, split by what they do in a ranked phrase: `cued` when
-    one is a rank cue, and the `nouns` left beside cues, fillers and counts."""
-
     cued: bool
     nouns: tuple[str, ...]
 
@@ -143,9 +123,6 @@ def _names_places(nouns: Sequence[str]) -> bool:
 
 
 def _category_noun(phrase: str, nouns: Sequence[str]) -> str | None:
-    """The one category slot `phrase` names by its declared plain name
-    (`qualifier_lookup.slot_noun_named`) when its `nouns` are that name's words alone:
-    "which sectors get the most" names the sector."""
     plain_names = {declaration.plain_name for declaration in get_index().declarations.values()}
     named = slot_noun_named(phrase, plain_names)
     if named is None:
@@ -162,16 +139,12 @@ def _is_threshold(phrase: str) -> bool:
 
 
 def _states_forecast(phrase: str) -> bool:
-    """Whether `phrase` states a forecast: a forecast cue (`FORECAST_CUES`) with at most
-    articles beside it ("forecast", "the projections")."""
     words = [fold_word(word) for word in folded_words(phrase)]
     cued = [word for word in words if word in FORECAST_CUES]
     return bool(cued) and all(word in FORECAST_CUES or word in _RANK_FILLERS for word in words)
 
 
 def _set_axis(part: ParsedPart, open_axes: Collection[RoleAxis]) -> OperationAxis | None:
-    """The one set `part` lists member by member: its one open axis, else the axis of the
-    one entity it asks members of, or `place` for a set of places on no side (the G20)."""
     if len(open_axes) == 1:
         return next(iter(open_axes))
     if open_axes:
@@ -192,14 +165,9 @@ def _rank_over(
     bound: Collection[RoleAxis | None],
     open_axes: Collection[RoleAxis],
 ) -> OperationAxis | None:
-    """The axis `phrase`, one of `part`'s qualifiers, ranks, or None.
-
-    A ranked party phrase ranks its side unless an entity binds that side (`bound`). A phrase
-    naming places as a class ("top 10 countries") ranks over places. A phrase naming a category
-    slot ("which sectors get the most") ranks over that category. A rank cue alone ("the most",
-    "rank") ranks the one set the part lists (`_set_axis`), else its one breakdown that
-    names no flow party, a category. A threshold ("above 1 billion") ranks the set the part
-    lists and nothing else."""
+    """The axis `phrase` ranks, or None. A party phrase does not rank a side an entity binds, and a
+    threshold ranks only the set the part lists.
+    """
     words = _rank_words(phrase)
     if words.cued and words.nouns:
         side = party_nouns_axis(list(words.nouns))
@@ -219,9 +187,7 @@ def _rank_over(
 
 
 def _ranks(part: ParsedPart, *, query: str) -> tuple[tuple[Operation, ...], frozenset[str]]:
-    """The ranks `part`'s qualifiers ask for (`_rank_over`), one per axis, and the phrases
-    that ask for a rank the part already posts over the same axis, which state that rank
-    and are not added again."""
+    """Also returns phrases that ask for a rank the part already posts, which are not added again."""
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
     open_axes: set[RoleAxis] = {
         axis
@@ -252,15 +218,9 @@ def _ranks(part: ParsedPart, *, query: str) -> tuple[tuple[Operation, ...], froz
 def forecast_reading(
     dates: Sequence[ExtractedDate], *, stated: str | None, today_year: int
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...]]:
-    """A part's dates and the forecast it asks for where no source projects its years.
-
-    A part whose dates lie wholly after `today_year` (`dates.is_forecast_target`) asks for
-    one: "aid to Ethiopia in 2030", the year as its phrase, or the qualifier `stated` that
-    states it ("forecast"). A part with no dates asks for one under `stated`, and a part
-    dated up to today's year asks for none, whatever its words. The forecast targets the latest
-    year its dates give (`dates.date_target_year`), and its target years leave the dates
-    (`dates.without_forecast_targets`), so the part resolves over the years with data. A part
-    with neither returns `dates` and no operation."""
+    """A part's dates and the forecast it asks for. A part dated up to today's year asks for none,
+    whatever its words, and the target years leave the dates.
+    """
     future = any(is_forecast_target(d, today_year=today_year) for d in dates)
     if not future:
         if stated is None or dates:
@@ -275,13 +235,9 @@ def forecast_reading(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class PartOperations:
-    """What `read_operations` reads for one part: the `operations` it derives, in the
-    order forecast, ranks, share; the part's `dates`; the forecast it asks for where no source
-    projects its dates (`unprojected`); and the qualifiers an operation or the dates state
-    (`consumed`), which leave the bind's dropped phrases: each derived rank's and forecast's, but
-    a threshold's, which the bind still reads, a qualifier stating a rank or forecast the
-    part posts, as a restatement posts a forecast back, and one stating a forecast beside a date
-    past today's year, which the years say again."""
+    """`consumed` qualifiers leave the bind's dropped phrases. A threshold's stays, since the bind
+    reads it.
+    """
 
     operations: tuple[Operation, ...]
     dates: list[ExtractedDate]
@@ -303,20 +259,12 @@ def read_operations(
     read: bool,
     today_year: int,
 ) -> list[PartOperations]:
-    """The operations each of `parts` asks for and does not post, read across the request.
+    """The operations each of `parts` asks for and does not post.
 
-    Every part reads its ranks (`_ranks`) and the share of another part it asks for
-    (`sibling_share_operations`). Under `read`, a part a reader read on the parser
-    contract, a part also reads its forecast (`forecast_reading`): a part whose qualifier
-    states one owns it, and when any part states one or posts one, a future year does not add
-    a forecast to the others. When no part states one, each part whose dates lie wholly in the
-    future asks for one. A source may publish those years, so such a part keeps its dates and
-    asks for the forecast only where none does (`PartOperations.unprojected`). A client's posted
-    time is the window it fetches, so a request no reader read
-    reads no forecast. A posted forecast is taken as given, and a date it targets
-    (`dates.forecast_target_of`) leaves the part's `dates`, as a reader's forecast takes its
-    target years (`with_operations`), so the part fetches the years with data
-    and the forecast projects to the target."""
+    Forecasts are read only under `read`: a client's posted time is the window it fetches. A source
+    may publish the future years, so a part dated wholly ahead keeps its dates and forecasts only
+    where none does.
+    """
     stated = [
         next((phrase for phrase in part.qualifiers if _states_forecast(phrase)), None)
         for part in parts
@@ -338,8 +286,8 @@ def read_operations(
             _, forecast = forecast_reading(own_dates, stated=phrase, today_year=today_year)
             if forecast and forecast[0].target_year is not None:
                 (dated,), forecast = forecast, ()
-                # A part that also names a year with data answers over both, and says where the
-                # data ends.
+                # A part that also names a year with data answers over both, and says where the data
+                # ends.
                 if all(is_forecast_target(d, today_year=today_year) for d in own_dates):
                     unprojected = dated
         ranks, restated = _ranks(part, query=query)
@@ -360,23 +308,11 @@ def read_operations(
 
 
 def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operation, ...]]:
-    """For each of `parts`, the `share_of` its posted share or rate asks for when no
-    published indicator has that form. The base is another part over the same scope:
-    "health aid" posted as a share of "total aid" beside a part "aid" with the qualifier
-    "total", both about Kenya. Or it is the part's own measure, told apart from the part by
-    places alone (`_shares_its_measure`): "aid" from Germany to Ukraine posted as a share of
-    "aid". Search computes no such share, so the operation spans the
-    part's variable (`quantity.share_spans_variable`): the part binds as its plain amount,
-    the posted form and base are set aside, and the answer says the share was not computed
-    (`operation_not_applied`).
-
-    A base naming a declared measure (`declared_measures_named`: "GDP", "GNI") is one
-    published ratios divide by, so the published indicator wins and "debt to GDP" beside
-    "GDP" asks for none. The base names a sibling by its measure, alone or with its
-    qualifiers (`scope_text`), casefolded. The sibling must have the share's places,
-    dates and sources (`_part_scope`), since a share of an amount about another place or
-    year divides by nothing the share is about. A share whose base names neither,
-    as "% of GNI", asks for none and reads the published share."""
+    """The `share_of` each posted share or rate asks for where no published indicator has that form.
+    The base is a sibling part over the same places, dates and sources. Search computes no such
+    share, so the part binds as its amount and the answer says so. A base that is a declared
+    measure asks for none, since the published indicator wins.
+    """
     return [
         (Operation(verb="share_of", phrase=part.variable_text),)
         if _shares_its_measure(part)
@@ -387,10 +323,7 @@ def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operatio
 
 
 def _shares_its_measure(part: ParsedPart) -> bool:
-    """Whether `part` is posted as a share of its own measure with nothing beside its places
-    telling the two apart, so the whole is the measure over more places: "what share of
-    Kenya's debt is owed to China". A published ratio divides by such a whole only for a kind
-    of the measure, which a qualifier, a sector or a breakdown states."""
+    """A published ratio divides by such a whole only for a kind of the measure."""
     quantity = part.quantity
     return (
         quantity is not None
@@ -417,8 +350,6 @@ def _shares_a_sibling(part: ParsedPart, others: Sequence[ParsedPart]) -> bool:
 
 
 def _part_scope(part: ParsedPart) -> tuple[object, ...]:
-    """The places, dates and sources `part` is posted with, equal for two parts exactly
-    when they post the same ones."""
     return (
         [entity.model_dump() for entity in part.entities or ()],
         [date.model_dump() for date in part.dates or ()],
@@ -435,10 +366,7 @@ def _folded(text: str) -> str:
 
 
 def with_operations(part: ParsedPart, operations: Sequence[Operation]) -> ParsedPart:
-    """`part` posting `operations` after those it has. A forecast among them takes the dates it
-    targets out of the part's dates and time text, so the part posted back reads the
-    forecast as given over the years with data. `part` itself when `operations` is
-    empty."""
+    """A forecast takes its target dates out of the part, so a repost reads the forecast as given."""
     if not operations:
         return part
     update: dict[str, object] = {"operations": [*part.operations, *operations]}
@@ -461,8 +389,6 @@ def with_operations(part: ParsedPart, operations: Sequence[Operation]) -> Parsed
 
 
 def with_forecast(part: InterpretedPart) -> InterpretedPart:
-    """`part` asking for the forecast of a year that no source projects (`unprojected`) over the
-    years with data: "aid to Ethiopia in 2030". Its restatement posts the forecast."""
     if (forecast := part.unprojected) is None:
         return part
     dates = without_forecast_targets(part.dates, today_year=current_year())

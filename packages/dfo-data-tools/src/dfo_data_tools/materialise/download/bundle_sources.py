@@ -1,11 +1,7 @@
-"""Maps a version's stored citation of one source to the bundle's `SourceProvenance`.
+"""Maps a version's stored citation of a source to the bundle's `SourceProvenance`.
 
-Both bundle producers cite sources from the same stored shape: a Datasets version body's
-`citation.sources[]` entry, as `dfo_apis.datasets.models.manifest.CitationSource` writes it in JSON
-mode. `render` dumps its parsed citation to that form, and a card export reads it from the
-frame manifest, where derived frames include the same shape. A composite provenance's rows are
-cited by its component tables, and `composite_notes` names the composite itself from its
-declaration. Nothing here reads the graph.
+Both bundle producers cite from one stored shape (`CitationSource` in JSON mode), and nothing here
+reads the graph.
 """
 
 from __future__ import annotations
@@ -34,11 +30,10 @@ if TYPE_CHECKING:
 
 
 def composite_bundle_label(index: CodeIndex, composite: CompositeDeclaration) -> str:
-    """The name a bundle gives `composite`: its label, followed by its `measure_noun` where
-    the label is one of its component tables' labels in `index`, so the composite and the
-    table read apart in one bundle ("OECD DAC2a (bilateral flows)" beside "OECD DAC2a").
-    The Search provenance facet (`dfo_apis.search.render.observations.composite_facet_ref`) and a bundle's
-    provenance cells include this name."""
+    """The label, plus the `measure_noun` where a component table has the same label.
+
+    The Search provenance facet and a bundle's provenance cells both use this name.
+    """
     tables = {
         declared.label
         for recipe in composite.components
@@ -50,7 +45,6 @@ def composite_bundle_label(index: CodeIndex, composite: CompositeDeclaration) ->
 
 
 def composite_bundle_labels(index: CodeIndex) -> dict[str, str]:
-    """Each declared composite's ref and its bundle name (`composite_bundle_label`)."""
     return {
         ref: composite_bundle_label(index, composite)
         for ref, composite in DECLARED_COMPOSITES.items()
@@ -58,16 +52,11 @@ def composite_bundle_labels(index: CodeIndex) -> dict[str, str]:
 
 
 def composite_summary(index: CodeIndex, composite: CompositeDeclaration) -> str:
-    """One sentence on what `composite` adds or reads, derived from its declaration for a
-    bundle reader: a stacked composite of several components adds them for each provider,
-    recipient and year, one of one component reads it, and a spliced one joins its
-    components. Each component is named by its table's label in `index`, after the labels of
-    the codes it binds and the words of the declared basis it sets (`BASIS_MEASURES`), with
-    the years covered by its periods. A component binding its destinations to the bilateral side
-    (`ComponentRecipe.destinations`) states what that reading counts
-    (`BILATERAL_SOURCES`) where it binds the source's published total, once for the whole
-    composite where its one component does, and beside its component where there are
-    several, so a component that adds an imputed share is not worded as the bilateral total."""
+    """One sentence on what `composite` adds or reads, for a bundle reader.
+
+    A component that binds its destinations to the bilateral side and the published total states
+    what that counts, so one that adds an imputed share is not worded as the bilateral total.
+    """
     shared = len(composite.components) == 1 and composite.components[0].destinations is not None
     phrases = [
         _component_phrase(index, recipe, reading=not shared) for recipe in composite.components
@@ -85,9 +74,6 @@ def composite_summary(index: CodeIndex, composite: CompositeDeclaration) -> str:
 
 
 def _destination_reading(recipe: ComponentRecipe) -> str | None:
-    """What a component binding its destinations to the bilateral side counts, as the
-    `BILATERAL_SOURCES` row of its dataset words it, where the component binds that row's
-    published total (`code` on `code_system`)."""
     if recipe.destinations is None:
         return None
     return next(
@@ -101,8 +87,6 @@ def _destination_reading(recipe: ComponentRecipe) -> str | None:
 
 
 def _component_phrase(index: CodeIndex, recipe: ComponentRecipe, *, reading: bool) -> str:
-    """`recipe`'s table by its label, after what it binds and its basis, with its years, and
-    its destination reading when `reading`."""
     declared = index.datasets.get(recipe.dataset)
     table = declared.label if declared is not None else recipe.dataset
     qualifiers = [
@@ -136,10 +120,6 @@ def _component_phrase(index: CodeIndex, recipe: ComponentRecipe, *, reading: boo
 def composite_notes(
     provenance_refs: Sequence[str | None], *, index: CodeIndex
 ) -> tuple[CompositeNote, ...]:
-    """Each declared composite (`dfo_data_tools.indexes.code_index.model.composites.DECLARED_COMPOSITES`) among
-    `provenance_refs`, the provenances a member's rows include, once each in first-seen order,
-    with its bundle name (`composite_bundle_label`) and what it adds or reads
-    (`composite_summary`)."""
     return tuple(
         CompositeNote(
             ref=ref,
@@ -152,10 +132,7 @@ def composite_notes(
 
 
 def source_provenance(ref: str, cited: Mapping[str, object] | None) -> SourceProvenance:
-    """One bundle source from the stored citation entry of `ref`, in its JSON form. A ref the
-    citation lacks, or an entry without a label, takes the ref as its name. A missing entry has
-    no url, licence, documentation or publisher. The cited source node's name is the publisher,
-    with or without documentation."""
+    """A ref the citation lacks, or an entry without a label, takes the ref as its name."""
     if cited is None:
         return SourceProvenance(ref=ref, name=ref)
     source = cast("Mapping[str, object] | None", cited.get("source"))
@@ -175,7 +152,6 @@ def source_provenance(ref: str, cited: Mapping[str, object] | None) -> SourcePro
 
 
 def _source_documentation(documentation: Mapping[str, object]) -> SourceDocumentation:
-    """The bundle's view of a source's documentation snapshot."""
     return SourceDocumentation(
         publisher=_text(documentation, "publisher"),
         description=_text(documentation, "description"),

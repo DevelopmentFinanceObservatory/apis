@@ -1,5 +1,3 @@
-"""`resolve_variable` passes `rate_cache` through `ResolveState` to observation building."""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,8 +25,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 class _SoleShapeLLM:
-    """Elects the sole (unconstrained) candidate shape, no bindings needed."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return (
@@ -101,9 +97,6 @@ def _run(*, rate_cache: RateTableCache | None):
 
 
 def test_rate_cache_reaches_build_observations():
-    """rate_cache passed to resolve_variable lands on the ResolveState it
-    builds, and reaches _build_observations through the include_observations
-    fetch site exactly as materialise_graph/materialise_sdmx do."""
     sentinel = RateTableCache()
     captured: list[object] = []
     real_build_observations = preview_dispatch._build_observations
@@ -121,9 +114,6 @@ def test_rate_cache_reaches_build_observations():
 
 
 def test_resolve_variable_with_no_rate_cache_still_serves():
-    """None (every caller today) reaches _build_observations as None and
-    the resolve path serves exactly as it did before ResolveState carried
-    this field."""
     captured: list[object] = []
     real_build_observations = preview_dispatch._build_observations
 

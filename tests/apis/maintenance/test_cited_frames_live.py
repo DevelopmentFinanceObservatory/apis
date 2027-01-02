@@ -1,8 +1,6 @@
-"""`datasets-maintenance admin backfill-cited-frames` (`dfo_apis.maintenance.cited_frames`) over
-a migrated Postgres clone: each cited pair is classed as the gate classes it, takes the action
-its class calls for, and ends in the class `admin cited-frames-gate` gives it. The pin is made as
-`test_pin_migration_live` makes it; `ai`'s copy is the same rows in `ai`'s Parquet layout, with a
-trace envelope in its key-value metadata. Buckets are directories."""
+"""The cited-frames backfill over a migrated Postgres clone: each cited pair takes the action its
+class calls for and ends in the class the gate gives it.
+"""
 
 from __future__ import annotations
 
@@ -85,8 +83,6 @@ def store() -> Iterator[LiveDatasetStore]:
 
 
 def _ai_copy(rig: _Rig, old: str, *, drop_rows: int = 0) -> DirectoryObjects:
-    """`ai`'s frame bucket holding the pinned rows under `frames/v5/{_OLD}/{old}.parquet` as
-    `ai` writes a frame, less the last `drop_rows` rows."""
     # A migration's staged copy under `{cv}/kept/{sha}/` has the same rows; the build's is read.
     (built,) = [
         path
@@ -143,7 +139,6 @@ def _backfill(
 
 
 def _export(*pairs: tuple[str, str, frozenset[Role]]) -> ConversationExport:
-    """A verified conversation export of `pairs`, each with its roles."""
     return ConversationExport(
         object_name="exports/conversation-frames/v1/20261215T090000Z.jsonl",
         generated_at=datetime.now(UTC),
@@ -155,7 +150,6 @@ _SERVED = frozenset({Role.SERVED, Role.MEMBER})
 
 
 def _done(backfill: CitedFrameBackfill) -> list[tuple[str, str]]:
-    """Each pair's action and final class, in inventory order."""
     return [(pair.action.value, pair.judged.gate_class.value) for pair in backfill.pairs]
 
 
@@ -214,8 +208,6 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
 
 
 def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
-    """A dry run writes nothing and settles no slot, though a live share slot cites the
-    pair."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=False)
     ai = _ai_copy(rig, old)
@@ -252,14 +244,12 @@ _IN_WORKING = (
 
 
 def _to_working(rig: _Rig) -> None:
-    """Every v1 frame is in the working bucket alone, stored now."""
     for frame in rig.files.pinned.root.glob("sha256:*"):
         frame.rename(rig.files.objects.root / frame.name)
     _sql(f"{_IN_WORKING} now()")
 
 
 def _shown_calculation(store, rig: _Rig) -> tuple[str, str]:
-    """A v1 calculation on the rig's first build, with its frame in the working bucket alone."""
     analysis, root = (
         ("ops_" + "5" * 32, "ocv_" + "5" * 32),
         _pin(store, rig, target=_other_dataset(rig), principals=()),
@@ -297,7 +287,6 @@ def _shown_mapped(store, rig: _Rig) -> tuple[str, str]:
     [
         (_shown_calculation, "none", "derived_frame"),
         (_shown_unmapped, "none", "dataset_unmapped"),
-        # A share on its v1 page reads the v1 frame of a pair kept as a v2 version too.
         (_shown_mapped, "imported", "kept"),
     ],
     ids=["calculation", "unmapped", "mapped"],
@@ -358,7 +347,7 @@ def test_a_shown_frame_is_not_pinned_once_gone_or_before_the_id_map_is_loaded(
 def test_the_command_opens_presentations_frame_store_at_its_first_pin_and_closes_it(monkeypatch):
     calls: list[object] = []
     live = SimpleNamespace(
-        unmetered_frame_store=SimpleNamespace(
+        frame_store=SimpleNamespace(
             keep_shown=lambda *, frame_ref: calls.append(frame_ref.spec_id)
         ),
         graph=SimpleNamespace(close=lambda: calls.append("closed")),
@@ -427,8 +416,7 @@ def test_a_run_stopped_after_its_write_is_finished_by_the_next(store, tmp_path: 
         version = v2.get_version(tx, kept)
     assert version is not None
     placed = _files(rig.files.pinned.root)
-    # The rows go, the object stays: the state a run killed between its write and its keep
-    # leaves.
+    # The rows go, the object stays: the state a run killed between its write and its keep leaves.
     _sql("DELETE FROM datasets.pinned_version_map WHERE old_version = %s", old)
     _sql("DELETE FROM datasets.hold WHERE version_id = %s", kept)
     _sql("DELETE FROM datasets.v2_version WHERE id = %s", kept)
@@ -477,8 +465,9 @@ def test_a_frame_whose_backfill_raises_is_counted_as_an_error_and_the_run_goes_o
 def test_a_second_dataset_with_the_same_rows_fails_until_its_own_version_is_kept(
     store, tmp_path: Path
 ):
-    """`_OLD`'s pin is kept, and `_OLD_B` pins the same rows under another dataset with the same
-    holders: its pair is not kept by `_OLD`'s version, so it fails as `pinned_in_apis`."""
+    """`_OLD_B` pins the same rows under another dataset, so `_OLD`'s kept version does not keep its
+    pair.
+    """
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
@@ -501,9 +490,7 @@ def test_a_second_dataset_with_the_same_rows_fails_until_its_own_version_is_kept
 
 
 def test_a_referenced_pair_with_no_record_fails_beside_the_pairs_that_pass(store, tmp_path: Path):
-    """The card that pinned `_OLD` draws it, so its own `component` hold keeps the pair for
-    it. The bare reference to the build names no holder of its own, so the build is kept for
-    `CITED_FRAMES_HOLDER`."""
+    """The bare reference names no holder, so the build is kept for `CITED_FRAMES_HOLDER`."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
@@ -543,9 +530,6 @@ def test_a_referenced_pair_with_no_record_fails_beside_the_pairs_that_pass(store
 def test_a_referenced_pair_whose_pin_holds_it_for_no_one_is_judged_as_a_reference(
     store, tmp_path: Path, skip, done, failed
 ):
-    """The pin's component is gone, or its dataset unmapped, while a live reference names the
-    pair: the pair with a holder gone is imported from apis' pinned copy and kept, and the
-    unmapped one fails, since no v2 dataset can keep the pair its live reference cites."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(
         store,
@@ -572,9 +556,6 @@ def test_a_referenced_pair_whose_pin_holds_it_for_no_one_is_judged_as_a_referenc
 def test_a_mapped_pair_no_live_citer_names_is_excluded_and_gets_no_hold(
     store, tmp_path: Path, citer
 ):
-    """The pair's map row names a servable version, and its only citer keeps it for no one: a
-    pin whose component is gone, or a card's write the export lists as `requested`. The gate
-    excludes it before reading the version, and the backfill writes nothing."""
     rig = _rig(store, tmp_path)
     if citer == "orphan-pin":
         old, _ = _pin(
@@ -606,11 +587,9 @@ def test_a_mapped_pair_no_live_citer_names_is_excluded_and_gets_no_hold(
 
 @pytest.mark.parametrize("slot_holds", [True, False], ids=["slot-holds", "slot-does-not-hold"])
 def test_a_share_slot_reference_is_held_through_its_slots_settle(store, tmp_path: Path, slot_holds):
-    """The pin's component is gone, and a live share slot draws the pair. When the slot's own
-    hold keeps the version, the pair passes with nothing written. When it does not, the
-    backfill writes no `hold` row of the slot itself and settles the slot, which under the
-    slot's lock keeps the version it serves then, and never keeps it for `cited-frames`. A
-    backfill given no settle refuses the pair as an error."""
+    """When the slot's hold does not keep the version, the backfill settles the slot instead of
+    writing a hold row, and never keeps it for `cited-frames`.
+    """
     rig = _rig(store, tmp_path)
     old, kept = _pin(
         store,
@@ -673,10 +652,9 @@ def test_a_share_slot_reference_is_held_through_its_slots_settle(store, tmp_path
 def test_an_unkept_version_whose_prepared_file_has_gone_is_kept_and_passes(
     store, tmp_path: Path, kind
 ):
-    """A live reference draws a v2 build whose recorded xlsx or bundle lost its working object.
-    A read of the frame needs only the Parquet, the CSV and the codebook, so the keep copies
-    those, drops the lost file from the version's `files` and writes its file job again, which
-    the run dispatches once the keep has committed, and the gate passes the pair."""
+    """The keep copies only the Parquet, CSV and codebook, drops the lost file and writes its file
+    job again.
+    """
     rig = _rig(store, tmp_path)
     response = rig.post()
     assert response.status_code in (200, 201), response.text
@@ -728,11 +706,6 @@ def test_an_unkept_version_whose_prepared_file_has_gone_is_kept_and_passes(
 def test_a_kept_version_that_lost_an_object_is_left_and_failed_by_name(
     store, tmp_path: Path, slot_cites, lost
 ):
-    """A pin with live holders, and a live share slot when `slot_cites`, cite a kept version
-    every one of their holders holds. The pinned bucket lost one of its recorded objects, its
-    CSV or a prepared xlsx: the backfill restores no kept version, so it writes nothing, and the
-    pair ends `objects_missing` with the gate naming the object, while `ai`'s copy and the v1
-    frame are both there."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
@@ -777,11 +750,7 @@ def test_a_kept_version_that_lost_an_object_is_left_and_failed_by_name(
 def test_a_kept_version_past_its_expiry_no_held_pin_cites_is_kept_from_apis_pinned_frame(
     store, tmp_path: Path, ai_copy, rule
 ):
-    """A conversation cites a kept version whose last hold ended and whose expiry passed, and
-    `ai`'s bucket has no copy, or one whose rows do not mint the old `cv_`. `migrate-pins` never
-    keeps a pair no pin with a live holder cites, so the backfill keeps it in place from the v1
-    record's canonical frame in apis' pinned bucket, and the gate passes it. A rerun writes
-    nothing."""
+    """`migrate-pins` never keeps a pair that no pin with a live holder cites."""
     rig = _rig(store, tmp_path)
     old, imported = _pin(
         store, rig, target=_other_dataset(rig), principals=(), pinned=True, rule=rule
@@ -862,9 +831,6 @@ def _gate_classes(
 
 @pytest.mark.parametrize("rule", ["cv1", "cv2"])
 def test_a_conversation_only_pair_is_imported_then_kept_and_passes(store, tmp_path: Path, rule):
-    """A v1 version no pin holds, cited by a conversation alone, is imported to the working
-    bucket with its map row, then kept for `cited-frames`: its objects are in the pinned bucket,
-    it has no expiry, `/v2` redirects the old pair to it, and the gate passes it."""
     rig = _rig(store, tmp_path)
     target = _other_dataset(rig)
     old, kept = _pin(store, rig, target=target, principals=(), pinned=False, rule=rule)
@@ -902,9 +868,6 @@ def test_a_conversation_only_pair_is_imported_then_kept_and_passes(store, tmp_pa
 
 
 def test_a_takedown_ends_a_cited_frames_keep(store, tmp_path: Path):
-    """The `cited-frames` hold keeps the version from every expiry pass, not from takedown:
-    the version reads `410`, its pinned objects are gone, and the gate excludes the pair as
-    `revoked`."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
     ai = _ai_copy(rig, old)
@@ -925,10 +888,6 @@ def test_a_takedown_ends_a_cited_frames_keep(store, tmp_path: Path):
 def test_a_held_pin_on_an_unkept_import_is_kept_from_the_import_with_no_ai_copy(
     store, tmp_path: Path
 ):
-    """An earlier run imported the pair for a conversation, then a pin with live holders came to
-    cite it and `ai`'s copy went. The gate fails the unkept import; the backfill keeps it from
-    its working objects for the pin's holders and, for the conversation, `cited-frames`, and the
-    gate then passes it."""
     rig = _rig(store, tmp_path)
     _, export, imported = _imported(store, rig, tmp_path)
     old = export.pairs[0].content_version
@@ -1000,8 +959,6 @@ def test_a_conversation_pair_the_api_cannot_serve_is_excluded_with_nothing_writt
 
 
 def test_a_conversation_pair_whose_v1_copy_aged_out_is_kept_from_ais_copy(store, tmp_path: Path):
-    """No v1 location is servable, while `ai`'s frame bucket has the frame: the pair is
-    not `aged_out`, and the backfill keeps it from `ai`'s copy."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
     ai = _ai_copy(rig, old)
@@ -1017,8 +974,6 @@ def test_a_conversation_pair_whose_v1_copy_aged_out_is_kept_from_ais_copy(store,
 
 
 def _imported(store, rig: _Rig, tmp_path: Path) -> tuple[DirectoryObjects, ConversationExport, str]:
-    """A conversation-only pair an earlier run imported and did not keep: `ai`'s copy, the
-    export, and the imported `cv_`."""
     target = _other_dataset(rig)
     old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
     ai = _ai_copy(rig, old)
@@ -1051,10 +1006,6 @@ def _version(store, version_id: str) -> tuple[v2.Version, datetime]:
 def test_an_imported_version_past_its_expiry_is_imported_again_by_a_rerun(
     store, tmp_path: Path, objects, referenced
 ):
-    """The row expired, its names were registered 31 days ago, and the bucket keeps the
-    objects or its lifecycle deleted them. The rerun writes the objects afresh and keeps the
-    version, and the gate passes it as `kept`, whether or not a live reference names the pair as
-    well."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     version, _ = _version(store, imported)
@@ -1091,8 +1042,6 @@ def test_an_imported_version_past_its_expiry_is_imported_again_by_a_rerun(
 
 
 def test_an_expired_import_a_keep_is_copying_is_left_alone(store, tmp_path: Path):
-    """A keep placed its `hold` row before the import expired and is copying the working
-    objects: the rerun deletes and writes nothing and reports the keep in flight."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     _sql(
@@ -1118,9 +1067,9 @@ def test_an_expired_import_a_keep_is_copying_is_left_alone(store, tmp_path: Path
 def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
     store, tmp_path: Path, monkeypatch
 ):
-    """A run placed the objects and failed before the rows; ten days on, the rerun's create
-    meets them, keeps them, and the row expires a run's deadline before the bucket's lifecycle
-    deletes them. The keep that follows the import fails, so the pair stays `imported`."""
+    """The row expires a run's deadline before the bucket's lifecycle deletes the objects the
+    earlier run placed.
+    """
     rig = _rig(store, tmp_path)
     target = _other_dataset(rig)
     old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
@@ -1163,9 +1112,6 @@ def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
 def test_a_kept_version_with_no_live_hold_past_its_expiry_is_kept_again_from_ais_copy(
     store, tmp_path: Path, referenced
 ):
-    """A component kept the imported version, then released it, and its expiry passed: the
-    gate fails the pair as `kept_expired`, and the backfill keeps it in place from `ai`'s copy
-    for `cited-frames`."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     keeping.keep(
@@ -1212,11 +1158,6 @@ def test_an_imported_version_whose_working_object_is_gone_fails_the_gate(
 def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(
     store, tmp_path: Path, monkeypatch, reencoded
 ):
-    """The row is unexpired but one of its working objects has gone: the import writes it back
-    and keeps the row's expiry, which the names' first registration already bounds. Written
-    with the recorded bytes, the files keep their names. Written with other bytes, as an
-    encoder upgrade does, they go under new names, which the row then records. The backfill
-    then keeps the version, and the gate passes the pair."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     version, _ = _version(store, imported)
@@ -1262,10 +1203,6 @@ def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(
 def test_a_takedown_between_registration_and_import_answers_withdrawn(
     store, tmp_path: Path, monkeypatch
 ):
-    """The imported row expired, so the rerun places its files again. The takedown lands after
-    the names are registered and before they are written: the create meets a tombstone, the
-    import is refused as `withdrawn`, and the pair, whose v1 record the takedown revoked, ends
-    excluded as `revoked`, as the gate classes it."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     _sql(
@@ -1290,8 +1227,6 @@ def test_a_takedown_between_registration_and_import_answers_withdrawn(
 
 
 def test_a_pair_revoked_during_its_import_is_left_unmapped(store, tmp_path: Path, monkeypatch):
-    """A v1 takedown of the pair alone lands after its files are placed and before the version is
-    stored, so the import stores neither the version nor the map row."""
     rig = _rig(store, tmp_path)
     old, imported = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
     place = cited_frames.place_kept_files
@@ -1318,9 +1253,6 @@ def test_a_pair_revoked_during_its_import_is_left_unmapped(store, tmp_path: Path
 def test_an_import_of_a_withdrawn_cv_maps_the_pair_and_revokes_its_v1_record(
     store, tmp_path: Path, monkeypatch, withdrawn
 ):
-    """A conversation pair whose rows mint a `cv_` withdrawn before the run, at the names'
-    registration, or at the staging write is refused as `withdrawn`, and the pair gets its map
-    row and its v1 revocation, so v1 refuses it and the gate excludes it as `revoked`."""
     rig = _rig(store, tmp_path)
     target = _other_dataset(rig)
     old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
@@ -1348,7 +1280,6 @@ def test_an_import_of_a_withdrawn_cv_maps_the_pair_and_revokes_its_v1_record(
         place = cited_frames.place_kept_files
 
         def tombstoned_first(reads, writes, files, encoded, grant):
-            # A takedown's withdrawal, then its tombstones under the registered names.
             withdraw()
             for recorded in files.values():
                 rig.files.objects.tombstone(recorded.object_name)
@@ -1372,9 +1303,6 @@ def test_an_import_of_a_withdrawn_cv_maps_the_pair_and_revokes_its_v1_record(
 def test_a_frame_of_a_dataset_with_a_block_is_imported_only_once_accepted_by_name(
     store, tmp_path: Path, monkeypatch, block
 ):
-    """A takedown of another version blocked the dataset, so a pair whose rows would make a new
-    version of it is refused by name with nothing staged, after a lift too, and is imported once
-    the operator accepts that pair."""
     rig = _rig(store, tmp_path)
     target = _other_dataset(rig)
     old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
@@ -1430,9 +1358,7 @@ def test_a_frame_of_a_dataset_with_a_block_is_imported_only_once_accepted_by_nam
 def test_a_takedown_of_the_kept_version_revokes_its_pair_though_it_blocks_the_dataset(
     store, tmp_path: Path, monkeypatch, command
 ):
-    """The takedown of the version a pair would be kept as commits between the run's first read
-    and its write. The run sees the block, and still maps the pair and revokes it, so v1 stops
-    serving the withdrawn rows."""
+    """The takedown commits between the run's first read and its write."""
     rig = _rig(store, tmp_path)
     target = _other_dataset(rig)
     pins = {} if command == "migrate-pins" else {"principals": (), "pinned": False}
@@ -1475,9 +1401,6 @@ def test_a_takedown_of_the_kept_version_revokes_its_pair_though_it_blocks_the_da
 def test_a_pair_a_live_reference_names_is_imported_whatever_the_export_says(
     store, tmp_path: Path, case
 ):
-    """A live share slot names the pair, and the export lists it too. No pin keeps it, so the
-    run imports it and keeps it, and the export's exclusions do not reach it: a pair only a
-    card's write requested, or whose v1 locations aged out, is kept from `ai`'s copy."""
     rig = _rig(store, tmp_path)
     old, imported = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
     ai = _ai_copy(rig, old)
@@ -1515,8 +1438,6 @@ def test_a_referenced_pair_with_no_v1_record_stays_unresolved(store, tmp_path: P
 
 
 def test_a_referenced_pair_the_next_export_drops_stays_kept(store, tmp_path: Path):
-    """Run 1 keeps a pair a live reference and the export both name. Run 2's export omits
-    it, and the reference alone finds it kept, as the gate does."""
     rig = _rig(store, tmp_path)
     old, imported = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
     ai = _ai_copy(rig, old)
@@ -1539,8 +1460,6 @@ def test_a_referenced_pair_the_next_export_drops_stays_kept(store, tmp_path: Pat
 
 @dataclass(frozen=True)
 class _Inputs:
-    """What a scenario hands the backfill and the gate alike."""
-
     ai: DirectoryObjects
     inventory: tuple[CitingReference | tuple[str, str], ...] = ()
     export: ConversationExport | None = None
@@ -1658,8 +1577,6 @@ def _unmapped_referenced(store, rig: _Rig, tmp_path: Path) -> _Inputs:
 
 
 def _card_aged_out(*, mapped: bool = True):
-    """A card head and the export name a pair no pin holds and whose frames are gone."""
-
     def scenario(store, rig: _Rig, tmp_path: Path) -> _Inputs:
         old, _ = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=False)
         _sql(
@@ -1711,8 +1628,6 @@ def _reference_alone(store, rig: _Rig, tmp_path: Path) -> _Inputs:
 
 
 def _after_import(change: Callable[[LiveDatasetStore, _Rig, str], None], *, referenced=False):
-    """A scenario over a pair the backfill imported, then `change` applied to its version."""
-
     def scenario(store, rig: _Rig, tmp_path: Path) -> _Inputs:
         ai, export, imported = _imported(store, rig, tmp_path)
         change(store, rig, imported)
@@ -1843,7 +1758,6 @@ def test_the_backfill_ends_each_pair_in_the_class_the_gate_gives_it(
 def test_a_pair_only_a_dead_pin_and_the_export_name_is_excluded_as_the_export_alone_would_be(
     store, tmp_path: Path
 ):
-    """A pin whose holders are gone cites nothing, so the export's exclusions apply to its pair."""
     from tests.apis.maintenance.test_cited_gate_live import _classes, _gate
 
     rig = _rig(store, tmp_path)

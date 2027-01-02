@@ -1,10 +1,5 @@
-"""The descriptions of stored versions, as a build of a calculation and a card read them.
-
-`DescriptionReads.read` gives the description each version stores, and makes the one a version
-without it can have from what is stored: a base dataset's from its manifest (`backfill_record`), and
-a calculation's from the definitions under it (`variable_names.calculation_words`), whose steps have
-no counts. The counts of a version's series come from its rows, where the caller has them. It writes
-nothing.
+"""The descriptions of stored versions, and those a version that stores none can be given from what
+is stored. It writes nothing.
 """
 
 from __future__ import annotations
@@ -38,16 +33,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The schema version of the definition a `StoredVersion` names, which `backfill_record` ignores.
 _SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True, slots=True)
 class DescriptionReads:
-    """Where the descriptions of stored versions are read from, by one `deadline`. Making the
-    description of a version that stores none ends at `make_by` where that is given, and once it has
-    passed none is made. A stored one is read all the same. `stored` and `rows` are what `holding`
-    read."""
+    """`make_by` bounds making missing descriptions, and stored ones are read all the same."""
 
     datasets: DatasetStore
     code_index: CodeIndex
@@ -58,17 +49,16 @@ class DescriptionReads:
     rows: Mapping[str, Version] = field(default_factory=dict)
 
     def holding(self, tx: Transaction, versions: Collection[Version]) -> DescriptionReads:
-        """These reads with the descriptions that `versions`, which are available, store, read by
-        `tx` for them all. A read of one of `versions` then opens no transaction to find it."""
+        """`versions` must be available."""
         rows = {version.version_id: version for version in versions}
         return replace(self, stored=_stored(tx, rows) if rows else {}, rows=rows)
 
     def read(
         self, version_ids: Collection[str], *, frame: Callable[[], Frame | None] | None = None
     ) -> dict[str, StoredDescription]:
-        """The description of each of `version_ids` that has one or can be given one, by id.
-        `frame` reads the rows of the one version asked for, and is called only where it stores
-        none. Without rows its counts are unknown."""
+        """`frame` reads the rows of the one version asked for, only where it stores no description.
+        Without rows its counts are unknown.
+        """
         held = self.rows.keys() & set(version_ids)
         found = {each: self.stored[each] for each in held if each in self.stored}
         rows = [self.rows[each] for each in sorted(held - found.keys())]
@@ -97,11 +87,9 @@ class DescriptionReads:
         return found
 
     def _over(self) -> bool:
-        """Whether the time to make descriptions has passed."""
         return self.make_by is not None and time.monotonic() >= self.make_by
 
     def _base(self, version: Version, frame: Frame | None) -> StoredDescription | None:
-        """The description the manifest of the base `version` gives, titled as its facts are."""
         if version.manifest is None:
             return None
         try:
@@ -119,9 +107,7 @@ class DescriptionReads:
                 statistics=None
                 if frame is None
                 else series_figures(frame, continuing=continued_series_of_trace(facts.trace)),
-                frame=None,
                 code_index=self.code_index,
-                recorded_at=version.built_at,
                 backfilled_at=version.built_at,
             ).record
         except (KeyError, TypeError, ValueError) as exc:
@@ -139,9 +125,7 @@ class DescriptionReads:
         return StoredDescription(record)
 
     def _calculation(self, version: Version, frame: Frame | None) -> StoredDescription | None:
-        """The description that the definitions of the calculation `version` and of those under it
-        give, without steps where one is not stored. `None` where a dataset under it is withdrawn,
-        whose title it would state."""
+        """`None` where a dataset under it is withdrawn, whose title it would state."""
         words = calculation_words(
             v2_versions.Naming(version.version_id, version.dataset_id, version.inputs),
             lineage=stored_lineage(self.datasets, deadline=self.deadline),
@@ -172,7 +156,6 @@ class DescriptionReads:
 
 
 def _stored(tx: Transaction, version_ids: Collection[str]) -> dict[str, StoredDescription]:
-    """The description that each of `version_ids` stores, by id."""
     return {
         version_id: held
         for version_id, document in v2_versions.get_descriptions(tx, sorted(version_ids)).items()
@@ -181,13 +164,11 @@ def _stored(tx: Transaction, version_ids: Collection[str]) -> dict[str, StoredDe
 
 
 def _served(tx: Transaction, version_ids: Collection[str]) -> list[str]:
-    """Those of `version_ids` that are not withdrawn, in order."""
     withdrawn = {found.version_id for found in v2_versions.withdrawals_of(tx, sorted(version_ids))}
     return sorted(set(version_ids) - withdrawn)
 
 
 def _bases_under(tx: Transaction, version_ids: Collection[str]) -> dict[str, Naming]:
-    """The base versions that `version_ids` are or were computed from, at any depth, by id."""
     seen: set[str] = set()
     bases: dict[str, Naming] = {}
     unread = set(version_ids)
@@ -205,11 +186,9 @@ def with_sums(
     summed: Mapping[str, Collection[str]],
     reporters: Collection[str],
 ) -> list[ResolvedRoot]:
-    """`roots`, each read as the sum of several variables with how many, which only its read tells:
-    `summed` has them by dataset id, and none for a dataset read as a sum of each of its measures,
-    which is not one series. The variables are not named, since the title of the dataset says what
-    they measure and most have no name but their id. `reporters` are the versions whose sum adds
-    the rows of several reporting organisations."""
+    """The variables are counted, not named, since the dataset title says what they measure and most
+    have no name but their id.
+    """
     stated = []
     for root in roots:
         variables = summed.get(root.dataset.spec_id, ())

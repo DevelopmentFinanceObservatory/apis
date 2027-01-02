@@ -1,7 +1,3 @@
-"""`scripts/measure_fold_rss.py` measures two folds alone and together and prints one JSON line,
-each fold's grant beside its peak and the pair's summed grant beside their joint peak, and each
-`--variant` frame's fold ends as its variant names."""
-
 from __future__ import annotations
 
 import contextvars
@@ -18,7 +14,7 @@ _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "measure_fold_rss.py
 
 
 def _script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    """The script as a module, registered for the test alone, as its dataclasses need."""
+    """Registered for the test alone, as its dataclasses need."""
     spec = importlib.util.spec_from_file_location("measure_fold_rss", _SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -31,9 +27,7 @@ def _script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 def test_each_measured_frame_ends_as_its_variant_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str | None
 ) -> None:
-    """Each variant's frame folds to its groups or raises what its variant names: the
-    measurement refuses a fold that ends otherwise (`_fold`), so a figure always stands for
-    its variant."""
+    """The measurement refuses a fold that ends otherwise than its variant names (`_fold`)."""
     script = _script(monkeypatch)
     shape = script.frame_shape(400, groups=None, variant=variant)
     path = tmp_path / "frame.parquet"
@@ -42,7 +36,7 @@ def test_each_measured_frame_ends_as_its_variant_names(
     warm_up_path = tmp_path / "warm-up.parquet"
     warm_up_path.write_bytes(script.build_frame_bytes(warm_up))
 
-    # The measurement binds a graph release, which stays in its own context.
+    # The measurement binds a graph release, which stays in a separate context.
     measured = contextvars.copy_context().run(
         script._measure_child, [(shape, path)], (warm_up, warm_up_path)
     )
@@ -77,8 +71,9 @@ def test_the_fold_measurement_reports_each_fold_and_the_pair() -> None:
 
 @pytest.mark.slow(reason="two fresh interpreters each import the Datasets API and fold a frame")
 def test_the_fold_measurement_folds_to_the_groups_asked() -> None:
-    """With `--groups`, the render writes the groups asked, here 101 for 100 asked of 20,001
-    rows, whose remainder takes a group of its own, and `--alone` measures no pair."""
+    """101 groups for 100 asked of 20,001 rows: the remainder takes one more. `--alone` measures no
+    pair.
+    """
     completed = subprocess.run(
         [sys.executable, str(_SCRIPT), "--rows", "20001", "--groups", "100", "--alone"],
         capture_output=True,

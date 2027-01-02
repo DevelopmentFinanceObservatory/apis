@@ -1,5 +1,3 @@
-"""Checks that `X-Forwarded-Proto` sets the scheme for trailing-slash redirects."""
-
 from __future__ import annotations
 
 from fastapi import APIRouter
@@ -36,9 +34,6 @@ def test_trailing_slash_redirect_preserves_forwarded_https():
 
 
 def test_trailing_slash_redirect_without_forwarded_header_stays_http():
-    """Pins that the scheme comes from the forwarded header rather than the
-    middleware inventing https on its own.
-    """
     app = create_app([_make_surface()])
     client = TestClient(app, follow_redirects=False)
     resp = client.get("/api/probe/ping/")

@@ -1,7 +1,3 @@
-"""Tests `cause` serialization on Unsupported and NoData.
-Also tests propagation from EngineInputError to ProblemDetails.
-"""
-
 from __future__ import annotations
 
 import pytest

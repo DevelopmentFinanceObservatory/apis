@@ -1,10 +1,5 @@
-# The migration proofs, the live store tests and the rollback rehearsal, which
-# need a real Postgres service container. ci.yml's `live-stores` job calls this
-# workflow on every run, and its `test` and `ci` jobs need that call, so a
-# failure here blocks a merge and the deploys that wait on CI. The workflow has
-# no trigger of its own: ci.yml's events, draft and closed-PR conditions,
-# tree record and concurrency group cover it. It needs no secret and only
-# `contents: read`.
+# The proofs that need a real Postgres. ci.yml's `live-stores` job calls this workflow, so
+# ci.yml's events, draft condition and concurrency group cover it.
 name: Migrations
 
 on:
@@ -14,31 +9,21 @@ permissions:
   contents: read
 
 env:
-  # See ci.yml: `uv run` runs in exactly what the job's `uv sync` installed.
+  # `uv run` must not sync over what the job's `uv sync` installed.
   UV_NO_SYNC: "1"
-  # A fetch from GitHub can stall for minutes. Git gives up after 30 seconds below
-  # 1,000 bytes a second, and actions/checkout then tries again, up to three times.
+  # A stalled fetch gives up after 30 seconds below 1,000 bytes a second, and actions/checkout
+  # then tries again.
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "30"
 
 jobs:
   migrations:
-    # Proves the migration applies forward and the migrator role owns what
-    # it creates, against an ephemeral Postgres container. Does not prove
-    # reachability of the real PSC-only instance -- see deploy/postgres.md
-    # for that.
+    # This does not prove that the real PSC-only instance can be reached (deploy/postgres.md).
     #
-    # Each shard then runs its share of every live suite. pytest-split weighs
-    # the tests by `.live_durations`, which ci.yml's `passed-tree` job hands to
-    # every shard of the run, and deals them out in turn when it is empty. Each
-    # suite splits by a copy of its own, which `--store-durations` rewrites with
-    # the timings of the tests that ran, for ci.yml's `test` job to merge. Ten
-    # shards hold about 300 seconds of tests each when balanced. A shard has a
-    # server of its own and runs the first two suites one test at a time,
-    # because some of their tests count waiting locks across the whole server
-    # (`pg_locks`, `pg_stat_activity`) and some share the `presentation`
-    # database. A skip fails its suite, apart from the retention suite's two
-    # named ones, which need no other service.
+    # Each suite splits by its copy of `.live_durations`, which `--store-durations` rewrites for
+    # ci.yml's `test` job to merge. The first two suites run one test at a time, because some of
+    # their tests count waiting locks across the whole server and some share the `presentation`
+    # database. A skip fails its suite, apart from two named ones in the retention suite.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -47,15 +32,14 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     services:
       postgres:
-        # The multi-arch index digest of postgres:18. Dependabot updates
-        # `uses:` lines only, so refresh this by hand from
-        # `docker buildx imagetools inspect postgres:18`.
+        # The multi-arch index digest. Dependabot updates `uses:` lines only, so refresh it by
+        # hand from `docker buildx imagetools inspect postgres:18`.
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: dataset_store_migrator
           POSTGRES_PASSWORD: ci-throwaway
-          # The live tests create and drop a database each, and every drop writes a checkpoint.
-          # A slow runner disk can hold one up past the 5 s timeout of a Presentation test.
+          # Every database drop writes a checkpoint, and a slow runner disk can hold one up past
+          # the 5 s timeout of a Presentation test.
           POSTGRES_INITDB_ARGS: --set fsync=off
         ports:
           - 5432:5432
@@ -91,14 +75,9 @@ jobs:
         with:
           name: shard-split-durations
 
-      # The service container has no `datasets` database, runtime/worker
-      # role or `reference_gate_reader` role (Terraform provisions all four
-      # in the real environment) -- create them here first. The placeholder
-      # role names are email-shaped so they exercise the same
-      # quoted-identifier path as migration 0001's {{RUNTIME_DB_USER}} and
-      # 0012's {{WORKER_DB_USER}}. No membership grant here -- migration 0012
-      # makes the worker role a member of the runtime role when `migrate up`
-      # runs. Migration 0054 grants `reference_gate_reader` its reads.
+      # Terraform provisions the database and these roles in the real environment. The names are
+      # email-shaped to exercise the quoted identifiers of migrations 0001 and 0012. The worker
+      # gets no membership here, because migration 0012 grants it.
       - name: Create the datasets database and placeholder runtime/worker roles
         run: |
           psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
@@ -137,17 +116,10 @@ jobs:
           echo "every sequence owned by the migrator role: $SEQUENCES_OWNED"
           [ "$SEQUENCES_OWNED" = "t" ] || [ -z "$SEQUENCES_OWNED" ] || { echo "a sequence in schema datasets is NOT owned by the migrator role"; exit 1; }
 
-      # Migration 0001 grants the runtime role USAGE on the schema and, via
-      # ALTER DEFAULT PRIVILEGES, SELECT/INSERT/UPDATE/DELETE on tables and
-      # USAGE/SELECT on sequences created afterward by the migrator role.
-      # dataset_store_schema_migrations is excluded from the sweeps below: the
-      # migration runner creates it before any migration file runs, so it
-      # predates the ALTER DEFAULT PRIVILEGES statement and carries none of
-      # its grants. Migration 0001 creates no application table or sequence of
-      # its own, so this step also creates a throwaway table and sequence as
-      # the migrator role -- the same role and timing a real migration uses --
-      # to exercise the default ACLs end to end. Both are dropped on exit
-      # regardless of outcome.
+      # dataset_store_schema_migrations is excluded from the sweeps: the runner creates it before
+      # migration 0001's ALTER DEFAULT PRIVILEGES, so it has none of the grants. Migration 0001
+      # creates no table or sequence, so the step creates throwaway ones as the migrator role to
+      # exercise the default ACLs.
       - name: Assert the runtime role holds the privileges the migrations grant
         run: |
           trap 'psql -h localhost -U dataset_store_migrator -d datasets -v ON_ERROR_STOP=1 -c \
@@ -192,10 +164,8 @@ jobs:
           echo "runtime role has SELECT/INSERT/UPDATE/DELETE on every granted table: $TABLE_DML"
           [ "$TABLE_DML" = "t" ] || [ -z "$TABLE_DML" ] || { echo "runtime role missing a DML privilege on a datasets table"; exit 1; }
 
-          # Append-only tables keep every row as written: datasets.withdrawal
-          # (1002), datasets.withdrawal_purge (1012) and datasets.ops_proof
-          # (1014). The runtime role inserts and reads each and may neither
-          # update nor delete.
+          # Append-only tables: the runtime role inserts and reads, and may neither update nor
+          # delete.
           for TABLE in withdrawal withdrawal_purge ops_proof; do
             APPEND_ONLY=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
               -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.$TABLE', 'SELECT')
@@ -206,8 +176,7 @@ jobs:
             [ "$APPEND_ONLY" = "t" ] || { echo "runtime role privileges on datasets.$TABLE differ from its migration"; exit 1; }
           done
 
-          # datasets.version_write (1017): the runtime role registers, reads and
-          # removes a version's write registrations and may not update one.
+          # The runtime role registers, reads and removes a registration, and may not update one.
           VERSION_WRITE_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.version_write', 'SELECT')
                   AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.version_write', 'INSERT')
@@ -216,8 +185,8 @@ jobs:
           echo "runtime role reads, inserts and deletes write registrations and cannot update them: $VERSION_WRITE_PRIVS"
           [ "$VERSION_WRITE_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.version_write differ from 1017"; exit 1; }
 
-          # datasets.dataset_block (1029, 1032): the runtime role sets, reads and lifts a
-          # block, sets a lifted one again, and may neither delete one nor change what it blocks.
+          # The runtime role sets, reads and lifts a block, and may neither delete one nor change
+          # what it blocks.
           DATASET_BLOCK_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'SELECT')
                   AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.dataset_block', 'INSERT')
@@ -228,8 +197,8 @@ jobs:
           echo "runtime role sets, reads and lifts dataset blocks and cannot delete them: $DATASET_BLOCK_PRIVS"
           [ "$DATASET_BLOCK_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.dataset_block differ from 1029 and 1032"; exit 1; }
 
-          # datasets.takedown_cause (1032): the runtime role records and reads why a takedown
-          # closed an id, frees a cause, and may neither delete one nor change what it says.
+          # The runtime role records, reads and frees a cause, and may neither delete one nor
+          # change what it says.
           TAKEDOWN_CAUSE_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.takedown_cause', 'SELECT')
                   AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.takedown_cause', 'INSERT')
@@ -241,8 +210,8 @@ jobs:
           echo "runtime role records, reads and frees takedown causes and cannot change or delete them: $TAKEDOWN_CAUSE_PRIVS"
           [ "$TAKEDOWN_CAUSE_PRIVS" = "t" ] || { echo "runtime role privileges on datasets.takedown_cause differ from 1032"; exit 1; }
 
-          # datasets.withdrawal_ended (1032): the runtime role reads it, and only
-          # datasets.end_withdrawal, which runs as its owner, writes it.
+          # The runtime role only reads it. datasets.end_withdrawal, which runs as its owner,
+          # writes it.
           WITHDRAWAL_ENDED_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal_ended', 'SELECT')
                   AND NOT has_any_column_privilege('runtime-placeholder@ci.dev', 'datasets.withdrawal_ended', 'INSERT')
@@ -263,11 +232,7 @@ jobs:
           echo "runtime role has USAGE/SELECT on every sequence: $SEQUENCE_PRIVS"
           [ "$SEQUENCE_PRIVS" = "t" ] || [ -z "$SEQUENCE_PRIVS" ] || { echo "runtime role missing a privilege on a datasets sequence"; exit 1; }
 
-      # Migration 0012 grants the worker role membership in the runtime
-      # role, so it inherits the runtime role's privileges without a
-      # separate schema-level grant. datasets.operation (migration 0011) is
-      # an existing table, proving inheritance against real grants rather
-      # than a throwaway probe table.
+      # datasets.operation is an existing table, so this proves inheritance against real grants.
       - name: Assert the worker role inherits the runtime role's privileges via migration 0012
         run: |
           WORKER_SELECT=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
@@ -280,10 +245,7 @@ jobs:
           echo "worker role has INSERT on datasets.operation: $WORKER_INSERT"
           [ "$WORKER_INSERT" = "t" ] || { echo "worker role missing INSERT on datasets.operation"; exit 1; }
 
-      # Simulates upgrading a bookkeeping table created before content_sha256
-      # existed: DROP COLUMN puts it back in that shape, then migrate up
-      # re-adds the column (ALTER TABLE ... ADD COLUMN IF NOT EXISTS) and
-      # backfills the one already-applied row's hash from the on-disk file.
+      # DROP COLUMN restores the shape of a bookkeeping table from before content_sha256 existed.
       - name: Legacy-upgrade proof -- a table missing content_sha256 gets it backfilled
         run: |
           psql -h localhost -U dataset_store_migrator -d datasets -v ON_ERROR_STOP=1 -c \
@@ -302,11 +264,8 @@ jobs:
           echo "rows with a null content_sha256 after backfill: $NULL_HASHES"
           [ "$NULL_HASHES" = "0" ] || { echo "a row's content_sha256 was not backfilled"; exit 1; }
 
-      # Edits 0001_bootstrap.sql after it's already applied and recorded, so
-      # its on-disk hash no longer matches the one migrate up stored. The
-      # trap restores the file on exit regardless of outcome, so a failure
-      # partway through this step still leaves a pristine tree for the steps
-      # after it.
+      # The trap restores the file on exit, so a failure here leaves a clean tree for the later
+      # steps.
       - name: Checksum-enforcement proof -- an edited already-applied migration blocks the next apply
         run: |
           trap 'git checkout -- src/dfo_apis/stores/database/migrations/0001_bootstrap.sql' EXIT
@@ -321,8 +280,6 @@ jobs:
           cat migrate_stderr.txt
           grep -q "0001_bootstrap.sql" migrate_stderr.txt || { echo "stderr did not name the modified file"; exit 1; }
 
-      # The slot pass and component suites use both stores. Give
-      # Presentation its own database and runtime role on this server.
       - name: Create and migrate Presentation's database
         id: databases
         env:
@@ -350,16 +307,10 @@ jobs:
           cp .live_durations dataset-store.durations
           uv run pytest -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
             --durations-path=dataset-store.durations --store-durations --clean-durations \
-            tests/apis/stores/database/test_answer_memo_live.py \
             tests/apis/stores/database/test_capped_place_lists_live.py \
             tests/apis/stores/database/test_definition_rows_live.py \
-            tests/apis/search/test_durable_memo_live.py \
             tests/apis/stores/database/test_live.py \
-            tests/apis/stores/database/test_legacy_reads_live.py \
-            tests/apis/stores/database/test_warning_formats_live.py \
-            tests/apis/maintenance/test_warning_backfill_live.py \
             tests/apis/datasets/test_normalise_recipes_live.py \
-            tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py \
             tests/apis/stores/database/test_v2_versions_live.py \
             tests/apis/stores/database/test_saved_frames_live.py \
             tests/apis/stores/database/test_verify_compatible_live.py \
@@ -368,13 +319,13 @@ jobs:
             tests/apis/datasets/serving/builds/test_build_live.py \
             tests/apis/datasets/serving/builds/test_build_crash_live.py \
             tests/apis/datasets/serving/builds/test_keeping_live.py \
-            tests/apis/datasets/serving/builds/test_legacy_keeping_live.py \
             tests/apis/v2/test_versions_live.py \
             tests/apis/v2/test_saved_frame_reference.py \
             tests/apis/v2/test_stored_files_live.py \
             tests/apis/v2/test_record_operations_live.py \
             tests/apis/datasets/serving/builds/test_dataset_block_live.py \
             tests/apis/datasets/serving/builds/test_withheld_rows_live.py \
+            tests/apis/datasets/serving/builds/test_matching_versions_live.py \
             tests/apis/datasets/serving/builds/test_takedown_closure_live.py \
             tests/apis/datasets/serving/builds/test_reissue_live.py \
             tests/apis/datasets/serving/builds/test_takedown_lift_live.py \
@@ -389,12 +340,14 @@ jobs:
             tests/apis/datasets/serving/builds/test_expiry_live.py \
             tests/apis/maintenance/test_pin_migration_live.py \
             tests/apis/maintenance/test_cited_frames_live.py \
+            tests/apis/maintenance/test_cited_files_live.py \
             tests/apis/maintenance/test_cited_gate_live.py \
             tests/apis/presentation/shares/test_slot_pass_live.py \
             tests/apis/v2/test_derived_build_live.py \
             tests/apis/v2/limits/test_ledger_live.py \
             tests/apis/maintenance/test_definition_repair_live.py \
             tests/apis/maintenance/test_named_files_live.py \
+            tests/apis/maintenance/test_reporter_verdicts_live.py \
             tests/apis/maintenance/test_excluded_versions_live.py \
             tests/apis/maintenance/test_identity_snapshot_live.py \
             tests/apis/maintenance/test_job_output_live.py \
@@ -422,8 +375,8 @@ jobs:
           : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
           : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
           cp .live_durations component.durations
-          # The split gives group 1 the longest test, so this suite counts its groups from
-          # the last shard, and no shard gets the longest test of this suite and the one above.
+          # The split gives group 1 the longest test, so this suite counts its groups from the
+          # last shard, and no shard gets the longest test of both suites.
           group=$(( ${{ strategy.job-total }} + 1 - ${{ matrix.shard }} ))
           uv run pytest -q -rs --splits ${{ strategy.job-total }} --group "$group" --splitting-algorithm least_duration \
             --durations-path=component.durations --store-durations --clean-durations \
@@ -433,7 +386,6 @@ jobs:
             tests/apis/datasets/test_component_retention_live.py \
             tests/apis/maintenance/test_command_bindings_live.py \
             tests/apis/maintenance/test_component_takedown_live.py \
-            tests/apis/maintenance/test_takedown_legacy_routes_live.py \
             tests/apis/presentation/components/test_accounts_live.py \
             tests/apis/presentation/components/test_component_pass_live.py \
             tests/apis/presentation/components/test_component_write_crash_live.py \
@@ -443,16 +395,15 @@ jobs:
             tests/apis/stores/database/test_v2_schema_live.py \
             tests/apis/stores/database/test_id_map_pinned_move_live.py \
             tests/apis/v2/test_component_write_routes_live.py \
-            tests/apis/v2/test_guest_snapshot_transfer_live.py | tee component.log
+            tests/apis/v2/test_guest_snapshot_transfer_live.py \
+            tests/apis/v2/test_threats_live.py | tee component.log
           if grep "^SKIPPED" component.log; then
             echo "live tests skipped"
             exit 1
           fi
 
-      # The schedules in tests/apis/retention run operations over live stores and
-      # check each transaction's lock order (tests/apis/retention/stepping.py).
-      # Two skips are expected: schedules outside the default run, and a step at
-      # which an operation opens no transaction to park at.
+      # Two skips are expected: schedules outside the default run, and a step at which an
+      # operation opens no transaction to park at.
       - name: Run the live retention schedules against both stores
         if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
         env:
@@ -477,29 +428,6 @@ jobs:
             exit 1
           fi
 
-      - name: Rehearse the v2 API and question-to-chart journey after removing v1
-        if: ${{ !cancelled() && steps.databases.outcome == 'success' }}
-        env:
-          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-          DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
-          PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
-        run: |
-          set -o pipefail
-          : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
-          : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
-          cp .live_durations deletion.durations
-          uv run python .github/scripts/test_without_v1.py -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
-            --durations-path=deletion.durations --store-durations --clean-durations \
-            tests/apis/v2 tests/apis/retention tests/apis/app/test_v2_without_v1_doors.py \
-            tests/apis/maintenance/test_component_takedown_live.py \
-            tests/apis/presentation/store/test_share_import.py \
-            tests/apis/datasets/doors/computed/test_publish_admission_middleware.py | tee v2.log
-          if grep "^SKIPPED" v2.log \
-            | grep -vE "outside the default run; set DFO_RETENTION_EXHAUSTIVE=1|opens no transaction at step [0-9]+ it can park at before"; then
-            echo "v2 tests skipped"
-            exit 1
-          fi
-
       # The timings only balance later runs, so failing to save them fails no shard.
       - name: Upload this shard's durations
         continue-on-error: true
@@ -513,14 +441,9 @@ jobs:
 
   rollback-rehearsal:
     # Rehearses the first deploy of the head over a previous image and its rollback
-    # (scripts/rollback_rehearsal.py). Both trees sync from their own locks and run their
-    # own interpreters against one throwaway server: the previous tree migrates and serves,
-    # the head's verify-compatible approves and the head migrates, the previous tree's app,
-    # worker and maintenance tasks run on the head's schema, the head rolls forward, and once
-    # v2 rows exist the head's check refuses the previous image with the state codes.
-    #
-    # Two previous images: the merge base of the head with origin/dev, and the tip of
-    # origin/main, which production serves.
+    # (scripts/rollback_rehearsal.py), each tree with its lock file and interpreter. The previous
+    # images are the merge base with origin/dev and the tip of origin/main, which production
+    # serves.
     name: rollback rehearsal (${{ matrix.previous }})
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -535,7 +458,7 @@ jobs:
             ref: main
     services:
       postgres:
-        # The same pinned postgres:18 index digest as the migrations job.
+        # The same digest as the migrations job.
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: postgres
@@ -579,10 +502,10 @@ jobs:
           path: previous
           persist-credentials: false
 
-      # A previous tree with the stores' old layout (src/dataset_store, as main has until dev
-      # is released to it) cannot be rehearsed: the layout check exits 5 for that alone, and
-      # the entry then stops green with a note in the job summary. Any other failure fails
-      # the job, so the allowance ends by itself once the previous tree has the new layout.
+      # A previous tree with the stores' old layout (src/dataset_store) cannot be rehearsed: the
+      # layout check exits 5 for that alone, and the entry stops green with a note. Any other
+      # failure fails the job, so the allowance ends by itself once the previous tree has the new
+      # layout.
       - name: Check the previous tree's layout
         id: layout
         env:
@@ -618,8 +541,7 @@ jobs:
             (cd "$tree" && uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval)
           done
 
-      # These tests read the pre-v2 commit and skip in a clone without it, so here a skip
-      # fails the step.
+      # These tests skip in a clone without the pre-v2 commit, so here a skip fails the step.
       - name: Build the committed pre-v2 manifests with git
         if: steps.layout.outputs.rehearse == 'true' && matrix.ref == 'merge-base'
         working-directory: head
@@ -639,38 +561,12 @@ jobs:
           --previous ../previous --head . --previous-sha ${{ steps.previous.outputs.sha }}
           --pg-host localhost --pg-port 5432 --pg-user postgres --pg-password ci-throwaway
 
-      - name: Rehearse the same rollback after removing v1
-        if: steps.layout.outputs.rehearse == 'true' && matrix.ref == 'merge-base'
-        working-directory: head
-        env:
-          PREVIOUS: ${{ steps.previous.outputs.sha }}
-        run: |
-          set -euo pipefail
-          # The preceding step already covers the stripped image on the deletion branch.
-          if [ ! -e src/dfo_apis/datasets/doors/meta.py ]; then
-            git apply --reverse --check .github/scripts/remove_v1.patch
-            exit 0
-          fi
-          git worktree add --detach ../stripped HEAD
-          cd ../stripped
-          ../head/.venv/bin/python .github/scripts/test_without_v1.py --write
-          uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval
-          .venv/bin/python scripts/rollback_rehearsal.py \
-            --previous ../previous --head . --previous-sha "$PREVIOUS" \
-            --pg-host localhost --pg-port 5432 --pg-user postgres --pg-password ci-throwaway
-
   presentation-migrations:
-    # Proves presentation_store's own migrations apply forward against an
-    # ephemeral Postgres container, mirroring the dataset_store job above --
-    # a separate database, migrator role, and migration set. Does not prove
-    # reachability of the real PSC-only instance.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
       postgres:
-        # The multi-arch index digest of postgres:18. Dependabot updates
-        # `uses:` lines only, so refresh this by hand from
-        # `docker buildx imagetools inspect postgres:18`.
+        # The same digest as the migrations job.
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: presentation_store_migrator
@@ -703,12 +599,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --group test --extra datasets
 
-      # The service container has no `presentation` database, runtime role or
-      # `reference_gate_reader` role (Terraform provisions all three in the
-      # real environment) -- create them here first. The placeholder role
-      # name is email-shaped so it exercises the same quoted-identifier path
-      # as migration 0001's {{RUNTIME_DB_USER}}. Migration 0021 grants
-      # `reference_gate_reader` its reads.
+      # Terraform provisions the database and these roles in the real environment. The role name
+      # is email-shaped to exercise the quoted identifiers of migration 0001.
       - name: Create the presentation database and a placeholder runtime role
         run: |
           psql -h localhost -p 5433 -U presentation_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \

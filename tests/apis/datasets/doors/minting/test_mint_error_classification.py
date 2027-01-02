@@ -1,7 +1,3 @@
-"""Tests mint error classification for infrastructure failures, request refusals, and
-conversion errors.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -9,9 +5,8 @@ import logging
 import pytest
 from dfo_frame_grammar import FrameError
 
+from dfo_apis.datasets.execution.definition import classify_definition_exception
 from dfo_apis.datasets.wire.codes.materialise import (
-    InvalidRoleRef,
-    RoleIncompatible,
     RoleSignatureIncompatible,
 )
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
@@ -54,18 +49,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 _DAC_RECIPE = "ConversionRecipeDAC"
 
 
-def _spec_id_body(spec_id: str, *, definition: dict) -> dict:
-    """Builds a `spec_id` mint request with a described-arm definition."""
-    return {
-        "schema_version": 1,
-        "input": {"kind": "spec_id", "spec_id": spec_id, "definition": definition},
-        "options": {"bundle": False},
-    }
-
-
 class TestInfraFailuresClassifyAsHonestAndRetryable:
-    """Graph, SDMX, and transient artifact-store failures map to retryable responses."""
-
     def test_graph_read_failure_maps_to_upstream_error(self):
         exc = GraphReadError("graph transport error calling '/v2/node': connection reset")
 
@@ -76,15 +60,14 @@ class TestInfraFailuresClassifyAsHonestAndRetryable:
         assert spec.code == "upstream_error"
         assert spec.retryable is True
 
-    def test_graph_deadline_exceeded_maps_to_timeout_not_upstream_error(self):
-        """The deadline subclass maps to 504 before the general graph-read 502 arm."""
+    def test_graph_deadline_exceeded_maps_to_deadline_exceeded_not_upstream_error(self):
         exc = GraphDeadlineExceededError("the graph read exceeded its absolute caller deadline")
 
-        spec = classify_mint_exception(exc)
+        spec = classify_definition_exception(exc)
 
         assert spec is not None
         assert spec.status == 504
-        assert spec.code == "timeout"
+        assert spec.code == "deadline_exceeded"
         assert spec.retryable is True
 
     def test_sdmx_read_failure_maps_to_upstream_error(self):
@@ -118,7 +101,6 @@ class TestInfraFailuresClassifyAsHonestAndRetryable:
         assert spec.retryable is True
 
     def test_base_artifact_signing_error_maps_to_service_unavailable(self):
-        # An unwrapped signing error maps to a retryable outage.
         exc = ArtifactSigningError(
             bucket="dev-fin-observatory-datasets-working",
             object_name="sha256:deadbeef",
@@ -146,8 +128,6 @@ class TestInfraFailuresClassifyAsHonestAndRetryable:
 
 
 class TestSdmxQueryErrorIsRequestInvalid:
-    """Client-side SDMX query-shape errors map to non-retryable 400 refusals."""
-
     def test_sdmx_query_error_maps_to_request_invalid(self):
         exc = SdmxQueryError("entity role 'recipient' has no values")
 
@@ -160,43 +140,7 @@ class TestSdmxQueryErrorIsRequestInvalid:
         assert spec.detail == "entity role 'recipient' has no values"
 
 
-class TestRoleRefusalsAreNonRetryable422:
-    """Scope role errors map to non-retryable 422 responses with one issue per role."""
-
-    def test_invalid_role_ref_maps_to_a_422_with_a_pointer_at_the_role(self):
-        exc = InvalidRoleRef(stat_var="dcid:MalariaGrantDisbursements", role="donor")
-
-        spec = classify_mint_exception(exc)
-
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "invalid_role_ref"
-        assert spec.retryable is False
-        assert len(spec.issues) == 1
-        assert spec.issues[0].pointer == "/input/scope/entities/donor"
-        assert spec.issues[0].member == "donor"
-
-    def test_role_incompatible_maps_to_a_422_with_a_pointer_at_the_role(self):
-        exc = RoleIncompatible(
-            stat_var="dcid:Health-ODAGrants-ETH",
-            role="DevelopmentFinanceRecipient",
-            pinned_value="country/ETH",
-        )
-
-        spec = classify_mint_exception(exc)
-
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "role_incompatible"
-        assert spec.retryable is False
-        assert len(spec.issues) == 1
-        assert spec.issues[0].pointer == "/input/scope/entities/DevelopmentFinanceRecipient"
-        assert spec.issues[0].member == "DevelopmentFinanceRecipient"
-
-
 class TestRoleSignatureIncompatibleIsNonRetryable422:
-    """Described-arm members with different role signatures map to non-retryable 422 responses."""
-
     def test_maps_to_a_422_with_one_issue_per_disagreeing_member(self):
         exc = RoleSignatureIncompatible(
             spec_id="spec_exemplar",
@@ -216,10 +160,6 @@ class TestRoleSignatureIncompatibleIsNonRetryable422:
 
 
 class TestSdmxDeterministicRejectionsAreNotRetryable:
-    """Typed SDMX query errors map to request or internal refusals.
-    Generic HTTP errors remain 502.
-    """
-
     def test_missing_filter_error_is_non_retryable_internal_error(self):
         exc = SdmxMissingFilterError(
             "missing required SDMX component filter: variableMeasured", upstream_status=400
@@ -272,12 +212,14 @@ class TestSdmxDeterministicRejectionsAreNotRetryable:
         absent = [f"AbsentStatVar{i}" for i in range(3)]
         exc = MembersNotHeldError(stat_vars=list(reversed(absent)))
 
-        spec = classify_mint_exception(exc)
+        spec = classify_definition_exception(exc)
 
         assert spec is not None
-        assert spec.status == 500
-        assert spec.code == "members_not_held"
+        assert spec.status == 422
+        assert spec.code == "member_not_resolvable"
         assert spec.retryable is False
+        assert spec.log == f"Refusal members_not_held: {exc}"
+        assert (spec.log_level, spec.log_traceback) == (logging.ERROR, True)
         assert [issue.member for issue in spec.issues or ()] == absent
 
     def test_a_dataset_disagreement_is_a_server_fault_whose_detail_names_the_dataset(self):
@@ -324,7 +266,6 @@ class TestSdmxDeterministicRejectionsAreNotRetryable:
         assert "stat_var_exampleAxis" in spec.detail
 
     def test_plain_sdmx_http_error_still_classifies_as_upstream_error(self):
-        """An untyped `SdmxHttpError` remains a retryable 502."""
         exc = SdmxHttpError(
             "some other mixer rejection this client doesn't type", upstream_status=400
         )
@@ -338,27 +279,21 @@ class TestSdmxDeterministicRejectionsAreNotRetryable:
 
 
 class TestFormatSizeRefusalsAreNonRetryable:
-    """Excel and Parquet size limits map to non-retryable 422 refusals."""
-
-    def test_excel_limit_maps_to_excel_limit_422(self):
+    def test_excel_limit_is_a_non_retryable_excel_limit(self):
         exc = ExcelLimitError("17000 columns exceeds Excel's 16384-column limit")
 
-        spec = classify_mint_exception(exc)
+        assert exc.code == "excel_limit"
+        assert exc.retryable is False
+        assert str(exc) == "17000 columns exceeds Excel's 16384-column limit"
 
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "excel_limit"
-        assert spec.retryable is False
-        assert spec.detail == "17000 columns exceeds Excel's 16384-column limit"
-
-    def test_parquet_size_bound_maps_to_parquet_size_bound_422(self):
+    def test_parquet_size_bound_maps_to_too_many_rows_422(self):
         exc = ParquetSizeBoundError("parquet output exceeds its 1000-byte size bound")
 
-        spec = classify_mint_exception(exc)
+        spec = classify_definition_exception(exc)
 
         assert spec is not None
         assert spec.status == 422
-        assert spec.code == "parquet_size_bound"
+        assert spec.code == "too_many_rows"
         assert spec.retryable is False
         assert spec.detail == "parquet output exceeds its 1000-byte size bound"
 
@@ -371,11 +306,8 @@ def test_pivot_not_unique_names_each_duplicate_key_then_each_varying_column():
         varying=(("provider", 30), ("sector", 4)),
     )
 
-    spec = classify_mint_exception(exc)
-
-    assert spec is not None
-    assert spec.code == "pivot_not_unique"
-    assert [(i.pointer, i.member, i.axis) for i in spec.issues] == [
+    assert exc.code == "pivot_not_unique"
+    assert [(i.pointer, i.member, i.axis) for i in exc.issues] == [
         ("/options/pivot", "('country/KEN', '2015')", None),
         ("/options/pivot", None, "provider"),
         ("/options/pivot", None, "sector"),
@@ -418,28 +350,22 @@ def test_a_refusal_on_three_axes_serves_each_issue_with_its_own_code_and_detail(
 
 
 class TestPivotNotHomogeneousCarriesPointerIssuesAndTruncated:
-    """`PivotNotHomogeneousError` maps to `/options/pivot` with one issue per offender."""
-
-    def test_pivot_not_homogeneous_maps_to_422_with_pointer_issues_and_truncated(self):
+    def test_pivot_not_homogeneous_has_pointer_issues_and_truncated(self):
         exc = PivotNotHomogeneousError(
             "pivot on index='recipient' would merge rows that differ on column(s) it drops",
             offenders=(("unit", "country/KEN", ("EUR", "USD")),),
             truncated=False,
         )
 
-        spec = classify_mint_exception(exc)
+        assert exc.code == "pivot_not_homogeneous"
+        assert exc.retryable is False
+        assert exc.pointer is None
+        assert exc.truncated is False
+        assert len(exc.issues) == 1
+        assert exc.issues[0].pointer == "/options/pivot"
+        assert exc.issues[0].member == "unit='country/KEN'"
 
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "pivot_not_homogeneous"
-        assert spec.retryable is False
-        assert spec.pointer is None
-        assert spec.truncated is False
-        assert len(spec.issues) == 1
-        assert spec.issues[0].pointer == "/options/pivot"
-        assert spec.issues[0].member == "unit='country/KEN'"
-
-    def test_pivot_not_homogeneous_truncated_flag_passes_through(self):
+    def test_pivot_not_homogeneous_states_that_its_issues_were_cut(self):
         exc = PivotNotHomogeneousError(
             "pivot on index='recipient' would merge rows that differ on column(s) it drops "
             "(truncated)",
@@ -447,32 +373,23 @@ class TestPivotNotHomogeneousCarriesPointerIssuesAndTruncated:
             truncated=True,
         )
 
-        spec = classify_mint_exception(exc)
-
-        assert spec is not None
-        assert spec.truncated is True
+        assert exc.truncated is True
 
 
 class TestColumnNotDroppableCarriesOneIssuePerColumn:
-    """`ColumnNotDroppableError` maps to `/options/columns`, with one issue per column."""
-
-    def test_column_not_droppable_maps_to_422_with_one_issue_per_column(self):
+    def test_column_not_droppable_has_one_issue_per_column(self):
         exc = ColumnNotDroppableError(
             "column(s) ('stat_var', 'unit') are grain, unit, or provenance and cannot be dropped",
             columns=("stat_var", "unit"),
         )
 
-        spec = classify_mint_exception(exc)
-
-        assert spec is not None
-        assert spec.status == 422
-        assert spec.code == "column_not_droppable"
-        assert spec.retryable is False
-        assert len(spec.issues) == 2
-        assert [issue.pointer for issue in spec.issues] == ["/options/columns", "/options/columns"]
-        assert [issue.member for issue in spec.issues] == ["stat_var", "unit"]
-        assert "stat_var" in spec.detail
-        assert "unit" in spec.detail
+        assert exc.code == "column_not_droppable"
+        assert exc.retryable is False
+        assert len(exc.issues) == 2
+        assert [issue.pointer for issue in exc.issues] == ["/options/columns", "/options/columns"]
+        assert [issue.member for issue in exc.issues] == ["stat_var", "unit"]
+        assert "stat_var" in str(exc)
+        assert "unit" in str(exc)
 
 
 def test_artifact_record_conflict_stays_non_retryable_and_names_a_reconciliation_warning():
@@ -494,14 +411,12 @@ def test_artifact_record_conflict_stays_non_retryable_and_names_a_reconciliation
     assert spec is not None
     assert spec.status == 500
     assert spec.retryable is False
-    # The request path logs the line the problem names (`dfo_data_tools.platform.wire.problem.log_problem`).
     assert spec.log is not None
     assert spec.log_level == logging.WARNING
     assert all(part in spec.log for part in ("spec_abc123", "cv_deadbeef", "sha256:deadbeef"))
 
 
 def test_artifact_inventory_write_failure_names_the_reconciliation_marker():
-    """A failed inventory write after object storage logs the orphan marker."""
     exc = ArtifactInventoryError(
         digest="sha256:deadbeef",
         tier=Tier.working,
@@ -521,7 +436,6 @@ def test_artifact_inventory_write_failure_names_the_reconciliation_marker():
 
 
 def test_artifact_inventory_lookup_failure_does_not_name_the_reconciliation_marker():
-    """A failed lookup leaves the object intact. The orphan marker applies to inventory writes."""
     exc = ArtifactInventoryError(digest="sha256:deadbeef", tier=Tier.working)
 
     spec = classify_mint_exception(exc)
@@ -532,7 +446,6 @@ def test_artifact_inventory_lookup_failure_does_not_name_the_reconciliation_mark
 
 
 def test_artifact_write_failure_does_not_name_the_reconciliation_marker():
-    """A failed object write leaves no orphan to reconcile."""
     exc = ArtifactWriteError(object_name="sha256:deadbeef", digest="sha256:deadbeef")
 
     spec = classify_mint_exception(exc)
@@ -542,4 +455,4 @@ def test_artifact_write_failure_does_not_name_the_reconciliation_marker():
     assert ARTIFACT_INVENTORY_WRITE_FAILED_MARKER not in (spec.log or "")
 
 
-# A subject-only StatVar whose SDMX body names no place on its last row.
+# A subject-only `StatVar` whose SDMX body names no place on its last row.

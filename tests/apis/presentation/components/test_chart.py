@@ -1,5 +1,3 @@
-"""Baked chart intents resolved from a native Datasets version's canonical Parquet."""
-
 from __future__ import annotations
 
 import hashlib
@@ -20,6 +18,7 @@ from dfo_apis.datasets.serving.builds.price_basis import (
     priced_unit,
     stored_amounts,
 )
+from dfo_apis.datasets.serving.builds.version_units import VersionUnits
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
@@ -78,7 +77,6 @@ def source(
 
 
 def _stored(frame: Frame) -> tuple[BytesIO, Version]:
-    """`frame` as a version of a dataset stores it."""
     stream = BytesIO()
     write_canonical_frame((frame,), sink=stream)
     data = stream.getvalue()
@@ -301,7 +299,7 @@ def test_bar_retains_the_groups_its_selection_names() -> None:
 
 def test_rejects_a_large_frame_from_its_footer(monkeypatch: pytest.MonkeyPatch) -> None:
     stream, version = source((_ETH, "2020", 10), (_ETH, "2021", 15))
-    monkeypatch.setattr(chart, "PUBLISH_MAX_ROWS", 1)
+    monkeypatch.setattr(chart, "MAX_OUTPUT_ROWS", 1)
 
     with pytest.raises(SelectionRejected, match="at most 1 rows") as refused:
         draw_chart(stream, version=version, kind="line", intent={})
@@ -616,7 +614,6 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
         "CC BY 4.0",
     )
     assert citation["retrieved"] == "2020-01-02"
-    # The lineage read alone: the facts state the date.
     assert len(borrowed) == 1
     assert "processed by the Development Finance Observatory" in reply["provenance"]["citation"]
 
@@ -646,8 +643,6 @@ def test_a_chart_lists_the_sources_of_its_inputs_as_its_version_cites_them() -> 
 
 @pytest.mark.parametrize("kind", ["line", "table"])
 def test_a_chart_over_a_composite_cites_the_table_its_version_cites(kind: str) -> None:
-    """The manifest is a version of `provenance/ONEDAC2aBilateral` as the store records it: the
-    rows and the provenance facet name the composite, the citation its component table."""
     stream, version = source(
         (_KEN, "2023", 60105898.0), (_KEN, "2024", 94393367.0), provenance=DAC2A_BILATERAL
     )
@@ -756,7 +751,6 @@ def test_marked_history_without_a_withdrawal_reads_as_before() -> None:
 
 
 def test_the_rows_of_a_chart_have_the_names_its_drawing_gives_their_codes(monkeypatch) -> None:
-    """The amounts recorded on a code itself are named apart from the total of the code."""
     code, named = "CRSPurposeCode110", "Education, no further detail given"
     row = {"stat_var": _VAR, "recipient": _ETH, "time_period": "2021", "unit": "Person"}
     row |= {"provenance": "provenance/test", "stat_var_crsPurpose": code, "value": 4.0}
@@ -855,7 +849,6 @@ def test_a_card_states_the_prices_it_is_told_and_no_others(kind, unit, prices, s
             prices=frozenset({amount.prices}), amounts=frozenset({amount}), unnamed=True
         )
     assert drawn(priced_unit=partial(priced_unit, prices=told)) == stated
-    # The doors of /api and the check of a saved card against v1 pass nothing.
     assert drawn() == unit
 
 
@@ -885,9 +878,9 @@ def test_a_picker_and_a_table_name_a_unit_as_the_rows_do(unit, prices, label) ->
         def lookup(self, refs, *, deadline):
             return {ref: {"label": names[ref]} for ref in refs if ref in names}
 
-    def named(price_basis=None, **drawing):
+    def named(units=None, **drawing):
         stream, version = source((_ETH, "2020", 10), unit=unit)
-        view = frame_view(stream, version=version, enrichment=Labels(), price_basis=price_basis)
+        view = frame_view(stream, version=version, enrichment=Labels(), units=units)
         [text] = next(one["values"] for one in view["dimensions"] if one["name"] == "unit")
         stream.seek(0)
         intent = {"select": {"unit": text}}
@@ -897,7 +890,7 @@ def test_a_picker_and_a_table_name_a_unit_as_the_rows_do(unit, prices, label) ->
             kind="table",
             intent=intent,
             enrichment=Labels(),
-            price_basis=price_basis,
+            units=units,
             **drawing,
         )
         public = chart.at_revision(component_id=_COMPONENT, revision=1).public()
@@ -905,9 +898,11 @@ def test_a_picker_and_a_table_name_a_unit_as_the_rows_do(unit, prices, label) ->
         return view["labels"].get(text), row["dimensions"]["unit"]
 
     told = NativePrices(prices=frozenset({prices}))
-    read = named(told.basis_of, priced_unit=partial(priced_unit, prices=told))
+    read = named(
+        VersionUnits(basis_of=told.basis_of), priced_unit=partial(priced_unit, prices=told)
+    )
     assert read == (label, label)
-    # The check of a saved card against v1 passes no basis and compares the graph's name.
+    # The check of a saved card against version 1 passes no basis and compares the graph's name.
     if isinstance(unit, str):
         assert named() == (names[unit], names[unit])
 
@@ -947,8 +942,6 @@ def test_a_card_and_its_rows_name_both_sides_of_a_quotients_unit() -> None:
     "whole", [21_000_000_000_000_000, 10**20], ids=["past-2**53", "past-int64"]
 )
 def test_a_card_serves_a_very_large_figure_beside_a_fraction(whole) -> None:
-    """GDP in rupiah is of this size, and its other years have a fraction."""
-
     class Labels:
         def lookup(self, refs, *, deadline):
             return {}
@@ -961,7 +954,6 @@ def test_a_card_serves_a_very_large_figure_beside_a_fraction(whole) -> None:
 
 @pytest.mark.parametrize("kind", ["line", "bar", "table"])
 def test_each_series_of_a_card_is_in_its_own_unit(kind) -> None:
-    """Both cells are `USDollar`, and the card names no one unit for the two."""
     series = ("worldBank/NY_GDP_MKTP_PP_CD", "worldBank/NY_GDP_MKTP_CD")
     amounts = {each: declared_amount([each]) for each in series}
     told = NativePrices(

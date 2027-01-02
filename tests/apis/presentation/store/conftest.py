@@ -1,8 +1,3 @@
-"""SQL-shaped presentation store fakes with rollback and failure controls.
-
-The fake recognizes the statements issued by `LivePresentationStore` and snapshots state per transaction.
-"""
-
 from __future__ import annotations
 
 import copy
@@ -22,11 +17,7 @@ class FakePresentationState:
     components: dict[str, dict] = field(default_factory=dict)
     component_revisions: dict[str, list[dict]] = field(default_factory=dict)
     compositions: set[str] = field(default_factory=set)
-    composition_write_token_digests: dict[str, bytes | None] = field(default_factory=dict)
     composition_revisions: dict[str, list[dict]] = field(default_factory=dict)
-    # `presentation.share` rows by id, `share_revision` rows by share id, and `share_slot` rows
-    # by (share id, revision). `share_slot_check` rows by (share id, slot, component id,
-    # component revision), and `served_frame` rows in insertion order.
     shares: dict[str, dict] = field(default_factory=dict)
     share_revisions: dict[str, list[dict]] = field(default_factory=dict)
     share_slots: dict[tuple[str, int], list[dict]] = field(default_factory=dict)
@@ -39,7 +30,6 @@ class FakePresentationState:
             components=copy.deepcopy(self.components),
             component_revisions=copy.deepcopy(self.component_revisions),
             compositions=set(self.compositions),
-            composition_write_token_digests=dict(self.composition_write_token_digests),
             composition_revisions=copy.deepcopy(self.composition_revisions),
             shares=copy.deepcopy(self.shares),
             share_revisions=copy.deepcopy(self.share_revisions),
@@ -52,7 +42,6 @@ class FakePresentationState:
         self.components = other.components
         self.component_revisions = other.component_revisions
         self.compositions = other.compositions
-        self.composition_write_token_digests = other.composition_write_token_digests
         self.composition_revisions = other.composition_revisions
         self.shares = other.shares
         self.share_revisions = other.share_revisions
@@ -62,8 +51,6 @@ class FakePresentationState:
 
 
 class FakeTransaction:
-    """Dispatch the store's SQL by shape and record every attempted statement."""
-
     def __init__(
         self,
         state: FakePresentationState,
@@ -107,41 +94,11 @@ class FakeTransaction:
             return []
 
         if sql.startswith("INSERT INTO presentation.composition ("):
-            composition_id, write_token_sha256 = params
-            if composition_id in s.compositions:
-                raise _unique_violation("composition_pkey")
+            (composition_id,) = params
+            assert "ON CONFLICT (composition_id) DO NOTHING" in sql
             s.compositions.add(composition_id)
-            s.composition_write_token_digests[composition_id] = write_token_sha256
             s.composition_revisions.setdefault(composition_id, [])
             return []
-
-        if sql.startswith("SELECT write_token_sha256 FROM presentation.composition WHERE"):
-            (composition_id,) = params
-            if composition_id not in s.compositions:
-                return []
-            return [{"write_token_sha256": s.composition_write_token_digests.get(composition_id)}]
-
-        if sql.startswith(
-            "SELECT component_id, composition_id, create_request_sha256 "
-            "FROM presentation.component WHERE write_token_sha256 = %s"
-        ):
-            (write_token_sha256,) = params
-            return [
-                {
-                    "component_id": component_id,
-                    "composition_id": component["composition_id"],
-                    "create_request_sha256": component["create_request_sha256"],
-                }
-                for component_id, component in s.components.items()
-                if component["write_token_sha256"] == write_token_sha256
-            ]
-
-        if sql.startswith("SELECT write_token_sha256 FROM presentation.component WHERE"):
-            (component_id,) = params
-            component = s.components.get(component_id)
-            if component is None:
-                return []
-            return [{"write_token_sha256": component["write_token_sha256"]}]
 
         if "FROM presentation.composition WHERE" in sql:
             (composition_id,) = params
@@ -155,19 +112,10 @@ class FakeTransaction:
             )
 
         if sql.startswith("INSERT INTO presentation.component ("):
-            component_id, composition_id, write_token_sha256, create_request_sha256 = params
+            component_id, composition_id = params
             if component_id in s.components:
                 raise _unique_violation("component_pkey")
-            if write_token_sha256 is not None and any(
-                component["write_token_sha256"] == write_token_sha256
-                for component in s.components.values()
-            ):
-                raise _unique_violation("component_write_token_sha256_key")
-            s.components[component_id] = {
-                "composition_id": composition_id,
-                "write_token_sha256": write_token_sha256,
-                "create_request_sha256": create_request_sha256,
-            }
+            s.components[component_id] = {"composition_id": composition_id}
             s.component_revisions.setdefault(component_id, [])
             return []
 
@@ -226,7 +174,6 @@ class FakeTransaction:
                     "series_coordinates": (
                         json.loads(series_coordinates) if series_coordinates is not None else None
                     ),
-                    # The column default, `now()` at insert.
                     "created_at": datetime.now(UTC),
                     "frame_rendering": frame_rendering,
                 }
@@ -234,7 +181,6 @@ class FakeTransaction:
             return []
 
         if sql.startswith("SELECT (SELECT count(*) FROM presentation.component_revision "):
-            # `dfo_apis.presentation.store.revisions.count_drawing_cards`.
             pair, _, _ = (json.loads(cast(str, param)) for param in params)
             drawing = [
                 rows
@@ -254,7 +200,6 @@ class FakeTransaction:
             ]
 
         if sql.startswith("SELECT DISTINCT ON (component_id) component_id, revision, "):
-            # `dfo_apis.presentation.store.revisions.described_heads`.
             after, limit = params
             heads = []
             for component_id in sorted(s.component_revisions):
@@ -267,7 +212,6 @@ class FakeTransaction:
                         "component_id": component_id,
                         "revision": head["revision"],
                         "frame_ref": head["stored_intent"].get("frame_ref"),
-                        "created_at": head["created_at"],
                         "described": isinstance(head["resolved_payload"].get("description"), dict),
                     }
                 )
@@ -302,25 +246,11 @@ class FakeTransaction:
         raise AssertionError(f"FakeTransaction has no handler for statement: {sql!r}")
 
     def _dispatch_share(self, sql: str, params: Sequence[object]) -> list[dict] | None:
-        """The statements of `dfo_apis.presentation.store.shares.LiveShareStore`, or `None` for others."""
         s = self._state
 
         if sql.startswith("INSERT INTO presentation.share (id, "):
             assert "ON CONFLICT (id) DO NOTHING RETURNING id" in sql
-            create_request_sha256 = None
-            if "create_request_sha256" in sql:
-                (
-                    share_id,
-                    kind,
-                    mode,
-                    title,
-                    write_token_sha256,
-                    create_request_sha256,
-                    payload,
-                ) = params
-                owner, created_at = None, datetime.now(UTC)
-            else:
-                share_id, kind, mode, title, write_token_sha256, owner, payload, created_at = params
+            share_id, kind, mode, title, write_token_sha256, create_request_sha256, payload = params
             share_id = cast(str, share_id)
             if share_id in s.shares:
                 return []
@@ -335,9 +265,9 @@ class FakeTransaction:
                 "title": title,
                 "write_token_sha256": write_token_sha256,
                 "create_request_sha256": create_request_sha256,
-                "owner": owner,
+                "owner": None,
                 "payload": json.loads(cast(str, payload)) if payload is not None else None,
-                "created_at": created_at,
+                "created_at": datetime.now(UTC),
                 "deleted_at": None,
             }
             return [{"id": share_id}]
@@ -369,42 +299,7 @@ class FakeTransaction:
                 ]
             )
 
-        if sql.startswith("SELECT s.id, s.kind, s.mode, s.created_at, (SELECT count(*)"):
-            # In id order, not random, so a test reads which shares a limit keeps.
-            assert "WHERE s.deleted_at IS NULL" in sql and "ORDER BY random() LIMIT %s" in sql
-            bounds = list(params[:-1])
-            after = bounds.pop(0) if "s.created_at >= %s" in sql else None
-            before = bounds.pop(0) if "s.created_at < %s" in sql else None
-            sampled = []
-            for share_id in sorted(s.shares):
-                row = s.shares[share_id]
-                created_at = row["created_at"]
-                if row["deleted_at"] is not None:
-                    continue
-                if after is not None and created_at < after:
-                    continue
-                if before is not None and created_at >= before:
-                    continue
-                revisions = s.share_revisions.get(share_id, [])
-                latest = max((r["revision"] for r in revisions), default=None)
-                shown = [
-                    slot
-                    for slot in s.share_slots.get((share_id, latest), [])
-                    if slot["component_id"] is not None
-                ]
-                sampled.append(
-                    {
-                        "id": share_id,
-                        "kind": row["kind"],
-                        "mode": row["mode"],
-                        "created_at": created_at,
-                        "slots": len(shown),
-                    }
-                )
-            return sampled[: cast(int, params[-1])]
-
         if sql.startswith("SELECT s.id, r.revision, sl.slot, sl.component_id, "):
-            # `dfo_apis.presentation.store.shares.live_share_frames`.
             after, limit = params
             live = [
                 share_id
@@ -483,9 +378,9 @@ class FakeTransaction:
             return [{"id": share_id}]
 
         if sql.startswith("INSERT INTO presentation.share_revision (share_id, revision"):
-            share_id, revision, created_at = params
+            share_id, revision = params
             share_id, revision = cast(str, share_id), cast(int, revision)
-            created_at = created_at if created_at is not None else datetime.now(UTC)
+            created_at = datetime.now(UTC)
             if share_id not in s.shares:
                 raise _foreign_key_violation("share_revision_share_id_fkey")
             revisions = s.share_revisions.setdefault(share_id, [])
@@ -675,7 +570,6 @@ class FakeTransaction:
         if sql.startswith("SELECT f.id = (SELECT n.id FROM presentation.served_frame n"):
             share_id, slot, *shown_params = params[2:]
             assert tuple(params[:2]) == (share_id, slot)
-            # Rows are appended in time order, so the slot's newest entry is its last one.
             entries = [
                 row for row in s.served_frames if (row["share_id"], row["slot"]) == (share_id, slot)
             ]
@@ -703,7 +597,6 @@ class FakeTransaction:
             assert newest_of == [share_id, slot, *shown]
             if share_id not in s.shares:
                 raise _foreign_key_violation("served_frame_share_id_fkey")
-            # Rows are appended in time order, so the slot's newest entry is its last one.
             newest = [
                 row for row in s.served_frames if (row["share_id"], row["slot"]) == (share_id, slot)
             ]
@@ -779,8 +672,6 @@ def none_withdrawn(*frames: object) -> None:
 
 
 class FakePresentationStore:
-    """A DatasetStore fake with shared state, serialized transactions, and failure injection."""
-
     def __init__(
         self,
         state: FakePresentationState | None = None,
@@ -818,8 +709,6 @@ class FakePresentationStore:
 
 
 class DriverExplodingFakePresentationStore:
-    """A transaction that raises a driver-shaped error on its first statement."""
-
     def __init__(self, *, message: str) -> None:
         self._message = message
 
@@ -839,8 +728,6 @@ class _ExplodingTransaction:
 
 
 class SqlstateExplodingFakePresentationStore:
-    """A transaction that raises a driver error carrying the supplied SQLSTATE."""
-
     def __init__(self, *, sqlstate: str) -> None:
         self._sqlstate = sqlstate
 
@@ -869,8 +756,6 @@ class _SqlstateExplodingTransaction:
 
 
 class TransactionEntryExplodingFakePresentationStore:
-    """A transaction context that fails before yielding, simulating a failed borrow."""
-
     def __init__(self, *, message: str) -> None:
         self._message = message
 
@@ -883,8 +768,6 @@ class TransactionEntryExplodingFakePresentationStore:
 
 
 class CommitExplodingFakePresentationStore:
-    """A working transaction fake that fails on clean exit, optionally with a SQLSTATE."""
-
     def __init__(self, *, message: str, sqlstate: str | None = None) -> None:
         self._message = message
         self._sqlstate = sqlstate

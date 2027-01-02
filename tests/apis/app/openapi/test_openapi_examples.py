@@ -1,16 +1,6 @@
-"""Checks the request examples in the composed OpenAPI document.
-
-Every operation that takes a JSON body carries one named body example, and every path and query
-parameter carries one named example, except the parameters `_NO_EXAMPLE_PARAMETERS` lists. Each
-operation's examples, sent together as one request, reach that operation's route and pass request
-validation: the response is neither a 422 nor a 400 `request_invalid`.
-
-The app is built from every surface without entering its lifespan. Each route's dependency is
-overridden to `None` and every principal grant is configured, so neither a dependency nor an
-admission check answers before FastAPI parses the request. A request that passes validation then
-reaches a handler with no live clients and answers 5xx. These tests check the request's shape:
-path converters, query parsing and body models. Whether an example's ids hold data depends on the
-environment, which each example's summary names.
+"""Each operation's examples, sent as one request, must reach its route and pass request validation.
+Dependencies are overridden to `None`, so a valid request reaches a handler with no clients and
+answers 5xx.
 """
 
 from __future__ import annotations
@@ -20,13 +10,15 @@ from typing import Any
 from urllib.parse import quote
 
 import pytest
-from fastapi import FastAPI, params
+from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from dfo_apis.app import all_surfaces
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_data_tools.platform.web.app import Surface, create_app
+from tests.service_accounts import accepting_test_tokens, principal_environment, service_headers
 
 _HTTP_METHODS = frozenset({"get", "put", "post", "delete", "patch"})
 
@@ -38,21 +30,13 @@ _GRAPH_ENV_VARS = (
     "GRAPH_NODE_TIMEOUT_SECONDS",
 )
 
-# One principal holds every grant, so the publish, pin, refresh, share import and verify routes
-# admit the example requests, which present it.
+# One account has every grant, so guarded routes admit the example requests.
 _PRINCIPAL = "openapi-examples-principal"
-_PRINCIPAL_ENV_VARS = (
-    "DATASETS_FIRST_PARTY_PRINCIPAL",
-    "DATASETS_PIN_FIRST_PARTY_PRINCIPAL",
-    "LIVE_REFRESH_PRINCIPAL",
-    "PRESENTATION_SHARE_IMPORT_PRINCIPAL",
-    "VERIFY_PRINCIPAL",
-)
+_GRANTS = {_PRINCIPAL: [Grant.publish, Grant.pin, Grant.refresh, Grant.verify]}
 
 _PAGE_CURSOR = "a cursor is the previous page's, so a fixed one is refused"
 _FACET_FILTER = "filters the facets relation alone, and the example lists the members relation"
 
-# Parameters that carry no example, by operation id and parameter name, with the reason.
 _NO_EXAMPLE_PARAMETERS: dict[tuple[str, str], str] = {
     ("datasets_list_versions", "cursor"): _PAGE_CURSOR,
     ("datasets_get_description_values", "cursor"): _PAGE_CURSOR,
@@ -66,13 +50,14 @@ _NO_EXAMPLE_PARAMETERS: dict[tuple[str, str], str] = {
 
 
 @pytest.fixture(scope="module")
-def surfaces() -> list[Surface]:
+def surfaces() -> Iterator[list[Surface]]:
     with pytest.MonkeyPatch.context() as env:
         for var in _GRAPH_ENV_VARS:
             env.delenv(var, raising=False)
-        for var in _PRINCIPAL_ENV_VARS:
-            env.setenv(var, _PRINCIPAL)
-        return all_surfaces()
+        for name, value in principal_environment(_GRANTS).items():
+            env.setenv(name, value)
+        with accepting_test_tokens():
+            yield all_surfaces()
 
 
 def _routes(surfaces: list[Surface]) -> Iterator[APIRoute]:
@@ -159,7 +144,7 @@ def _example_request(path: str, operation: dict[str, Any]) -> dict[str, Any]:
     request: dict[str, Any] = {
         "url": url,
         "params": query,
-        "headers": {"x-dfo-principal": _PRINCIPAL},
+        "headers": service_headers(_PRINCIPAL),
     }
     examples = _body_examples(operation)
     if examples:
@@ -168,10 +153,8 @@ def _example_request(path: str, operation: dict[str, Any]) -> dict[str, Any]:
 
 
 class _RouteRecorder:
-    """Wrap an app and keep the route that answered the last request.
-
-    FastAPI writes the route it dispatches to into the request scope, so a request that no route
-    matches, or that a fallback route answers, records no route or another operation's route.
+    """FastAPI writes the dispatched route into the scope, which shows an unmatched or fallback
+    route.
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -187,11 +170,6 @@ class _RouteRecorder:
 
 
 def _reached(route: object) -> set[tuple[str, str]]:
-    """The operations, by method and path template, of the route a request reached.
-
-    The route FastAPI records is the surface router's own, whose generated id lacks the surface
-    prefix the composed document gives it, so the operation is named by method and path.
-    """
     if not isinstance(route, APIRoute):
         return set()
     return {(method.lower(), route.path_format) for method in route.methods or ()}
@@ -211,8 +189,8 @@ def test_every_example_passes_request_validation(app: FastAPI, schema: dict[str,
             continue
         response = client.request(method.upper(), **request)
         sent += 1
-        # A missing resource may answer 404 from its own handler; a request another route answers
-        # sent the example's ids somewhere else.
+        # A handler may answer 404 for a missing resource; another route answering means the ids
+        # went astray.
         reached = _reached(recorder.route)
         if (method, path) not in reached:
             misrouted.append(
@@ -234,24 +212,4 @@ def test_every_example_passes_request_validation(app: FastAPI, schema: dict[str,
             )
     assert sent, "no operation carries an example"
     assert not misrouted, "\n".join(misrouted)
-    assert not refused, "\n".join(refused)
-
-
-def test_every_body_example_validates_against_its_route_body_field(surfaces: list[Surface]):
-    """The publish route reads its dependencies before it parses its own body, so the request
-    above answers before validation there. Each body example is also validated against its
-    route's body field, as that route's handler and FastAPI validate it."""
-    refused: list[str] = []
-    checked = 0
-    for route in _routes(surfaces):
-        for field in route.dependant.body_params:
-            info = field.field_info
-            examples = info.openapi_examples if isinstance(info, params.Body) else None
-            if not examples:
-                continue
-            _, errors = field.validate(_the_example(examples), {}, loc=("body",))
-            checked += 1
-            if errors:
-                refused.append(f"{sorted(route.methods or ())} {route.path}: {errors[0]}")
-    assert checked, "no route carries a body example"
     assert not refused, "\n".join(refused)

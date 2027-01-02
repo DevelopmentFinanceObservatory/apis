@@ -1,6 +1,3 @@
-"""`verify-compatible` refuses to judge a manifest it cannot read, before it opens the store, and
-its exit status tells a refusal no override passes from one an operator may override."""
-
 from __future__ import annotations
 
 import ast
@@ -252,7 +249,6 @@ _ROOT = Path(__file__).resolve().parents[4]
 
 
 def _every_code() -> set[str]:
-    """The codes of `V2_STATE`, and those `verify_compatible` writes out itself."""
     tree = ast.parse(inspect.getsource(datasets_migrate.verify_compatible))
     calls = [
         node.args[0]
@@ -304,7 +300,7 @@ _STATUSES = {
     47: "withheld_rows_present",
     48: "closed_account_components_present",
 }
-"""Images of every age return these, so a row may be added here, and none may change or go."""
+"""Images of every age return these, so a row may be added here and none may change or go."""
 
 
 def test_no_status_of_a_code_changes():
@@ -315,7 +311,7 @@ def test_no_status_of_a_code_changes():
 
 
 def test_the_deploy_script_names_the_code_of_every_status():
-    """The script reads the status alone, and stops whatever the override says from 20 to 99."""
+    """The script reads the status alone, and stops from 20 to 99 whatever the override says."""
     script = (_ROOT / ".github/scripts/deploy_compatibility.sh").read_text()
     named = re.findall(r"^    (\d+)\) echo ([a-z0-9_]+) ;;$", script, re.MULTILINE)
 

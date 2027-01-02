@@ -1,90 +1,11 @@
-"""Serve route 7, `GET /v2/datasets/{id}/options?axis=`, which lists the choices on one axis of a
-stored dataset: an entity role, a facet, the unit conversion or a constraint slot.
+"""Serve route 7, `GET /v2/datasets/{id}/options?axis=`: the choices on one axis of a stored
+dataset.
 
-The route serves one list, picked by `axis`, which takes the axis names the answer's scope
-alternatives use (`AlternativeScope.axis`). Each item states its `kind`: `entity` on the
-`provider`, `recipient` and `place` axes, `facet` on `source`, `unit` and `method`,
-`currency`, `base_year`, and `slot` on a constraint slot (`item_kind`).
-
-Every item has `edits`, the changes it offers (`_offer`), each with its `label`, the `change` it
-makes and the route 5 edit ready to post. `set` makes the option what the dataset has on the axis.
-`add` and `remove` change an entity role's members by one. An edit that states a unit names its
-`prices`. An edit route 5 refuses is left out, so an item with nothing to offer has none.
-
-- `provider`, `recipient` and `place` list the entities on that role axis
-  (`stores.specs.definition.ROLES`) with data. They are the options the version 1 options door
-  lists for the dataset's identity (`search.engine.role_options.role_options`). For a bound role
-  they are the bound entity's peers, or with `place_scope=inside` the places one level inside a
-  bound place. For an open role they are every entity on the axis, with its coverage over the dataset's window and no parent. A flow-axis option counts only the facets
-  the dataset's unit and method bindings admit, the facets its edits read. An item offers the
-  edit that binds the role to it alone, and one that adds it to the role's members or removes
-  it. It offers none while its coverage is unknown. The page has `clear`, the edit that leaves
-  the role unstated, absent where route 5 refuses it. These roles read the stored identity
-  (`described.described_identity`) and run the options door's coverage once. A definition that
-  states a unit is described beside it, since the engine can refuse one no entity can serve.
-- `source`, `unit` and `method` list the facet options on provenance, unit and measurement
-  method, each with the edit that binds it.
-- `currency` lists the currencies the part's unit conversion converts to
-  (`ResolvedSpec.unit_conversion`). `base_year` with `currency` lists the base years a
-  constant-price request in that currency converts at, with the edit that states it as the
-  definition's `unit` and `active` true on the unit in force (`unit_in_force`).
-- Any other value is the property id of one of the dataset's constraint slots. It lists that
-  slot's options with `rows`, `rows_exact`, `parent` and, on an option counted with rows,
-  the edit that binds the slot to the option's code (`set.slots`).
-
-Every role but an entity role lists from the dataset's described part (`described_part`). A
-constraint slot asks for option coverage, which counts its options. A facet, `currency` and
-`base_year` ask for none, so they wait for no graph read of a slot menu. A kept part that has more
-serves a role that asks for less.
-
-The dataset is looked up read-only (`known.known_definition`). An id the id map has answers
-`308` whatever its spelling, an `ops_` id included. A quarantined id answers `404 not_found`.
-An id that neither the registry nor a definition row an answer stored records answers
-`404 dataset_unknown`. A GET registers nothing.
-
-Every read is admitted as `read-heavy` before any work (`admission.Admission.admit`): one token
-from the caller's per-minute bucket and one more in its daily count, `429` past either. A page
-in the `no-store` class has the bucket's `X-RateLimit-*` headers, and a page in the `short`
-class none, since the edge can serve it to every caller.
-
-An axis the dataset does not take answers `400 request_invalid` with `parameter` `axis`, its
-detail listing the axes it takes. An entity role whose options the options door refuses answers
-that refusal's problem. A bound place its peers scope cannot anchor on is the exception, and lists
-none. `currency` with any axis but `base_year`, `base_year` without `currency`, and a currency that
-the part does not convert to answer `400 request_invalid` with `parameter` `currency`.
-`place_scope` with any axis but `place` answers it with `parameter` `place_scope`, as does
-`place_scope=inside` on a dataset that does not name one place.
-
-A page has at most `page_size` items. `page_token` names the next page of the same dataset,
-axis, currency and place scope. A token issued for another answers `400 request_invalid` with
-`parameter` `page_token`. The token is compared with the dataset once its id is resolved, so a token appended
-to an id that moved answers `308`. A page is in the `short` cache class with an `ETag` and
-`partial` false. A page is `partial`, and `no-store`, when a read behind the part or behind an
-entity role's options was cut, which marks every page of the listing. It is also `partial` and
-`no-store` when the graph did not answer an edit check of the page. An item that
-needs the missing answer then has no edit (`edit_checks.CheckScope.unanswered`).
-
-A role's options are listed whole, their coverage, membership and order fixed by the reads
-behind the listing (`RoleListing`). Only the page's items are checked and given their edits
-(`RoleListing.decorate`), so a page's edit checks grow with its size, not the role's.
-
-A figure of a dataset whose current stored version is withdrawn, or whose block stands, is left
-out after every cache, as an answer leaves it out
-(`search.engine.withheld_figures.withhold_options`).
-An option of an entity role or a slot whose edit gives such a dataset has its name and its edit,
-and no `coverage` or `rows`. The years of a currency are those the listed dataset converts, so
-they stay while the dataset its edit gives is withdrawn, as an answer keeps them.
-While the listed dataset is withdrawn itself, no option has any, `currency` and `base_year` list
-none, and `warnings` has `observations_withdrawn`. The route still answers `200`, as route 6 does
-for that dataset. When the withdrawals cannot be read, the page is the same with
-`withdrawal_check_failed`, and is `partial` and `no-store`. The `ETag` is of the body sent, so a
-withdrawal that changes the page changes it. A dataset that can have a source row an operator
-named as wrong is left out as a withdrawn one is
-(`search.engine.withheld_previews.can_have_one`).
-
-The whole read runs under the request deadline
-(`settings().request_timeout_s`), past which it answers a retryable `503
-service_unavailable`, as it does when a read its options depend on fails (`EngineInfraError`).
+An edit route 5 refuses is left out of an item. The read is bounded by the request deadline and
+registers nothing. A role's options are listed whole and only the page's items are checked and given
+edits, so edit checks grow with the page. Figures of withdrawn or blocked datasets are left out
+after every cache, and a page whose withdrawals cannot be read is `partial` and `no-store`. A cut
+read behind a listing marks every page `partial`.
 """
 
 from __future__ import annotations
@@ -100,6 +21,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Query, Request, Response
 
 from dfo_apis.contract import code_rules, document
+from dfo_apis.datasets.wire.codes.derive_steps import DERIVE_STEP, DERIVE_STEP_CODES
 from dfo_apis.search.models.options import OptionsFor, OptionsRequest
 from dfo_apis.search.models.response import DefinitePart, NoDataPart, Part
 from dfo_apis.search.models.spec.options import SlotOption
@@ -137,7 +59,6 @@ from dfo_apis.v2.answer.projection import (
     unit_label,
 )
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.codes import DERIVE_STEP, DERIVE_STEP_CODES
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
@@ -164,33 +85,24 @@ PAGE_SIZE_MAX = 500
 type PlaceScope = Literal["peers", "inside"]
 
 FACET_ROLES = {"source": "provenance", "unit": "unit", "method": "measurementMethod"}
-"""Each facet role and the engine's facet axis it lists."""
-
 _FACET_MEMBERS = {"source": "provenance", "unit": "unit", "method": "measurement_method"}
 """Each facet role and the axis of a definition's `facets` its options bind."""
 
 CONVERSION_ROLES = ("currency", "base_year")
-"""The roles that list the part's unit conversion: its currencies, and one currency's base
-years."""
-
 RESERVED_ROLES = (*ENGINE_ROLES, *FACET_ROLES, *CONVERSION_ROLES)
 
 UNANCHORED_PEERS = frozenset({"unsupported_peers_anchor_type", "mixed_peers_anchor_types"})
-"""The options door's refusals of a bound place whose type its peers scope has no peers for:
-a type other than `Country` and `Continent`, or several places of different types."""
+"""The options door's refusals of a bound place whose type its peers scope has no peers for."""
 
 _NOTHING_INSIDE = {
     "children_anchor_required": "place_scope=inside needs a dataset of one place. This one names none.",
     "children_anchor_ambiguous": "place_scope=inside needs a dataset of one place. This one names several.",
     "unsupported_children_anchor_type": "place_scope=inside needs a place of a type with places inside it.",
 }
-"""The detail of each refusal of the options door to list the places inside the bound place."""
-
 logger = logging.getLogger(__name__)
 
 
 def item_kind(axis: str) -> str:
-    """The `kind` of every `OptionItem` the axis `axis` lists."""
     if axis in ENGINE_ROLES:
         return "entity"
     if axis in FACET_ROLES:
@@ -212,10 +124,6 @@ def options_router(
     admission: Admission,
     parts: DescribedParts = PARTS,
 ) -> APIRouter:
-    """Route 7, reading Search's dependencies from `search`, stored definitions from the
-    dataset store `store` returns, and described parts through `parts`, with every read admitted
-    by `admission`. Every edit a page offers is checked by the checks `checks` returns, the
-    checks route 5 stores by."""
     router = APIRouter()
 
     @router.get("/v2/datasets/{dataset_id}/options")
@@ -255,8 +163,8 @@ def options_router(
                     store=store(),
                     parts=parts,
                 )
-                # The read answers 308 for an id that is not canonical, so the token is
-                # compared with the canonical id here.
+                # The read answers 308 for a non-canonical id, so the token is compared with the
+                # canonical id here.
                 offset = 0 if token is None else _offset(token, dataset_id)
                 withdrawn = frozenset() if datasets is None else await datasets.current()
                 rows = frozenset() if datasets is None else datasets.rows()
@@ -329,17 +237,12 @@ def _no_clear() -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class RoleListing:
-    """The options one role lists on a dataset, before any edit is offered. `options` is every
-    option in page order, their membership and order fixed by the reads behind them.
-    `cut` says whether one of those reads was cut. `decorate` turns a run of `options` into
-    their `OptionItem`s, with the edits it offers, and `clear` gives the page's `clear`
-    member. Both offer edits, so they run inside `edit_checks.checking` (`_decorated`).
+    """The options one role lists on a dataset, before any edit is offered.
 
-    `axis` is what a pick of one of `options` binds on the dataset `content`, and None where the
-    options are not picks that state figures. `own_years` says whether the options are read from
-    the years the dataset itself serves, as the currencies it converts to are. `described` gives
-    the part of a listing whose `content` was read from the stored identity alone, which does not
-    name the sources the dataset reads (`_with_its_spec`)."""
+    `decorate` and `clear` offer edits, so they run inside `edit_checks.checking`. `axis` is None
+    where the options are not picks that state figures. `described` is set where `content` was read
+    from the stored identity, which does not name the sources read.
+    """
 
     options: Sequence[Any]
     cut: bool
@@ -354,10 +257,10 @@ class RoleListing:
 async def _with_its_spec(
     listing: RoleListing, page: slice, withdrawn: frozenset[str] | None, rows: Rows
 ) -> tuple[RoleListing, frozenset[str] | None]:
-    """`listing` with the content of the Spec `RoleListing.described` gives, and the datasets to
-    withhold. The dataset is described only while some dataset or source row is withdrawn and the
-    page states a figure. A dataset that cannot be described leaves the page without figures
-    (None)."""
+    """Swap in the described Spec's content, only while something is withdrawn and the page has
+    figures. A dataset that cannot be described gives None, which leaves the page without
+    figures.
+    """
     if withdrawn is None or not (withdrawn or rows) or listing.described is None:
         return listing, withdrawn
     if not any(states_figures(option) for option in listing.options[page]):
@@ -380,9 +283,7 @@ def _withheld(
     rows: Rows,
     dataset_id: str,
 ) -> tuple[RoleListing, WithheldOptions]:
-    """`listing` and the options of its `page`, without the figures of a dataset of `withdrawn` or
-    of one that can have a row of `rows`, or of any when `withdrawn` is None
-    (`withhold_options`)."""
+    """`withdrawn` of None strips the figures of every option."""
     shown = listing.options[page]
     if not shown or listing.content is None or not (listing.axis or listing.own_years):
         return listing, WithheldOptions(list(shown))
@@ -404,10 +305,6 @@ def _withheld(
 def _decorated(
     listing: RoleListing, shown: Sequence[Any], *, checks: edit_checks.EditChecks, subject: str
 ) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
-    """The items of the options `shown`, a page of `listing`, the page's `clear` member, and
-    whether the graph left an edit check of the page unanswered. `checks` checks every edit in
-    one scope serving `subject`. An item whose check the graph left unanswered has no edit
-    (`edit_checks.checking`)."""
     with edit_checks.checking(checks, subject=subject) as scope:
         items = listing.decorate(shown)
         clear = listing.clear()
@@ -424,18 +321,11 @@ async def _role_listing(
     store: DatasetStore,
     parts: DescribedParts,
 ) -> RoleListing:
-    """The options `role` lists on the dataset `dataset_id`. An entity role reads the
-    dataset's stored identity (`described_identity`) and runs the options door's coverage
-    once (`entity_listing`). Where the definition states a unit, it also describes the dataset,
-    since the engine can refuse the unit for every member the role could take (`_unit_refusal`).
-    An entity role has the `clear` member (`_role_clear`). Any other role reads the described part
-    (`role_listing`), asking for option coverage for a constraint slot alone.
+    """The options `role` lists on the dataset `dataset_id`.
 
     Raises:
-        ProblemError: for a dataset the engine cannot describe (`_undescribed`) or refuses
-            as a part (`_part_refusal`, and `_unit_refusal` for an entity role), for an axis the
-            dataset does not take (`_axis_refused`), and as
-            `entity_listing` and `role_listing` raise.
+        ProblemError: the engine cannot describe or refuses the dataset, the dataset does not take
+            the axis, and as `entity_listing` and `role_listing` raise.
     """
     try:
         if role in ENGINE_ROLES:
@@ -457,8 +347,8 @@ async def _role_listing(
             if "unit" not in definition and "unit" not in definition.get("facets", {}):
                 listing = await entity_listing(found, role, inside=inside, deps=deps, slots=slots)
                 return replace(listing, described=without_menus)
-            # The listing reads the identity alone, and the engine refuses a unit it cannot
-            # serve only once it reads the rows.
+            # The listing reads the identity alone, and the engine refuses an unservable unit only
+            # once it reads the rows.
             described, listing = await asyncio.gather(
                 described_part(
                     dataset_id, coverage=False, menus=False, deps=deps, store=store, parts=parts
@@ -496,10 +386,7 @@ async def _role_listing(
 
 
 def _part_refusal(part: Part) -> ProblemError | None:
-    """The problem of a described `part` the engine refuses for a reason route 7 lists as a
-    code, such as a unit no facet serves (`facet_not_available`), or a rate the tables lack,
-    whose problem states what they lack (`rate_gap_facts`). None for a definition with no data
-    in its window, which has options, since one of them can bring data."""
+    """None for a definition with no data in its window, since one of its options can bring data."""
     if not isinstance(part, NoDataPart):
         return None
     refused = part.no_data.model_dump(mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT)
@@ -511,17 +398,15 @@ def _part_refusal(part: Part) -> ProblemError | None:
 
 
 _UNIT_REFUSALS = frozenset({"recipe_not_declared", "facet_binding_unsupported"})
-"""The codes the engine refuses a dataset's unit with whatever its places are."""
 
 
 def _unit_refusal(
     described: DescribedPart | BaseException, unit: Mapping[str, Any] | None
 ) -> ProblemError | None:
-    """The problem of a dataset whose `unit` no provider, recipient or place can serve, from
-    its describe: a code of `_UNIT_REFUSALS`, or no exchange rate for the currency `unit`
-    names. None for any other refusal, such as a source without rows for the bound provider or
-    a currency each place names, since another member can bring data, and for a describe that
-    failed, which says nothing about the unit and leaves the page cut (`_role_listing`)."""
+    """The problem of a dataset whose `unit` no member of the role can serve. Other refusals give
+    None, since another member can bring data, and so does a failed describe, which leaves the
+    page cut.
+    """
     if isinstance(described, NotDescribed):
         cause = described.cause
         refused = isinstance(cause, EngineInputError) and cause.code in _UNIT_REFUSALS
@@ -536,16 +421,12 @@ def _unit_refusal(
     no_data = described.part.no_data
     gap, currency = no_data.rate_gap or {}, (unit or {}).get("currency")
     unrated = (gap.get("unrated") or {}).get(currency, ()) if isinstance(currency, str) else ()
-    # Constant prices read the currency's rate in the base year alone.
     lacks = unrated if gap.get("asked") is None else gap["asked"] in unrated
     refused = no_data.reason in _UNIT_REFUSALS or lacks
     return _part_refusal(described.part) if refused else None
 
 
 def _undescribed(exc: NotDescribed) -> ProblemError:
-    """The problem of a dataset with no description to list options from: `pinned_variable` for
-    one that names one variable, the engine's code and reason for a definition it refuses, where
-    route 7 lists the code, else `not_found`."""
     if exc.kind == "pinned":
         return ProblemError(
             "pinned_variable",
@@ -571,8 +452,6 @@ def _undescribed(exc: NotDescribed) -> ProblemError:
 
 
 def _rate_gap_problem(detail: str, params: Mapping[str, Any]) -> ProblemError:
-    """The `rate_coverage_gap` problem of a dataset whose unit reads a rate the conversion
-    tables lack, its cause beside its code."""
     named = {name: value for name, value in params.items() if name != "cause"}
     return ProblemError(
         "rate_coverage_gap", detail=detail, cause=params["cause"], params=named or None
@@ -584,16 +463,12 @@ def _problem_codes() -> frozenset[str]:
 
 
 def _role_clear(described: DescribedIdentity, role: str) -> dict[str, Any]:
-    """`{"clear": ...}` for the edit of the dataset `described` that returns the entity role
-    `role` to unstated (`edits.role_clearing_edit`), or `{}` where its definition states no
-    `role` or route 5 refuses the edit."""
     base = described.definition
     edit = None if base is None else edits.role_clearing_edit(described.dataset_id, base, role)
     return {} if edit is None else {"clear": edit}
 
 
 def _check_currency(role: str, currency: str | None) -> None:
-    """Refuse `currency` with any role but `base_year`, and `base_year` without it."""
     if role == "base_year" and currency is None:
         raise ProblemError(
             "request_invalid",
@@ -611,8 +486,6 @@ def _check_currency(role: str, currency: str | None) -> None:
 def _page_token(
     page_token: str, role: str, currency: str | None, inside: bool
 ) -> Mapping[str, Any]:
-    """The decoded `page_token`, refusing one that is not a token this route issued for `role`,
-    `currency` and `inside`. Its dataset is compared once the path's id is resolved (`_offset`)."""
     decoded = decode_page_token(page_token)
     if (
         not isinstance(decoded, dict)
@@ -627,8 +500,6 @@ def _page_token(
 
 
 def _offset(token: Mapping[str, Any], dataset_id: str) -> int:
-    """The offset the decoded page token `token` names, refusing one issued for another
-    dataset than `dataset_id`, the canonical id."""
     if token.get("d") != dataset_id:
         raise _token_refused()
     return token["o"]
@@ -651,25 +522,15 @@ async def entity_listing(
     deps: SearchDeps,
     slots: Callable[[], Awaitable[set[str]]],
 ) -> RoleListing:
-    """The options of the entity role `role` on the dataset `described`, with its `clear`
-    member (`_role_clear`).
+    """The options of the entity role `role` on the dataset `described`, with its `clear` member.
 
-    The options are those the version 1 options door lists for the dataset's identity
-    (`role_options`) with coverage, less those whose coverage does not find data in the
-    dataset's window. The listing is cut where the door's result was transient or degraded.
-    Every item has the edits that pick it and that add it to the role's members or remove it
-    (`_entity_edits`). An option whose coverage is unknown is listed with no edit, since it may
-    have no data. A place the door's peers scope cannot anchor on (`UNANCHORED_PEERS`) lists
-    none, as a cut listing, since the role is one the dataset takes. `inside` lists the places one
-    level inside the bound place in place of its peers. `slots` gives the property
-    ids of the dataset's constraint slots, read only for the refusal that lists the roles the
-    dataset takes.
+    An option of unknown coverage is listed with no edit, since it may have no data. A place the
+    peers scope cannot anchor on lists none, as a cut listing, since the dataset does take the role.
+    `slots` is read only for the refusal that lists the axes the dataset takes.
 
     Raises:
-        ProblemError: `request_invalid` with `parameter` `axis` when the dataset's variables
-            do not take a `role`, listing the roles they take, with `parameter` `place_scope`
-            where `inside` has no one place to list inside (`_NOTHING_INSIDE`), and the options
-            door's refusal otherwise.
+        ProblemError: `request_invalid` for a role the variables do not take or for `inside` with
+            no single place, and the options door's refusal otherwise.
     """
     request = OptionsRequest(
         identity=described.identity,
@@ -701,7 +562,6 @@ async def entity_listing(
 
     def decorate(shown: Sequence[SlotOption]) -> list[dict[str, Any]]:
         if base is not None:
-            # One `typeOf` read for the page, covering its options and every member the role binds.
             bound = base.get("roles", {}).get(role, [])
             edit_checks.prime(
                 [*(o.value.ref.ref for o in shown if o.value.ref is not None), *bound],
@@ -731,10 +591,10 @@ async def entity_listing(
 
 
 async def _entity_roles(identity: BaseIdentity, *, deps: SearchDeps) -> list[str]:
-    """The entity roles the dataset of `identity` takes, those the options door accepts. One
-    whose read fails stays in the list, so an outage does not turn the refusal of another axis
-    into a retry. Each is asked on its own, since asking for a role can elect other variables
-    than the dataset's."""
+    """The entity roles the dataset takes. A role whose read fails stays listed, so an outage does
+    not turn another axis's refusal into a retry. Each is asked alone, since asking for a role
+    can elect other variables.
+    """
 
     async def taken(role: str) -> bool:
         request = OptionsRequest(identity=identity, **{"for": OptionsFor(role=ENGINE_ROLES[role])})
@@ -753,8 +613,6 @@ async def _entity_roles(identity: BaseIdentity, *, deps: SearchDeps) -> list[str
 
 
 def _axis_refused(entity_roles: Iterable[str], *, slots: set[str]) -> ProblemError:
-    """The refusal of an axis a dataset does not take, listing those it takes: `entity_roles`,
-    the facet and conversion roles, and its constraint slots `slots`."""
     taken = [*sorted(entity_roles), *FACET_ROLES, *CONVERSION_ROLES, *sorted(slots)]
     return ProblemError(
         "request_invalid",
@@ -764,18 +622,10 @@ def _axis_refused(entity_roles: Iterable[str], *, slots: set[str]) -> ProblemErr
 
 
 def _lists_roles(exc: EngineInputError) -> bool:
-    """Whether the options door's refusal `exc` is of a role the dataset's variables do not
-    declare, whose problem lists the roles the dataset takes."""
     return exc.code == "option_target_invalid"
 
 
 def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
-    """The problem for the options door's refusal `exc` of an entity role of a dataset whose
-    constraint slots are `slots`. It is `request_invalid` with `parameter` `axis`, listing the
-    axes the dataset takes for a role its variables do not declare (`option_target_invalid`, whose
-    alternatives are the declared role axes). A derive-step code answers `derive_step_invalid`
-    with the code as its cause. Otherwise it is the refusal's code where the contract registers
-    it, else `request_invalid`."""
     if _lists_roles(exc):
         entity_roles = [ROLES[a.ref] for a in exc.alternatives or () if a.ref in ROLES]
         return _axis_refused(entity_roles, slots=slots)
@@ -783,23 +633,6 @@ def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
         return ProblemError(DERIVE_STEP, cause=exc.code, detail=str(exc), parameter="axis")
     code = exc.code if exc.code is not None and exc.code in code_rules() else "request_invalid"
     return ProblemError(code, detail=str(exc), parameter="axis")
-
-
-def role_items(
-    part: Part,
-    role: str,
-    *,
-    base_id: str,
-    base: Mapping[str, Any] | None,
-    currency: str | None = None,
-) -> list[dict[str, Any]]:
-    """Every `OptionItem` `role` lists on `part` (`role_listing`), with its edits.
-
-    Raises:
-        ProblemError: as `role_listing` raises.
-    """
-    listing = role_listing(part, role, base_id=base_id, base=base, currency=currency)
-    return listing.decorate(listing.options)
 
 
 def role_listing(
@@ -810,19 +643,10 @@ def role_listing(
     base: Mapping[str, Any] | None,
     currency: str | None = None,
 ) -> RoleListing:
-    """The options `role`, a facet or conversion role or one of the part's constraint slots,
-    lists on `part`, the part of dataset `base_id`, whose public definition is `base`
-    (`identity_entry.base_definition`). With no `base`, no item has an edit. The listing is
-    whole. `DescribedPart.cuts` says whether a read behind the role's menu was cut.
+    """The options `role`, a facet or conversion role or a constraint slot, lists on `part`.
 
-    A constraint-slot item counted with rows has the edit that binds the slot to its code
-    (`_slot_edits`), also when the page leaves those rows out, and one left uncounted has none,
-    since it may have no data. The rows are left out where the part's place check did not
-    settle (`ResolvedScope.unsettled`), since they count the countries alone. A facet item has
-    the edit that binds its axis to it alone (`_facet_edits`), which its menu lists beside the
-    definition's other facets only where some observation has both. A `currency` item and a `base_year`
-    item of `currency` have the edits that state their unit (`currency_items`,
-    `base_year_items`).
+    A slot option left uncounted has no edit, since it may have no data. Rows are left out where the
+    part's place check did not settle, since they count countries alone.
 
     Raises:
         ProblemError: `request_invalid` when `role` is `base_year` and the part does not
@@ -891,7 +715,6 @@ def role_listing(
 
 
 def _unit_in_force(resolved: ResolvedSpec | None, base: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The unit `resolved`, the part of definition `base`, serves now (`unit_in_force`)."""
     facet = resolved.facets.get("unit") if resolved is not None else None
     conversion = resolved.unit_conversion if resolved is not None else None
     bases = (resolved.price_bases if resolved is not None else None) or []
@@ -911,13 +734,7 @@ def currency_items(
     in_force: Mapping[str, Any] | None = None,
     shown: Sequence[ConversionCurrency] | None = None,
 ) -> list[dict[str, Any]]:
-    """One item per currency `conversion` converts to, in its order (by code), or per
-    currency of `shown`, a page of them. `id` is the ISO 4217 code, `label` the noun, `roles`
-    the public roles whose one bound entity has it as national currency
-    (`role_currencies`). `current` and `constant` are the price bases it converts at
-    (`_current`, `_constant`), and `edits` states each as the dataset's unit
-    (`_conversion_edits`). A price basis is `active` where it is the currency and price basis of
-    `in_force` (`unit_in_force`). No conversion lists none."""
+    """One item per currency `conversion` converts to, by code, or per currency of `shown`."""
     if conversion is None:
         return []
     roles: dict[str, list[str]] = {}
@@ -945,8 +762,7 @@ def currency_items(
 
 
 def base_years(conversion: UnitConversion | None, code: str) -> list[int]:
-    """The base years a constant-price request in the currency `code` converts at, in order
-    (`ConversionAvailability.accepted_base_years`). They can have gaps.
+    """The base years constant prices in `code` convert at, which can have gaps.
 
     Raises:
         ProblemError: `request_invalid` when `conversion` does not convert to `code`.
@@ -974,10 +790,7 @@ def base_year_items(
     in_force: Mapping[str, Any] | None = None,
     years: Sequence[int] | None = None,
 ) -> list[dict[str, Any]]:
-    """One item per base year of `code` (`base_years`), or per year of `years`, a page of
-    them. `id` and `label` are the year, and `edits` has the one that states constant prices in
-    `code` at that base year (`_conversion_edits`). `active` is true on the base year of
-    `in_force` (`unit_in_force`) where it states constant prices in `code`.
+    """One item per base year of `code`, or per year of `years`.
 
     Raises:
         ProblemError: `request_invalid` when `conversion` does not convert to `code`.
@@ -1006,7 +819,6 @@ def base_year_items(
 
 
 def _active(in_force: Mapping[str, Any] | None, code: str, prices: str) -> bool:
-    """Whether `in_force` is the currency `code` at the price basis `prices`."""
     return in_force is not None and (in_force.get("currency"), in_force.get("prices")) == (
         code,
         prices,
@@ -1014,8 +826,7 @@ def _active(in_force: Mapping[str, Any] | None, code: str, prices: str) -> bool:
 
 
 def _current(currency: ConversionCurrency) -> dict[str, Any] | None:
-    """The current-price offer of `currency`: the years it shows and the dataset's years its
-    rates lack, or `None` when no closed run of years converts (`_years`)."""
+    """None when no closed run of years converts."""
     coverage = _years(currency.current_shown)
     if coverage is None:
         return None
@@ -1023,11 +834,7 @@ def _current(currency: ConversionCurrency) -> dict[str, Any] | None:
 
 
 def _constant(currency: ConversionCurrency, default_base_year: int) -> dict[str, Any] | None:
-    """The constant-price offer of `currency`: the years it shows, the dataset's years whose
-    own currency has no rate, the base year a question that names none takes
-    (`conversion.settled_base_year`), and every base year that converts, as spans
-    (`base_years` lists the same years). `None` when no closed run of years (`_years`) or no
-    base year converts."""
+    """None when no closed run of years or no base year converts."""
     coverage = _years(currency.constant_shown)
     base_year = settled_base_year(currency.base_years, default_base_year)
     if coverage is None or base_year is None:
@@ -1040,15 +847,12 @@ def _constant(currency: ConversionCurrency, default_base_year: int) -> dict[str,
 
 
 def _without_rate(years: Sequence[int]) -> dict[str, Any]:
-    """`{"years_without_rate": ...}`, the spans of `years`, or `{}` for none."""
     spans = edits.year_spans(years)
     return {"years_without_rate": spans} if spans else {}
 
 
 def _years(window: TimeWindow | None) -> dict[str, int] | None:
-    """`window` as an `OptionCoverage`, which states both years, or `None` where `window` is
-    absent or lacks either year. An option then states no coverage, and a price basis is not
-    offered."""
+    """None unless `window` states both years, which `OptionCoverage` requires."""
     if window is None or window.start_year is None or window.end_year is None:
         return None
     return {"from": window.start_year, "to": window.end_year}
@@ -1057,8 +861,6 @@ def _years(window: TimeWindow | None) -> dict[str, int] | None:
 def _offer(
     label: str, edit: dict[str, Any], *, change: str = "set", prices: str | None = None
 ) -> dict[str, Any]:
-    """One of an item's `edits`: the `label` a reader picks it by, what it does to the axis,
-    the `prices` of a unit it states, and the route 5 edit."""
     offer = {"label": label, "change": change, "edit": edit}
     return offer if prices is None else offer | {"prices": prices}
 
@@ -1069,9 +871,7 @@ def _conversion_edits(
     currency: ConversionCurrency,
     unit: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
-    """The edit that states `unit`, a unit in `currency`, as the definition's unit, with the
-    years that convert where a rate is missing (`edits.conversion_edit`). None with no `base`,
-    or where route 5 or a build refuses it, the unit `base` already states included."""
+    """Empty with no `base`, or where route 5 or a build refuses the edit."""
     current = unit["prices"] == "current"
     coverage = _years(currency.current_shown if current else currency.constant_shown)
     if base is None or coverage is None:
@@ -1091,9 +891,6 @@ def _conversion_edits(
 def _slot_edits(
     base_id: str, base: Mapping[str, Any] | None, prop: str, option: SlotOption
 ) -> list[dict[str, Any]]:
-    """The edit of `base_id` that binds the constraint slot `prop` to the code `option` names
-    (`edits.slot_edit`, checked as route 5 applies it). None with no `base`, for the code `base`
-    binds already, or where route 5 refuses it."""
     ref = option.value.ref
     assert ref is not None  # `_named` keeps only options with a node
     edit = None if base is None else edits.slot_edit(base_id, base, prop, ref.ref)
@@ -1103,8 +900,6 @@ def _slot_edits(
 def _facet_items(
     base_id: str, base: Mapping[str, Any] | None, role: str, shown: Sequence[SlotOption]
 ) -> list[dict[str, Any]]:
-    """The items of the facet options `shown`, each with the edit of `base_id` that binds the
-    facet role `role` to it alone (`edits.facet_edit`). None has one with no `base`."""
     refs = [ref for o in shown if (ref := o.value.ref) is not None]
     if base is not None:
         edit_checks.prime([ref.ref for ref in refs], aliases=runtime.runtime_rules().aliases)
@@ -1121,11 +916,9 @@ def _facet_items(
 def _entity_edits(
     base_id: str, base: Mapping[str, Any] | None, role: str, option: SlotOption
 ) -> list[dict[str, Any]]:
-    """The edit of `base_id` that binds `role` to the entity `option` alone
-    (`edits.option_edit`, which the answer's scope alternatives use), clearing the role from
-    `open_roles` when `base` leaves it open, then the one that adds the entity to the role's
-    members or removes it (`edits.member_toggle_edits`). Each is left out where route 5 refuses
-    it, and both with no `base`, the identity version 2 definition route 5 edits."""
+    """The edits that bind `role` to `option` alone, then add or remove it. Each is left out where
+    route 5 refuses it, and both with no `base`.
+    """
     ref = option.value.ref
     assert ref is not None  # `_named` keeps only options with a node
     if base is None:
@@ -1139,7 +932,6 @@ def _entity_edits(
 
 
 def _slot_properties(part: Part) -> set[str]:
-    """The property ids of the part's constraint slots."""
     if not isinstance(part, DefinitePart):
         return set()
     resolved = part.spec.resolved
@@ -1148,7 +940,6 @@ def _slot_properties(part: Part) -> set[str]:
 
 
 def _item(option: SlotOption, offers: list[dict[str, Any]], *, with_counts: bool) -> dict[str, Any]:
-    """The `OptionItem` of `option`, whose `edits` are `offers`."""
     ref = option.value.ref
     assert ref is not None  # `_named` keeps only options with a node
     item: dict[str, Any] = {"id": ref.ref, "label": ref.label}
@@ -1168,6 +959,5 @@ def _item(option: SlotOption, offers: list[dict[str, Any]], *, with_counts: bool
 
 
 def _named(options: Sequence[SlotOption]) -> list[SlotOption]:
-    """The options with a node. A facet axis's option for the facets that declare no value
-    on it has none, and `OptionItem.id` needs one."""
+    """The options with a node, which `OptionItem.id` needs."""
     return [o for o in options if o.value.ref is not None]

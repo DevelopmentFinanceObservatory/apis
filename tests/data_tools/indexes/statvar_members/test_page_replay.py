@@ -1,15 +1,6 @@
-"""A walk over a stored page returns what the current walk returns over the same read.
-
-`MemberEnumerator` serves a family's page read to a later query with other seeds, readings or
-role keys (`dfo_data_tools.indexes.statvar_members.cache._Page`). Each case records every read a walk makes through a
-tape, runs `enumerate_resolved` over the tape for each seed tuple, then runs the enumerator
-for the same tuple after a walk with other seeds stored the page, over the same tape. Every
-`MemberGroup` field matches, an exception matches by type and message, and the replay makes
-no page read and no read the walk over the tape did not make.
-
-A walk through `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` over a catalogue whose walk table
-holds the tape's page and the arcs its forward reads returned (`dfo_data_tools.indexes.origin_catalogue.build.walk_table`)
-returns what the walk over the tape returns, and sends the mixer nothing."""
+"""A walk over a stored page returns what the current walk returns over the same taped reads, and
+makes no read the latter did not. A walk over a catalogue's walk table sends the mixer nothing.
+"""
 
 from __future__ import annotations
 
@@ -68,14 +59,10 @@ from tests.data_tools.indexes.statvar_members.conftest import (
 from tests.data_tools.release.support import release_keyed_alike, release_of_import
 
 _RECORDED = Path(__file__).parents[3] / "fixtures" / "member_walk_unemployment_rate.json"
-"""The dev graph's reads for the walk behind "unemployment rate in South Africa": a 47-subject
-page under three unbound slots, its recalled seeds, and every forward read the walk made."""
+"""The dev graph's reads behind "unemployment rate in South Africa"."""
 
 
 class _Tape:
-    """Serve each read from `tape`, reading `graph` for a request the tape lacks only while
-    `recording`, and count the requests made through this reader."""
-
     def __init__(self, graph: MemberArcReader | None, tape: dict[tuple, Any]) -> None:
         self._graph = graph
         self.tape = tape
@@ -161,9 +148,9 @@ def _recorded_tape() -> tuple[dict[tuple, Any], dict[str, Any]]:
 
 
 class _BeyondThePage(FlakyMemberArcReader):
-    """A reader whose reverse reads leave out `beyond`, as a truncated page leaves out the
-    subjects past it, and mark every page `truncated`. Its second forward read, the first
-    after the page read, sets `entered` and waits for `release`."""
+    """Leaves `beyond` out of reverse reads, as a truncated page does. The second forward read sets
+    `entered` and waits for `release`.
+    """
 
     def __init__(self, *, beyond: frozenset[str], truncated: bool = True, **flaky: Any) -> None:
         super().__init__(**flaky)
@@ -214,9 +201,7 @@ _KENYA_SLOTS: dict[str, SlotBinding] = {"gender": ("unbound",), "age": ("unbound
 
 
 def _case(name: str) -> tuple[MemberArcReader | None, dict[tuple, Any], dict[str, Any], list]:
-    """The graph a case records from (`None` when recorded already), its tape, its query and
-    its seed tuples: as recalled, none, and one holding a root past the page. Under a ceiling,
-    the truncated page sends the walk to the whole-set read (`_read_whole_set`)."""
+    """Under a ceiling, the truncated page sends the walk to the whole-set read."""
     if name == "recorded":
         tape, query = _recorded_tape()
         seeds = query.pop("seeds")
@@ -315,9 +300,6 @@ def test_a_walk_over_a_stored_page_returns_the_walk_over_that_read(case: str):
 def _walk_table_of(
     tape: Mapping[tuple, Any], *, build_id: str = "walk-replay"
 ) -> CatalogueSnapshot:
-    """A catalogue build `build_id` whose walk table stores the tape's first page, under the
-    bound release's ingestion, and holds every node the tape's forward reads answered, with the
-    arcs they answered, as the catalogue job stores the walk's reads."""
     pages: dict[WalkRequest, WalkPage] = {}
     read: dict[str, dict[str, tuple[str, ...]] | None] = {}
     for key, answer in tape.items():
@@ -359,9 +341,6 @@ def _walk_table_of(
 def _mixer_client(
     requests: list[httpx.Request], *, mixer: str = "https://graph.example.org/core/api"
 ) -> OriginGraphClient:
-    """An origin client whose mixer, at `mixer`, and UN deployment record every request in
-    `requests` and answer nothing."""
-
     def record(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         return httpx.Response(200, json={"data": {}})
@@ -421,11 +400,7 @@ def test_a_walk_served_from_the_walk_table_returns_the_walk_over_the_graphs_read
 def test_a_warm_entry_serves_only_under_the_read_identity_it_was_built_under(
     caplog: pytest.LogCaptureFixture, entry: str, warm: str, change: str
 ):
-    """A group or page a walk built from the catalogue's walk table serves a later walk under
-    the same release views only while every input of the read identity stays equal: a release
-    of another import turns the walk table off, and a new generation, catalogue build or
-    backend reads afresh. A page serves a query with other seeds; a group serves the same
-    query."""
+    """A page serves a query with other seeds; a group serves the same query."""
     _, tape, query, seed_tuples = _case("recorded")
     catalogue = _walk_table_of(tape)
     first = release_keyed_alike("rev-1")
@@ -481,13 +456,9 @@ _MALE_UNRESOLVED = {
         "gender": ("Male", UNRESOLVED_NODE),
     },
 }
-"""The Kenya arcs with a member whose `gender` arc holds `Male` and a value the graph could
-not resolve."""
 
 
 def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, ...]]:
-    """The reader, the first query's slots, and the other query's slots and seeds, for
-    another query over the first's page that ends in `outcome`."""
     if outcome == "too-large":
         reader = _BeyondThePage(
             beyond=frozenset(
@@ -535,17 +506,9 @@ def test_a_walk_over_a_page_drops_it_only_for_an_outcome_a_fresh_read_could_chan
     outcome: str,
     dropped: str | None,
 ):
-    """A walk over a page that ends unsettled for its own inputs leaves the page stored. A
-    seed past the page that takes the family over the member cap rests on the seed and the
-    cap, which the page key leaves out. A refusal resting on a constraint value the graph
-    could not resolve leaves it stored too: the marker is graph content a read under the same
-    generation returns again, and so does a page subject left undismissed because a read
-    with no probe budget found no node for it, or whose read alone dropped an arc the reverse
-    index named it under. An outcome resting on the page's own read, a page subject whose
-    page read dropped an arc and which the re-probe budget left unread alone, drops the page,
-    so the next query of the family reads the graph again. Ending so while the walk reading
-    the page still runs keeps that walk from storing it. Each drop or skipped store logs one
-    line."""
+    """A page is dropped only when a fresh read could change the outcome. Seeds and the member cap
+    are outside the page key, and an unresolved marker or a trusted read returns the same again.
+    """
     if outcome == "undismissed-past-the-budget":
         monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", 0)
     caplog.set_level(logging.INFO, logger="dfo_data_tools.indexes.statvar_members.cache")
@@ -608,11 +571,9 @@ def test_a_walk_over_a_page_drops_it_only_for_an_outcome_a_fresh_read_could_chan
 
 
 def test_a_conflict_past_the_role_budget_drops_the_page(monkeypatch: pytest.MonkeyPatch):
-    """Beside the Male root sits a two-gender candidate of the root's keys whose subject-only
-    roles no batch read shows. The first walk reads it alone, a subject-only twin of the
-    root, and refuses it, storing the page. A walk over the page with the role budget spent
-    leaves it undismissed on the page's batch read, which a fresh read could change, so the
-    page is dropped and the next walk reads the graph again."""
+    """A walk with the role budget spent leaves the candidate on the page's batch read, which a
+    fresh read could change.
+    """
     conflicted = "LifeExpectancy_Person_Male_Conflicted"
     reader = _BeyondThePage(
         beyond=frozenset(),

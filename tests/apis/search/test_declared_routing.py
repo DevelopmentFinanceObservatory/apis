@@ -1,6 +1,6 @@
-"""Tests routing from each shape's declared entity roles.
-
-Fixtures use a neutral namespace because live StatVars lack ``observationProperties``."""
+"""Routing from each shape's declared entity roles. Fixtures use a neutral namespace because live
+StatVars lack `observationProperties`.
+"""
 
 from __future__ import annotations
 
@@ -53,8 +53,6 @@ def _unplaceable_arcs() -> dict:
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[]), None
@@ -106,8 +104,7 @@ def _run(
 
 
 def _assert_role_refusal_before_bind(result) -> None:
-    """No reading can place the query's places, so the part refuses `role_incompatible`
-    before bind and flags nothing (`admissibility.judge_measure_and_roles`)."""
+    """No reading can place the query's places, so the part refuses before bind and flags nothing."""
     assert result.status == "no_data"
     assert result.no_data_reason == "role_incompatible"
     assert result.gate is None
@@ -116,10 +113,7 @@ def _assert_role_refusal_before_bind(result) -> None:
 
 
 def test_directional_query_on_a_declaring_recall_below_the_floor_answers_as_subjects():
-    """A declaring sibling, a role-bearing shape the index does not carry, scoring below
-    the relevance floor outranks nothing, so the plain shape is elected and answers both
-    places as its subjects. Each flow end the request named is disclosed as a discarded
-    direction."""
+    """A declaring sibling below the relevance floor outranks nothing."""
     graph_nodes = {
         _FRA: {"label": "France", "type": "Country"},
         _KEN: {"label": "Kenya", "type": "Country"},
@@ -150,10 +144,7 @@ def test_directional_query_on_a_declaring_recall_below_the_floor_answers_as_subj
 
 
 def test_directional_query_on_a_declaring_recall_elects_the_declaring_shape():
-    """A plain shape cannot hold both flow ends, so the declaring sibling is elected although
-    the plain shape outranks it, and binds each place to its own role. The declaring shape
-    scores above the relevance floor, which holds a role-bearing shape the index does not
-    carry."""
+    """A plain shape cannot have both flow ends, so the declaring sibling wins though outranked."""
     graph_nodes = {
         _FRA: {"label": "France", "type": "Country"},
         _KEN: {"label": "Kenya", "type": "Country"},
@@ -181,8 +172,6 @@ def test_directional_query_on_a_declaring_recall_elects_the_declaring_shape():
 
 
 def test_unplaceable_role_refuses_before_bind(monkeypatch):
-    """A declaring shape whose role is on neither flow axis is no reading of a question
-    naming both ends."""
     graph_nodes = {
         _FRA: {"label": "France", "type": "Country"},
         _KEN: {"label": "Kenya", "type": "Country"},
@@ -208,7 +197,6 @@ def test_unplaceable_role_refuses_before_bind(monkeypatch):
 
 
 def test_directional_query_with_no_declaring_shape_answers_as_subjects():
-    """A standard shape answers when no recalled group declares flow roles."""
     graph_nodes = {
         _FRA: {"label": "France", "type": "Country"},
         _KEN: {"label": "Kenya", "type": "Country"},
@@ -228,7 +216,6 @@ def test_directional_query_with_no_declaring_shape_answers_as_subjects():
 
 
 def test_single_anchor_destination_on_a_declaring_recall_answers_as_subject():
-    """The missing door role leaves Kenya as a subject under the plain shape."""
     graph_nodes = {
         _KEN: {"label": "Kenya", "type": "Country"},
         _PLAIN_SV: {"label": "Plain population count", "arcs": _plain_arcs()},
@@ -267,10 +254,7 @@ def test_single_anchor_destination_on_a_declaring_recall_answers_as_subject():
 
 
 def test_single_anchor_source_on_a_declaring_recall_answers_as_subject():
-    """A single source anchor leaves Kenya as a subject under the plain shape.
-
-    This is a known residual of the opposing-anchors rule.
-    """
+    """A known residual of the opposing-anchors rule."""
     graph_nodes = {
         _KEN: {"label": "Kenya", "type": "Country"},
         _PLAIN_SV: {"label": "Plain population count", "arcs": _plain_arcs()},
@@ -309,7 +293,6 @@ def test_single_anchor_source_on_a_declaring_recall_answers_as_subject():
 
 
 def test_no_confirmed_statvar_returns_variable_not_resolved():
-    """Missing candidate nodes produce ``variable_not_resolved`` despite flow wording."""
     graph = FakeGraph(
         nodes={},
         detect={"aid flows": {"svs": ["test/ns/Unconfirmable"], "cosine_scores": [0.9]}},

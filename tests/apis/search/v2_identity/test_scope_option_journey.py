@@ -1,13 +1,3 @@
-"""A scope option taken from an answer: route 4 describes a dataset, its provider
-alternative's edit posts to route 5, which compiles the option with no model call, and route 4
-describes the new dataset with that option active and `settled_by: held`.
-
-The dataset is `test_provider`'s health aid from the United States to Kenya, counted on
-bilateral flows, whose provider axis offers the inclusive scope, a rule-compiled option that
-no `set` or `clear` states. The base is stored at identity version 2 as minted, and at
-identity version 1 as its spec1 original, which route 5 edits to the same dataset.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +20,6 @@ from dfo_apis.v2.limits.admission import Admitted
 from dfo_apis.v2.limits.ledger import Window
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
@@ -69,8 +58,6 @@ _EDIT = jsonschema.Draft202012Validator(
 
 
 class _Admitted:
-    """An admission that admits every request, with a full per-minute window."""
-
     async def admit(self, request: object, kind: object) -> Admitted:
         return Admitted(
             caller=V2Caller(tier=Tier.ANONYMOUS, key="unresolved"),
@@ -79,7 +66,6 @@ class _Admitted:
 
 
 def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
-    """Routes 4 and 5 over `store`, with no model to call."""
     cell = SearchDepsCell()
     cell.set(
         search_deps(
@@ -87,7 +73,6 @@ def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
             resolver=make_resolver(graph),
             llm=llm,
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
             materialise_graph=member_walk_reader(graph),
             skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
         ),
@@ -111,7 +96,6 @@ def _app(store: StoredDatasets, graph: FakeGraph, llm: FailingLLM) -> Any:
 
 
 def _described(app: Any, dataset_id: str) -> dict[str, Any]:
-    """Route 4's one part for `{"base": dataset_id}`."""
     reply = asyncio.run(call(app, {"base": dataset_id}))
     assert reply.status == 200, reply.body
     (part,) = reply.json()["parts"]
@@ -167,7 +151,6 @@ def test_an_answers_provider_option_edits_on_route_5_and_describes_held(first: S
     assert (switched["id"], switched["settled_by"]) == ("flow_scope:inclusive", "held")
     assert llm.calls == []
 
-    # The same edit names the same dataset, and an option the axis does not offer refuses.
     assert TestClient(app).post("/v2/datasets", json=edit).json()["id"] == edited
     unknown = TestClient(app).post(
         "/v2/datasets", json={"base": stored.spec_id, "options": ["flow_scope:nobody"]}
@@ -179,7 +162,6 @@ def test_an_answers_provider_option_edits_on_route_5_and_describes_held(first: S
 
 @pytest.fixture
 def headline(monkeypatch: pytest.MonkeyPatch) -> Spec:
-    """The United States' OECD headline ODA of 2000 to 2025."""
     basis._cover(monkeypatch, basis._DAC1_MEMBERS)
     for module in (definitions_module, answer_edits):
         monkeypatch.setattr(
@@ -200,9 +182,6 @@ def headline(monkeypatch: pytest.MonkeyPatch) -> Spec:
 def test_the_headline_cut_to_one_side_of_2018_describes_and_edits(
     headline: Spec, years: tuple[int, int], held: str
 ):
-    """A window edit on route 5 cuts the headline to years it counts on one basis. Route 4
-    describes that dataset, whole and streamed, holding that basis once and no headline option,
-    and route 5 stores every edit it offers. Its window set back gives the first dataset."""
     stored = _stored(headline)
     app = _app(
         StoredDatasets({stored.spec_id: stored}),
@@ -239,8 +218,6 @@ def test_the_headline_cut_to_one_side_of_2018_describes_and_edits(
 def test_a_regions_members_switch_to_its_residuals_and_back_twice_by_base(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A stored definition lists a region's members and names no region. Read by `base`, it
-    offers the other reading, and so does each dataset that reading's edit names."""
     members = sorted(policy_members("africa"))
     base = stored_definition(_aid_identity({"origin": [_DEU], "destination": members}))
     rows = [(_PROJECT_EDUCATION, "crs", _DEU, member, [2020]) for member in members]
@@ -255,7 +232,6 @@ def test_a_regions_members_switch_to_its_residuals_and_back_twice_by_base(
     app = _app(StoredDatasets({base.spec_id: base}), graph, FailingLLM())
 
     def switched(dataset_id: str, option_id: str) -> str:
-        """The dataset the edit of `option_id`, read by `base`, names."""
         alternatives = _described(app, dataset_id)["alternatives"]
         (option,) = [a for a in alternatives if a.get("id") == option_id]
         reply = TestClient(app).post("/v2/datasets", json=option["edit"])

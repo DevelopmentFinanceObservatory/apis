@@ -3,7 +3,7 @@
  "info": {
   "title": "DFO API v2",
   "version": "2.0.0-preview",
-  "description": "The HTTP API for answers, datasets, versions, jobs, nodes, and components.\n\nProblems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET, HEAD on the rows URL. HEAD on the path of a GET answers its status and headers with no body.\n\nResponses are open. A response object can gain members and an open string can gain values, so a client ignores a member it does not know and reads a value it does not know by the fallback the schema states. Requests are closed: a query parameter the operation does not list, a second value of one that is not an array, and a body member the schema does not list answer 400 request_invalid. openapi.strict.json, published beside this document, is the closed form the service's own tests validate against.\n\nCompatibility. A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. This promise leaves out what serves the observatory's own site and assistant: an operation under /internal, and a member or a warning whose description says that it is first-party. Those can change with no notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 30 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2. While the service document's stability reads preview, /v2 can change without the notice period; the 180 days apply from the release whose stability reads stable, and the 30 days on /api/v1 apply now.\n\nGET /v2/openapi.json lists only the operations this deployment serves; an operation it leaves out answers 404 not_found, or 405 method_not_allowed where another method of its path is served."
+  "description": "The HTTP API for answers, datasets, versions, jobs, nodes, and components.\n\nProblems. Every error is an RFC 9457 problem with a code and an action. A response with no problem body is read by its status: 408, 429 and 5xx retry, and any other 4xx stops. A method a path does not serve answers 405 method_not_allowed with an Allow header that lists the methods it serves, such as Allow GET, HEAD on the rows URL. HEAD on the path of a GET answers its status and headers with no body.\n\nResponses are open. A response object can gain members and an open string can gain values, so a client ignores a member it does not know and reads a value it does not know by the fallback the schema states. Requests are closed: a query parameter the operation does not list, a second value of one that is not an array, and a body member the schema does not list answer 400 request_invalid. openapi.strict.json, published beside this document, is the closed form the service's own tests validate against.\n\nCompatibility. A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. This promise leaves out what serves the observatory's own site and assistant: an operation under /internal, and a member or a warning whose description says that it is first-party. Those can change with no notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 180 days before it takes effect on /v2. While the service document's stability reads preview, /v2 can change without the notice period; the 180 days apply from the release whose stability reads stable.\n\nGET /v2/openapi.json lists the public operations this deployment serves. A public operation it leaves out answers 404 not_found, or 405 method_not_allowed where another method of its path is served."
  },
  "servers": [
   {
@@ -18,15 +18,14 @@
  "x-request-checks": {
   "description": "Request checks. They run before the body is parsed. A route can admit the caller first, so a request that also lacks a valid credential answers 401.",
   "content-type": "Every POST sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to /v2/components/{id} sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.",
-  "origin": "A request to POST /v2/search/resolve, a version request, a component write or /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
+  "origin": "A request to POST /v2/search/resolve, a version request or a component write whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.",
   "query": "A query parameter the operation does not list answers 400 request_invalid, where parameter names it and detail lists the ones the operation takes. So does a parameter that is not an array and is stated twice. Like a value of the wrong form, it is refused before the caller is counted, and after the credential of an operation under /internal. The parameters that sites add to a link to track it (such as utm_source, fbclid and gclid) are ignored everywhere, and the citation links under /v/ ignore every parameter they do not list.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
   "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (GET /v2 and GET /v2/openapi.json) included, and a preflight for a GET answers any origin and allows Prefer, If-None-Match and traceparent. POST /v2/search/resolve and the writes answer only the first-party allow-list. A preflight for a version request allows Prefer, and one for a component write Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
-  "credentials": "On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. A deployment that checks no keys answers 400 to X-API-Key and 401 to a key in Authorization. Every other route reads neither header and answers the same whatever they hold.",
-  "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden."
+  "credentials": "On a route whose x-reads-headers lists Authorization, a caller sends one credential, a website-issued token in Authorization Bearer or an API key in Authorization Bearer or X-API-Key. A key that is malformed, unknown or revoked answers 401 invalid_api_key. The same key in both headers is one credential. Two different credentials, or either header repeated, answer 400 request_invalid with the parameter. A key that cannot be checked answers 503 upstream_unavailable and is never served as an anonymous request. A deployment that checks no keys answers 400 to X-API-Key and 401 to a key in Authorization. Every other route reads neither header and answers the same whatever they hold."
  },
  "x-input-bounds": {
-  "description": "Request checks. parts is the most parts of a request, and code_parts the most when every part has a code. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each.",
+  "description": "Request checks. parts is the most parts of a request, and code_parts the most when every part has a code. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title. derive_nodes is the most nodes that the steps of one calculation expand to, where each step and each input that a step reads is a node, and one that two steps read counts, with all it reads, once for each. derive_name_characters is the longest name an input or a step of a new calculation can have. A name has the letters a to z in either case, digits, and the characters _ . and - alone. derive_graph_members is the most members that the filters and the leave_out lists of a new calculation can name beside the codes, providers and recipients that the API lists. The ids of a column with no code system count. A component title, text or note has at least one character that a page shows, except that a text can be empty. It has no control character, no line or paragraph separator (U+2028 and U+2029), and no character of the Unicode set Default_Ignorable_Code_Point, which a page shows nothing for, except those that scripts and emoji are written with. These are the joiners (U+200C and U+200D), the combining grapheme joiner (U+034F), the Hangul letter fillers (U+115F and U+1160), the Mongolian vowel separator (U+180E), the marks of direction (U+200E, U+200F and U+061C), the variation selectors (U+180B to U+180D, U+180F and U+FE00 to U+FE0F), and the tag characters in the emoji flag of a part of a country. Two variation selectors in a row, three of these characters in a row other than the marks of direction, or five in a row with the marks, are refused. It is stored without soft hyphens (U+00AD), zero-width spaces (U+200B), byte order marks (U+FEFF), the embeddings, overrides and isolates of text direction (U+202A to U+202E and U+2066 to U+2069), and the deprecated format characters (U+206A to U+206F).",
   "question_characters": 2000,
   "parts": 6,
   "code_parts": 32,
@@ -37,6 +36,8 @@
   "derive_steps": 20,
   "derive_depth": 3,
   "derive_nodes": 64,
+  "derive_name_characters": 64,
+  "derive_graph_members": 250,
   "json_depth": 32,
   "body_kib": 64
  },
@@ -133,7 +134,7 @@
    }
   },
   "spend_share": "The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest. Within it, one anonymous or signed-in caller is refused once it has spent about a tenth of its tier's share in a UTC day, and an address that calls through the public MCP server without an account about half, since the users of an assistant share it. An anonymous caller is refused once it has spent about half of what all anonymous callers have in a clock hour, and an address's own calls and its calls through the public MCP server count together there. A caller can pass its part by its last answer alone. A guest counts by its address as well as by its subject, an account by its website token, all its API keys and the questions Studio asks for it together, and all conversations that name no end caller as one caller. A higher call limit of the account does not raise its part. The first-party tier has no such part.",
-  "spend": "A new question whose words need a model answers 429 allowance_exhausted with params.allowance model_spend when model spend is used. cause spend_share_spent says that the tier's share is, and spend_caller_spent the caller's own part. Retry-After runs to 00:00 UTC, or to the next hour for an hourly part. What needs no model is still served, which is an answer that is stored, a request whose text is a publisher's code alone, a base with its edits, and stored datasets, files and charts. Open reservations count. A question refused because answers in progress fill the share or the caller's part, while the spent amount leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5. The X-RateLimit headers of that 429 stay those of the minute. The caller's own part never refuses a first question of the day asked alone. One asked beside others can wait for them."
+  "spend": "A new question whose words need a model answers 429 allowance_exhausted with params.allowance model_spend when model spend is used. cause spend_share_spent says that the tier's share is, and spend_caller_spent the caller's own part. Retry-After runs to 00:00 UTC, or to the next hour for an hourly part. What needs no model is still served, which is an answer held in a response cache, a request whose text is a publisher's code alone, a base with its edits, and stored datasets, files and charts. Open reservations count. A question refused because answers in progress fill the share or the caller's part, while the spent amount leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5. The X-RateLimit headers of that 429 stay those of the minute. The caller's own part never refuses a first question of the day asked alone. One asked beside others can wait for them."
  },
  "x-common-problem-codes": {
   "description": "Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row, or an API key that could not be checked on a route that reads a credential. not_found answers an operation this deployment leaves out, and method_not_allowed a method the path does not serve.",
@@ -153,7 +154,7 @@
    "params": [
     "part_index"
    ],
-   "x-part_index": "Zero-based index in the saved question. An edit that no longer matches warns on its part, or on the answer if that part disappeared."
+   "x-part_index": "Zero-based index of the part a saved link had changed. The change is dropped. The warning is on the part of this answer that asks the same words, which answers the question as written, and the index is that part's. Where no part asks them, the warning is on the answer, and the index is the one the link saved."
   },
   "not_refreshed": {
    "severity": "warn"
@@ -1073,15 +1074,6 @@
    "in_answer": true
   }
  },
- "x-tool-descriptions": {
-  "search": "For the figures behind a question in one call, use get_data with the question. Ask DFO a data question in the user's words, or pass parts you have split. Returns what DFO understood: a sentence per part to check against the question, each dataset's id, assumptions you can change, candidates to choose from, and refusals. Use get_data next.",
-  "refine": "Change one thing about a dataset without asking again: places, groups, source, unit, price basis or years. Pass `set` with the new values or `clear` with the paths to return to unstated. Pass `role` alone to list the choices that have data. A different measure is a new question for search. Returns the new dataset id and its sentence.",
-  "get_data": "Get the facts of data: coverage, unit, source, assumptions, and for each series its first, latest, lowest and highest value and change, with file links. Pass a question, a dataset id (add `version` for one fixed version), or a job id to rejoin a build. If the question is unclear, you get the answer to choose from instead. State figures from these facts and never compute them by hand. For a question across more series than a page shows (highest, largest rise, top N), use run_steps.",
-  "run_steps": "Rank, total, share, growth, compare, join or filter datasets. Pass every step of a plan at once and name each step to refer to it later. Returns a new dataset with its facts, usable like any other.",
-  "chart": "Draw a line, bar, key number, table, note or source component from a dataset (live) or a version (fixed), or list components into a page. A source component keeps its version while it exists. A citation component, on a fixed version, from a signed-in caller makes its version permanent. Revise a component you own by passing its id. Returns the component id, its link and the image.",
-  "describe": "Explain any id a result printed: a place, indicator or source, a dataset, a version, a job, a component, or a problem code.",
-  "get_skill": "Load a guide. Start with `dfo`. Answers list the source guides that apply. Pass `page` for more and `path` for a reference file."
- },
  "tags": [
   {
    "name": "service"
@@ -1103,9 +1095,6 @@
   },
   {
    "name": "components"
-  },
-  {
-   "name": "mcp"
   },
   {
    "name": "internal"
@@ -1278,6 +1267,10 @@
      }
     ],
     "x-internal": true,
+    "x-called-by": [
+     "website",
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-problem-codes": [
@@ -4032,26 +4025,37 @@
      "components"
     ],
     "summary": "Withdraw",
-    "description": "The owner withdraws a component with If-Match, which is compared by its stored-state part only, so a takedown never draws the component and never waits for the graph. A component whose drawing is unavailable is withdrawn with the validator its read's problem returns. Withdrawing a page also withdraws the components that the request which made the page made for its items, inline or as a copy. One that another owner has, or that another page still shows, in any revision, stays, and so does a component that the page names by its id. Withdrawing a citation leaves its version permanent. The answer is the component as stored, with withdrawn true. The same request sent again within 24 hours, with the same If-Match, answers it again, and any other DELETE of a withdrawn component answers 410 component_withdrawn. A 503 withdraws nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, and the component may be withdrawn. Either way the same request is safe to send again.",
+    "description": "The owner withdraws a component with If-Match, which is compared by its stored-state part only, so a takedown never draws the component and never waits for the graph. A component whose drawing is unavailable is withdrawn with the validator its read's problem returns. Withdrawing a page also withdraws the components that the request which made the page made for its items, inline or as a copy. One that another owner has, or that another page still shows, in any revision, stays, and so does a component that the page names by its id. Withdrawing a citation leaves its version permanent. The answer is the component as stored, with withdrawn true. The same request sent again within 24 hours, with the same If-Match, answers it again, and any other DELETE of a withdrawn component answers 410 component_withdrawn. A 503 withdraws nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, and the component may be withdrawn. Either way the same request is safe to send again. A page made from a version 1 share is also withdrawn with the write token that the share's create returned, in x-dfo-write-token, with no account and no If-Match. The id is then the share's own or its page's, and the answer is 204, also when the request is sent again. The token allows nothing but this. Another token, or one of a page that an account owns, answers 403 forbidden.",
     "x-route": 20,
     "x-cache-class": "no-store",
-    "x-caller": "owner",
+    "x-caller": "owner, or the holder of a version 1 share's write token",
     "x-metered": "write by minute",
     "x-reads-headers": [
      "Authorization",
      "If-Match",
-     "Origin"
+     "Origin",
+     "x-dfo-write-token"
     ],
     "security": [
      {
       "bearerAuth": [
        "components"
       ]
+     },
+     {
+      "writeToken": []
      }
     ],
     "parameters": [
      {
-      "$ref": "#/components/parameters/ComponentIdPath"
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "A component's id. With x-dfo-write-token, also the id of a version 1 share.",
+      "schema": {
+       "type": "string",
+       "pattern": "^(comp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})$"
+      }
      },
      {
       "$ref": "#/components/parameters/IfMatch"
@@ -4106,6 +4110,32 @@
         "schema": {
          "$ref": "#/components/schemas/ComponentStored"
         }
+       }
+      }
+     },
+     "204": {
+      "description": "Withdrawn with a version 1 share's write token, or withdrawn before.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "X-RateLimit-Limit": {
+        "$ref": "#/components/headers/RateLimitLimit"
+       },
+       "X-RateLimit-Remaining": {
+        "$ref": "#/components/headers/RateLimitRemaining"
+       },
+       "X-RateLimit-Reset": {
+        "$ref": "#/components/headers/RateLimitReset"
        }
       }
      },
@@ -4281,190 +4311,6 @@
       "$ref": "#/components/responses/Problem"
      },
      "428": {
-      "$ref": "#/components/responses/Problem"
-     },
-     "429": {
-      "$ref": "#/components/responses/ProblemRetry"
-     },
-     "500": {
-      "$ref": "#/components/responses/ProblemRetry"
-     },
-     "503": {
-      "$ref": "#/components/responses/ProblemRetry"
-     },
-     "default": {
-      "$ref": "#/components/responses/Problem"
-     }
-    }
-   }
-  },
-  "/v2/mcp": {
-   "post": {
-    "operationId": "mcp",
-    "tags": [
-     "mcp"
-    ],
-    "summary": "MCP over Streamable HTTP",
-    "description": "JSON-RPC 2.0 per the MCP Streamable HTTP transport. Not modelled in detail. GET answers 405 method_not_allowed with Allow POST, so the server opens no standing stream.",
-    "x-cache-class": "no-store",
-    "x-caller": "any",
-    "x-mcp-rules": "One JSON-RPC message per POST, with Content-Type application/json and a body of at most 64 KiB. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, a larger body 413 payload_too_large, and an Origin outside the first-party allow-list 403 forbidden. Any Mcp-Session-Id is random. Callers without a token are counted per address, and known hosted-client ranges share a pooled limit.",
-    "x-reads-headers": [
-     "Accept",
-     "Authorization",
-     "Content-Type",
-     "Origin"
-    ],
-    "x-mcp-tools": [
-     {
-      "name": "search",
-      "routes": [
-       "4"
-      ],
-      "hints": {
-       "readOnlyHint": true
-      }
-     },
-     {
-      "name": "refine",
-      "routes": [
-       "7 when asked for choices",
-       "5 for set or clear"
-      ],
-      "hints": {
-       "idempotentHint": true
-      }
-     },
-     {
-      "name": "get_data",
-      "routes": [
-       "a question: 4, then 8 when one definite part",
-       "a dataset: 8",
-       "a dataset and a version: 10, and 8 with rebuild in the body when the version has expired",
-       "a job: 12, then once it has succeeded 10 for the job's result",
-       "after a 202 from 8: 12 for the rest of 45 s, then once the job has succeeded 10 for the job's result. Never 8 again"
-      ],
-      "hints": {
-       "idempotentHint": true
-      }
-     },
-     {
-      "name": "run_steps",
-      "routes": [
-       "5 (derive)",
-       "8"
-      ],
-      "hints": {
-       "idempotentHint": true
-      }
-     },
-     {
-      "name": "chart",
-      "routes": [
-       "16, then 18 for a new component",
-       "18, 19 or 21 for fix, then 18 for a revision"
-      ],
-      "hints": {
-       "idempotentHint": false,
-       "destructiveHint": false
-      },
-      "x-idempotency-rule": "A create needs an Idempotency-Key. The adapter makes one for each tool call and repeats it when it retries the request, so two calls make two components. The key is not in the tool's input schema or its result."
-     },
-     {
-      "name": "describe",
-      "routes": [
-       "14 or 13",
-       "6",
-       "10 or 12",
-       "18 for a component",
-       "code registry in process"
-      ],
-      "hints": {
-       "readOnlyHint": true
-      }
-     },
-     {
-      "name": "get_skill",
-      "routes": [
-       "none",
-       "reads a guide file in the image"
-      ],
-      "hints": {
-       "readOnlyHint": true
-      },
-      "x-path-rule": "path is looked up in the list of files built into the image. Any other path prints request_invalid."
-     }
-    ],
-    "x-mcp-text-rules": "Inside a fence the adapter removes the fence characters, their lookalikes and newlines.",
-    "x-mcp-structured-content": {
-     "description": "For get_data, the facts page the text shows, the answer or the job. The facts page leaves out preview and trace, which are at the facts link. For a dataset and a version the facts are those of GET /v2/datasets/{id}/versions/{cv}. For chart, the component, with its caller-written title and text each given as an object holding the text and origin caller.",
-     "answer": "The MCP page of the answer. See McpAnswer.",
-     "get_data": {
-      "$ref": "#/components/schemas/McpGetDataResult"
-     },
-     "chart": {
-      "$ref": "#/components/schemas/Component"
-     }
-    },
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/McpRequest"
-       }
-      }
-     }
-    },
-    "x-problem-codes": [
-     "request_invalid",
-     "payload_too_large",
-     "forbidden",
-     "rate_limited",
-     "internal_error",
-     "service_unavailable",
-     "unsupported_media_type"
-    ],
-    "responses": {
-     "200": {
-      "description": "JSON-RPC response, or an SSE stream for that one request.",
-      "headers": {
-       "Cache-Control": {
-        "$ref": "#/components/headers/CacheNoStore"
-       },
-       "x-dfo-commit": {
-        "$ref": "#/components/headers/DfoCommit"
-       },
-       "x-dfo-trace-id": {
-        "$ref": "#/components/headers/DfoTraceId"
-       },
-       "Server-Timing": {
-        "$ref": "#/components/headers/ServerTiming"
-       }
-      },
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object"
-        }
-       },
-       "text/event-stream": {
-        "schema": {
-         "type": "string"
-        }
-       }
-      }
-     },
-     "400": {
-      "$ref": "#/components/responses/Problem"
-     },
-     "403": {
-      "$ref": "#/components/responses/Problem"
-     },
-     "415": {
-      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
-     },
-     "413": {
       "$ref": "#/components/responses/Problem"
      },
      "429": {
@@ -4703,9 +4549,12 @@
     "tags": [
      "internal"
     ],
-    "summary": "Reopen a search with its saved edits",
-    "description": "Requires the refresh grant and counts one answer against the end caller. Reads the question and applies the saved edits under the same deadline. Matching edits apply together. Each skipped edit carries a saved_edit_stale warning. A malformed link answers 400 request_invalid.",
+    "summary": "Open a saved search link that has edits",
+    "description": "Requires the refresh grant and counts one answer against the end caller. Answers the question as POST /v2/search/resolve does and drops every saved edit. Each dropped edit gives one saved_edit_stale warning. A malformed link answers 400 request_invalid.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-sse-events": {
@@ -4774,19 +4623,8 @@
             },
             "entry": {
              "type": "object",
-             "description": "A parsed part or an edited identity as the link stored it. Search validates the complete entry before reading the question.",
-             "required": [
-              "entry_kind"
-             ],
-             "additionalProperties": true,
-             "properties": {
-              "entry_kind": {
-               "enum": [
-                "parsed",
-                "identity"
-               ]
-              }
-             }
+             "description": "What the link stored for the part. Any object is accepted and none of it is read.",
+             "additionalProperties": true
             }
            }
           }
@@ -4802,8 +4640,6 @@
      "unauthenticated",
      "invalid_api_key",
      "forbidden",
-     "dataset_unknown",
-     "dataset_not_carried_over",
      "identity_quarantined",
      "rate_limited",
      "allowance_exhausted",
@@ -4866,9 +4702,6 @@
      "403": {
       "$ref": "#/components/responses/Problem"
      },
-     "404": {
-      "$ref": "#/components/responses/Problem"
-     },
      "409": {
       "$ref": "#/components/responses/Problem"
      },
@@ -4883,9 +4716,6 @@
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
-     },
-     "410": {
-      "$ref": "#/components/responses/Problem"
      },
      "422": {
       "$ref": "#/components/responses/Problem"
@@ -4908,6 +4738,9 @@
     "summary": "Read stated scope and years from the planner's texts",
     "description": "Requires the publish grant. Missing proof answers 401 and insufficient grants answer 403 before body validation. Each text is bounded by the service's question character limit. Entries refer to the normalised text.",
     "x-internal": true,
+    "x-called-by": [
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the publish grant",
     "x-problem-codes": [
@@ -4996,8 +4829,11 @@
      "internal"
     ],
     "summary": "The pinned component catalogue",
-    "description": "The component catalogue, intent schemas, chart limits and retry modes. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. The principals come from the Datasets surface, so on a service that mounts no Datasets runtime the operation answers 503 service_unavailable.",
+    "description": "The component catalogue, intent schemas, chart limits and retry modes. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. The principals come from the Datasets surface, so on a service that mounts no Datasets runtime the operation answers 503 service_unavailable.",
     "x-internal": true,
+    "x-called-by": [
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-problem-codes": [
@@ -5067,8 +4903,12 @@
      "internal"
     ],
     "summary": "A component's drawing for Studio",
-    "description": "The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A withdrawn component answers 410 component_withdrawn, and one whose drawn version is gone 410 version_expired, version_withdrawn or version_replaced. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The requested revision drawn on its recorded version. Once the proof admits the request, it honours the visitor token the caller forwards, so an owner reads an unpublished component. A withdrawn component answers 410 component_withdrawn, and one whose drawn version is gone 410 version_expired, version_withdrawn or version_replaced. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
+    "x-called-by": [
+     "website",
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -5200,8 +5040,11 @@
      "internal"
     ],
     "summary": "A mapped v1 card's original drawing",
-    "description": "The exact saved drawing and public facts of a public component mapped from a v1 card, in the original card format. The id is the component's comp_ id or the card's cmp_ id, whose saved revision it translates, answering the same body with no redirect. It reads public components only. A private component, a cmp_ id that names no card, an unknown revision, or a revision with no exact original drawing answers 404 not_found, and a drawing over 2 MiB 422 select_limit_exceeded. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The exact saved drawing and public facts of a public component mapped from a v1 card, in the original card format. The id is the component's comp_ id or the card's cmp_ id, whose saved revision it translates, answering the same body with no redirect. It reads public components only. A private component, a cmp_ id that names no card, an unknown revision, or a revision with no exact original drawing answers 404 not_found, and a drawing over 2 MiB 422 select_limit_exceeded. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -5326,6 +5169,9 @@
     "summary": "Download the rows of an exact original card revision",
     "description": "Requires the original card ID and revision. A stale, private, or withdrawn mapping cannot authorise an export.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -5380,6 +5226,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "The original selection or its data package.",
@@ -5473,6 +5322,9 @@
     ],
     "summary": "Create a share with a write token that also keys retries",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "requestBody": {
@@ -5492,6 +5344,7 @@
      "not_found",
      "version_expired",
      "version_withdrawn",
+     "dataset_not_carried_over",
      "payload_too_large",
      "allowance_exhausted",
      "rate_limited",
@@ -5499,6 +5352,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "201": {
       "description": "Create a share with a write token that also keys retries.",
@@ -5566,6 +5422,9 @@
     "summary": "Read a saved share by its original address",
     "description": "Returns the current visible revision for the website. Checks withdrawals before each read. A missing or hidden share answers 404. No owner credentials or storage URLs are returned.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -5662,6 +5521,9 @@
     ],
     "summary": "Take down a share with its write token",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -5697,6 +5559,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "204": {
       "description": "Take down a share with its write token."
@@ -5742,6 +5607,9 @@
     ],
     "summary": "Keep the current frames with the owner’s write token",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -5777,6 +5645,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "Keep the current frames with the owner’s write token.",
@@ -5843,6 +5714,9 @@
     ],
     "summary": "List the frames served by each slot",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -5887,6 +5761,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "List the frames served by each slot.",
@@ -5953,6 +5830,9 @@
     ],
     "summary": "Read a slot on its current or named frame",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -6025,6 +5905,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "Read a slot on its current or named frame.",
@@ -6158,6 +6041,9 @@
     ],
     "summary": "Download the rows of the exact slot frame",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -6251,6 +6137,9 @@
      "internal_error",
      "service_unavailable"
     ],
+    "x-problem-causes": {
+     "$ref": "#/components/schemas/StoredShareCause"
+    },
     "responses": {
      "200": {
       "description": "Download the rows of the exact slot frame.",
@@ -6415,6 +6304,9 @@
     "summary": "Resolve the exact stored frame of a saved calculation",
     "description": "Requires the refresh grant. Returns a canonical pair only when stored evidence identifies one available version with the same rows. Missing or ambiguous evidence answers version_unknown. A quarantined identity answers identity_quarantined. A withdrawal anywhere in the input chain answers version_withdrawn, and an expired target answers version_expired. This read never builds a version or follows a dataset head.",
     "x-internal": true,
+    "x-called-by": [
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -6561,6 +6453,9 @@
     "summary": "Read the original recipe of a saved calculation",
     "description": "Checks the exact recorded pair and input withdrawals in one snapshot. This operation never evaluates a calculation.",
     "x-internal": true,
+    "x-called-by": [
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -6652,6 +6547,9 @@
     "summary": "Read the download address of an exact stored file",
     "description": "Requires the stored dataset, version, and digest together. Never renders a replacement.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -6752,6 +6650,9 @@
     "summary": "Import a version 1 definition",
     "description": "Import an identity version 1 definition, from an old SDK or a saved JSON, through the importer and the cutover taxonomy snapshot, and store the identity version 2 definition it imports to. The same definition always gets the id it got, or would have got, at cutover. Its version 1 id is looked up first. One the id map has answers 200 with the dataset it maps to, and one the importer gave a held record answers 422 with the recorded reason as the code. A definition the importer holds answers 422 with its reason as the code. no_family names a shape with no family in the snapshot, pinned_variable a definition pinned to one variable, placement_error a definition the importer cannot place, and merge_unverified a recorded merge of version 1 ids whose rows were never shown equal. A first-party operation.",
     "x-internal": true,
+    "x-called-by": [
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "requestBody": {
@@ -6883,6 +6784,10 @@
     "summary": "List the served statistical variables",
     "description": "Resolves all members under the bound catalogue without building data. For a calculation, read the inputs of the exact version instead.",
     "x-internal": true,
+    "x-called-by": [
+     "evaluation",
+     "analytics jobs"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the records grant",
     "parameters": [
@@ -6970,6 +6875,9 @@
     "summary": "Read the inputs of one recorded calculation",
     "description": "Lists direct inputs at their recorded versions. An archived input may have no known owner.",
     "x-internal": true,
+    "x-called-by": [
+     "analytics jobs"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the records grant",
     "parameters": [
@@ -7061,6 +6969,9 @@
     "summary": "Check a recorded calculation",
     "description": "Recomputes the named version using its recorded inputs and compares the output without publishing a new version.",
     "x-internal": true,
+    "x-called-by": [
+     "analytics jobs"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the verify grant",
     "parameters": [
@@ -7150,8 +7061,11 @@
      "internal"
     ],
     "summary": "Read the preferred download for a saved version",
-    "description": "Select the listed bundle or first downloadable data file of the exact stored version. Never renders a replacement.",
+    "description": "Select the listed bundle or first downloadable data file of the exact stored version, or with format the file stored in that format, a pinned one first. Never renders a replacement. A format that is not stored answers 404 version_unknown.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -7160,6 +7074,38 @@
      },
      {
       "$ref": "#/components/parameters/VersionIdPath"
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "csv",
+        "xlsx",
+        "parquet"
+       ]
+      }
+     },
+     {
+      "name": "bundle",
+      "in": "query",
+      "description": "With format, whether the file is the zip bundle.",
+      "schema": {
+       "type": "boolean",
+       "default": true
+      }
+     },
+     {
+      "name": "layout",
+      "in": "query",
+      "description": "With format, asks for the frame layout.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "frame"
+       ]
+      }
      }
     ],
     "x-problem-codes": [
@@ -7234,6 +7180,103 @@
     }
    }
   },
+  "/internal/presentation/exports/{id}": {
+   "get": {
+    "operationId": "getStoredExport",
+    "tags": [
+     "internal"
+    ],
+    "summary": "Read the file of a version 1 export",
+    "description": "The file that a version 1 export stored, while its version can be served.",
+    "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
+    "x-cache-class": "no-store",
+    "x-caller": "first-party principal proof with the refresh grant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^exp_[0-9a-f]{32}$"
+      }
+     }
+    ],
+    "x-problem-codes": [
+     "capacity_exhausted",
+     "request_invalid",
+     "unauthenticated",
+     "forbidden",
+     "not_found",
+     "version_unknown",
+     "version_replaced",
+     "version_withdrawn",
+     "identity_quarantined",
+     "licence_not_redistributable",
+     "internal_error",
+     "service_unavailable"
+    ],
+    "responses": {
+     "200": {
+      "description": "Read the file of a version 1 export.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredArtifact"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/ProblemUnauthenticated"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "500": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "default": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
   "/internal/presentation/datasets/{id}/versions/{cv}/drawing": {
    "get": {
     "operationId": "getVersionDrawing",
@@ -7241,8 +7284,11 @@
      "internal"
     ],
     "summary": "A version's frame for the chart selector",
-    "description": "The frame dimensions and their values. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. A version is resolved as GET /v2/datasets/{id}/versions/{cv} resolves it, with its 410s. An old cv_ the pinned map has answers 308 to the drawing of its kept cv_, with the query kept. An ocv_ under an ops_ id with a publishable mapping has no version to draw, and answers 404 not_found with next naming its identity version 2 dataset. A dimension or q the frame cannot answer answers 400 request_invalid naming the parameter, and every frame reader busy 503 capacity_exhausted.",
+    "description": "The frame dimensions and their values. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. A version is resolved as GET /v2/datasets/{id}/versions/{cv} resolves it, with its 410s. An old cv_ the pinned map has answers 308 to the drawing of its kept cv_, with the query kept. An ocv_ under an ops_ id with a publishable mapping has no version to draw, and answers 404 not_found with next naming its identity version 2 dataset. A dimension or q the frame cannot answer answers 400 request_invalid naming the parameter, and every frame reader busy 503 capacity_exhausted.",
     "x-internal": true,
+    "x-called-by": [
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -7283,6 +7329,7 @@
      "version_expired",
      "version_replaced",
      "version_withdrawn",
+     "dataset_not_carried_over",
      "internal_error",
      "service_unavailable"
     ],
@@ -7361,6 +7408,9 @@
     "summary": "Get Schema",
     "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-reads-headers": [
@@ -7454,6 +7504,9 @@
     "summary": "Get Schema Terms",
     "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-reads-headers": [
@@ -7547,6 +7600,9 @@
     "summary": "Get Un Schema Terms",
     "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-reads-headers": [
@@ -7640,6 +7696,9 @@
     "summary": "Get Schema Usage",
     "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-reads-headers": [
@@ -7733,6 +7792,9 @@
     "summary": "Get Schema Usage Base",
     "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-reads-headers": [
@@ -7826,6 +7888,9 @@
     "summary": "Get Schema Usage Un System",
     "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-reads-headers": [
@@ -7919,6 +7984,9 @@
     "summary": "Get Schema Node",
     "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "x-reads-headers": [
@@ -8020,6 +8088,9 @@
     "summary": "Post Schema Check",
     "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "requestBody": {
@@ -8109,6 +8180,9 @@
     "summary": "Get Schema Search",
     "description": "The website Graph Explorer reads the served generation with a first-party principal holding the refresh grant.",
     "x-internal": true,
+    "x-called-by": [
+     "website"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -8214,8 +8288,11 @@
      "internal"
     ],
     "summary": "Typed public facts of nodes",
-    "description": "The public node facts of each id. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The public node facts of each id. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
+    "x-called-by": [
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -8311,8 +8388,11 @@
      "internal"
     ],
     "summary": "Typed name resolution",
-    "description": "Each name's typed match, with entity kinds and hints for unresolved names. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "Each name's typed match, with entity kinds and hints for unresolved names. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
+    "x-called-by": [
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -8419,8 +8499,11 @@
      "internal"
     ],
     "summary": "Typed code resolution",
-    "description": "The matches for names in one graph code system, with entity kinds and hints for unresolved names. Members are never expanded. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The matches for names in one graph code system, with entity kinds and hints for unresolved names. Members are never expanded. A first-party operation. It takes a Google ID token in x-dfo-service-token, from a service account holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
     "x-internal": true,
+    "x-called-by": [
+     "ai"
+    ],
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
     "parameters": [
@@ -8532,6 +8615,12 @@
     "scheme": "bearer",
     "bearerFormat": "JWT",
     "description": "Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. Verification uses this environment's pinned public keys. A first-party visitor token can also grant listed. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. X-API-Key takes a key too. A key that is malformed, unknown or revoked answers 401 invalid_api_key, and a revoked key stops working within 60 seconds. A key whose issuer cannot answer keeps working for up to 10 minutes after its last check, and otherwise answers 503 upstream_unavailable. An X-API-Key header beside a different credential in Authorization, or either header repeated, answers 400 request_invalid. Scope names in security requirements use OpenAPI 3.1 roles."
+   },
+   "writeToken": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "x-dfo-write-token",
+    "description": "The write token that the create of a version 1 share returned (shw_ and its secret). It withdraws that share's page and allows nothing else."
    }
   },
   "parameters": {
@@ -10943,7 +11032,7 @@
     "pattern": "^cv_[0-9a-f]{32}$"
    },
    "DatasetOrOldId": {
-    "description": "A dataset id where an old id is accepted. On GET /v2/datasets/{id}, its options, a version request and the versions list, an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. GET /v2/datasets/{id}/versions/{cv} and its data serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
+    "description": "A dataset id where an old id is accepted. On GET /v2/datasets/{id}, its options, a version request and the versions list, an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. GET /v2/datasets/{id}/versions/{cv} and its data serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. An old id that was set aside when the old ids were mapped answers 410 dataset_not_carried_over. A version stored under it is still served.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/SpecId"
@@ -12009,6 +12098,7 @@
    },
    "DatasetRef": {
     "type": "object",
+    "description": "A dataset by its id, with its address. Where the answer is about a stored version whose dataset is an old id with no version 2 dataset, href is the version's own address, since the dataset's answers 410 dataset_not_carried_over.",
     "required": [
      "id",
      "href"
@@ -14382,7 +14472,7 @@
    "AnswerContext": {
     "type": "object",
     "additionalProperties": false,
-    "description": "The conversation the parts are asked in. The engine reads it as the parsed door of /v1/search/resolve reads the same members.",
+    "description": "The conversation the parts are asked in.",
     "properties": {
      "user_message": {
       "type": "string",
@@ -14832,7 +14922,7 @@
    },
    "SkipCacheRequest": {
     "type": "boolean",
-    "description": "true asks for an answer computed afresh, without the memo or any cache of model calls, as the nightly eval needs. Only a first-party caller may send it. Any other caller that sends it answers 403 forbidden.",
+    "description": "true asks for an answer computed afresh, without the response cache or any cache of model calls, as the nightly eval needs. Only a first-party caller may send it. Any other caller that sends it answers 403 forbidden.",
     "x-caller": "first-party"
    },
    "SseAccepted": {
@@ -16604,7 +16694,7 @@
      "requested_window"
     ],
     "title": "BaseIdentity",
-    "description": "The spec1 identity-core projection document for one Spec: exactly what\ngets hashed to produce its spec_id, serialised once and echoed back\nverbatim -- never re-derived by a second, parallel implementation.\n\nEvery Spec carries one, on `Spec.definition.identity` (see\n`SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec's own\n`definition.identity` byte-for-byte as its edited `identity`. Directional\nentities live directly in `identity.entities.origin` and\n`identity.entities.destination`. StatVar members are graph state, derived from the\nidentity, and no member here.\n\nThe document is hashed whole. `\"spec_\"` plus the first 32 hex digits of\nthe SHA-256 of its RFC 8785 serialisation, with null members omitted, is\nthe Spec's spec_id."
+    "description": "The identity version 1 definition of one dataset: exactly what is hashed to\nproduce its spec_id, serialised once and returned verbatim.\n\nDirectional entities are directly in `entities.origin` and `entities.destination`. StatVar\nmembers are derived from the definition, which has no member for them.\n\nThe document is hashed whole. `\"spec_\"` plus the first 32 hex digits of the SHA-256 of its\nRFC 8785 serialisation, with null members omitted, is the spec_id."
    },
    "DefinitionV1_HeldKind": {
     "type": "string",
@@ -17516,11 +17606,15 @@
      "steps"
     ],
     "description": "An unversioned derive request. The stored definition also carries identity_version. An unknown input, an unmapped ops_ id among them, answers 404 dataset_unknown at its pointer, and a fixed version with no row 404 version_unknown at its version.",
-    "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.",
+    "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree. The name of an input, and the as of a step, match ^[A-Za-z0-9_.-]{1,64}$. A restore of a definition the API holds keeps the names and members it has. A member that a leave_out or a filter's in names by id is a code of the column's code system, or a provider or recipient that the API lists or that is a node of its graph. A column with no code system takes any id of 1 to 128 characters of printable ASCII with no space and no colon. The slots of an edit's set take ids of the same form there. A filter and a leave_out also take, in any script, an id that a definition under their input binds the column to, as a slot or as a role, and an edit's set takes one that its base binds the slot to. Ids are compared in Unicode NFC, by the first name of a node. Any other member in a leave_out answers 422 derive_step_invalid with cause left_out_member_absent, and in a filter 422 requested_option_unavailable for a code and 422 invalid_role_ref for another. A period in a filter is written as the period column writes it.",
     "properties": {
      "inputs": {
       "type": "object",
       "maxProperties": 8,
+      "propertyNames": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+      },
       "additionalProperties": {
        "oneOf": [
         {
@@ -17546,7 +17640,23 @@
       }
      },
      "steps": {
-      "$ref": "#/components/schemas/StoredDerivedV2/properties/steps"
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2/properties/steps"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "as": {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+          }
+         }
+        }
+       }
+      ]
      }
     }
    },
@@ -20742,6 +20852,26 @@
     },
     "additionalProperties": false
    },
+   "StoredShareCause": {
+    "description": "The cause of a problem that a stored share operation, or the export of an original card, answers, beside a cause its code has in x-problem-registry. Under request_invalid: share_id_taken where the id holds another share, version_required where a part of a snapshot names no version, share_not_convertible where a live share of an answer names no version to keep, and schema_invalid, binding_invalid, constraint_violation or resource_exhausted where this release cannot draw the stored chart. Under forbidden: write_token_required and write_token_invalid. Under not_found: share_not_found for the share itself, frame_not_served where the slot never showed the frame or card named, and frame_unavailable where the frame cannot be read, which params.frame_reason explains. frame_unavailable stands under version_withdrawn too, and under service_unavailable where a retry can help. Under version_expired: frame_expired. Under service_unavailable: release_mismatch, for a card of another release.",
+    "type": "string",
+    "enum": [
+     "binding_invalid",
+     "constraint_violation",
+     "frame_expired",
+     "frame_not_served",
+     "frame_unavailable",
+     "release_mismatch",
+     "resource_exhausted",
+     "schema_invalid",
+     "share_id_taken",
+     "share_not_convertible",
+     "share_not_found",
+     "version_required",
+     "write_token_invalid",
+     "write_token_required"
+    ]
+   },
    "StoredShareCreate": {
     "type": "object",
     "required": [
@@ -21169,7 +21299,8 @@
       "enum": [
        "current",
        "pending",
-       "stale"
+       "stale",
+       "ended"
       ]
      },
      "component_id": {
@@ -23989,342 +24120,6 @@
     },
     "additionalProperties": false
    },
-   "McpRequest": {
-    "type": "object",
-    "required": [
-     "jsonrpc",
-     "method"
-    ],
-    "description": "JSON-RPC 2.0. Only the tool call is modelled, and only to name the tools.",
-    "properties": {
-     "jsonrpc": {
-      "const": "2.0"
-     },
-     "id": {
-      "type": [
-       "string",
-       "integer"
-      ]
-     },
-     "method": {
-      "type": "string"
-     },
-     "params": {
-      "type": "object",
-      "properties": {
-       "name": {
-        "type": "string",
-        "enum": [
-         "search",
-         "refine",
-         "get_data",
-         "run_steps",
-         "chart",
-         "describe",
-         "get_skill"
-        ]
-       },
-       "arguments": {
-        "type": "object"
-       }
-      }
-     }
-    }
-   },
-   "McpGetDataResult": {
-    "description": "structuredContent of get_data. The facts page from a version request, the answer from POST /v2/search/resolve or the job from GET /v2/jobs/{id}. For a dataset and a version, and after a job, the facts from GET /v2/datasets/{id}/versions/{cv}.",
-    "oneOf": [
-     {
-      "$ref": "#/components/schemas/McpFacts"
-     },
-     {
-      "$ref": "#/components/schemas/McpAnswer"
-     },
-     {
-      "$ref": "#/components/schemas/Job"
-     }
-    ]
-   },
-   "McpAnswer": {
-    "description": "The MCP page of an answer, the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of POST /v2/search/resolve. A page over the cap of 6,000 characters is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.",
-    "type": "object",
-    "required": [
-     "release",
-     "question",
-     "status",
-     "parts"
-    ],
-    "properties": {
-     "release": {
-      "$ref": "#/components/schemas/Answer/properties/release"
-     },
-     "question": {
-      "$ref": "#/components/schemas/Answer/properties/question"
-     },
-     "status": {
-      "$ref": "#/components/schemas/Answer/properties/status"
-     },
-     "sentence": {
-      "$ref": "#/components/schemas/Answer/properties/sentence"
-     },
-     "parts": {
-      "type": "array",
-      "prefixItems": [
-       {
-        "$ref": "#/components/schemas/McpPart"
-       }
-      ],
-      "items": {
-       "anyOf": [
-        {
-         "$ref": "#/components/schemas/McpPart"
-        },
-        {
-         "$ref": "#/components/schemas/McpReducedPart"
-        }
-       ]
-      }
-     },
-     "refusal": {
-      "$ref": "#/components/schemas/Answer/properties/refusal"
-     },
-     "warnings": {
-      "$ref": "#/components/schemas/Answer/properties/warnings"
-     },
-     "guides": {
-      "$ref": "#/components/schemas/Answer/properties/guides"
-     },
-     "next": {
-      "$ref": "#/components/schemas/Answer/properties/next"
-     },
-     "as_of": {
-      "$ref": "#/components/schemas/Answer/properties/as_of"
-     },
-     "route": {
-      "$ref": "#/components/schemas/Answer/properties/route"
-     }
-    },
-    "allOf": [
-     {
-      "if": {
-       "properties": {
-        "status": {
-         "const": "declined"
-        }
-       },
-       "required": [
-        "status"
-       ]
-      },
-      "then": {
-       "required": [
-        "refusal"
-       ]
-      }
-     }
-    ],
-    "unevaluatedProperties": false
-   },
-   "McpPart": {
-    "description": "A part on the MCP page of an answer, with one alternative of every relation and the active scope option of every axis. A part whose alternatives the cut removed has alternatives_truncated true.",
-    "allOf": [
-     {
-      "$ref": "#/components/schemas/PartExtensible"
-     },
-     {
-      "not": {
-       "required": [
-        "open_axes"
-       ]
-      },
-      "properties": {
-       "alternatives": {
-        "allOf": [
-         {
-          "items": {
-           "not": {
-            "anyOf": [
-             {
-              "required": [
-               "about"
-              ]
-             },
-             {
-              "required": [
-               "rows"
-              ]
-             }
-            ]
-           }
-          }
-         },
-         {
-          "items": {
-           "if": {
-            "properties": {
-             "relation": {
-              "const": "scope"
-             }
-            },
-            "required": [
-             "relation"
-            ]
-           },
-           "then": {
-            "required": [
-             "active"
-            ],
-            "properties": {
-             "active": {
-              "const": true
-             }
-            }
-           }
-          }
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "measure"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "related"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "nearest"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "alternate"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         },
-         {
-          "contains": {
-           "properties": {
-            "relation": {
-             "const": "edit"
-            }
-           },
-           "required": [
-            "relation"
-           ]
-          },
-          "minContains": 0,
-          "maxContains": 1
-         }
-        ]
-       }
-      }
-     }
-    ]
-   },
-   "McpReducedPart": {
-    "description": "A later part the cut reduced to status, dataset id and sentence, keeping alternatives_truncated. Never the first part.",
-    "type": "object",
-    "required": [
-     "index",
-     "status"
-    ],
-    "properties": {
-     "index": {
-      "type": "integer",
-      "minimum": 1
-     },
-     "status": {
-      "type": "string",
-      "enum": [
-       "definite",
-       "candidates",
-       "no_data",
-       "unsupported"
-      ]
-     },
-     "dataset": {
-      "type": "object",
-      "required": [
-       "id"
-      ],
-      "properties": {
-       "id": {
-        "$ref": "#/components/schemas/SpecId"
-       }
-      },
-      "additionalProperties": false
-     },
-     "sentence": {
-      "type": "string"
-     },
-     "alternatives_truncated": {
-      "const": true
-     }
-    },
-    "additionalProperties": false
-   },
-   "McpFacts": {
-    "description": "The same page the text shows, five series, series_total, the page token, coverage, unit, citation, warnings, ids, file links and a next bound to the version. It leaves out preview and trace, which are at the facts link. The page fits in 6,000 characters.",
-    "allOf": [
-     {
-      "$ref": "#/components/schemas/VersionFactsBaseExtensible"
-     }
-    ],
-    "properties": {
-     "files": {
-      "$ref": "#/components/schemas/Files"
-     },
-     "retention": {
-      "$ref": "#/components/schemas/Retention"
-     },
-     "expires_at": {
-      "$ref": "#/components/schemas/RetentionExpiresAt"
-     },
-     "series": {
-      "maxItems": 5
-     },
-     "preview": false,
-     "trace": false
-    },
-    "unevaluatedProperties": false
-   },
    "ComponentExtensible": {
     "description": "A revision is the component's editing state, kind, view, title, text, source, select, items, layout and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.",
     "allOf": [
@@ -24715,32 +24510,6 @@
      "description": {
       "type": "string",
       "description": "The prose held on the node. Omitted when absent."
-     }
-    }
-   },
-   "PartExtensible": {
-    "description": "Split by status, each with the members it requires. A part of any status may have alternatives. Only a definite part has open_axes and licence. A part whose status the client does not know is one it cannot read, and is not a part with no data. The client shows its sentence where it has one and still reads the other parts.",
-    "oneOf": [
-     {
-      "$ref": "#/components/schemas/PartDefinite"
-     },
-     {
-      "$ref": "#/components/schemas/PartCandidates"
-     },
-     {
-      "$ref": "#/components/schemas/PartNoData"
-     },
-     {
-      "$ref": "#/components/schemas/PartUnsupported"
-     }
-    ],
-    "discriminator": {
-     "propertyName": "status",
-     "mapping": {
-      "definite": "#/components/schemas/PartDefinite",
-      "candidates": "#/components/schemas/PartCandidates",
-      "no_data": "#/components/schemas/PartNoData",
-      "unsupported": "#/components/schemas/PartUnsupported"
      }
     }
    },

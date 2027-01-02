@@ -1,19 +1,15 @@
-"""Pins sentences returned by `resolve`."""
-
 from __future__ import annotations
 
 import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     CandidatesPart,
@@ -33,6 +29,7 @@ from tests.apis.search.support._binders import (
     KeyedBindReplyLLM,
     elected_reply,
 )
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.support._replies import NO_RATING
@@ -62,40 +59,26 @@ def _resolve(
 
 
 def _remittances_candidates() -> Part:
-    """remittances-pct-gdp-nigeria under the hand-built `REMITTANCES_CANDIDATES` bind reply,
-    since the sampled one answers definite."""
+    """Uses the hand-built `REMITTANCES_CANDIDATES` bind reply, since the sampled one answers
+    definite.
+    """
     return _resolve(
         "remittances as percentage of GDP in Nigeria",
         llm=KeyedBindReplyLLM(REMITTANCES_CANDIDATES),
     )
 
 
-# ---------------------------------------------------------------------------
-# Case 5: standard place, no spurious directional voice
-# ---------------------------------------------------------------------------
-
-
 def test_standard_place_population_sentence():
-    """A standard count uses the StatVar label and voices its subject place.
-
-    Its open date window comes from the confirmed facet range, 1960 to 2026.
-    """
     r = _resolve("total population India")
     assert isinstance(r, DefinitePart)
     rendered_sentence = r.spec.resolved.rendered_sentence
-    # The when-slot resolves from the resolved stat_var's own confirmed
-    # facet range (1960-2026, no explicit date named in the query).
     assert rendered_sentence == "India's total population, 1960 to 2026."
-    # The interpretation clause itself (before the resolved-window suffix, which
-    # legitimately contains " to " as part of "1960 to 2026") carries no
-    # directional "from"/"to" phrase.
     base_clause = rendered_sentence.split(",")[0]
     assert " from " not in base_clause
     assert " to " not in base_clause
 
 
 def test_definite_sentence_plan_round_trips():
-    """The definite response's sentence_plan joins to exactly its rendered_sentence."""
     r = _resolve("total population India")
     assert isinstance(r, DefinitePart)
     spec = r.spec
@@ -104,18 +87,7 @@ def test_definite_sentence_plan_round_trips():
     assert_round_trip(spec.resolved.sentence_plan, spec.resolved.rendered_sentence)
 
 
-# ---------------------------------------------------------------------------
-# Case 6: candidates — count summary with trailing period
-# ---------------------------------------------------------------------------
-
-
 def test_candidates_count_summary_sentence():
-    """Candidates: rendered_sentence counts the readings, then states each one's
-    heading and a byline led by its source and span.
-
-    The elected reading comes first, then its rival, the share the model nominated
-    (status rule 2(b)).
-    """
     r = _remittances_candidates()
     assert isinstance(r, CandidatesPart)
     assert r.rendered_sentence == (
@@ -126,14 +98,7 @@ def test_candidates_count_summary_sentence():
     )
 
 
-# ---------------------------------------------------------------------------
-# Case 10: sentence_plan (structured sentence), present under the same
-# condition as rendered_sentence, and derives it exactly, for every status.
-# ---------------------------------------------------------------------------
-
-
 def test_sentence_plan_present_on_the_resolved_spec():
-    """Sentence fields are on the resolved spec, not the definite part."""
     r = offline_resolve(ResolveRequest(input=RawTextInput(query="total population India"))).parts[0]
     assert isinstance(r, DefinitePart)
     assert r.rendered_sentence is None
@@ -144,35 +109,25 @@ def test_sentence_plan_present_on_the_resolved_spec():
 
 
 def test_sentence_plan_wraps_candidates_summary():
-    """The part's plan states the readings as text tokens that join to its sentence;
-    each candidate keeps its own sentence plan."""
     r = _remittances_candidates()
     assert isinstance(r, CandidatesPart)
     assert r.rendered_sentence is not None
     assert r.sentence_plan is not None
     assert sentence_from_plan(r.sentence_plan) == r.rendered_sentence
     assert all(token.kind == "text" for token in r.sentence_plan)
-    # And each candidate carries its own full sentence structure.
     for spec in r.candidates.specs:
         assert spec.resolved.rendered_sentence is not None
         assert spec.resolved.sentence_plan is not None
 
 
 def test_sentence_plan_wraps_no_data_phrase():
-    """no_data: sentence_plan is a single text token wrapping rendered_sentence."""
     r = _resolve("   ")
     assert isinstance(r, NoDataPart)
     assert r.rendered_sentence is not None
     assert r.sentence_plan == [SentenceToken(kind="text", text=r.rendered_sentence)]
 
 
-# ---------------------------------------------------------------------------
-# no_data: the envelope sentence names the reader's own unresolved place term
-# ---------------------------------------------------------------------------
-
-
 def test_no_data_sentence_names_unresolved_entity():
-    """The refusal quotes an entity that the graph cannot resolve."""
     r = _resolve("health ODA grants from USA to Atlantis")
     assert isinstance(r, NoDataPart)
     assert r.no_data.reason == "entity_not_resolved"
@@ -183,8 +138,6 @@ def test_no_data_sentence_names_unresolved_entity():
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -193,10 +146,6 @@ class _FixedBindLLM:
 
 
 def test_place_other_kind_resolution_reaches_no_observations():
-    """A State resolves through the graph's place hierarchy and reaches materialisation.
-
-    With no observations, the request returns `no_observations` after resolution.
-    """
     graph = FakeGraph(resolve_any={"California": "geoId/06"})
     request = ResolveRequest(
         input=ParsedInput(
@@ -214,15 +163,8 @@ def test_place_other_kind_resolution_reaches_no_observations():
     ).parts[0]
     assert isinstance(r, NoDataPart)
     assert r.no_data.reason == "no_observations"
-    # The checked series is stated in claim form. Its open_axis_facts state the
-    # age/income constraints it declares but this shape's grammar never modelled as
-    # how-slots: a constant axis speaks instead of staying silent. The fixture code
-    # index carries no label for either dcid (it holds only the four CRS code
-    # systems), so each value renders through _humanize_ref's dcid fallback
-    # ("Years15Onwards" -> "years 15 onwards", "WithIncome" -> "with income") rather
-    # than the raw dcid or silence: the served members really do agree on both
-    # constraints. The checked member is not its family's total, so the part departs
-    # with the measure it checked.
+    # The fixture code index has no label for either dcid, so each renders through `humanize_ref`'s
+    # dcid fallback.
     assert r.rendered_sentence == (
         "No data for California's person for years 15 onwards with income in the indicators checked. You asked for "
         "income. This checked person, the closest measure the data holds."
@@ -238,8 +180,6 @@ def test_place_other_kind_resolution_reaches_no_observations():
     ids=["named", "pinned"],
 )
 def test_no_data_sentence_names_role_not_admitted_entity(entity, term):
-    """A subject-only population shape refuses an Organization as its place, quoted in the
-    request's words, a pinned row's included."""
     graph = FakeGraph()
     request = ResolveRequest(
         input=ParsedInput(parts=[ParsedPart(variable_text="population", entities=[entity])]),
@@ -258,10 +198,6 @@ def test_no_data_sentence_names_role_not_admitted_entity(entity, term):
 
 
 def test_no_data_sentence_names_ambiguous_entity_candidates():
-    """The refusal names both Congo matches and returns them as structured candidates.
-
-    No variable candidate is recalled, so ambiguity is resolved before role admission.
-    """
     graph = FakeGraph()
     request = ResolveRequest(
         input=ParsedInput(
@@ -287,7 +223,6 @@ def test_no_data_sentence_names_ambiguous_entity_candidates():
         '"Congo" matches more than one entity: "Democratic Republic of the Congo" and "Republic of the Congo".'
     )
 
-    # Each candidate carries its dcid, label, and kind.
     assert [g.text for g in r.no_data.ambiguous_entities] == ["Congo"]
     group = r.no_data.ambiguous_entities[0]
     assert {c.ref for c in group.candidates} == {"country/COD", "country/COG"}
@@ -297,14 +232,12 @@ def test_no_data_sentence_names_ambiguous_entity_candidates():
     }
     assert all(c.kind == "country" for c in group.candidates)
 
-    # Ambiguous terms also appear in the restatement.
     assert r.restatement is not None
     restated_texts = {e.text for e in (r.restatement.entities or [])}
     assert all(g.text in restated_texts for g in r.no_data.ambiguous_entities)
 
 
 def test_no_data_restatement_for_directional_ambiguous_entity():
-    """An ambiguous directional entity keeps its role text and structured matches."""
     graph = FakeGraph()
     request = ResolveRequest(
         input=ParsedInput(
@@ -328,7 +261,6 @@ def test_no_data_restatement_for_directional_ambiguous_entity():
     assert r.restatement is not None
     assert [e.text for e in r.restatement.entities] == ["Congo"]
     assert r.restatement.entities[0].role_text == "to"
-    # An ambiguous text binds no place.
     assert r.entity_refs == [EntityRefs(text="Congo", refs=[])]
     restated_texts = {e.text for e in r.restatement.entities}
     assert all(g.text in restated_texts for g in r.no_data.ambiguous_entities)
@@ -339,8 +271,6 @@ def test_no_data_restatement_for_directional_ambiguous_entity():
 
 
 def test_no_data_refused_before_binding_states_its_resolved_texts_refs():
-    """A part refused before its places bind states the node each resolved text names,
-    and [] for the ambiguous one."""
     request = ResolveRequest(
         input=ParsedInput(
             parts=[
@@ -369,33 +299,16 @@ def test_no_data_refused_before_binding_states_its_resolved_texts_refs():
     ]
 
 
-# ---------------------------------------------------------------------------
-# no_data: a resubmit quotes its posted entry text, never a display slug
-# ---------------------------------------------------------------------------
-
-
-def test_no_data_sentence_from_a_resubmitted_identity_quotes_the_posted_text():
-    """A failed resubmit quotes its posted variable text, not the display slug."""
+def test_the_no_data_sentence_of_a_described_dataset_quotes_no_display_slug():
     entities = [subject_entity("country/IND")]
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitIdentityEntry(
-                    variable_text="nominal GDP of India",
-                    # No StatVar of the graph carries this shape.
-                    identity=make_identity(
-                        {**GDP_SHAPE, "population_type": "NoSuchActivity"}, entities=entities
-                    ),
-                )
-            ]
-        ),
-        response_options=ResolveOptions(),
+    request = describe_request(
+        make_identity({**GDP_SHAPE, "population_type": "NoSuchActivity"}, entities=entities),
+        ResolveOptions(),
     )
     r = offline_resolve(request, graph=FakeGraph(), sdmx=FakeSdmxClient()).parts[0]
     assert isinstance(r, NoDataPart)
     assert r.no_data.reason == "no_matching_slice"
     assert r.rendered_sentence == (
-        'No published series for "nominal GDP of India" matches the combination this query '
-        "asks for."
+        "The combination this query asks for was never published as a series."
     )
     assert "economicactivity_amount_measuredvalue" not in r.rendered_sentence

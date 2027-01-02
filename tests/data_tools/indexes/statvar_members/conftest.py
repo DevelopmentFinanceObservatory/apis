@@ -1,5 +1,3 @@
-"""Shared fixtures and test doubles for the `dfo_data_tools.indexes.statvar_members` test suite."""
-
 from __future__ import annotations
 
 import threading
@@ -16,12 +14,8 @@ class FakeSubjectPage:
 
 
 class FakeMemberArcReader:
-    """Simulate reverse, forward, and name reads from an `arcs` mapping.
-
-    Filters match by value membership, as in the live graph. Pages cap at `max_results` and
-    `force_truncated` marks every page truncated. `node_arcs_many` ignores `individual_probe_budget`
-    and resolves all dcids in one pass. A walk reads dcids alone on several threads at once,
-    so `count` takes a lock.
+    """Filters match by value membership, as in the live graph. `node_arcs_many` ignores
+    `individual_probe_budget`. `count` takes a lock since several threads read at once.
     """
 
     def __init__(
@@ -46,7 +40,6 @@ class FakeMemberArcReader:
             self.calls[method] += 1
 
     def generation_stamp(self) -> GenerationStamp:
-        """An unknown generation, for a caller that walks through the shared enumerator."""
         return GenerationStamp(token=None)
 
     def source_key(self) -> str:
@@ -105,10 +98,6 @@ class FakeMemberArcReader:
         *,
         deadline: float | None = None,
     ) -> dict[str, tuple[str, ...]]:
-        """Return deduplicated `name` values followed by `alternateName` values.
-
-        Missing dcids map to `()`.
-        """
         self.calls["node_names_many"] += 1
         result: dict[str, tuple[str, ...]] = {}
         for dcid in dict.fromkeys(dcids):
@@ -124,16 +113,13 @@ class FakeMemberArcReader:
 
 
 class FlakyMemberArcReader(FakeMemberArcReader):
-    """Simulate `/v2/node` omissions that occur on multi-dcid reads.
+    """Copies `/v2/node` omissions on multi-dcid reads: `drop_*` drop a property, `empty_*` return
+    `None` for the whole arc map while the reverse index still lists the dcid. Single-dcid reads
+    are full.
 
-    `drop_first_batch` drops a property on the first multi-dcid appearance. `drop_second_batch`
-    drops on the second, and `drop_always` drops on every request. Single-dcid reads return full
-    arcs. The `empty_*` options return `None` for the entire arc map. Their dcids remain in `arcs`
-    to model a reverse-index hit with an empty forward read. `empty_always` keeps the
-    `MemberArcReader` contract, under which a `None` from a read with no probe budget is a
-    single-dcid verdict: it models a node the graph never defined. `empty_first_batch` breaks
-    it, to exercise the reconciliation passes, which re-read every empty entry; the root-twin
-    pass trusts that contract, so its tests use the other options.
+    `empty_always` keeps the `MemberArcReader` contract that such a `None` is a single-dcid verdict:
+    a node never defined. `empty_first_batch` breaks it to exercise reconciliation, so root-twin
+    tests, which trust the contract, use the other options.
     """
 
     def __init__(
@@ -263,8 +249,7 @@ KENYA_LIFE_EXPECTANCY_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
         "gender": ("Male",),
     },
 }
-"""A slice of the 351-member dev-verified family, covering antichain reduction and
-undeclared age slots."""
+"""A slice of a 351-member family on dev, for antichain reduction and undeclared age slots."""
 
 _MALE_FEMALE_ONLY_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
     "Count_Person_Male": {
@@ -290,7 +275,6 @@ _MALE_FEMALE_ONLY_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
         "gender": ("Female",),
     },
 }
-"""The `Person/count/measuredValue` family has two gendered members and no subset relation."""
 
 
 def kenya_reader(*, force_truncated: bool = False) -> FakeMemberArcReader:
@@ -302,8 +286,7 @@ def male_female_only_reader(*, force_truncated: bool = False) -> FakeMemberArcRe
 
 
 class SequencedMemberArcReader(FakeMemberArcReader):
-    """Serves `reads[dcid][n]` on the nth forward read of `dcid`, the last one thereafter.
-    Every other dcid, and the reverse query, read `arcs`."""
+    """Serves `reads[dcid][n]` on the nth forward read of `dcid`, the last one thereafter."""
 
     def __init__(
         self,

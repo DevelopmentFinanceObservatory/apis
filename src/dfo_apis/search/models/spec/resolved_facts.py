@@ -96,8 +96,7 @@ class ResolvedFacet(StrictModel):
     documentation: str | None = Field(
         default=None,
         description=(
-            "provenance axis only, alongside ref: the Graph API route of the provenance's "
-            "document, GET /api/graph/documentation/{dcid}"
+            "provenance axis only, alongside ref: the link of the provenance's documentation"
         ),
     )
     account: FlowAccount | None = Field(
@@ -294,8 +293,7 @@ class SpecAlternativeMeasure(StrictModel):
     ResolvedSpec's own required fields have no defaults, so producing one as
     a Spec would mean fabricating a resolution that never ran.
 
-    Post `definition` back as `identity` on a dataset_resubmit identity entry to
-    switch onto this measure: the identity's own what/how slots (this
+    `definition` states this measure: the identity's own what/how slots (this
     partition's per-partition-declared axes included, e.g. CRS cooperation
     modality) name the family the packaged code index's own election
     recovers members from, the same recovery a resubmit of this Spec's own
@@ -373,8 +371,7 @@ class RelatedMeasure(StrictModel):
 
     `definition` is minted from the member's own five-tuple and constraint values, with this
     Spec's entities and requested window and no facets, since a unit or source this Spec
-    pins belongs to its own measure. Post `definition` back as `identity` on a
-    dataset_resubmit identity entry to switch onto this measure.
+    pins belongs to its own measure. `definition` states this measure.
     """
 
     stat_var: GraphRef = Field(
@@ -511,10 +508,6 @@ class RoleAxisFact(StrictModel):
     )
 
     def counting(self, split: CountedMembers) -> RoleAxisFact:
-        """This fact counting `split`, the members of its axis
-        (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`): its parties and residual members together
-        as `member_count`, and its residual members as `residual_count`, absent where there
-        are none."""
         return self.model_copy(
             update={
                 "member_count": split.member_count,
@@ -524,9 +517,6 @@ class RoleAxisFact(StrictModel):
 
 
 class CountedMembers(Protocol):
-    """The counts of an open role's members a `RoleAxisFact` states
-    (`dfo_data_tools.indexes.code_index.views.party_kinds.PartySplit`)."""
-
     @property
     def member_count(self) -> int: ...
 
@@ -764,10 +754,10 @@ class UnitConversion(StrictModel):
 
 
 class MembersNotStated(LookupError):
-    """A Spec rebuilt from its wire form has no served members, sentence facts or built
-    shape label: the engine states them in `build_spec`, and the wire includes none. Reading
-    one there is a programming error, raised so the reader does not answer from an empty
-    list."""
+    """A Spec rebuilt from its wire form has no served members, sentence facts or built shape label:
+    the engine states them in `build_spec` and the wire has none. Raised so no reader answers
+    from an empty list.
+    """
 
     def __init__(self, fact: str) -> None:
         super().__init__(f"ResolvedSpec.{fact} is not stated on a Spec rebuilt from its wire form")

@@ -1,12 +1,6 @@
-"""Checks between the artefacts a request binds: the origin catalogue, the coverage build
-and the release's code index.
-
-`pair_stale_warning` compares the ingestion the catalogue and coverage builds read.
-`index_drift_warning` compares the catalogue's arcs with the code index's rows for the
-statistical variables an answer serves. Each logs one WARNING line, `artifact_pair_stale` or
-`catalogue_index_drift` followed by a JSON object, whenever it finds a disagreement, and
-returns the response warning unless `CatalogueSettings` silences it. Neither fails a
-request or readiness: the code index's compatibility pointer stays the one hard gate.
+"""Checks between the artefacts a request binds: origin catalogue, coverage build and code index. A
+disagreement is logged and warned. Neither fails a request or readiness, since the code index's
+compatibility pointer is the one hard gate.
 """
 
 from __future__ import annotations
@@ -53,17 +47,12 @@ _FIVE_TUPLE_FIELDS: Final[tuple[tuple[str, str], ...]] = (
 """Each five-tuple arc beside the `StatVarRow` field the code index export reads it into."""
 
 _NAMED_IN_MESSAGE: Final[int] = 5
-"""How many drifted StatVars a warning's message names before counting the rest."""
 
 
 def pair_stale_warning(
     catalogue: Catalogue, coverage: CoverageManifest, *, warn: bool
 ) -> Warning | None:
-    """The `artifact_pair_stale` warning when `catalogue` and `coverage` record different
-    ingestions, else `None`. A build that records none is unknown and never warns.
-
-    A mismatch logs one WARNING line whatever `warn` says. `warn=False` returns `None`.
-    """
+    """A build that records no ingestion never warns. A mismatch is logged even with `warn=False`."""
     ours, theirs = catalogue.ingestion, coverage.ingestion
     if ours is None or theirs is None or ours.workflow_execution_id == theirs.workflow_execution_id:
         return None
@@ -96,10 +85,9 @@ def pair_stale_warning(
 
 
 def index_drift(row: StatVarRow, arcs: Iterable[UnArc]) -> tuple[DriftAspect, ...]:
-    """Where `arcs`, a `StatVar`'s arcs in the catalogue, disagree with its code index
-    `row`: its five-tuple, its constraint properties and their values, or its roles
-    (`observationProperties`). Arc values compare as sets over the arcs `dfo_visible` keeps,
-    as the graph client and the export do."""
+    """Arc values compare as sets over the arcs `dfo_visible` keeps, as the graph client and the
+    export do.
+    """
     values: dict[str, set[str]] = {}
     for arc in arcs:
         target = arc.dcid or arc.value
@@ -135,10 +123,7 @@ def _served_specs(response: ResolveResponse) -> Iterator[Spec]:
 
 
 def _served_variables(response: ResolveResponse) -> tuple[str, ...]:
-    """The statistical variables `response`'s definite and candidate Specs serve, in first-seen
-    order, with those of every component of a composite, whose `members` are of one table alone. A
-    Spec rebuilt from its wire form, as a cached response's are, adds none: its answer was checked
-    when it was computed."""
+    """A Spec rebuilt from its wire form adds none: a cached answer was checked when computed."""
     variables: dict[str, None] = {}
     for spec in _served_specs(response):
         try:
@@ -153,11 +138,8 @@ def _served_variables(response: ResolveResponse) -> tuple[str, ...]:
 def index_drift_warning(
     response: ResolveResponse, *, catalogue: Catalogue, index: CodeIndex, warn: bool
 ) -> Warning | None:
-    """The `catalogue_index_drift` warning when, for a `StatVar` `response` serves that both
-    `index` lists and the catalogue mirrors in its arc tables, the two disagree
-    (`index_drift`). Return None if the mirror lacks the variable or agrees with the index.
-
-    Drift logs one WARNING line whatever `warn` says. `warn=False` returns `None`.
+    """The `catalogue_index_drift` warning for a served `StatVar` the catalogue and code index
+    disagree on. Drift is logged even with `warn=False`.
     """
     drifted: dict[str, tuple[DriftAspect, ...]] = {}
     for variable in _served_variables(response):
@@ -198,8 +180,6 @@ def index_drift_warning(
 
 
 def with_warning(response: ResolveResponse, warning: Warning | None) -> ResolveResponse:
-    """`response` with `warning` appended to its diagnostics, or `response` itself when
-    `warning` is `None`."""
     if warning is None:
         return response
     diagnostics = response.diagnostics

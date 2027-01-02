@@ -1,5 +1,3 @@
-"""The head launcher must not replace the service revision being measured."""
-
 import asyncio
 import json
 from contextlib import nullcontext
@@ -14,6 +12,7 @@ from fastapi.testclient import TestClient
 from scripts import eval_v2_app
 from scripts.stage_eval_resubmits import seed
 from search.eval.bank_cli import case_requests
+from tests.service_accounts import service_headers, undoing_local_accounts
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,28 +23,10 @@ def test_launcher_checks_the_imported_checkout(tmp_path):
         eval_v2_app.check_source(tmp_path)
 
 
-@pytest.mark.parametrize("with_identity", [False, True])
-def test_native_launch_requires_identity_writes(monkeypatch, with_identity):
-    from dfo_apis.stores.specs.runtime import opens_new_definitions
-
-    for group in ("SERVICE", "DATASETS", "SEARCH"):
-        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
-    monkeypatch.setenv("DFO_V2_IDENTITY", str(with_identity))
-    opens_new_definitions.cache_clear()
-    try:
-        if with_identity:
-            eval_v2_app.check_launch()
-        else:
-            with pytest.raises(RuntimeError, match="DFO_V2_IDENTITY"):
-                eval_v2_app.check_launch()
-    finally:
-        opens_new_definitions.cache_clear()
-
-
 def test_native_launch_requires_search_routes(monkeypatch):
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_DATASETS", "true")
-    monkeypatch.delenv("DFO_V2_MOUNT_SEARCH", raising=False)
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
+    eval_v2_app.check_launch()
+    monkeypatch.delenv("DFO_DATASETS_SURFACE")
     with pytest.raises(RuntimeError, match="search"):
         eval_v2_app.check_launch()
 
@@ -58,7 +39,9 @@ def test_native_launch_requires_search_routes(monkeypatch):
         ({"members": [{"ref": "statVar/control"}], "served_count": 2}, httpx.RemoteProtocolError),
     ],
 )
-def test_members_control_reads_the_seeded_case(body, error):
+def test_members_control_reads_the_seeded_case(body, error, monkeypatch):
+    monkeypatch.setenv("RECORDS_PRINCIPAL", "base-records-secret")
+    headers = eval_v2_app.records_proof()
     registered = {}
 
     class Registry:
@@ -90,15 +73,17 @@ def test_members_control_reads_the_seeded_case(body, error):
                 },
             )
         assert request.url.path == f"/internal/datasets/records/{dataset_id}/members"
-        assert request.headers.get_list("x-dfo-principal") == ["local-records-grant"]
+        assert request.headers.get_list("x-dfo-principal") == ["base-records-secret"]
+        sent = request.headers.get_list("x-dfo-service-token")
+        assert sent == list(service_headers("records").values())
         return httpx.Response(200, json=body)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         if error is None:
-            eval_v2_app.check_reads(8101, principal="local-records-grant", client=client)
+            eval_v2_app.check_reads(8101, headers=headers, client=client)
         else:
             with pytest.raises(error):
-                eval_v2_app.check_reads(8101, principal="local-records-grant", client=client)
+                eval_v2_app.check_reads(8101, headers=headers, client=client)
     assert requests == ["/v2/openapi.json", f"/internal/datasets/records/{dataset_id}/members"]
 
 
@@ -169,31 +154,23 @@ def test_each_parser_read_carries_the_id_of_its_question(monkeypatch):
 
 
 def test_the_replay_app_refuses_tasks_and_replays_the_fallback(monkeypatch, tmp_path):
-    """The Datasets surface of the app the launcher serves takes the client that refuses
-    every task, which also turns off its startup sweep, and the app sends eval ids on."""
+    """The client that refuses every task also turns off the startup sweep."""
     from dfo_apis.datasets.doors import surface
     from dfo_apis.search.runtime.clients import parser_service
-    from dfo_apis.stores.specs.runtime import opens_new_definitions
     from search.eval import reader_bank
 
     store, misses = tmp_path / "bank.jsonl", tmp_path / "misses.jsonl"
     monkeypatch.setenv(reader_bank.STORE_ENV, str(store))
     monkeypatch.setenv(reader_bank.MISSES_ENV, str(misses))
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    for group in ("SERVICE", "DATASETS", "SEARCH"):
-        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    opens_new_definitions.cache_clear()
     shared_client = parser_service._client
     monkeypatch.setattr(parser_service, "_client", shared_client)  # restored after the test
     with (
+        undoing_local_accounts(),
         patch.object(reader_bank, "fallback_reads", return_value=nullcontext()) as fallback,
         patch.object(surface, "datasets_surface", wraps=surface.datasets_surface) as built,
     ):
-        try:
-            app = eval_v2_app.replay_v2_app()
-        finally:
-            opens_new_definitions.cache_clear()
+        app = eval_v2_app.replay_v2_app()
 
     assert parser_service._client is not shared_client
     fallback.assert_called_once_with(store, misses=misses)

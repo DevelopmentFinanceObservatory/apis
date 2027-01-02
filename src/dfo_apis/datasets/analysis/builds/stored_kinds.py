@@ -1,6 +1,4 @@
-"""What a build stores of the values that a step makes: the `Kind` of a variable
-(`stored_facts.VariableFacts`), and the word by which `price_basis.NativePrices.not_amounts` lists
-a step whose values are no amounts. `dfo_analysis_engine.definition.values` says what they are."""
+"""What a build stores of the values that a step makes."""
 
 from __future__ import annotations
 
@@ -27,8 +25,9 @@ _READ: Mapping[Kind, Values] = {"amount": Values.AMOUNTS, "position": Values.POS
 
 
 def stored_result(makes: Makes, kind: Kind | None) -> Kind | None:
-    """`result` as a build stores it, for a variable stored as `kind`. A stored ratio does not say
-    which of three it is, and is still a ratio after any step that keeps what values are."""
+    """A stored ratio does not say which of three it is, and stays a ratio after a step that keeps
+    what values are.
+    """
     values = result(makes, None if kind is None else _READ.get(kind))
     if values is None:
         return "ratio" if kind == "ratio" else None
@@ -36,8 +35,7 @@ def stored_result(makes: Makes, kind: Kind | None) -> Kind | None:
 
 
 def not_amounts(makes: Makes) -> str | None:
-    """The word for a step whose values are other than amounts of what its inputs are amounts of
-    (`price_basis.NativePrices.not_amounts`), `None` for any other."""
+    """`None` for a step whose values are amounts of what its inputs are."""
     return _NOT_AMOUNTS.get(makes)
 
 

@@ -1,5 +1,3 @@
-"""A partial availability listing or failed node check cannot enter the bank."""
-
 from unittest.mock import patch
 
 import pytest

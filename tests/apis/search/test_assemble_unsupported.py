@@ -1,5 +1,3 @@
-"""Test unsupported-definition projection and response assembly."""
-
 from __future__ import annotations
 
 import pytest
@@ -31,11 +29,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# build_unsupported_definition / build_unsupported_part
-
-
 def test_build_unsupported_definition_projects_identity_without_spec_id():
-    """The unsupported definition carries identity fields but no spec id."""
     slots = [
         Slot(
             key=SlotKey(
@@ -73,7 +67,6 @@ def test_build_unsupported_definition_projects_identity_without_spec_id():
 
 
 def test_build_unsupported_definition_rejects_a_zero_member_shape():
-    """A described identity without schema members fails validation."""
     with pytest.raises(ValidationError):
         build_unsupported_definition(
             {"kind": "statvar_schema"},

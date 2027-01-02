@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+from dfo_apis.search.families.places.place import read_default_presence
+from dfo_apis.search.families.shape import entities_by_role, is_role_bearing
+from dfo_apis.search.families.values.measure_election import RoleKeys
+from dfo_apis.search.models.terms.role_kinds import graph_types
+from dfo_apis.search.runtime.errors import EngineInputError, RoleEntityUnplaced
+from dfo_data_tools.platform.wire.named import named_capped
+from search.engine.envelope import now_ms
+from search.engine.region.definition_results import _no_data_region
+from search.engine.region.definition_state import _DefinitionState
+from search.engine.region.place_context import place_context
+from search.engine.region.place_roles import PlaceRoles, shape_flow_family
+from search.engine.region.refs import confirm_dcids_present, refuse_wrong_kind
+from search.engine.region.result import RegionResult
+from search.engine.region.state import definition_stat_vars, identity_served_stat_vars
+
+
+def _posted_entities(state: _DefinitionState) -> dict[str, list[str]] | None:
+    """The posted entities by the shape's role names, or None when one is on an axis with no role.
+    Refs on the wrong kind of shape raise `role_incompatible`.
+    """
+    if is_role_bearing(state.shape_draft):
+        if state.identity_entities.get("observationAbout"):
+            detail = "observationAbout entity references are not valid for a directional shape"
+            raise EngineInputError(
+                detail,
+                code="role_incompatible",
+                status=422,
+                pointer="/input/identity/entities/observationAbout",
+            )
+        try:
+            return entities_by_role(
+                shape=state.shape_draft,
+                by_axis={
+                    "destination": state.identity_entities.get("destination", []),
+                    "origin": state.origin_dcids,
+                },
+            )
+        except RoleEntityUnplaced:
+            return None
+    for role in ("destination", "origin"):
+        role_dcids = state.identity_entities.get(role, [])
+        if not role_dcids:
+            continue
+        detail = (
+            f"{role} reference(s) {named_capped(role_dcids)} are not a role shape "
+            f"{state.shape_draft.shape_id!r}'s resolved StatVars declare; its "
+            "members assert no directional role"
+        )
+        raise EngineInputError(
+            detail,
+            code="role_incompatible",
+            status=422,
+            pointer=f"/input/identity/entities/{role}",
+        )
+    try:
+        return entities_by_role(
+            shape=state.shape_draft,
+            subject=state.identity_entities.get("observationAbout", []),
+        )
+    except RoleEntityUnplaced:
+        return None
+
+
+def _posted_place_roles(
+    state: _DefinitionState, resolved_entities: dict[str, list[str]]
+) -> PlaceRoles:
+    """Bind the posted places to the shape. An identity has no direction, so none is dropped."""
+    where_dcids = state.standard_where_dcids
+    if is_role_bearing(state.shape_draft):
+        return PlaceRoles(
+            destination_dcids=where_dcids,
+            origin_dcids=state.origin_dcids,
+            open_axes=frozenset(state.inp.identity.open_roles or ()),
+            resolved_entities=resolved_entities,
+            roles=[(dcid, "destination") for dcid in where_dcids]
+            + [(dcid, "origin") for dcid in state.origin_dcids],
+            where_dcids=where_dcids,
+            obs_destination_dcid=state.entity_dcid,
+        )
+    anchor = [state.entity_dcid] if state.entity_dcid else []
+    return PlaceRoles(
+        destination_dcids=[],
+        origin_dcids=[],
+        open_axes=frozenset(),
+        resolved_entities=resolved_entities,
+        roles=[(dcid, "observationAbout") for dcid in anchor]
+        + [(dcid, "observationAbout") for dcid in where_dcids if dcid != state.entity_dcid],
+        where_dcids=where_dcids,
+        obs_destination_dcid=state.entity_dcid,
+    )
+
+
+def _phase_where_places(state: _DefinitionState) -> RegionResult | None:
+    """Bind the posted places to the shape and derive its place context.
+
+    A posted continent or subregion is read at its node, as the Datasets mint reads it.
+
+    Raises:
+        EngineInputError: `invalid_role_ref` or `role_incompatible`.
+    """
+    t0 = now_ms()
+    try:
+        standard_where_dcids = state.standard_where_dcids
+
+        # Confirm every posted ref. Constraint values come from confirmed arcs.
+        role_dcids = {
+            role: dcids
+            for role, dcids in state.identity_entities.items()
+            if role in {"observationAbout", "destination", "origin"} and dcids
+        }
+        confirm_dcids_present(
+            role_dcids,
+            read=state.graph.node_labels_batch,
+            pointer_for=lambda role, _absent: f"/input/identity/entities/{role}",
+        )
+        if is_role_bearing(state.shape_draft):
+            refuse_wrong_kind(
+                role_dcids,
+                read_types=graph_types(state.graph),
+                family=shape_flow_family(state.shape_draft),
+                pointer_prefix="/input/identity",
+            )
+
+        # The shape has its family exactly, so the presence read covers every member whatever
+        # unbinding leaves.
+        takes_presence = not standard_where_dcids and not is_role_bearing(state.shape_draft)
+        served = (
+            identity_served_stat_vars(state.inp.identity, state.shape_draft)
+            if takes_presence
+            else []
+        )
+        presence = state.default_presence = (
+            read_default_presence(
+                graph=state.graph,
+                sdmx=state.sdmx,
+                stat_vars=definition_stat_vars(state.shape_draft, state.bindings, RoleKeys()),
+                consulted=served,
+                deadline=state.deadline,
+            )
+            if takes_presence
+            else None
+        )
+
+        # An unplaced entity refuses after the place warnings are recorded, so its answer includes
+        # them.
+        resolved_entities = _posted_entities(state)
+        place = place_context(
+            state.shape_draft,
+            _posted_place_roles(state, resolved_entities or {}),
+            stat_vars=served,
+            presence=presence,
+        )
+        state.warnings.extend(place.warnings)
+        if resolved_entities is None:
+            return _no_data_region("role_incompatible", warnings=tuple(state.warnings))
+        state.place = place
+        return None
+    finally:
+        state.timing["where_places"] = now_ms() - t0

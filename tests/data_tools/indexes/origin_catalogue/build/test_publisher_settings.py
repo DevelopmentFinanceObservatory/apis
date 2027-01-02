@@ -1,5 +1,3 @@
-"""Reject an unusable Cloud Run identity before building the catalogue."""
-
 import pytest
 from pydantic import ValidationError
 

@@ -1,19 +1,11 @@
-# Base images are pinned by tag and multi-arch index digest, the digest taken
-# from `docker buildx imagetools inspect <image>:<tag>`. Dependabot's docker
-# ecosystem bumps tag and digest together.
-#
-# The uv binary comes from the distroless uv image at an exact version (uv's
-# documented install pattern for a Dockerfile). Keep that version equal to
-# every setup-uv `version:` in .github/workflows.
+# Base images are pinned by tag and multi-arch index digest (`docker buildx imagetools inspect
+# <image>:<tag>`), which Dependabot bumps together. Keep the uv version equal to every setup-uv
+# `version:` in .github/workflows.
 FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
-# Build stage: resolve the locked dependency set into a self-contained venv.
-#
-# The build stage uses the runtime stage's Debian image, so any extension built
-# from an sdist links against the glibc the runtime ships. uv installs a managed
-# CPython into /opt/uv-python rather than using the base image's interpreter,
-# and both /opt/uv-python and the venv are copied to the runtime stage at
-# identical paths, so the venv needs no relocation.
+# The build stage uses the runtime stage's Debian image, so an extension built from an sdist links
+# against the glibc the runtime ships. /opt/uv-python and the venv are copied to the runtime stage
+# at identical paths, so the venv does not need relocation.
 FROM --platform=linux/amd64 debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS build
 
 COPY --from=uv /uv /uvx /bin/
@@ -26,17 +18,14 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
 
 WORKDIR /app
 
-# uv needs git on PATH to resolve the dfo-evals git dependency, and git's
-# own HTTPS transport needs ca-certificates to verify github.com -- neither
-# ships in the base image.
+# uv needs git for the dfo-evals git dependency, and git needs ca-certificates to verify
+# github.com.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# --extra datasets pulls in dataset_store's driver so `dfo_apis.stores.database.smoke`/
-# `.migrate` can run from this image via a one-off Cloud Run Job.
-#
-# Manifests first for layer caching; install deps without the workspace members.
+# Manifests first for layer caching. `--extra datasets` brings the driver that the migration jobs,
+# which run this image, need.
 COPY pyproject.toml uv.lock .python-version ./
 COPY packages/dfo-data-tools/pyproject.toml packages/dfo-data-tools/
 COPY packages/dfo-analysis-engine/pyproject.toml packages/dfo-analysis-engine/
@@ -50,46 +39,29 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv python install \
     && uv sync --no-install-workspace --extra engine --extra datasets --extra graph --no-default-groups --frozen
 
-# Then the source; build and install the project non-editable.
 COPY . ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --extra engine --extra datasets --extra graph --no-default-groups --frozen --no-editable
 
-# Composes resolvekit's bundled geo packs into one store and converts every
-# affected SQLite file to rollback-journal mode (see the script's own
-# docstring for why: Cloud Run's read-only filesystem cannot open a WAL pack).
-# Baking this in means dfo_data_tools.indexes.entity_resolution.shared.acquire_shared() hits the cache on
-# every cold start. The dfo_graph pack holds the served graph release's entity
-# records, so the process builds it at startup in the system temp space, which
-# stays writable when the image runs read-only. The venv interpreter is called
-# directly, not `uv run`, so nothing can re-resolve the locked environment.
+# Cloud Run's read-only filesystem cannot open a WAL pack, so the script converts the SQLite files
+# to rollback-journal mode. The cache is baked in so every cold start hits it. The venv
+# interpreter is called directly and not through `uv run`, so nothing can re-resolve the locked
+# environment.
 ENV RESOLVEKIT_CACHE_DIR=/app/resolvekit-cache
 RUN /app/.venv/bin/python scripts/warm_resolvekit_cache.py
 
-# The managed CPython ships pip in its own site-packages, and pip vendors
-# setuptools 70.3.0 (pkg_resources), which carries CVE-2025-47273. The venv has
-# no pip and nothing at runtime installs packages, so the interpreter's pip is
-# removed before /opt/uv-python is copied to the runtime stage.
+# The managed CPython ships pip, which vendors setuptools 70.3.0 with CVE-2025-47273. Nothing at
+# runtime installs packages, so pip is removed.
 RUN rm -rf /opt/uv-python/*/lib/python3*/site-packages/pip \
     /opt/uv-python/*/lib/python3*/site-packages/pip-*.dist-info
 
-# Only the isolated rehearsal job builds this target. The serving image
-# below copies from build, so it never installs the test dependencies.
-FROM build AS rehearsal
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --extra engine --extra datasets --extra graph --extra eval --no-default-groups --group test
-ENV RESOLVEKIT_OFFLINE=1
-CMD ["/app/.venv/bin/python", "-m", "pytest", "-q", "-s", "tests/apis/e2e/test_v2_rehearsal.py"]
-
-# Runtime stage: the interpreter, the venv, and the warmed resolvekit cache.
 FROM --platform=linux/amd64 debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
-# ca-certificates is required: every outbound call (the Data Commons graph, the
-# Gemini API) is HTTPS and fails certificate verification without it.
+# Every outbound call is HTTPS and needs ca-certificates.
 #
-# The --only-upgrade packages carry fixes the pinned base digest lacks:
-# libpam-* (CVE-2025-6020), libzstd1 (CVE-2026-124851), zlib1g (CVE-2026-85091).
-# Drop them once the pinned bookworm-slim digest includes the fixed versions.
+# The --only-upgrade packages have fixes the pinned base digest lacks: libpam-* (CVE-2025-6020),
+# libzstd1 (CVE-2026-124851), zlib1g (CVE-2026-85091). Drop them once the digest includes the
+# fixed versions.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && apt-get install -y --no-install-recommends --only-upgrade \
@@ -107,29 +79,23 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PORT=8080 \
     RESOLVEKIT_CACHE_DIR=/app/resolvekit-cache
 
-# glibc keeps freed heap pages, so after a run of frame builds the process holds memory no frame
-# uses, which the byte ledger (`dfo_apis.datasets.admission.ledger`) does not count. Mapping every allocation of
-# 128 KiB or more on its own, unmapped when freed, and trimming the heap top past 128 KiB bound
-# that. Over 20 builds of 100,000 to 250,000 rows on this base image, the process kept 514 to
-# 534 MiB over idle after a minute with glibc's defaults, and 299 MiB with these two settings;
-# its highest RSS fell from about 770 to 578 MiB. MALLOC_ARENA_MAX=2 kept 602 MiB.
+# glibc keeps freed heap pages, which the byte ledger (`dfo_apis.datasets.admission.ledger`) does
+# not count. Mapping every allocation of 128 KiB or more on its own and trimming the heap top past
+# 128 KiB returns that memory after a run of frame builds. MALLOC_ARENA_MAX=2 kept more memory
+# than glibc's defaults.
 ENV MALLOC_MMAP_THRESHOLD_=131072 \
     MALLOC_TRIM_THRESHOLD_=131072
 
 RUN useradd --create-home --uid 1000 app
 USER app
 
-# The deploy workflow supplies this build argument as github.sha. It is
-# baked into the image rather than set on the Cloud Run service because
-# `infra` owns the service's own environment.
+# Baked into the image because `infra` owns the service's environment.
 ARG DFO_BUILD_COMMIT=unknown
 ENV DFO_BUILD_COMMIT=${DFO_BUILD_COMMIT}
 
 EXPOSE 8080
 
-# Cloud Run restarts crashed containers, so uvicorn runs in the foreground with
-# no supervisor. exec keeps it as PID 1 so SIGTERM reaches it for graceful drain.
-# The log config writes every log line as JSON for Cloud Logging
-# (dfo_data_tools.platform.telemetry.cloud_logging).
-CMD exec uvicorn --factory dfo_apis.app:create_app --host 0.0.0.0 --port "${PORT}" \
+# exec keeps uvicorn as PID 1, so SIGTERM reaches it for a graceful drain. Cloud Run restarts
+# crashed containers, so there is no supervisor.
+CMD exec uvicorn --factory dfo_apis.app:create_v2_app --host 0.0.0.0 --port "${PORT}" \
     --log-config /app/log-config.json

@@ -1,7 +1,3 @@
-"""The spend seam of `LLM._fetch_text` under a `/v2` spend scope (`dfo_apis.v2.limits.spend`),
-over a provider double and a ledger double, `RequestSpend`'s reservations themselves, and the
-process's live ledger."""
-
 from __future__ import annotations
 
 import asyncio
@@ -66,8 +62,6 @@ class _Answer(BaseModel):
 
 
 class _Ledger:
-    """A `SpendLedger` double: records reservations and settlements in one event list."""
-
     def __init__(
         self, events: list, *, refusal: Exception | None = None, delay_s: float = 0.0
     ) -> None:
@@ -121,8 +115,6 @@ class _Ledger:
 
 
 class _Gemini:
-    """A provider double for `client.aio.models.generate_content`."""
-
     def __init__(
         self,
         events: list,
@@ -143,8 +135,6 @@ class _Gemini:
         self.aio = SimpleNamespace(models=self)
 
     async def generate_content(self, *, model: str, contents: str, config):
-        """Records the call, and reports its headers sent as the transport's trace does,
-        unless `sent` is False: a call that fails while it connects."""
         self.events.append(("send", model))
         self.configs.append(config)
         if self.sent:
@@ -171,7 +161,6 @@ class _Gemini:
 
 
 async def _headers_sent() -> None:
-    """Report a request's headers sent, as httpcore's trace does through the transport."""
     if (call := SENT_CALL.get()) is not None:
         await call.sent.trace("http11.send_request_headers.started", {})
 
@@ -183,8 +172,6 @@ def _llm(monkeypatch: pytest.MonkeyPatch, gemini: _Gemini) -> LLM:
 
 
 def _ask(llm: LLM, scope: RequestSpend | Unmetered | None):
-    """`llm`'s answer under `scope`, or with no scope set when it is `None`."""
-
     async def run():
         if scope is None:
             return await llm.generate_structured(prompt="p", system="s", schema=_Answer)
@@ -238,8 +225,6 @@ def test_a_scoped_call_reserves_before_sending_and_settles_with_thinking_tokens(
 
 @pytest.mark.parametrize("model", ["gemini-3.5-flash-lite", "gemini-unlisted-row"])
 def test_every_gemini_row_sends_its_limit_as_the_cap_and_reserves_it_in_full(monkeypatch, model):
-    """The call is sent with its row's output-token limit, so a reply can never bill more
-    output than the reservation priced, a row added later included."""
     if model not in PRICES:
         monkeypatch.setitem(PRICES, model, dataclasses.replace(PRICES[_MODEL], max_output_tokens=7))
     events: list = []
@@ -261,8 +246,6 @@ def test_every_gemini_row_sends_its_limit_as_the_cap_and_reserves_it_in_full(mon
 def test_a_cut_answer_or_a_failure_after_sending_is_charged_its_full_reservation(
     monkeypatch, finish, error
 ):
-    """A service scope's call is reserved into the spent total, so the call no client settles
-    stays charged its whole reservation."""
     events: list = []
     ledger = _Ledger(events)
     scope = RequestSpend(ledger=ledger, caller=_CALLER)
@@ -329,8 +312,6 @@ def test_the_startup_check_refuses_a_configured_model_the_table_lacks():
 
 
 def test_followers_of_a_leader_refused_its_spend_lead_under_their_own_scope(monkeypatch):
-    """A memo leader whose scope refuses sends nothing, so a follower on the same key
-    acquires it again and calls the model under its own scope."""
     refused_events: list = []
     events: list = []
     refusal = SpendExhausted(
@@ -390,8 +371,6 @@ def test_a_ledger_refusal_stops_the_call_before_the_provider(monkeypatch):
 
 
 class _Blocked(_Gemini):
-    """A provider double that holds every call until it is cancelled."""
-
     async def generate_content(self, *, model: str, contents: str, config):
         self.events.append(("send", model))
         if self.sent:
@@ -426,9 +405,6 @@ def test_a_call_cancelled_keeps_its_reservation_only_once_sent(monkeypatch, sent
 
 
 def test_a_call_cancelled_while_reserving_settles_the_reservation_to_nothing():
-    """The reservation's worker thread finishes after the cancellation; the call was never
-    sent, so the reservation it wrote is settled to zero, and the parts it counted are held
-    until the answer settles them."""
     events: list = []
     scope = RequestSpend(ledger=_Ledger(events, delay_s=0.2), caller=_CALLER, parts=2)
 
@@ -466,8 +442,6 @@ def test_a_client_that_sends_no_cap_cannot_use_a_row_billed_per_output_token():
 
 
 def test_the_first_reservation_counts_the_answers_parts_and_a_failed_one_leaves_them():
-    """The parts go with the first reservation that is written: a reservation the store
-    could not write leaves them for the next, and later reservations count none."""
     events: list = []
     ledger = _Ledger(events, refusal=LedgerUnavailable())
     scope = RequestSpend(ledger=ledger, caller=_CALLER, parts=3)
@@ -508,8 +482,6 @@ def test_the_first_reservation_counts_the_answers_parts_and_a_failed_one_leaves_
     ids=["all", "past-4", "past-1", "none"],
 )
 def test_settling_takes_back_each_part_counted_past_those_delivered(delivered, released):
-    """Three parts counted with the reservation (14 December) and three after it (15
-    December) settle to `delivered`, taken back from the latest day first."""
     events: list = []
     scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER, parts=3)
 
@@ -524,8 +496,6 @@ def test_settling_takes_back_each_part_counted_past_those_delivered(delivered, r
 
 
 def test_a_count_cancelled_while_it_is_written_is_still_taken_back():
-    """The count's thread writes after `count_to` is cancelled; the scope records its day, so
-    settling to no parts takes it back."""
     events: list = []
 
     class _SlowCount(_Ledger):
@@ -605,9 +575,6 @@ def test_a_service_call_beside_an_answer_reserves_as_first_party_with_its_own_re
 
 
 class _HeldLedger(_Ledger):
-    """A ledger double whose first reservation is held open until `release` is set, then
-    refused with `refusal`."""
-
     def __init__(self, events: list, *, refusal: Exception) -> None:
         super().__init__(events)
         self.held_refusal = refusal
@@ -677,8 +644,6 @@ def test_siblings_go_on_to_their_own_reservations_once_the_request_is_admitted()
 
 
 def test_a_metered_and_an_unmetered_flight_do_not_share_a_call(monkeypatch):
-    """A v1 call, unmetered and sent with no cap, and a v2 call, metered and sent with its
-    row's cap, ask the same prompt at once: each is sent with its own configuration."""
     events: list = []
     gemini = _Gemini(events, delay_s=0.1)
     llm = LLM(model=_MODEL, api_key="test", memo=LLMMemo(max_bytes=1 << 20, ttl_s=60))
@@ -702,16 +667,11 @@ def test_a_metered_and_an_unmetered_flight_do_not_share_a_call(monkeypatch):
     assert [name for name, _ in events].count("settle") == 1
 
 
-# ---------------------------------------------------------------- one reservation per answer
-
-
 def _answer_scope(ledger: _Ledger, *, parts: int = 1) -> RequestSpend:
     return RequestSpend(ledger=ledger, caller=_CALLER, parts=parts, per_answer=True)
 
 
 def test_an_answer_reserves_its_stages_once_and_settles_once_when_it_closes(monkeypatch):
-    """Three model calls draw from one ledger reservation for the answer's stages, and the
-    answer settles it once, to what the three calls cost."""
     events: list = []
     scope = _answer_scope(_Ledger(events))
     llm = _llm(monkeypatch, _Gemini(events))
@@ -736,8 +696,6 @@ def test_an_answer_reserves_its_stages_once_and_settles_once_when_it_closes(monk
 
 
 def test_a_draw_past_what_the_answer_has_left_reserves_the_shortfall_once(caplog):
-    """A call whose bound passes what the answer has left writes one more reservation, for the
-    shortfall alone, and `close` settles it with the answer's first."""
     events: list = []
     scope = _answer_scope(_Ledger(events))
     whole = answer_reserve_micros(search_config.settings(), parts=1)
@@ -824,8 +782,6 @@ def test_a_closed_answer_charges_open_calls_in_full_and_refuses_later_ones():
 
 
 class _RefusingSettlements(_Ledger):
-    """A ledger double whose store refuses the first `refusals` settlements."""
-
     def __init__(self, events: list, *, refusals: int) -> None:
         super().__init__(events)
         self.refusals = refusals
@@ -844,8 +800,6 @@ class _RefusingSettlements(_Ledger):
 
 
 def _drive_clock(monkeypatch, *, parked_after: int | None = None) -> list[float]:
-    """Drive `spend`'s clock by its sleeps, with no real sleep, and return the waits it
-    slept. With `parked_after`, every sleep past that many never ends."""
     clock = [0.0]
     slept: list[float] = []
     yield_once = asyncio.sleep
@@ -870,8 +824,7 @@ def _drive_clock(monkeypatch, *, parked_after: int | None = None) -> list[float]
 def test_a_refused_settlement_is_retried_with_a_backoff_and_logged_when_it_never_lands(
     monkeypatch, caplog, refusals, waits, logged
 ):
-    """On a driven clock, waits of 1, 2, 4, 8 and 16 s leave 29 s of the 60 s window, and the
-    last retry waits those 29 s, so it falls at the window's end."""
+    """Waits of 1, 2, 4, 8 and 16 s leave 29 s of the 60 s window, and the last retry waits those."""
     slept = _drive_clock(monkeypatch)
     events: list = []
     scope = _answer_scope(_RefusingSettlements(events, refusals=refusals))
@@ -887,7 +840,6 @@ def test_a_refused_settlement_is_retried_with_a_backoff_and_logged_when_it_never
         asyncio.run(run())
     each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
     assert slept == waits
-    # The first attempt at the close, then one retry after each wait.
     assert [event for event in events if event[0] == "settle"] == [("settle", each)] * (
         len(waits) + 1
     )
@@ -902,8 +854,6 @@ def test_a_refused_settlement_is_retried_with_a_backoff_and_logged_when_it_never
 
 
 class _BlockingFirstSettle(_Ledger):
-    """A ledger double that holds its first settlement in its thread until `release` is set."""
-
     def __init__(self, events: list) -> None:
         super().__init__(events)
         self.entered = threading.Event()
@@ -925,9 +875,6 @@ class _BlockingFirstSettle(_Ledger):
 
 
 def test_a_close_cancelled_in_its_first_settle_logs_each_settlement_it_leaves(caplog):
-    """A shutdown cancels the answer's close while its first settlement runs in its thread:
-    that one may still commit, and the second never starts, so each is logged once with
-    what the ledger may not record, and the close ends."""
     events: list = []
     ledger = _BlockingFirstSettle(events)
     scope = _answer_scope(ledger)
@@ -966,14 +913,10 @@ def test_a_close_cancelled_in_its_first_settle_logs_each_settlement_it_leaves(ca
         ("ERROR", "settlement_cancelled", 2 * each, reserved[0], True),
         ("ERROR", "settlement_cancelled", 0, reserved[1], False),
     ]
-    # The second settlement never started.
     assert [event for event in events if event[0] == "settle"] == [("settle", 2 * each)]
 
 
 class _BlockingThirdSettle(_RefusingSettlements):
-    """A ledger double that refuses every settlement and holds its third in its thread until
-    `release` is set."""
-
     def __init__(self, events: list) -> None:
         super().__init__(events, refusals=99)
         self.entered = threading.Event()
@@ -1080,8 +1023,6 @@ def test_a_reservation_written_after_the_answer_closed_is_settled_to_nothing_and
 
 
 class _SettleOutcomes(_Ledger):
-    """A ledger double whose settlements end as `outcomes`, then as written."""
-
     def __init__(self, events: list, *outcomes: Settled) -> None:
         super().__init__(events)
         self.outcomes = list(outcomes)
@@ -1130,7 +1071,7 @@ def test_an_ambiguous_answer_settlement_is_retried_and_recorded_at_most_twice(
         _settled_once(scope, answer=True)
     each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
     assert [event for event in events if event[0] == "settle"] == [("settle", each)] * settles
-    # Only the first attempt releases; every retry after it adds the cost alone.
+    # Only the first attempt releases; every retry adds the cost alone.
     assert ledger.releases == [True] + [False] * (settles - 1)
     ambiguous = [record for record in caplog.records if hasattr(record, "spend_ambiguous_micros")]
     assert [(record.levelname, record.spend_ambiguous_micros) for record in ambiguous] == [
@@ -1158,8 +1099,6 @@ def test_an_unconfirmed_service_refund_is_not_retried_so_the_call_stays_charged(
 
 
 class _FailingStore:
-    """A `DatasetStore` double whose transactions fail at a statement or at their commit."""
-
     def __init__(self, *, at: str) -> None:
         self.at = at
 
@@ -1208,8 +1147,6 @@ def test_each_stage_call_sends_and_reserves_its_stage_cap(monkeypatch, stage):
 
 
 def test_parts_the_read_finds_past_those_asked_are_reserved_once_after_the_read(caplog):
-    """A question admitted for one part reads six: the next call reserves the five more parts'
-    primary route in one ledger reservation, and later calls draw from it."""
     events: list = []
     scope = _answer_scope(_Ledger(events))
 
@@ -1231,9 +1168,6 @@ def test_parts_the_read_finds_past_those_asked_are_reserved_once_after_the_read(
 
 
 class _RefusesTopUps(_Ledger):
-    """A `_Ledger` that grants the answer's first reservation and refuses every one after
-    with `top_up_refusal`."""
-
     def __init__(self, events: list, *, top_up_refusal: Exception) -> None:
         super().__init__(events)
         self.top_up_refusal = top_up_refusal
@@ -1255,8 +1189,6 @@ class _RefusesTopUps(_Ledger):
 
 
 def test_after_a_refused_top_up_no_later_call_of_the_answer_is_sent(monkeypatch):
-    """The answer's top-up is refused; its next call raises that refusal before it draws,
-    writes or sends, and the answer's reservation still settles at close."""
     refusal = SpendExhausted(
         share=Share.OTHER, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
     )
@@ -1280,7 +1212,6 @@ def test_after_a_refused_top_up_no_later_call_of_the_answer_is_sent(monkeypatch)
         await scope.close()
 
     asyncio.run(run())
-    # The later call wrote nothing: the one refused write is the top-up's.
     assert (sent, ledger.refused) == ([], 1)
     each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
     assert [event for event in ledger_events if event[0] in ("reserve", "settle")] == [

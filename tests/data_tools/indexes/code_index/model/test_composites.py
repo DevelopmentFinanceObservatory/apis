@@ -71,7 +71,7 @@ def test_the_fixture_index_serves_every_declared_composite():
     assert _INDEX.composite(_DAC2A_STACKED.provenance) == _DAC2A_STACKED
     assert _INDEX.composite(_SPLICED.provenance) == _SPLICED
     assert _INDEX.composite(CRS_PROVENANCE) is None
-    # Both component tables read an absent row as zero, so the composite does too.
+    # Both component tables read an absent row as zero.
     assert _INDEX.absent_observation(_STACKED.provenance) == "zero"
 
 
@@ -183,7 +183,6 @@ _DAC2A = "provenance/OECDDAC2A"
 
 
 def _dac2a_oda_identity(netting: str, *, source: str | None = None) -> dict:
-    """DAC2a ODA from the United States to Kenya on the `netting` basis, binding `source`."""
     identity: dict = {
         "identity_version": "spec1",
         "shape": {
@@ -208,9 +207,7 @@ def _dac2a_oda_identity(netting: str, *, source: str | None = None) -> dict:
 
 @pytest.mark.parametrize("netting", ["Gross", "Net"])
 def test_dac2a_stacks_its_total_oda_on_its_own_gross_imputed_line_on_either_basis(netting: str):
-    """DAC2a publishes its imputed multilateral line gross alone, and the convention adds it
-    to total ODA on either basis, so the imputed component reads the gross line from DAC2a
-    itself whatever basis the composite asks for."""
+    """DAC2a publishes its imputed line gross alone, and the convention adds it on either basis."""
     components = component_identities(
         _INDEX, _dac2a_oda_identity(netting, source=_DAC2A_STACKED.provenance)
     )
@@ -243,8 +240,7 @@ def test_dac2a_stacks_its_total_oda_on_its_own_gross_imputed_line_on_either_basi
     ],
 )
 def test_each_dac2a_row_belongs_to_the_one_component_binding_its_aid_type(dcid: str, role: str):
-    """Both components of DAC2a's inclusive composite read DAC2a, so the aid type each binds
-    is what tells a row's component."""
+    """Both components read DAC2a, so the aid type tells a row's component."""
     (row,) = (row for row in _INDEX.statvars if row.dcid == dcid)
 
     assert component_of(_DAC2A_STACKED, row) == role

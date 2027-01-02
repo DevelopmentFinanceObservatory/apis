@@ -1,5 +1,3 @@
-"""Which places include the same amounts (`place_overlaps.PlaceOverlaps`)."""
-
 from __future__ import annotations
 
 import tracemalloc
@@ -133,8 +131,8 @@ def _enrichment() -> EnrichmentLookup:
             ("WorldBankUpperMiddleIncome", "NorthernEurope"),
             ("WorldBankUpperMiddleIncome", "NorthernEurope", ..., "WorldBankUpperMiddleIncome"),
         ),
-        # Viet Nam left the International Development Association, and no source read states
-        # every country that did.
+        # Viet Nam left the International Development Association, and no source read states every
+        # country that did.
         (
             ("WorldBankIDATotal", "country/VNM"),
             ("WorldBankIDATotal", "country/VNM", ..., "WorldBankIDATotal"),
@@ -153,7 +151,6 @@ def _enrichment() -> EnrichmentLookup:
         (("EasternAfrica", "WorldBankLowIncome"), ("EasternAfrica", "WorldBankLowIncome", ...)),
         (("geoId/06", "geoId/48"), None),
         (("geoId/06", "country/KEN"), None),
-        # Los Angeles County is inside California, a second state beside Texas.
         (("geoId/06037", "geoId/48"), None),
         (("WorldBankSouthAsia", "country/PAK"), _PAKISTAN_LEFT),
         (("country/YUG", "country/KEN"), None),
@@ -161,7 +158,6 @@ def _enrichment() -> EnrichmentLookup:
         (("zip/90001", "zip/90002"), None),
         (("zip/90001", "geoId/48"), None),
         (("zip/90001", "geoId/06037"), ("zip/90001", "geoId/06037", None)),
-        # One region can include another of its type.
         ((_NO_LIST, f"{_NO_LIST}1"), (_NO_LIST, f"{_NO_LIST}1", None)),
         (("geoId/06037", "country/USA"), ("country/USA", "geoId/06037", "geoId/06037")),
         (("geoId/06037", "geoId/06"), ("geoId/06", "geoId/06037", "geoId/06037")),
@@ -333,7 +329,6 @@ def test_places_nothing_is_known_of_are_one_group():
 
 
 def test_many_untyped_places_beside_parts_of_many_countries_are_kept_once():
-    """Each country with parts is a kind for each level, which all overlap the untyped places."""
     countries = sorted(place_members().countries)[:200]
     parts = {
         f"wikidataId/Q8{level}{at:03}": ((f"AdministrativeArea{level}",), (country,))

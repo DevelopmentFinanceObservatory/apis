@@ -1,5 +1,3 @@
-"""Tests for `tests/file_shards.py`, which runs one shard of the suite split by test file."""
-
 from __future__ import annotations
 
 import json
@@ -17,7 +15,7 @@ _JOBS = yaml.safe_load(
     (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml").read_text()
 )["jobs"]
 _COUNT = 3
-# Six test files; the durations name four of them, and one of those twice.
+# The durations name four of the six files, one twice.
 _FILES = [f"test_{name}.py" for name in "abcdef"]
 _DURATIONS = {
     "test_a.py::test_one": 6.0,
@@ -55,7 +53,7 @@ def test_the_shards_of_a_run_hold_every_test_once(pytester: pytest.Pytester, rec
 
     assert sorted(test for shard in shards for test in shard) == sorted(_collected(pytester, *path))
     if recorded is not None:
-        # The recorded files sit where their weights put them, whatever joins them.
+        # Recorded files sit where their weights put them, whatever joins them.
         for name, group in recorded_groups(recorded, _COUNT).items():
             assert f"{name}::test_one" in shards[group - 1]
 
@@ -81,9 +79,7 @@ def test_ci_runs_every_group_of_the_matrix_it_declares():
 
 
 def test_each_shard_downloads_the_durations_the_lookup_job_uploaded_and_reads_no_other():
-    """A shard that read the newest recorded durations for itself could split by another
-    file than its siblings did, and leave out a file none of them ran. The lookup job uploads
-    the durations whether or not its lookup failed, and a shard without them fails."""
+    """A shard reading newer durations than its siblings could skip a file none of them runs."""
     after_lookup = "${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}"
     lookup = _JOBS["passed-tree"]["steps"]
     read = next(step for step in lookup if "passed_tree.py durations" in step.get("run", ""))
@@ -105,7 +101,7 @@ def test_each_shard_downloads_the_durations_the_lookup_job_uploaded_and_reads_no
     assert download["with"] == {"name": upload["with"]["name"]}
     assert steps.index(download) < steps.index(run)
     assert not any("actions/cache" in step.get("uses", "") for step in steps)
-    # The `test` job gathers each shard's own durations by pattern.
+    # The `test` job gathers shard durations by pattern, which must not match this upload.
     assert not fnmatch(upload["with"]["name"], gathered["with"]["pattern"])
 
 

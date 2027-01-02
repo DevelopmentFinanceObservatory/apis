@@ -25,9 +25,9 @@ ROW_ENVELOPE_BYTES = 2 * 1024 * 1024
 UNCOUNTED_COLUMNS = frozenset(
     {"stat_var_label", "unit_label", "measurementMethod_label", "provenance_label"}
 )
-"""The row members the byte bound leaves out: the names of the variable and the facets, read from
-the graph when the rows are served, so whether a stored component's rows fit does not turn on
-those names."""
+"""Names read from the graph when rows are served, left out so that whether a stored component fits
+does not turn on them.
+"""
 # Leave room for component attributes, the stored ID, and revision history.
 CHART_PAYLOAD_BYTES = ROW_ENVELOPE_BYTES - 64 * 1024
 CHART_SERIES_LIMIT = 24
@@ -35,8 +35,6 @@ LINE_SELECT_LIMIT = 8
 
 
 class SelectionRejected(Exception):
-    """The selected rows cannot be drawn on this frame."""
-
     def __init__(self, reason: FallbackReason, detail: str, *, pointer: str = "/select") -> None:
         self.reason = reason
         self.detail = detail
@@ -45,7 +43,7 @@ class SelectionRejected(Exception):
 
 
 class FrameUnread(Exception):
-    """The file store failed during a read of the frame, so the drawing can be tried again."""
+    """The drawing can be tried again."""
 
 
 class FrameDiffers(Exception):
@@ -53,9 +51,9 @@ class FrameDiffers(Exception):
 
 
 class _FrameStream:
-    """A frame's stream whose dropped read raises `FrameUnread`. The Parquet reader raises `OSError`
-    for a damaged file, and a dropped connection is an `OSError` too. Other errors of the file
-    store pass through the reader as they are."""
+    """A dropped read raises `FrameUnread`, to tell it from a damaged file: both are `OSError` from
+    the Parquet reader.
+    """
 
     def __init__(self, stream: BinaryIO) -> None:
         self._stream = stream
@@ -71,14 +69,13 @@ class _FrameStream:
 
 
 def frame_stream(stream: BinaryIO) -> BinaryIO:
-    """`stream` for a reader that has to tell a failed read from a damaged file."""
     return cast("BinaryIO", _FrameStream(stream))
 
 
 def draw_selection[T](state: Mapping[str, object], draw: Callable[[Mapping[str, object]], T]) -> T:
-    """`draw` of `state` with the selection it shows. A state that has none shows a titled chart of
-    its whole dataset, the empty intent, or its plain rows where the version refuses that. A failed
-    read (`FrameUnread`, `FrameDiffers`) decides nothing."""
+    """A state with no selection shows a titled chart of the whole dataset, or plain rows where the
+    version refuses that. A failed read decides nothing.
+    """
     if "select" in state:
         return draw(state)
     try:
@@ -88,38 +85,31 @@ def draw_selection[T](state: Mapping[str, object], draw: Callable[[Mapping[str, 
 
 
 def encoded(body: object) -> bytes:
-    """Encode rows using the same stable JSON representation as the component routes."""
     return json.dumps(
         body, ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=str
     ).encode()
 
 
 _ENVELOPE_START = 2
-"""The bytes of the rows' enclosing brackets, from which `bounded_rows` counts."""
 
 
 def counted_row(row: Mapping[str, object]) -> Mapping[str, object]:
-    """The members of `row` the byte bound counts: every one but `UNCOUNTED_COLUMNS`."""
     if UNCOUNTED_COLUMNS.isdisjoint(row):
         return row
     return {column: cell for column, cell in row.items() if column not in UNCOUNTED_COLUMNS}
 
 
 def _row_bytes(row: Mapping[str, object]) -> int:
-    """One row's share of the row envelope: the encoding of its counted members (`counted_row`)
-    and its separator."""
     return len(encoded(counted_row(row))) + 1
 
 
 def envelope_bytes(rows: Iterable[Mapping[str, object]]) -> int:
-    """The size of `rows` as `bounded_rows` measures it against `ROW_ENVELOPE_BYTES`."""
     return _ENVELOPE_START + sum(_row_bytes(row) for row in rows)
 
 
 def bounded_rows(
     rows: Iterable[dict[str, object]], *, limit: int | None = None
 ) -> list[dict[str, object]]:
-    """Preserve selected frame order and enforce the rendered row and byte ceilings."""
     chosen: list[dict[str, object]] = []
     size = _ENVELOPE_START
     for row in rows if limit is None else islice(rows, limit):
@@ -135,7 +125,6 @@ def bounded_rows(
 
 
 def parquet_rows(parquet: pq.ParquetFile) -> Iterable[dict[str, object]]:
-    """Stream Arrow batches in stored frame order."""
     for batch in parquet.iter_batches(batch_size=256):
         yield from batch.to_pylist()
 
@@ -169,9 +158,9 @@ def _one_series(
     columns: Sequence[str],
     continuation: Callable[[], Continuation | None],
 ) -> Iterator[dict[str, object]]:
-    """`rows`, which have to be of one series, as the figure of an intent is. The estimates that
-    continue a series are part of it (`series_keys`), so `continuation` is read only for a second
-    combination of cells."""
+    """The estimates that continue a series count as part of it, so `continuation` is read only for
+    a second combination of cells.
+    """
     dimensions = dimension_columns(columns=columns)
     found: dict[bytes, list[object]] = {}
     for row in rows:
@@ -205,8 +194,7 @@ def _end_period(row: Mapping[str, object]) -> tuple[str, str]:
 def drawn_order(
     rows: list[dict[str, object]], *, kind: str, ordinal: bool
 ) -> list[dict[str, object]]:
-    """`rows` in the order a component without an intent draws them. Bars of ranks (`ordinal`) at one
-    period have rank 1 first."""
+    """Bars of ranks at one period have rank 1 first."""
     if kind == "bar" and ordinal and len({row[TIME_PERIOD_COLUMN] for row in rows}) == 1:
         return sorted(rows, key=lambda row: cast("float", row[VALUE_COLUMN]))
     return rows
@@ -219,8 +207,6 @@ def read_rows(
     select: Mapping[str, object],
     continuation: Callable[[], Continuation | None] = lambda: None,
 ) -> list[dict[str, object]]:
-    """Read selected observations without loading a whole Parquet file into memory. `continuation`
-    reads the one of the frame, for a key number."""
     if kind not in ROWS_KINDS:
         return []
     limit = select.get("limit", 1 if kind == "key_number" else None)

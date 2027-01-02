@@ -1,12 +1,5 @@
-"""Take each part's currency from the question's words.
-
-A reader writes a currency as an ISO code, and can write the wrong one: "Saudi riyals" as SRD,
-the Surinamese dollar. It can also lose the prices beside it: "constant Thai baht" as THB alone.
-`with_written_currencies` reads the currencies the question names (`currency_mentions`). A code the
-words can mean stays, and one gives way only to a currency they name as the unit of the answer.
-
-A reader can also take a year of the data for the base year of the prices, and the other way round.
-`_with_years_apart` gives each year the part it has in the question (`_year_role`).
+"""Take each part's currency from the question's words, since a reader can write the wrong code
+("Saudi riyals" as SRD), lose the prices beside it, or take a data year for a base year.
 """
 
 from __future__ import annotations
@@ -65,7 +58,7 @@ _SIGNS: dict[str, str] = {
     "rp": "IDR", "₦": "NGN", "₵": "GHS", "₽": "RUB", "₺": "TRY", "₫": "VND", "₱": "PHP",
 }  # fmt: skip
 
-# Another spelling or another language's word for a currency's last word, as `unit_lexicon` has it.
+# Other spellings and other languages' words for a currency's last word.
 _OTHER_WORDS: dict[str, str] = {
     "$": "dollars", "£": "pounds",
     "dolar": "dollar", "dolares": "dollars",
@@ -77,43 +70,36 @@ _OTHER_WORDS: dict[str, str] = {
     "coronas": "kr", "coroa": "kr", "coroas": "kr", "yenes": "yen", "yuanes": "yuan",
     "florines": "florins", "reales": "reais", "riyales": "riyals",
 }  # fmt: skip
-# French, Spanish and Portuguese adjectives for prices, which stand after the currency.
+# These stand after the currency.
 _OTHER_PRICES: dict[str, str] = {
     "constants": "constant", "constantes": "constant",
     "courants": "current", "corrientes": "current", "correntes": "current",
 }  # fmt: skip
 _CFA = frozenset({"XOF", "XAF"})
-# The signs that a code can stand beside.
 _SIGN_CODES = frozenset("$€£¥")
 
 _CURRENCY_WORDS = frozenset({"currency", "currencies", "monnaie", "moneda", "moeda"})
-# Before "currency", these name each place's own.
 _EACH_PLACE_S = frozenset({"local", "national", "own", "its", "their"})
 _INTERNATIONAL = frozenset({"international", "intl", "ppp"})
 _UNIT_LEAD = frozenset({"in", "into", "en", "em", "as"})
-# Between the lead and the currency: "in current", "in millions of", "in constant 2015".
 _BETWEEN = (
     frozenset({"current", "nominal", "constant", "real", "the", "of", "prices", "de"})
     | {scale + end for scale in ("thousand", "million", "billion", "trillion") for end in ("", "s")}
     | {"millones", "millon", "milliard", "milliards", "miles", "milhoes", "milhao"}
 )
-# A currency after one of these and "in" is what the measure is held in, not what it is shown in.
+# A currency after these and "in" is what the measure is held in, not what it is shown in.
 _HELD = frozenset({"denominated", "held", "invoiced", "issued", "payable", "repayable"})
-# Words that stand with a price basis: "at constant 2015 prices", "in real terms".
 _WITH_PRICES = frozenset({"price", "prices", "terms"})
 _PRICE_WORDS = _BETWEEN | _WITH_PRICES | {"inflation", "adjusted", "base", "year"}
 _PRICE_NAMES = _WITH_PRICES | {word for name in PRICE_BASIS_PHRASES for word in name.split()}
 _CURRENT = frozenset(name for name, prices in PRICE_BASIS_PHRASES.items() if prices == "current")
-# "Constant", "real", "inflation" and "adjusted", also the words of a measure.
+# These are also words of a measure.
 _CONSTANT = _PRICE_NAMES - _CURRENT - _WITH_PRICES
-# Between prices and their base year: "prices of 2015", "dollars constants de 2015".
 _OF = frozenset({"of", "de"})
 _BESIDE = frozenset({"in", "at", "the", ",", "(", ")"})
-# "The CFA franc zone" and "la zona euro" name places.
 _AREA = frozenset({"area", "areas", "zone", "zones", "country", "countries", "bloc", "region"})
 _ZONE = frozenset({"zone", "zones", "zona", "zonas"})
-# Words that no currency qualifies: "in KES since 2000". Before any other word a code or a lone
-# singular is no unit: "in SDG targets", "in euro countries".
+# Before any other word a code or lone singular is no unit: "in SDG targets".
 _JOINING = FUNCTION_WORDS | {
     "during", "until", "through", "each", "every", "against", "about", "vs",
     "et", "ou", "y", "e", "de", "du", "des", "del", "la", "le", "el", "depuis", "entre", "pour", "para",
@@ -122,9 +108,8 @@ _JOINING = FUNCTION_WORDS | {
 _AFTER = _JOINING | _PRICE_WORDS | TIME_WORDS | {
     "value", "values", "equivalent",
 }  # fmt: skip
-# Words of a question that name no prices.
 _NO_PRICES = _AFTER | AMOUNT_WORDS | ASKING_WORDS | DATA_WORDS | FLOW_VERBS
-# Before a last currency, these make it the object of the question: "the price of the euro".
+# Before a last currency these make it the question's object: "the price of the euro".
 _BEFORE_OBJECT = _JOINING - _UNIT_LEAD
 _AND = frozenset({"and", "or", "et", "ou", "y", "e"})
 _PER = frozenset({"per", "par", "por"})
@@ -138,15 +123,12 @@ _YEAR = re.compile(r"(?:19|20)\d\d")
 
 @dataclass(frozen=True, slots=True)
 class CurrencyMention:
-    """A currency `text` that a question writes from `start` to `end`. `codes` are the ones it
-    can mean, `usual` the one it means where nothing says which ("dollars" is USD), None for a
-    word with no such reading ("dinars"). `unit` is whether it says what the answer is shown in
-    ("in Saudi riyals"), `held` whether it says what the measure is held in ("denominated in
-    euros"), `last` whether the question ends with it, and `trails` whether it ends with
-    it as a unit without "in" ("Kenya GDP Saudi riyals"). `open` words leave to the reader which of
-    `codes` they mean ("CFA francs", or a noun before a word that is not known). `aside` words
-    name no currency ("the CFA franc zone", "Brazilian real GDP"). `prices` and `base_year` are
-    those the words beside it state (`_prices_beside`)."""
+    """A currency `text` written from `start` to `end`.
+
+    `usual` is the code meant where nothing says which, `unit` whether it says what the answer is
+    shown in, `held` what the measure is held in. `open` leaves the choice among `codes` to the
+    reader, and `aside` words name no currency.
+    """
 
     text: str
     start: int
@@ -182,9 +164,7 @@ def _words(query: str) -> list[_Word]:
 
 @cache
 def _codes_by_name() -> dict[str, frozenset[str]]:
-    """The codes that each currency's noun, and each run of words that ends one, names: "cfa
-    francs" is XAF and XOF, "francs" every franc. In French, Spanish and Portuguese the noun
-    comes first: "dollars canadiens"."""
+    """French, Spanish and Portuguese put the noun first: "dollars canadiens"."""
     codes: defaultdict[str, set[str]] = defaultdict(set)
     for nouns in (CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS):
         for code, noun in nouns.items():
@@ -211,8 +191,7 @@ def _codes_by_name() -> dict[str, frozenset[str]]:
 
 @cache
 def _noun_codes() -> dict[str, frozenset[str]]:
-    """The codes whose noun is each country's name or adjective and one word: "saudi" is SAR.
-    "Netherlands Antillean guilders" are none of the Netherlands."""
+    """ "Netherlands Antillean guilders" are none of the Netherlands."""
     codes: defaultdict[str, set[str]] = defaultdict(set)
     for code, noun in CURRENCY_NOUNS.items():
         owner = name_key(noun).split()[:-1]
@@ -224,8 +203,6 @@ def _noun_codes() -> dict[str, frozenset[str]]:
 
 
 def _codes_of_place(words: str) -> frozenset[str]:
-    """The national currencies of the country that `words` name: those the conversion tables
-    list, with those named after it."""
     catalogue = current_conversion_catalogue()
     national = catalogue.national_currencies if catalogue is not None else {}
     codes: set[str] = set()
@@ -240,8 +217,7 @@ def _codes_of_place(words: str) -> frozenset[str]:
 
 
 def _place_before(words: Sequence[_Word], end: int) -> tuple[int, frozenset[str]] | None:
-    """Where the country written directly before the word at `end` starts, with its currencies. A
-    country's code is one in capitals alone, since "per" is Peru's."""
+    """A country's code counts only in capitals, since "per" is Peru's."""
     for start in range(max(0, end - 4), end):
         text = words[start].text
         if start == end - 1 and len(text) <= 3 and text != text.upper():
@@ -253,8 +229,6 @@ def _place_before(words: Sequence[_Word], end: int) -> tuple[int, frozenset[str]
 
 
 def _codes_named(run: Sequence[str]) -> tuple[str, frozenset[str]] | None:
-    """The name that `run` spells and its codes: in `_OTHER_WORDS`' words, without a plural "s"
-    that its noun does not take ("rands"), or as written."""
     known = " ".join(_OTHER_WORDS.get(word, word) for word in run)
     for name in (known, known.removesuffix("s"), " ".join(run)):
         if codes := _codes_by_name().get(name):
@@ -263,7 +237,6 @@ def _codes_named(run: Sequence[str]) -> tuple[str, frozenset[str]] | None:
 
 
 def _in_country_name(words: Sequence[_Word], at: int) -> bool:
-    """Whether the word at `at` is one of several in a country's name: "Sierra Leone"."""
     return any(
         " ".join(word.key for word in words[start:end]) in country_names()
         for start in range(max(0, at - 3), at + 1)
@@ -274,7 +247,6 @@ def _in_country_name(words: Sequence[_Word], at: int) -> bool:
 def _code_at(
     words: Sequence[_Word], at: int, *, shouted: bool
 ) -> tuple[int, int, frozenset[str], str | None] | None:
-    """The ISO code at `at`, with a sign beside it: "KES", "$CAD", "CAD$"."""
     word = words[at]
     signed = word.text in _SIGN_CODES and at + 1 < len(words)
     code = words[at + 1] if signed else word
@@ -291,8 +263,6 @@ def _code_at(
 def _named_at(
     words: Sequence[_Word], at: int, *, shouted: bool
 ) -> tuple[int, int, frozenset[str], str | None] | None:
-    """The currency whose words start at `at`: where they start with the country before them, where
-    they end, the codes they can mean and the usual one."""
     if (sign := _SIGNS.get(words[at].text.casefold())) is not None:
         return at, at + 1, frozenset({sign}), sign
     if (coded := _code_at(words, at, shouted=shouted)) is not None:
@@ -327,8 +297,6 @@ def _named_at(
 def _own_currency_at(
     words: Sequence[_Word], at: int
 ) -> tuple[int, int, frozenset[str], str | None] | None:
-    """The currency of the country written beside the word "currency" at `at`: "Kenya's
-    currency", "the currency of Kenya", or each place's own in "local currency"."""
     if words[at].key not in _CURRENCY_WORDS:
         return None
     first = at - 1 if at > 0 and words[at - 1].key in _EACH_PLACE_S else at
@@ -349,8 +317,6 @@ def _own_currency_at(
 
 
 def currency_mentions(query: str) -> list[CurrencyMention]:
-    """The currencies `query` names, in order: by their noun, an ISO code, a sign, or as a
-    country's or each place's own ("Kenya's currency", "local currency")."""
     words = _words(query)
     shouted = query == query.upper()
     mentions: list[CurrencyMention] = []
@@ -387,8 +353,6 @@ def currency_mentions(query: str) -> list[CurrencyMention]:
 
 
 def _is_area(words: Sequence[_Word], start: int, end: int) -> bool:
-    """Whether the currency from `start` to `end` names an area: "the CFA franc zone", "the rand
-    monetary area", "la zone euro"."""
     after = [word.key for word in words[end : end + 2]]
     if after and (
         after[0] in _AREA or (after[0] in {"monetary", "currency"} and after[-1] in _AREA)
@@ -401,8 +365,6 @@ def _is_area(words: Sequence[_Word], start: int, end: int) -> bool:
 
 
 def _is_price_word(words: Sequence[_Word], end: int) -> bool:
-    """Whether the name that ends at `end` ends in a word for prices of the measure after it:
-    "Brazilian real GDP"."""
     return words[end - 1].key in PRICE_BASIS_PHRASES and not _qualifies_none(words, end)
 
 
@@ -411,9 +373,9 @@ def _qualifies_none(words: Sequence[_Word], end: int) -> bool:
 
 
 def _stands_alone(words: Sequence[_Word], start: int, end: int) -> bool:
-    """Whether the currency from `start` to `end` qualifies no word after it. A code or a lone
-    singular does in "in SDG targets" and "in euro countries", and pounds are a weight in "pounds
-    per hectare"."""
+    """A code or lone singular qualifies the next word in "in SDG targets", and "pounds per hectare"
+    are a weight.
+    """
     if end == len(words):
         return True
     after, word = words[end], words[end - 1]
@@ -431,8 +393,6 @@ def _stands_alone(words: Sequence[_Word], start: int, end: int) -> bool:
 
 
 def _trails(words: Sequence[_Word], start: int, end: int) -> bool:
-    """Whether the question ends with the currency from `start` to `end` as its unit, without "in"
-    ("Kenya GDP 2015 Saudi riyals"), or as what the measure is held in ("denominated in euros")."""
     if any(word.key[0].isalpha() for word in words[end:]):
         return False
     at = _before_prices(words, start)
@@ -440,8 +400,6 @@ def _trails(words: Sequence[_Word], start: int, end: int) -> bool:
 
 
 def _is_open(words: Sequence[_Word], start: int, end: int) -> bool:
-    """Whether the words leave to the reader which currency they mean: a name of several words that
-    two share ("CFA francs"), or a noun before a word that may be its adjective."""
     if end - start > 1:
         return _codes_named([word.key for word in words[start:end]]) is not None
     return end < len(words) and not _qualifies_none(words, end)
@@ -452,8 +410,7 @@ def _is_price(word: _Word) -> bool:
 
 
 def _before_prices(words: Sequence[_Word], start: int) -> int:
-    """The index of the word before the prices, scale and year written before the one at `start`,
-    -1 where the question starts with them."""
+    """-1 where the question starts with them."""
     at = start - 1
     while at >= 0 and _is_price(words[at]):
         at -= 1
@@ -461,8 +418,7 @@ def _before_prices(words: Sequence[_Word], start: int) -> int:
 
 
 def _is_unit(words: Sequence[_Word], start: int, end: int) -> bool:
-    """Whether the currency from `start` to `end` says what the answer is shown in: after "in",
-    alone in brackets, or last after a comma. An amount ("$2.15", "5 million dollars") is none."""
+    """An amount ("$2.15", "5 million dollars") is no unit."""
     at = _before_prices(words, start)
     if at < 0:
         return False
@@ -479,7 +435,6 @@ def _is_unit(words: Sequence[_Word], start: int, end: int) -> bool:
 
 
 def _is_held(words: Sequence[_Word], start: int) -> bool:
-    """Whether the currency at `start` is the one that the measure is held in, as `_HELD` says."""
     at = _before_prices(words, start)
     return at > 0 and words[at].key in _UNIT_LEAD and words[at - 1].key in _HELD
 
@@ -487,11 +442,9 @@ def _is_held(words: Sequence[_Word], start: int) -> bool:
 def _prices_beside(
     words: Sequence[_Word], start: int, end: int
 ) -> tuple[PricesKind | None, int | None]:
-    """The prices, and their base year, that the words beside the currency from `start` to `end`
-    state: those directly before it ("constant 2015 Saudi riyals"), else a phrase of its own on
-    either side ("at constant prices in Saudi riyals", "Saudi riyals, 2015 prices"). A year alone
-    is a base year only in "in 2015 Saudi riyals": that of "GDP 2015 Saudi riyals" and of "2010 to
-    2020 euros" is the year of the data."""
+    """A year alone is a base year only in "in 2015 Saudi riyals": in "GDP 2015 Saudi riyals" it is
+    the year of the data.
+    """
     at = _before_prices(words, start) + 1
     stated = _prices_in(words[at:start])
     led = at > 0 and words[at - 1].key in _UNIT_LEAD
@@ -515,8 +468,7 @@ def _prices_beside(
 
 
 def _prices_in(words: Sequence[_Word]) -> tuple[PricesKind | None, int | None]:
-    """The prices that `words` name and their base year, the last year of several ("2022 constant
-    2015"). A year alone is of constant prices, and words for both kinds of prices name none."""
+    """A year alone is of constant prices, and words for both kinds of price name none."""
     keys = [word.key for word in words]
     pairs = [" ".join(pair) for pair in pairwise(keys)]
     named = {PRICE_BASIS_PHRASES[name] for name in (*keys, *pairs) if name in PRICE_BASIS_PHRASES}
@@ -531,20 +483,12 @@ def _prices_in(words: Sequence[_Word]) -> tuple[PricesKind | None, int | None]:
 def with_written_currencies(
     words: QuestionWords, parts: Sequence[ParsedPart]
 ) -> tuple[list[ParsedPart], tuple[str, ...]]:
-    """`parts`, each in a currency that the question names, and the words for a currency
-    that no part's unit is in.
+    """`parts`, each in a currency the question names, and the unit words no part is in.
 
-    A part keeps the reader's code where the question's words mean it (`_in_currency`). Any other
-    gives way to the one they name as the unit. Of several, each part takes its own: the one its
-    code is, else the one at its place where there is one for each part, else the only one no part
-    has. A part without a currency takes one where the reader gave none to any part, or where the
-    question ends with it. A word for several currencies with no usual one ("dinars") is the
-    currency of the country the question names, else the part's unit text, which refuses with each
-    as a choice (`_in_currency`). The prices written beside a currency go with it (`_at_prices`).
-
-    A currency that is no unit ("US$ aid to Kenya") confirms a reader's code and replaces none.
-    Where the question names no currency, a code stays only beside a word that misspells its
-    noun ("Kenyan shilings"), and for "PPP"."""
+    A part keeps the reader's code where the words can mean it. A currency that is no unit ("US$ aid
+    to Kenya") confirms a code and replaces none. A word for several currencies with no usual one
+    becomes unit text, which refuses with each as a choice.
+    """
     kept = list(parts)
     codes = [part.unit.currency if part.unit is not None else None for part in parts]
     named = words.currencies
@@ -599,7 +543,6 @@ def with_written_currencies(
 
 
 def _codes_of_places(parts: Sequence[ParsedPart]) -> frozenset[str]:
-    """The national currencies of the countries that `parts` name."""
     return frozenset().union(
         *(_codes_of_place(name_key(e.text)) for part in parts for e in part.entities or ())
     )
@@ -608,11 +551,9 @@ def _codes_of_places(parts: Sequence[ParsedPart]) -> frozenset[str]:
 def _in_currency(
     part: ParsedPart, mention: CurrencyMention, *, own: frozenset[str], query: Sequence[str]
 ) -> ParsedPart | None:
-    """`part` in the currency `mention` names. The reader's code stays where it is the words' usual
-    reading, or one they can mean and the currency of a country the question names (`own`). Then
-    come the US dollar for "dollars", the currency of the part's country, the usual reading, and
-    for a word that several currencies share, that word as unit text, which refuses with each as a
-    choice. None where the unit grammar would read that word as another country's."""
+    """`part` in the currency `mention` names. None where the unit grammar would read the word as
+    another country's.
+    """
     part = _at_prices(part, mention)
     code = part.unit.currency if part.unit is not None else None
     if code == _PPP and _supported(code, query):
@@ -643,8 +584,7 @@ def _in_currency(
 
 
 def _at_prices(part: ParsedPart, mention: CurrencyMention) -> ParsedPart:
-    """`part` at the prices written beside `mention`, with the reader's base year for constant
-    prices whose words give none. `part` itself where the words name no prices."""
+    """Constant prices with no year keep the reader's base year."""
     if mention.prices is None:
         return part
     unit = part.unit or ParsedUnit(prices=mention.prices)
@@ -655,20 +595,14 @@ def _at_prices(part: ParsedPart, mention: CurrencyMention) -> ParsedPart:
 
 
 type _YearRole = Literal["base", "data", "either"]
-"""What a year of a question is: the base year of its prices, a year of its data, or one of the two
-where the words do not say which."""
 
 
 def _year_role(
     words: Sequence[_Word], at: int, *, known: Callable[[_Word], bool], priced: bool
 ) -> _YearRole:
-    """What the year at `at` is, by the phrase of prices it stands in (`_base_year_at`).
-
-    A year in no such phrase, or that opens or ends a range, is one of the data: 2015 of "in 2015 in dollars" and of "GDP 2015
-    dollars". The words leave it open beside constant prices ("constant dollars, 2015", "2015
-    constant dollars", "adjusted to 2015"), in brackets with a currency ("(2015 US$)"), in a
-    question that names a base, and beside a word that is not `known`, which may name prices in a
-    language that this module does not read ("Preisen von 2015")."""
+    """A year in no price phrase, or in a range, is of the data. Words that may name prices in a
+    language this module does not read leave it open ("Preisen von 2015").
+    """
     if _in_range(words, at):
         return "data"
     start, end = _price_phrase(words, at)
@@ -700,8 +634,6 @@ def _year_role(
 
 
 def _in_range(words: Sequence[_Word], at: int) -> bool:
-    """Whether the year at `at` opens or ends a range: "2010-2020", "2015 a 2020"."""
-
     def year(position: int) -> bool:
         return 0 <= position < len(words) and _YEAR.fullmatch(words[position].text) is not None
 
@@ -712,8 +644,6 @@ def _in_range(words: Sequence[_Word], at: int) -> bool:
 
 
 def _price_phrase(words: Sequence[_Word], at: int) -> tuple[int, int]:
-    """Where the run of prices, scales, years and currencies around the word at `at` starts and
-    ends: "2015" of "in 2015 in dollars", "constant 2015 US dollars"."""
     inside = [_is_price(word) for word in words]
     here = 0
     while here < len(words):
@@ -740,11 +670,7 @@ def _states_constant(phrase: Sequence[_Word]) -> bool:
 
 
 def _base_year_at(words: Sequence[_Word], start: int, end: int, *, priced: bool) -> int | None:
-    """Where the phrase of prices from `start` to `end` writes its base year: beside the words for
-    the prices ("constant 2015 dollars", "2015 prices", "prices of 2015", "base year 2015"), else,
-    after "in", before the currency ("in 2015 dollars"). A word that a measure can hold says
-    nothing: "inflation 2022", "in 2022 real GDP", "2022 price index", and "2022 prices of maize"
-    where a part measures prices (`priced`)."""
+    """A word a measure can hold says nothing: "inflation 2022", "2022 price index"."""
     if not _CURRENT.isdisjoint(word.key for word in words[start:end]):
         return None
     years = [
@@ -779,14 +705,9 @@ def _with_years_apart(
     *,
     named: Mapping[int, CurrencyMention],
 ) -> list[ParsedPart]:
-    """`parts` with each year of the question as the base year or as a date, by what it is
-    (`_year_role`). `given` are the parts as the reader wrote them, and `named` the mention each
-    part's currency is from.
-
-    A reader's base year that is a year of the data becomes a date of the part, and its constant
-    prices stay only where words name them. A date that is the base year of the part's prices alone
-    leaves the dates. A
-    part of a base year and no date takes the one year of the data that no field holds."""
+    """Each year as base year or date. A reader's constant prices stay on a data year only where
+    words name them.
+    """
     written = _words(words.query)
     years = {at: int(word.text) for at, word in enumerate(written) if _YEAR.fullmatch(word.text)}
     if not years:
@@ -797,7 +718,6 @@ def _with_years_apart(
     priced = any("prices" in part.variable_text.casefold().split() for part in given)
 
     def known(word: _Word) -> bool:
-        """Whether the word names no prices: a joining word, or one a field or a place holds."""
         return (
             word.key in _NO_PRICES
             or word.key in held
@@ -851,8 +771,7 @@ def _with_years_apart(
 
 
 def _dates_at(words: Sequence[_Word], years: Sequence[int]) -> list[ParsedDate]:
-    """The date of each of `years`, as the word before it says ("since 2010" is open at its end),
-    and none where that word joins it in a way that `parse_time_text` does not read."""
+    """No date where the word before joins the year in a way `parse_time_text` does not read."""
     dates = []
     for at in years:
         before = words[at - 1].key if at else ","
@@ -866,7 +785,7 @@ def _dates_at(words: Sequence[_Word], years: Sequence[int]) -> list[ParsedDate]:
 
 
 def _unit(unit: ParsedUnit, **members: object) -> ParsedUnit | None:
-    """`unit` with `members` in place of its own, None where nothing is left of it."""
+    """None where nothing is left of the unit."""
     stated = {**unit.model_dump(), **members}
     stated = {name: value for name, value in stated.items() if value is not None}
     return ParsedUnit.model_validate(stated) if stated else None
@@ -883,9 +802,7 @@ def _with_currency(part: ParsedPart, code: str | None) -> ParsedPart:
 def _without_unnamed(
     words: QuestionWords, parts: list[ParsedPart]
 ) -> tuple[list[ParsedPart], tuple[str, ...]]:
-    """`parts` without each currency that no word of the question supports, and the words after "in"
-    that no field of theirs holds, which may have meant it. The currencies it names, none of them a
-    unit, support theirs, and words `aside` do not."""
+    """Drop each currency no word supports, returning the words after "in" that may have meant it."""
     asides = [each for each in words.currencies if each.aside]
     keys = [
         word.key
@@ -904,8 +821,6 @@ def _without_unnamed(
 
 
 def _supported(code: str, words: Sequence[str]) -> bool:
-    """Whether a word supports `code`: one for a place's own currency or for purchasing power, the
-    code itself, or a misspelling of the last word of its noun."""
     if code == _LOCAL:
         return not _CURRENCY_WORDS.isdisjoint(words) or bool({"lcu", "local"} & set(words))
     if code == _PPP:
@@ -921,7 +836,6 @@ def _supported(code: str, words: Sequence[str]) -> bool:
 
 
 def _unread_units(words: QuestionWords, parts: Sequence[ParsedPart]) -> Iterator[str]:
-    """The stretches of the question after "in" with a word that no field of `parts` holds."""
     for stretch in unclaimed_stretches(words.query, claimed=words.claimed(parts)):
         before = _words(words.query[: words.query.find(stretch)])
         if before and before[-1].key in _UNIT_LEAD | {"("}:

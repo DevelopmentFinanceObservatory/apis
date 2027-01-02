@@ -1,13 +1,3 @@
-"""A phrase that states the provider scope binds that scope and nothing else: its words leave
-the text the binders, qualifier matching and the dropped-qualifier warnings read
-(`stated_scope.without_scope_phrases`), on the parsed door and on raw text.
-
-A binder that reads "including imputed multilateral" as a qualifier of the measure refuses
-`qualifier_not_bound` on a part the inclusive scope serves, so no bind prompt may hold it.
-The parts resolve over `tests.apis.search.scope.test_provider`'s fixture: CRS health members from the
-United States to Kenya, with imputed multilateral health series beside them.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -57,9 +47,6 @@ _ENTITIES = [
 
 
 class _ReadingLLM(_PickingLLM):
-    """Picks as `_PickingLLM` does and keeps every prompt it reads past extraction. On raw
-    text it extracts `variable`, the two places and `dropped`."""
-
     def __init__(
         self,
         variable: str = _VARIABLE,
@@ -92,8 +79,6 @@ class _ReadingLLM(_PickingLLM):
 
 
 def _resolve(request: ResolveRequest, llm: _ReadingLLM) -> Resolution:
-    """`request` over the CRS health members, which recall returns for "health aid" and for
-    `llm`'s variable alike."""
     recall = {"svs": list(_CRS_MEMBERS), "cosine_scores": [0.9] * len(_CRS_MEMBERS)}
     graph = FakeGraph(
         nodes={
@@ -112,8 +97,6 @@ def _resolve(request: ResolveRequest, llm: _ReadingLLM) -> Resolution:
 
 
 def _inclusive_part(response: Resolution, llm: _ReadingLLM) -> DefinitePart:
-    """The response's one part, which the stated inclusive scope serves and whose binders
-    read no word of the scope phrase."""
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     choice = _provider(part.spec)
@@ -124,7 +107,6 @@ def _inclusive_part(response: Resolution, llm: _ReadingLLM) -> DefinitePart:
 
 
 def _warning_codes(response: Resolution) -> list[str]:
-    """The codes of the response's warnings and of each part's."""
     warnings = [*response.diagnostics.warnings, *(w for p in response.parts for w in p.warnings)]
     return [w.code for w in warnings]
 
@@ -143,16 +125,11 @@ def test_a_parsed_part_stating_the_inclusive_scope_binds_it_from_its_words_alone
     )
 
     part = _inclusive_part(response, llm)
-    # Posting the restatement states the same scope.
     assert part.restatement is not None
     assert part.restatement.variable_text == _VARIABLE
 
 
 def test_a_parsed_qualifier_stating_the_inclusive_scope_binds_it_and_warns_nothing(monkeypatch):
-    """A part whose qualifier states the provider scope ("including imputed multilateral"),
-    as the parser posts the raw query's words, binds that scope, and the qualifier leaves the
-    dropped phrases, as the raw-text door's dropped phrase does
-    (`stated_scope.without_scope_phrases`)."""
     _cover(monkeypatch, _ALL_YEARS)
     llm = _ReadingLLM("health aid")
     query = f"health aid from the United States to Kenya {_PHRASE}"
@@ -210,8 +187,6 @@ def test_a_raw_query_stating_the_inclusive_scope_binds_it_and_warns_nothing(
             "for fragile states",
             id="names-no-scope",
         ),
-        # "bilateral" and the inclusive phrase state two provider options, so the words
-        # state no entry, and the phrase reaches the dropped phrases and the binders.
         pytest.param(
             f"bilateral health aid from the United States to Kenya {_PHRASE}",
             "bilateral health aid",
@@ -243,8 +218,6 @@ def test_a_phrase_stating_no_scope_entry_keeps_its_warning(
 
 
 def test_a_dropped_phrase_another_part_states_no_entry_for_keeps_its_warning(monkeypatch):
-    """On a request of two parts, a dropped phrase is in neither part's text, so the
-    "bilateral" one part states does not license it: the phrase stays and warns."""
     _cover(monkeypatch, _ALL_YEARS)
     query = (
         "bilateral health aid from the United States to Kenya and health ODA from the "
@@ -262,5 +235,4 @@ def test_a_dropped_phrase_another_part_states_no_entry_for_keeps_its_warning(mon
 
 
 def _not_applied(part) -> list[tuple[str, str | None]]:
-    """The part's departures as (code, asked) pairs."""
     return [(d.code, getattr(d, "asked", None)) for d in getattr(part, "departures", ())]

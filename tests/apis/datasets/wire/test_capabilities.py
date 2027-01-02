@@ -1,5 +1,3 @@
-"""Check published capability values against the constants and dispatch tables they describe."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -56,7 +54,6 @@ class TestPublishedCapsEqualEnforcedValues:
         assert caps.operation_retention_days == WORKING_TIER_RETENTION.days
 
     def test_analysis_execution_identity_reads_the_running_engine(self, monkeypatch):
-        # A perturbed engine version proves the field reads the runner's identity, not a copy.
         monkeypatch.setattr(execution_identity, "ENGINE_VERSION", "9.9.9-perturbed")
         published = _capabilities().analysis_execution_identity
         assert published["engine_version"] == "9.9.9-perturbed"
@@ -82,8 +79,6 @@ class TestPublishedCapsEqualEnforcedValues:
 
 
 class TestMintDoorLivenessMatchesWhatActuallyDispatches:
-    """Published liveness flags must match the mint dispatch for each input kind and format."""
-
     def test_input_kind_liveness(self):
         kinds = {k.name: k.live for k in _capabilities().input_kinds}
         assert kinds == {"spec_id": True, "statvar_set": True}
@@ -93,7 +88,6 @@ class TestMintDoorLivenessMatchesWhatActuallyDispatches:
         assert formats == {"csv": True, "xlsx": True, "parquet": True}
 
     def test_live_rendering_formats_matches_the_render_dispatch_table(self):
-        # Compare the hand-maintained set with the actual render dispatch table.
         assert frozenset(render_module.FORMAT_WRITERS) == LIVE_RENDERING_FORMATS
 
     def test_bundle_is_live_pinning_is_not(self):
@@ -102,7 +96,6 @@ class TestMintDoorLivenessMatchesWhatActuallyDispatches:
         assert document.programmatic_pinning is False
 
     def test_recipe_classes_lists_the_conversion_recipe_members(self):
-        # Keep the expected members literal so a wrong constant fails this test.
         assert _capabilities().recipe_classes == [
             "ConversionRecipeDAC",
             "ConversionRecipeIDS",
@@ -113,7 +106,6 @@ class TestMintDoorLivenessMatchesWhatActuallyDispatches:
         assert _capabilities().enrichment_fields == sorted(ENABLED_ENRICHMENTS)
 
     def test_enrichment_fields_derives_from_the_constant_not_a_hardcoded_literal(self, monkeypatch):
-        # Changing the constant proves the published list derives from it.
         import dfo_apis.datasets.wire.capabilities as capabilities_module
 
         monkeypatch.setattr(capabilities_module, "ENABLED_ENRICHMENTS", frozenset({"iso3"}))
@@ -121,11 +113,9 @@ class TestMintDoorLivenessMatchesWhatActuallyDispatches:
         assert caps.enrichment_fields == ["iso3"]
 
     def test_decode_code_systems_matches_the_committed_indexs_own_declarations(self):
-        # Compare against declarations directly, not the matching `code_counts` keys.
         assert _capabilities().decode_code_systems == sorted(get_index().declarations)
 
     def test_decode_code_systems_derives_from_the_stamp_not_a_hardcoded_literal(self):
-        # A custom stamp proves the published list reads `code_counts` directly.
         stamp = replace(get_index().stamp, code_counts={"futureCodeSystem": 3, "crsPurpose": 1})
         caps = build_capabilities(
             capability_version=DATASETS_CAPABILITY_VERSION,
@@ -142,7 +132,6 @@ class TestMintDoorLivenessMatchesWhatActuallyDispatches:
         assert document.default_facet_policies_live is True
 
     def test_default_facet_policy_names_the_deployment_fallback(self):
-        # The deployment default resolves an unbound axis the graph declares no default for.
         policy = _capabilities().default_facet_policy
         assert policy is not None
         assert policy.policy == DEPLOYMENT_FACET_POLICY
@@ -163,12 +152,6 @@ def _declaration(
 
 
 class TestSummableAxes:
-    """Test that declared summability controls published axes.
-
-    The four CRS systems and IATI's transaction type are summable, so a synthetic false
-    declaration checks exclusion.
-    """
-
     def test_the_four_crs_systems_and_iati_transaction_type_are_summable(self):
         declarations = get_index().declarations
         assert {name for name, d in declarations.items() if d.summable} == {
@@ -191,17 +174,12 @@ class TestSummableAxes:
         assert summable_axes(declarations) == frozenset({"crsPurpose"})
 
     def test_an_undeclared_system_is_excluded_the_same_as_a_declared_false_one(self):
-        # An undeclared axis is excluded like a declaration with `summable=False`.
         declarations = {"crsPurpose": _declaration("crsPurpose", summable=True)}
         assert "undeclaredAxis" not in summable_axes(declarations)
 
 
 class TestGroupbyLevelAxes:
-    """A level axis is declared summable, hierarchical, and disjoint from children."""
-
     def test_the_published_level_axes_are_the_real_hierarchical_summable_systems(self):
-        """The hierarchical CRS systems, and IATI's transaction types under the spending
-        parent."""
         assert _capabilities().groupby_level_axes == [
             "crsCooperationModality",
             "crsPurpose",

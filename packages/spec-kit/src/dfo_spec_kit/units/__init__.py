@@ -1,45 +1,8 @@
-"""One typed value per unit ref.
+"""One typed value per unit ref, from `registries/units.json` through its packaged mirror.
 
-A unit ref is the dcid a facet names as its unit (`CurrencyUSD`, `USDollar`,
-`Percent`, `undata/UNIT_MEASURE-CR_USD_K`). `parse_unit` reads one into a
-`Money`, `UnpricedMoney`, `Percent`, `RelativeChange`, `Count`, `Rate` or
-`Other`. Frames keep the
-native ref text in their cells, and a reader types it with this module.
-
-The rules come from `registries/units.json` (canonical) through its packaged
-mirror `units.json` beside this module:
-
-- A ref that is one of the registry's `currency_prefixes` followed by a
-  currency code is money in that currency with prices unstated. After a
-  non-empty prefix (`Currency`) a code is any three upper-case ASCII
-  letters. A bare ref, the empty prefix, is money only when it is one of the
-  registry's `currency_codes`, so `TEU` or `PPM` parses as `Other`.
-  `CurrencyPerUSDollar` is not a prefix plus a code, so it parses as
-  `Other`.
-- A ref the registry declares in `units` parses to the value its row states.
-- Any other ref parses as `Other(ref)`, which equals only the same ref. A
-  ref that scales its values (`SDG_CU_USD_M`, `SDG_NUM_TH`,
-  `PeopleInThousands`) is undeclared, so it parses as `Other`.
-
-Most money refs leave prices unstated, and those parse to `UnpricedMoney`,
-which raises `TypeError` on any comparison. `complete_prices` turns one into
-a `Money` from the indicator's measurement qualifier, which the caller reads.
-`CurrencyUSD` and `USDollar` are one value once both are completed under the
-same qualifier. A constant-price `Money` with no `base_year` raises the same
-`TypeError`, because two unknown base years may differ.
-
-Neither incomparable value can go in a set or be a dict key. Each call to
-`parse_unit` returns a new object, so `x in [y]` on two parses of one ref
-raises too. Only a list containing the same object finds it by identity.
-
-`CURRENCY_NOUNS` and `CURRENCY_SINGULAR_NOUNS` give the English noun each
-currency code reads as, from the registry's `currency_nouns`: "Kenyan
-shillings" for an amount, "Kenyan shilling" for one unit of it.
-`currency_noun` names a currency by its plural noun, else a label the caller
-supplies, else the code.
-
-Field names agree with the rest of the kit. `currency`, `prices` and
-`base_year` are the names a converted frame's unit cell uses.
+Money with unstated prices is `UnpricedMoney`, and it and constant-price money with no `base_year`
+raise `TypeError` on comparison or hashing. `parse_unit` returns a new object each call, so `in` on
+two parses raises too.
 """
 
 from __future__ import annotations
@@ -57,7 +20,6 @@ Prices = Literal["current", "constant"]
 
 _PRICES: frozenset[str] = frozenset(("current", "constant"))
 
-# The Data Commons measurement qualifiers that state a price basis.
 _QUALIFIER_PRICES: dict[str, Prices] = {
     "Nominal": "current",
     "RealValue": "constant",
@@ -73,15 +35,8 @@ def _require_currency(currency: object) -> None:
 class Money:
     """An amount of one currency at a stated price basis.
 
-    `prices` is `current` or `constant`. `base_year` is the year constant
-    prices are expressed in, `None` when unstated. `chained` is true for a
-    chain-linked indicator, which requires constant prices, so a chained
-    amount never equals a fixed-base amount of the same base year.
-
-    Two values are equal when every field is. A constant-price value with no
-    `base_year` cannot be compared, because two unknown base years may
-    differ. `==` and `!=` raise `TypeError` with it on either side, and
-    `hash` raises `TypeError`, so it cannot go in a set or be a dict key.
+    A chain-linked amount never equals a fixed-base one. A constant-price value with no `base_year`
+    raises `TypeError` on `==`, `!=` and `hash`.
     """
 
     currency: str
@@ -91,12 +46,11 @@ class Money:
 
     def __post_init__(self) -> None:
         _require_currency(self.currency)
-        # The str check runs first: `in` on a frozenset raises TypeError for
-        # an unhashable value.
+        # The str check runs first: `in` on a frozenset raises `TypeError` for an unhashable value.
         if not isinstance(self.prices, str) or self.prices not in _PRICES:
             raise ValueError(f"invalid prices: {self.prices!r}")
         if self.base_year is not None:
-            # bool is an int subclass, and True would equal and hash as 1.
+            # bool is an int subclass, and True would equal 1.
             if type(self.base_year) is not int:
                 raise ValueError(f"base_year must be an int: {self.base_year!r}")
             if self.prices != "constant":
@@ -108,7 +62,6 @@ class Money:
 
     @property
     def base_year_unknown(self) -> bool:
-        """Whether prices are constant in a base year nobody states."""
         return self.prices == "constant" and self.base_year is None
 
     def _key(self) -> tuple[object, ...]:
@@ -133,7 +86,6 @@ class Money:
         return hash((Money, *self._key()))
 
     def as_json(self) -> dict[str, object]:
-        """The value as a JSON object, every member present."""
         return {
             "kind": "money",
             "currency": self.currency,
@@ -145,12 +97,8 @@ class Money:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class UnpricedMoney:
-    """An amount of one currency whose ref leaves the price basis unstated.
-
-    Current and constant amounts in one currency are different units, so
-    this value cannot be compared with anything. `==` and `!=` raise
-    `TypeError`, and the value is unhashable. `complete_prices` gives the
-    comparable `Money`.
+    """Money whose ref states no price basis. It raises `TypeError` on comparison and is unhashable.
+    `complete_prices` makes it comparable.
     """
 
     currency: str
@@ -167,54 +115,42 @@ class UnpricedMoney:
     __hash__ = None
 
     def as_json(self) -> dict[str, object]:
-        """The value as a JSON object, every member present."""
         return {"kind": "unpriced_money", "currency": self.currency}
 
 
 @dataclass(frozen=True, slots=True)
 class Percent:
-    """Per cent of the variable's denominator, so a stored 5 is 5 per cent."""
+    """A stored 5 is 5 per cent."""
 
     def as_json(self) -> dict[str, object]:
-        """The value as a JSON object."""
         return {"kind": "percent"}
 
 
 @dataclass(frozen=True, slots=True)
 class RelativeChange:
-    """A change as a fraction of the window's start value, so a stored 0.05 is a rise of 5
-    per cent. The analysis engine writes it on a relative growth. It is another unit than
-    `Percent`, so a growth rate never pairs with a share."""
+    """A stored 0.05 is a rise of 5 per cent. Distinct from `Percent`, so a growth rate never pairs
+    with a share.
+    """
 
     def as_json(self) -> dict[str, object]:
-        """The value as a JSON object."""
         return {"kind": "relative_change"}
 
 
 @dataclass(frozen=True, slots=True)
 class Count:
-    """A number of things. What is counted is on the variable."""
-
     def as_json(self) -> dict[str, object]:
-        """The value as a JSON object."""
         return {"kind": "count"}
 
 
 @dataclass(frozen=True, slots=True)
 class Rate:
-    """A number per a stated count of something, so a stored 12 under a
-    `count_base` of 1000 and `counted` of `people` is 12 per 1,000 people.
-
-    `count_base` is that count. `counted` is what it counts, a plural noun
-    phrase, `None` when the ref states none. Two refs of one base and one
-    counted thing are one value.
-    """
+    """A stored 12 with `count_base` 1000 and `counted` `people` is 12 per 1,000 people."""
 
     count_base: int
     counted: str | None
 
     def __post_init__(self) -> None:
-        # bool is an int subclass, and True would equal and hash as 1.
+        # bool is an int subclass, and True would equal 1.
         if type(self.count_base) is not int or self.count_base < 2:
             raise ValueError(f"count_base must be an int above 1: {self.count_base!r}")
         if self.counted is not None and (
@@ -225,7 +161,6 @@ class Rate:
             )
 
     def as_json(self) -> dict[str, object]:
-        """The value as a JSON object, every member present."""
         return {
             "kind": "rate",
             "count_base": self.count_base,
@@ -235,12 +170,9 @@ class Rate:
 
 @dataclass(frozen=True, slots=True)
 class Other:
-    """A ref with no typed reading, equal only to the same ref."""
-
     ref: str
 
     def as_json(self) -> dict[str, object]:
-        """The value as a JSON object, every member present."""
         return {"kind": "other", "ref": self.ref}
 
 
@@ -250,8 +182,7 @@ type Unit = Money | UnpricedMoney | Percent | RelativeChange | Count | Rate | Ot
 def _currency_of(
     ref: str, prefixes: tuple[str, ...], codes: frozenset[str]
 ) -> str | None:
-    """The currency a prefix-rule ref names, or `None`. After the empty
-    prefix the code must be one of `codes`."""
+    """After the empty prefix the code must be in `codes`, so `TEU` is not money."""
     for prefix in prefixes:
         code = ref[len(prefix) :]
         if (
@@ -263,9 +194,6 @@ def _currency_of(
     return None
 
 
-# The members each kind of `units.json` row contains, every one required.
-# Money with `prices` null reads as unpriced money and omits
-# `base_year` or `chained`.
 _MONEY_MEMBERS = frozenset(
     ("ref", "kind", "currency", "prices", "base_year", "chained", "evidence")
 )
@@ -288,7 +216,6 @@ def _require_members(row: dict[str, Any], members: frozenset[str]) -> None:
         )
 
 
-# The unit kinds whose rows contain `ref`, `kind` and `evidence` only, each to its value.
 _BARE_KINDS: dict[str, type[Percent | RelativeChange | Count]] = {
     "percent": Percent,
     "relative_change": RelativeChange,
@@ -320,7 +247,6 @@ def _row_to_unit(row: dict[str, Any]) -> Unit:
 
 
 def _read_registry() -> dict[str, Any]:
-    """The packaged `units.json`."""
     text = (
         resources.files("dfo_spec_kit.units")
         .joinpath("units.json")
@@ -337,7 +263,6 @@ def _read_registry() -> dict[str, Any]:
 def _load_registry(
     data: dict[str, Any],
 ) -> tuple[tuple[str, ...], frozenset[str], dict[str, Unit]]:
-    """The currency prefixes, currency codes and declared rows of `units.json`."""
     prefixes = tuple(data["currency_prefixes"])
     codes = frozenset(data["currency_codes"])
     declared: dict[str, Unit] = {}
@@ -354,7 +279,6 @@ def _load_registry(
 def _load_nouns(
     data: dict[str, Any], codes: frozenset[str]
 ) -> tuple[Mapping[str, str], Mapping[str, str]]:
-    """The plural and singular noun of each code `units.json` gives one."""
     plural: dict[str, str] = {}
     singular: dict[str, str] = {}
     for code, nouns in data["currency_nouns"].items():
@@ -370,42 +294,20 @@ _CURRENCY_PREFIXES, _CURRENCY_CODES, _DECLARED = _load_registry(_REGISTRY)
 
 _PLURAL_NOUNS, _SINGULAR_NOUNS = _load_nouns(_REGISTRY, _CURRENCY_CODES)
 
-# The plural English noun of each currency code the registry names one for, cased as
-# it reads mid-sentence: "euros", "Kenyan shillings", "US dollars", "Japanese yen".
+# Cased as it reads mid-sentence.
 CURRENCY_NOUNS: Mapping[str, str] = _PLURAL_NOUNS
 
-# The singular noun of each `CURRENCY_NOUNS` code, cased the same way: "euro",
-# "Kenyan shilling", "US dollar".
 CURRENCY_SINGULAR_NOUNS: Mapping[str, str] = _SINGULAR_NOUNS
 
 
 def currency_noun(currency: str, *, label: str | None = None) -> str:
-    """The plural noun an amount in `currency` reads as.
-
-    Args:
-        currency: An ISO 4217 code, as `Money.currency` and
-            `UnpricedMoney.currency` contain it.
-        label: The graph's label for the unit, used when the registry names no
-            noun for the code.
-
-    Returns:
-        The code's `CURRENCY_NOUNS` entry, else a non-empty ``label``, else the
-        code itself.
-    """
+    """The registry's noun, else a non-empty `label`, else the code."""
     return CURRENCY_NOUNS.get(currency) or label or currency
 
 
 def parse_unit(ref: str) -> Unit:
-    """The typed value a unit ref names.
-
-    Args:
-        ref: The unit's dcid, as a facet contains it.
-
-    Returns:
-        A new object on every call: `UnpricedMoney` for a currency-prefix
-        ref, a copy of the declared value for a registry row, and
-        `Other(ref)` for anything else. A shared instance would let
-        `x in [y]` match an incomparable value by identity.
+    """Returns a new object on every call, since a shared instance would let `x in [y]` match an
+    incomparable value by identity.
     """
     currency = _currency_of(ref, _CURRENCY_PREFIXES, _CURRENCY_CODES)
     if currency is not None:
@@ -415,17 +317,7 @@ def parse_unit(ref: str) -> Unit:
 
 
 def complete_prices(unit: Unit, *, measurement_qualifier: str | None) -> Unit:
-    """Give unpriced money the price basis the indicator's qualifier states.
-
-    `Nominal` gives current prices and `RealValue` constant prices in an
-    unstated base year. Any other unit, and unpriced money under an unknown
-    or absent qualifier, come back unchanged.
-
-    Args:
-        unit: A typed unit, usually from `parse_unit`.
-        measurement_qualifier: The indicator's `measurementQualifier` dcid, or
-            `None` when it declares none.
-    """
+    """Give unpriced money the price basis the indicator's `measurementQualifier` states."""
     if not isinstance(unit, UnpricedMoney):
         return unit
     prices = _QUALIFIER_PRICES.get(measurement_qualifier or "")

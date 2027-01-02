@@ -1,7 +1,3 @@
-"""Tests for `GET /internal/graph/schema/terms/un_system`, covering the UN-declared terms read from
-the UN deployment's own client, its cache, its per-page waits and its refusal when the UN origin
-is not served."""
-
 from __future__ import annotations
 
 import threading
@@ -32,10 +28,8 @@ _UN = "undata/p/UNData"
 _BASE = "dc/base/Schema"
 _IDENTITY = {"Accept-Encoding": "identity"}
 
-# Shaped like the UN deployment's listings: base terms it lists under base provenances, a
-# base-named Class it declares again, its own `undata/` terms and `unCode`, a UN property with
-# no `undata` prefix, a term with base and UN provenances both, and one under a provenance
-# outside the catalogue table and both known prefixes. The Class listing takes two pages.
+# Shaped like the UN deployment's listings, mixing base terms it declares again with its `undata/`
+# terms. The Class listing takes two pages.
 _UN_LISTINGS = {
     "Class": (
         (
@@ -68,8 +62,6 @@ def _rate_limited(status: int = 429, *, retry_after: float | None = None) -> Gra
 
 
 class _HeldUnGraph(FakeUnGraph):
-    """`FakeUnGraph` whose requests from index `held_from` on wait for `release`."""
-
     def __init__(self, *args, held_from: int, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.held_from = held_from
@@ -93,7 +85,6 @@ def test_a_new_un_generation_builds_the_body_again(serve_catalogue):
         same_day = len(un.requests)
         today[0] = date(2026, 11, 20)
         next_day = client.get(_ROUTE)
-        # The next day's miss answers the held body and rebuilds in the background.
         wait_until(lambda: len(un.requests) == 2 * len(_PAGES))
 
     assert first.status_code == next_day.status_code == 200
@@ -117,8 +108,6 @@ def test_a_new_un_generation_serves_the_previous_body_until_its_build_lands(
     held: bool,
     landed: type | None,
 ):
-    """Once a body is served, a new generation's miss answers that body at once, while its
-    build runs, and after it fails or its refusal is kept."""
     serve_catalogue(FakeCatalogue())
     monkeypatch.setattr(un_terms_module, "UN_TERMS_RATE_LIMIT_WAITS_SECONDS", (0.0, 0.0))
     un = _HeldUnGraph(_UN_LISTINGS, faults=faults, held_from=len(_PAGES) if held else 100)
@@ -251,7 +240,8 @@ def test_a_stop_set_before_a_request_ends_the_build_without_it():
 
 def test_pages_that_add_only_provenances_of_listed_subjects_keep_the_listing_advancing():
     """The Custom DC mixer can page a subject's entries by provenance, so a page that adds a
-    provenance of a listed subject is progress."""
+    provenance of a listed subject is progress.
+    """
     provenances = [f"undata/p/Source{index}" for index in range(5)]
     pages = tuple(
         (ArcSubject(dcid="undata/AGE", names=("Age",), provenances=(provenance,)),)

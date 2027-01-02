@@ -1,5 +1,4 @@
-"""The parser and fallback stages record once and replay without the network, and a reading
-the bank lacks fails loudly, in the bank and in the gate's parser replay."""
+"""Parser and fallback stages record once and replay offline; a reading the bank lacks fails loudly."""
 
 from __future__ import annotations
 
@@ -170,8 +169,6 @@ def test_recording_keeps_only_the_configured_models_replies(
 
 @pytest.fixture
 def replay(tmp_path: Path) -> Iterator[tuple[Path, Path, int]]:
-    """The committed bank recorded for QUERY, with a query whose service failed left out,
-    served on a free loopback port."""
     store, misses = tmp_path / "readers.jsonl", tmp_path / "misses.jsonl"
 
     async def fetch(query: str, *, year: int, model: str) -> dict:
@@ -195,8 +192,6 @@ def replay(tmp_path: Path) -> Iterator[tuple[Path, Path, int]]:
 
 
 def _post(port: int, query: str, *, request_id: str | None = None) -> httpx.Response:
-    """POST /parse to the replay on the loopback, outside the suite's httpx guard, and
-    hand back what the parser client would read."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         body = json.dumps({"query": query, "year": 2026})
@@ -247,7 +242,6 @@ def test_the_gate_replay_records_a_miss(replay: tuple[Path, Path, int]) -> None:
 
 @pytest.fixture
 def instrumented(replay: tuple[Path, Path, int], tmp_path: Path) -> Iterator[int]:
-    """The port of a replay of the same bank that counts parser calls by request id."""
     from scripts.eval_reader_server import instrument
 
     server = instrument(replay_server(replay[0], port=0, misses=tmp_path / "instrumented-misses"))
@@ -284,22 +278,19 @@ def test_head_instrumentation_counts_the_actual_revision_parser(replay, instrume
 def test_each_attempt_counts_its_own_parser_calls_across_concurrent_posts(
     instrumented, monkeypatch
 ):
-    """The runner's id travels through the app and its parser client to the replay. The nth
-    post parses n times, the first two run together, and the first is retried."""
+    """The nth post parses n times, the first two run together and the first is retried."""
     from starlette.applications import Starlette
     from starlette.responses import JSONResponse
     from starlette.routing import Route
 
     from scripts.eval_v2_app import forward_request_ids
     from search.eval.cases import validate_case
-    from search.eval.runner import V2_RESOLVE_PATH, run_v2_cases
+    from search.eval.runner import RESOLVE_PATH, run_cases
 
     asked: list[str] = []
     both_waiting = asyncio.Event()
 
     async def relay(request: httpx.Request) -> httpx.Response:
-        """Carry a call to the replay on the loopback, outside the suite's httpx guard."""
-
         def send() -> httpx.Response:
             connection = http.client.HTTPConnection("127.0.0.1", instrumented, timeout=10)
             try:
@@ -323,7 +314,7 @@ def test_each_attempt_counts_its_own_parser_calls_across_concurrent_posts(
         body = {"status": "definite", "parts": [{"status": "definite"}]}
         return JSONResponse(body, status_code=500 if post == 1 else 200)
 
-    app = Starlette(routes=[Route(V2_RESOLVE_PATH, resolve, methods=["POST"])])
+    app = Starlette(routes=[Route(RESOLVE_PATH, resolve, methods=["POST"])])
     parser_client = httpx.AsyncClient(transport=httpx.MockTransport(relay))
     monkeypatch.setattr(parser_service, "_client", lambda: parser_client)
     forward_request_ids(app)
@@ -336,7 +327,7 @@ def test_each_attempt_counts_its_own_parser_calls_across_concurrent_posts(
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client,
             httpx.AsyncClient(transport=httpx.MockTransport(relay)) as observer,
         ):
-            return await run_v2_cases(
+            return await run_cases(
                 cases,
                 url="http://app",
                 samples=1,
@@ -398,11 +389,9 @@ def test_v2_eval_guide_proof_requires_a_complete_loaded_index():
     assert incomplete.status_code == 503
 
 
-# A part with no measure is a target the contract refuses, so the app reads its query
-# through the fallback.
+# A part with no measure is refused by the contract, so the app uses the fallback.
 REFUSED = {"status": 200, "model": MODEL, "route": "fast", "target": {**TARGET, "parts": [{}]}}
-# A reading that names a country the query does not, which the entity guard sends to the
-# fallback.
+# Names a country the query does not, so the entity guard sends it to the fallback.
 SWAPPED = {
     "status": 200,
     "model": MODEL,
@@ -412,9 +401,6 @@ SWAPPED = {
 
 
 def _bank(store: Path, replies: dict[str, dict]) -> AsyncMock:
-    """Record `replies` by query into `store`, and a fallback sample for each query they
-    send to the fallback. Returns the Gemini call."""
-
     async def fetch(query: str, *, year: int, model: str) -> dict:
         return replies[query]
 
@@ -494,7 +480,7 @@ def test_the_gate_replay_serves_a_covered_bank_or_an_override(
 def test_coverage_judges_a_reply_under_a_release_it_binds_itself(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The command runs in a process that has no release bound, as an empty context here."""
+    """The command runs in a process with no release bound."""
     store, queries = tmp_path / "readers.jsonl", tmp_path / "queries.jsonl"
     _bank(store, {QUERY: REPLY})
     queries.write_text(json.dumps(QUERY) + "\n")

@@ -1,6 +1,3 @@
-"""The latest period a build counts from where a reader names the places, and where one side of a
-step alone states a relative period."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -83,9 +80,9 @@ def _evaluated(
     listed: Mapping[str, Sequence[str] | None],
     asks: bool,
 ) -> tuple[dict, Evaluation]:
-    """The definition and the evaluation of `steps` over the years each place has in each input of `frames`, whose
-    definitions list the places `listed`, `None` for a role left open. `asks` is false for a recipe
-    that says nothing of how a reader asked."""
+    """`listed` gives each input's places, `None` for an open role. `asks` is false for a recipe
+    that says nothing of how a reader asked.
+    """
     stored = {_VERSIONS[name].version_id: _frame(f"Value_{name}", frames[name]) for name in frames}
     definition = {
         "identity_version": 2,
@@ -117,7 +114,6 @@ def _evaluated(
 
 
 def _latest(*frames_and_steps, **asked) -> ResolvedPeriods:
-    """The latest period `_evaluated` finds."""
     resolved = _evaluated(*frames_and_steps, **asked)[1].resolved_periods
     assert resolved is not None
     return resolved
@@ -127,7 +123,6 @@ _LAPSED = {"KEN": (2015, 2023), "CHL": (1999, 2015), "KOR": (1999,)}
 
 
 _TWO = {"FRA": (2021, 2022, 2023), "DEU": (2021, 2022)}
-# Every other place of a group has 2023, and one stops in 2021.
 _GROUP = {f"P{at:02}": (2021, 2023) for at in range(16)} | {"P16": (2021,)}
 
 
@@ -311,7 +306,6 @@ def test_named_places_share_the_latest_year_and_a_group_keeps_the_year_half_have
 
 
 def test_steps_keep_the_places_a_definition_names():
-    """A calculation stored over another reads the names through its lines."""
     lines = {
         "a": base_lines(_definition("Value_a", ["FRA", "DEU"]), between_parties=lambda _: False),
         "b": base_lines(_definition("Value_b", None), between_parties=lambda _: False),
@@ -397,9 +391,7 @@ def test_a_step_over_the_latest_year_names_who_it_leaves_out(step):
     ],
 )
 def test_who_had_no_aid_figure_in_the_latest_year_is_told_by_donor(lacking, words, who):
-    """Which of the aid from France, Hungary and Korea to African countries was largest in
-    the latest year? Each gives to nine countries, and an amount to no one country, which no ranking
-    of countries counts."""
+    """Each donor also gives to no one country, which no ranking of countries counts."""
     roles = ("financingProvider", "financingRecipient")
     kinds = [f"{role}_party_kind" for role in roles]
     donors = {"FRA": "France", "HUN": "Hungary", "KOR": "Korea"}

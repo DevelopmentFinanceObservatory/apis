@@ -1,7 +1,3 @@
-"""Route 4's ready edits (`dfo_apis.v2.answer.edits`): the scope option check reads each base's
-stored scope once, separates a refusal from a fault, and `edit_to` says why route 5 refuses
-an edit."""
-
 from __future__ import annotations
 
 import ast
@@ -16,7 +12,6 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis import contract
-from dfo_apis.search.models.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope import stored_scope
 from dfo_apis.search.scope.edits import ScopeTableError
@@ -35,7 +30,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.scope import test_whole_option as option_fixture
-from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._described import described
 from tests.apis.v2.answer import test_projection as projection
 from tests.fixtures import FakeGraph
 
@@ -47,8 +42,6 @@ _REPO = Path(__file__).resolve().parents[4]
 
 @pytest.fixture
 def dac1(monkeypatch: pytest.MonkeyPatch) -> dict:
-    """US total ODA in 2019 on DAC1, as its engine identity document, over a coverage service
-    serving the fixture's snapshot."""
     with admitting(2):
         total, _ = option_fixture._total_base(monkeypatch)
     coverage = option_fixture._facts().coverage
@@ -73,8 +66,6 @@ def _counting_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_the_options_of_one_base_compile_from_one_read_of_its_stored_scope(
     monkeypatch: pytest.MonkeyPatch, dac1: dict
 ):
-    """Inside `option_checks` every option of a base compiles from one stored scope, and each
-    gives what it gives without the memo."""
     reads = _counting_reads(monkeypatch)
     options = ["provider:bilateral", "provider:multilateral", "measure_basis:net"]
 
@@ -113,9 +104,6 @@ def test_a_refusal_is_a_reason_and_a_fault_raises_and_is_logged(
 def test_a_stored_scope_the_base_identity_cannot_take_makes_its_options_unavailable(
     monkeypatch: pytest.MonkeyPatch, dac1: dict
 ):
-    """A `ScopeTableError` raised while reading the base's stored scope makes each option
-    unavailable with `option_not_applicable`, the cause route 5 answers the same base with."""
-
     def unread(*_args, **_kwargs):
         raise ScopeTableError("the identity's source binds a set")
 
@@ -183,31 +171,22 @@ def test_edit_to_gives_the_importer_s_reason_for_a_target_it_holds(monkeypatch: 
 def test_a_scope_switch_on_a_stored_base_carries_the_edit_route_5_stores(
     monkeypatch: pytest.MonkeyPatch, synthetic_axis: bool, expected: str
 ):
-    """The `resubmit_scope_switch` scenario: GDP for India, whose sector axis over
-    `activitySource` comes from a synthetic rule (`_activity_source_rule`). The stored base
-    builds that axis as the answer's scope does, so the switch to `sector:2` carries the edit
-    route 5 compiles and prepares. Under the production rules GDP binds no sector code, and
-    the stored base has no sector axis."""
     if synthetic_axis:
-        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": resubmit._activity_source_rule})
+        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": resubmit.activity_source_rule})
     with admitting("spec1"):
-        posted = DatasetResubmitInput(entries=[resubmit.gdp_entry(resubmit._INDIA, "GDP")])
-        served = offline_resolve(ResolveRequest(input=posted)).parts[0].spec
+        served = described(resubmit.gdp_identity(resubmit._INDIA)).spec
     document = served.definition.identity.model_dump(mode="json", exclude_none=True)
 
     with edits.option_checks():
-        switched = edits.options_edit(served.spec_id, document, resubmit._SOURCE_B)
+        switched = edits.options_edit(served.spec_id, document, resubmit.SOURCE_B)
 
     assert switched == (
-        {"base": served.spec_id, "options": [resubmit._SOURCE_B]}
-        if expected == "edit"
-        else expected
+        {"base": served.spec_id, "options": [resubmit.SOURCE_B]} if expected == "edit" else expected
     )
 
 
 _GBR, _DEU = "country/GBR", "country/DEU"
 _CAPPED = [f"country/X{i:04d}" for i in range(1024)]
-"""A role at its member cap (`_MAX_VALUES_PER_ROLE`)."""
 
 
 @pytest.mark.parametrize(
@@ -304,9 +283,6 @@ def test_a_region_option_and_its_sibling_switch_back_and_forth(
     start: list[str],
     widened: list[str],
 ):
-    """Each option's edit drops what its sibling adds, as the engine's switch does, so
-    switching to the wider option and back gives the recipients the part started with,
-    and the same holds from the wider side."""
     projection._use_fixture_rules(monkeypatch)
     narrow, wide = (
         {"kind": "entities", "role": "destination", "add": adds}
@@ -327,8 +303,6 @@ def test_a_region_option_and_its_sibling_switch_back_and_forth(
 def test_a_named_place_a_sibling_option_adds_leaves_with_that_option(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A recipient the part names that only the sibling option adds is dropped, and a role
-    that would hold no recipient gets no edit."""
     projection._use_fixture_rules(monkeypatch)
     narrow = {"kind": "entities", "role": "destination", "add": []}
     wide = {"kind": "entities", "role": "destination", "add": ["country/SDN"]}
@@ -342,7 +316,6 @@ def test_a_named_place_a_sibling_option_adds_leaves_with_that_option(
 
 
 _NOWHERE = "country/NOWHERE"
-"""An entity no code index party or membership group names, so the check reads its node."""
 
 
 @pytest.mark.parametrize(
@@ -367,8 +340,6 @@ def test_an_edit_inside_the_checks_is_checked_as_route_5_checks_it(
 
 
 def test_an_edit_offered_outside_any_checking_scope_raises(monkeypatch: pytest.MonkeyPatch):
-    """An edit producer called with no `checking` or `unchecked` scope open raises: no path
-    offers an edit route 5 has not checked."""
     projection._use_fixture_rules(monkeypatch)
     with pytest.raises(edit_checks.ChecksNotOpen):
         # A fresh context, outside the module's `unchecked_edits` scope.
@@ -415,10 +386,6 @@ def test_a_failed_type_read_fails_the_rest_of_its_scope_without_asking_the_graph
 
 
 class _TimedGraph:
-    """A graph that holds every node and records each `typeOf` read's nodes and deadline. It
-    answers after `takes_s` seconds, or, when `slow`, not before the deadline it reads under.
-    It omits the nodes `omits`, failing each read that names one as the graph client does."""
-
     def __init__(self, *, slow: bool, takes_s: float = 0, omits: tuple[str, ...] = ()) -> None:
         self.slow = slow
         self.omits = omits
@@ -441,7 +408,6 @@ class _TimedGraph:
 
 
 def _source(key: str) -> dict:
-    """An offered source of `projection._FLOW_BASE`, read from the provenance `key`."""
     identity = projection._FLOW_BASE | {"facets": {"provenance": key}}
     return {"label": key, "key": key, "status": "offered", "identity": identity}
 
@@ -456,9 +422,6 @@ def _source_rows_by_part(
     parts: list[list[dict]],
     request_s: float = 30,
 ) -> list[list[dict]]:
-    """The source alternatives of an answer whose parts offer the sources `parts`, projected as
-    route 4 projects it (`project_checked`), over `graph`, `request_s` before the request's
-    deadline."""
     projection._use_fixture_rules(monkeypatch)
     monkeypatch.setattr(
         edits, "public_base", lambda document, *, rules, dataset_id=None: dict(document)
@@ -485,7 +448,6 @@ def _source_rows_by_part(
 def _source_rows(
     monkeypatch: pytest.MonkeyPatch, graph: _TimedGraph, *, request_s: float
 ) -> list[dict]:
-    """The source alternatives of a part offering `_SOURCES` (`_source_rows_by_part`)."""
     (rows,) = _source_rows_by_part(monkeypatch, graph, parts=[_SOURCES], request_s=request_s)
     return rows
 
@@ -496,9 +458,6 @@ def _source_rows(
 def test_the_source_switches_of_a_part_are_checked_by_one_graph_read(
     monkeypatch: pytest.MonkeyPatch, takes_s: float
 ):
-    """Every source a part can switch to names its own provenance node, and one `typeOf` read
-    names them all; the rows are the switches, in the order the part lists its sources. The
-    checks need no second read, so they stand once the time for reads is over."""
     if takes_s:
         monkeypatch.setattr(base_route, "_CHECKS_S", takes_s / 2)
     graph = _TimedGraph(slow=False, takes_s=takes_s)
@@ -520,9 +479,6 @@ def test_the_source_switches_of_a_part_are_checked_by_one_graph_read(
 def test_a_slow_edit_check_leaves_the_answer_its_rows_and_time(
     monkeypatch: pytest.MonkeyPatch, budget_s: float, request_s: float
 ):
-    """An edit check the graph is slow to answer ends before the request does, is sent no
-    second time, and leaves every source row in place, each saying its switch could not be
-    checked."""
     monkeypatch.setattr(base_route, "_CHECKS_S", budget_s)
     graph = _TimedGraph(slow=True)
     ends = time.monotonic() + request_s
@@ -537,8 +493,6 @@ def test_a_slow_edit_check_leaves_the_answer_its_rows_and_time(
 def test_the_source_switches_of_every_part_are_checked_by_one_graph_read(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """An answer of five parts asks the graph once, before its first part, so the switches of
-    its last part stand though the time for reads ends with that one read."""
     monkeypatch.setattr(base_route, "_CHECKS_S", 0.05)
     parts = [[_source(f"dc/base/Part{p}Source{n}") for n in range(3)] for p in range(5)]
     graph = _TimedGraph(slow=False, takes_s=0.1)
@@ -550,8 +504,6 @@ def test_the_source_switches_of_every_part_are_checked_by_one_graph_read(
 
 
 def test_switches_to_declared_sources_ask_the_graph_nothing(monkeypatch: pytest.MonkeyPatch):
-    """A provenance the code index declares needs no node, so an answer whose sources are all
-    declared offers every switch with no graph read."""
     current = projection._FLOW_BASE["facets"]["provenance"]
     declared = [key for key in sorted(get_index().datasets) if key != current][:3]
     graph = _TimedGraph(slow=False)
@@ -591,11 +543,6 @@ _REFUSING = {
     "src/dfo_apis/v2/answer/projection.py": "EditRefused",
     "src/dfo_apis/datasets/identities/import_v1.py": "Held",
 }
-"""The modules on the path from a unit or source switch to its `reason`, and the call whose
-first argument is the code they refuse with: route 5's edit and its checks
-(`edit_checks.checked_edit`), route 4's refusals of an edit (`answer.edits`, the projection's
-`_edit_base`), and the importer's held reasons (`v2.edits.public_base` raises each as its
-code)."""
 
 
 def _literal_codes(path: str, call: str) -> set[str]:
@@ -615,10 +562,6 @@ def _literal_codes(path: str, call: str) -> set[str]:
 
 
 def test_every_code_a_unit_or_source_switch_can_refuse_with_is_in_the_contracts_list():
-    """`projection._checked` sends a refused edit's code as a unit or source option's
-    `reason`, so the contract's list of those reasons holds every code the code on that path
-    refuses with, besides `dataset_unknown`, which the projection sends for a part with no
-    dataset."""
     emitted = {"dataset_unknown"}
     for path, call in _REFUSING.items():
         emitted |= _literal_codes(path, call)

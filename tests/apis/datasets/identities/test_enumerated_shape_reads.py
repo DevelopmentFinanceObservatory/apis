@@ -1,7 +1,3 @@
-"""Tests pin described-identity filtering and slot binding in `resolve_definition_members`,
-including denominator, hierarchy, and stored-identity cases.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -80,7 +76,6 @@ _GENDER_FAMILY_ARCS = {
         "observationProperties": (),
     },
 }
-"""One unconstrained member and two gender-constrained members."""
 
 
 def _gender_family_graph() -> FakeMintGraphReader:
@@ -134,9 +129,8 @@ def test_set_binding_admits_every_named_value_and_excludes_the_rest():
 
 
 def test_no_dominating_member_keeps_both_narrowed_siblings():
-    # Mirrors `tests.data_tools.indexes.statvar_members.conftest._MALE_FEMALE_ONLY_ARCS`: no
-    # unconstrained `Count_Person` node exists on this graph, so the
-    # antichain has no subset relation to reduce over and keeps both.
+    # Mirrors the statvar-members `_MALE_FEMALE_ONLY_ARCS`: no unconstrained `Count_Person` node, so
+    # the antichain keeps both.
     graph = FakeMintGraphReader(
         arcs={
             dcid: {"typeOf": ("StatisticalVariable",), **arcs}
@@ -235,10 +229,8 @@ def test_measurement_denominator_ref_selects_only_the_matching_resolved_member(
 
 
 def test_measurement_denominator_unresolved_selects_only_the_unresolvable_arc_member():
-    # `denominator_unresolved=True` means "a denominator arc exists whose
-    # target node carries no dcid". The reader surfaces such targets as
-    # `UNRESOLVED_NODE`, so a member whose denominator resolves to a real
-    # dcid carries a different identity and is excluded.
+    # `denominator_unresolved=True` means a denominator arc whose target has no dcid, so a member
+    # with a real denominator dcid is excluded.
     identity = _identity(measured_property="amount", population_type="Country", slots=[])
     identity["shape"]["measurement_denominator"] = {"unresolved": True}
 
@@ -257,8 +249,7 @@ def test_measurement_denominator_unresolved_selects_only_the_unresolvable_arc_me
 def test_a_request_states_the_denominator_that_its_definition_leaves_unresolved(
     target: str, stated: tuple[str | None, str | None]
 ):
-    """A build that lost `PerCapita` would title GDP per capita "GDP". A `statType` without the
-    denominator would say that there is none, so that a total could add ratios."""
+    """A build that lost `PerCapita` would title GDP per capita "GDP"."""
     graph = FakeMintGraphReader(
         arcs={
             "PerCapita": {"typeOf": ("ProvisionalNode",)},
@@ -295,8 +286,7 @@ def test_absent_measurement_denominator_selects_only_the_member_with_no_denomina
 
 
 def test_measurement_denominator_ref_resolves_against_a_large_denominator_less_family():
-    """A denominator query remains usable with 40 denominator-less siblings, above the
-    32-candidate reprobe budget, because the graph filter excludes them."""
+    """40 denominator-less siblings are above the 32-candidate reprobe budget."""
     graph = FakeMintGraphReader(
         arcs={
             "GdpPerCapita_Resolved": {
@@ -365,9 +355,9 @@ def test_stat_type_and_measurement_qualifier_narrow_the_ask():
 
 
 def test_registry_storage_keeps_an_unbound_slot_through_the_round_trip():
-    """The stored identity must retain an unbound slot's property so enumeration uses the
-    same vocabulary as the original ask. With no unconstrained member, both identities resolve
-    to the same two gender-specific members."""
+    """The stored identity must keep an unbound slot's property so that enumeration uses the same
+    vocabulary as the original ask.
+    """
     male_female_graph = FakeMintGraphReader(
         arcs={
             dcid: {"typeOf": ("StatisticalVariable",), **arcs}
@@ -381,8 +371,6 @@ def test_registry_storage_keeps_an_unbound_slot_through_the_round_trip():
         slots=[{"property": "gender", "binding": {"state": "unbound"}}],
     )
 
-    # The fresh (dense) ask resolves both narrowed siblings -- no
-    # unconstrained member exists to dominate them.
     fresh_shapes = _resolve(fresh_identity, graph=male_female_graph)
     assert sorted(shape.stat_var for shape in fresh_shapes) == [
         "dcid:Count_Person_Female",
@@ -413,12 +401,7 @@ def test_registry_storage_keeps_an_unbound_slot_through_the_round_trip():
     ]
 
 
-# Hierarchical value bindings expand to descendant codes, regardless of parent row counts.
-
-
 def test_hierarchical_parent_value_binding_widens_to_its_real_leaf_member():
-    """A value binding to hollow parent `CRSTypeOfFinance100` resolves its descendant
-    `CRSTypeOfFinance110`, and the returned shape carries the leaf value."""
     identity = _identity(
         measured_property="amount",
         population_type="DevelopmentFinance",
@@ -449,7 +432,6 @@ def test_hierarchical_parent_value_binding_widens_to_its_real_leaf_member():
 
 
 def test_flat_code_system_value_binding_is_unaffected_by_widening():
-    """A flat `crsTypeOfFlow` value binding remains exact. The sibling code is excluded."""
     identity = _identity(
         measured_property="amount",
         population_type="DevelopmentFinance",
@@ -484,8 +466,6 @@ def test_flat_code_system_value_binding_is_unaffected_by_widening():
 
 
 def test_an_exact_hierarchical_parent_binding_exports_only_its_own_rows():
-    """An `exact` binding selects only the parent code. The index has 12 direct StatVar rows
-    and 8,152 rows across 99 descendants. Exact selection excludes those descendants."""
     identity = _identity(
         measured_property="amount",
         population_type="DevelopmentFinance",
@@ -509,7 +489,6 @@ def test_an_exact_hierarchical_parent_binding_exports_only_its_own_rows():
                 "measuredProperty": ("amount",),
                 "observationProperties": (),
                 "constraintProperties": ("crsPurpose",),
-                # Exact selection excludes this descendant, regardless of hollowness.
                 "crsPurpose": ("CRSPurposeCode11110",),
             },
         }
@@ -522,8 +501,6 @@ def test_an_exact_hierarchical_parent_binding_exports_only_its_own_rows():
 
 
 def test_widening_agrees_with_searchs_own_descendant_expansion_for_a_hollow_parent():
-    """Search and export enumeration must widen hollow parent `CRSTypeOfFinance100` to the
-    same descendant set."""
     binding = SlotBindingDraft(
         axis="how",
         property_dcid="crsTypeOfFinance",
@@ -545,13 +522,10 @@ def test_widening_agrees_with_searchs_own_descendant_expansion_for_a_hollow_pare
     assert exporters_widened == {
         "crsTypeOfFinance": ("set", tuple(searchs_widened["crsTypeOfFinance"]))
     }
-    # Not a vacuous check: the parent genuinely widened to more than itself.
     assert len(searchs_widened["crsTypeOfFinance"]) > 1
 
 
 def test_widening_agrees_with_searchs_own_descendant_expansion_for_a_non_hollow_parent():
-    """Search and export enumeration widen non-hollow `CRSPurposeCode100` to the same
-    subtree, which has 12 direct and 8,152 total StatVar rows."""
     binding = SlotBindingDraft(
         axis="how",
         property_dcid="crsPurpose",
@@ -559,7 +533,6 @@ def test_widening_agrees_with_searchs_own_descendant_expansion_for_a_non_hollow_
         value_dcids=["CRSPurposeCode100"],
     )
     searchs_widened = bound_values_from_bindings([binding])
-    # Sanity: retrieval genuinely widened past the bare value.
     assert len(searchs_widened["crsPurpose"]) > 1
 
     exporters_widened = slot_bindings_from_identity(
@@ -571,7 +544,6 @@ def test_widening_agrees_with_searchs_own_descendant_expansion_for_a_non_hollow_
 
 
 def test_widening_agrees_with_searchs_own_descendant_expansion_for_a_hollow_set_binding():
-    """Search and export enumeration must expand a set binding to the same descendants."""
     binding = SlotBindingDraft(
         axis="how",
         property_dcid="crsTypeOfFinance",
@@ -596,12 +568,7 @@ def test_widening_agrees_with_searchs_own_descendant_expansion_for_a_hollow_set_
     assert len(searchs_widened["crsTypeOfFinance"]) > 1
 
 
-# Both hierarchical slots widen to their descendant sets before member resolution.
-
-
 def test_two_hierarchical_category_slots_both_widen_and_the_leaf_member_resolves():
-    """The ask resolves a member asserting both descendant codes after widening its two
-    hierarchical slots."""
     identity = _identity(
         measured_property="amount",
         population_type="DevelopmentFinance",
@@ -626,8 +593,7 @@ def test_two_hierarchical_category_slots_both_widen_and_the_leaf_member_resolves
             }
         }
     )
-    # Sanity: this is genuinely the non-hollow case the old gate turned on,
-    # not an artifact of a stale fixture index.
+    # This is the non-hollow case the old gate turned on, not a stale fixture index.
     assert len(get_index().descendants("CRSPurposeCode110")) > 1
 
     shapes = _resolve(identity, graph=graph)
@@ -640,8 +606,6 @@ def test_two_hierarchical_category_slots_both_widen_and_the_leaf_member_resolves
 
 
 def test_identity_hash_unchanged_by_resolving_a_two_category_slot_spec():
-    """Member resolution must leave the identity unchanged because widening operates on a
-    translated copy."""
     identity = _identity(
         measured_property="amount",
         population_type="DevelopmentFinance",

@@ -1,9 +1,5 @@
-"""A grid of identities over the five-tuples several datasets publish, and the outcome the
-index rows decide for each.
-
-`grid_identities` crosses slot-key sets, bindings and named datasets. `asked_family` reads
-the outcome of one identity's query from the rows of its five-tuple alone: it reads no
-`IndexFamily`, and so states what `dfo_data_tools.indexes.code_index.views.members.index_family` must return.
+"""A grid of identities over shared five-tuples and the outcome the index rows decide, read without
+`IndexFamily`, so it states what `index_family` must return.
 """
 
 from __future__ import annotations
@@ -35,19 +31,16 @@ _ENTITIES = {"destination": ["country/KEN"]}
 
 
 def shared_five_tuples(index: CodeIndex) -> list[FiveTuple]:
-    """The five-tuples of `index` that more than one dataset publishes."""
     return [ft for ft, datasets in index.datasets_by_five_tuple.items() if len(datasets) > 1]
 
 
 @dataclasses.dataclass(frozen=True)
 class FiveTupleRows:
-    """The rows of one five-tuple, as the index lists them."""
-
     rows: tuple[StatVarRow, ...]
     carried: dict[str, frozenset[str]]
-    """The constraint properties each dataset's rows carry."""
+    """The constraint properties each dataset's rows have."""
     by_keys: dict[frozenset[str], tuple[StatVarRow, ...]]
-    """The rows declaring each set of constraint properties."""
+    """Rows by the constraint properties they declare."""
 
 
 def five_tuple_rows(index: CodeIndex, five_tuple: FiveTuple) -> FiveTupleRows:
@@ -66,9 +59,7 @@ def five_tuple_rows(index: CodeIndex, five_tuple: FiveTuple) -> FiveTupleRows:
 
 
 def _key_sets(published: FiveTupleRows) -> list[frozenset[str]]:
-    """The slot-key sets of the grid: each dataset's row key sets and carried properties,
-    the union and the intersection of those, no key, and each of them with a property no row
-    carries, with one more property a row carries, and with one property less."""
+    """Includes keys with a property no row has, and with one more or less."""
     carried = published.carried.values()
     every = frozenset().union(*carried)
     seeds = {*published.by_keys, *carried, every, every.intersection(*carried), frozenset()}
@@ -81,9 +72,7 @@ def _key_sets(published: FiveTupleRows) -> list[frozenset[str]]:
 
 
 def _bindings(published: FiveTupleRows, keys: frozenset[str]) -> Iterator[dict[str, str]]:
-    """The value bindings of the grid for `keys`: none; the shared properties bound to the
-    values each dataset's first row holds, and to a value no row holds; and each other
-    property bound alone to the first value a row holds."""
+    """Includes a value no row holds."""
     yield {}
     rows, carried = published.rows, published.carried
     shared = sorted(keys.intersection(*carried.values()))
@@ -130,11 +119,9 @@ def _identity(
 
 
 def grid_identities(index: CodeIndex) -> Iterator[dict]:
-    """Every identity of the grid over `index`: on each five-tuple several datasets publish,
-    each slot-key set (`_key_sets`) under each binding (`_bindings`), naming no dataset,
-    each declared dataset, each dataset publishing the five-tuple, and a provenance the
-    index does not hold. Each identity's shape reads back as its five-tuple, denominator
-    included, so a grid over a five-tuple with a denominator never tests the one without."""
+    """Each identity's shape reads back as its five-tuple, denominator included, so a grid over a
+    five-tuple with a denominator never tests the one without.
+    """
     for five_tuple in shared_five_tuples(index):
         published = five_tuple_rows(index, five_tuple)
         declared = {*index.datasets, *index.datasets_by_five_tuple[five_tuple]}
@@ -148,26 +135,21 @@ def grid_identities(index: CodeIndex) -> Iterator[dict]:
 
 @dataclasses.dataclass(frozen=True)
 class Asked:
-    """What the index rows decide for one query."""
-
     refused: frozenset[str] | None = None
-    """The datasets a `SourceNotInFamily` refusal names, or `None` when the query is not
-    refused."""
+    """None when the query is not refused."""
     decided: bool = False
     """Whether the index decides the query's membership."""
     datasets: frozenset[str] = frozenset()
-    """The datasets that may serve a decided query."""
     rows: dict[str, tuple[StatVarRow, ...]] = dataclasses.field(default_factory=dict)
-    """For each of `datasets`, the rows it publishes that the query describes, before the
-    role-class election."""
+    """Before the role-class election."""
 
 
 def _selected(
     carried: dict[str, frozenset[str]], fits: dict[str, list[StatVarRow]], keys: AbstractSet[str]
 ) -> frozenset[str] | None:
-    """The datasets slot keys `keys` select with no dataset named: those of one property
-    set. It is the one property set a fitting dataset carries. With several or none, it is
-    the one among them, or among all, that holds every key and extends no other that does."""
+    """The one property set a fitting dataset has; with several or none, the one that holds every
+    key and extends no other that does.
+    """
     groups: dict[frozenset[str], set[str]] = defaultdict(set)
     for dataset, props in carried.items():
         groups[props].add(dataset)
@@ -179,16 +161,11 @@ def _selected(
 
 
 def asked_family(published: FiveTupleRows, query: FamilyQuery) -> Asked:
-    """What `published`, the rows of `query`'s five-tuple, decide for `query`.
-
-    A dataset's rows fit the query when their constraint properties lie within its slot
-    keys, less the unbound keys no row carries. The named dataset serves when its rows fit
-    and carry every bound property: the index then decides the query, to its fitting rows
-    that hold the bound values, unless the keys select no dataset at all. A named dataset
-    that does not serve is refused for the datasets the keys select, when they select
-    others. It is not refused when no dataset's rows fit and its own carry every key: the
-    index does not decide those keys. A query naming no dataset is served by the datasets
-    its keys select."""
+    """A dataset's rows fit when their constraint properties lie within the query's keys, less
+    unbound keys no row has. A named dataset whose fitting rows have every bound property is
+    served. Otherwise it is refused if the keys select other datasets, except when no dataset
+    fits and its rows have every key.
+    """
     carried = published.carried
     every = frozenset().union(*carried.values())
     keys = {prop for prop, bound in query.slots.items() if bound != ("unbound",) or prop in every}
@@ -234,7 +211,6 @@ def asked_family(published: FiveTupleRows, query: FamilyQuery) -> Asked:
 def role_class_rows(
     index: CodeIndex, rows: Sequence[StatVarRow], role_keys: AbstractSet[str]
 ) -> frozenset[str]:
-    """The dcids of the role class `role_keys` elect among `rows`."""
     election = elect_role_class(
         {row.dcid: row.constraint_properties for row in rows},
         {row.dcid: row.observation_properties or ("observationAbout",) for row in rows},

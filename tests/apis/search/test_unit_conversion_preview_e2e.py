@@ -1,0 +1,189 @@
+"""Without a rate cache the preview raises `MaterialisationUsageError` before SDMX."""
+
+from __future__ import annotations
+
+import asyncio
+
+import httpx
+import pytest
+
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.state import EngineOptions
+from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    MATERIALISE_BASE_URL,
+    ObsFacetFixture,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
+)
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.fixtures import FakeGraph, make_resolver
+
+pytestmark = pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+
+
+_SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
+
+_SV = "TESTFIXTURE/StreamedUnitParity/Amount"
+_KEN = "country/KEN"
+_QUERY = "streamed unit parity amount"
+
+_PROVENANCE = "dc/base/StreamedUnitSrc"
+_RECIPE = "ConversionRecipeDAC"
+_TABLE_PROVENANCE = RECIPE_BODIES[_RECIPE].table_provenance
+
+_STD_ARCS = {
+    "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
+    "name": {"nodes": [{"value": "Streamed unit parity amount"}]},
+    "populationType": {"nodes": [{"dcid": "TestStreamedUnitActivity"}]},
+    "measuredProperty": {"nodes": [{"dcid": "testStreamedUnitAmount"}]},
+    "statType": {"nodes": [{"dcid": "measuredValue"}]},
+}
+
+_USD_FIXTURE = ObsFacetFixture(
+    facet_id="native", points=(("2022", 100.0),), provenance_id=_PROVENANCE, unit="CurrencyUSD"
+)
+
+
+class _FixedBindLLM:
+    async def generate_structured(self, *, prompt, system, schema):
+        assert schema.__name__ == "_UniversalBindOutput"
+        return elected_reply(0), None
+
+
+def _materialise_sdmx() -> MaterialiseSdmxClient:
+    main_body = csv_header(["observationAbout"]) + csv_row(
+        stat_var=_SV, role_dcids=[_KEN], fixture=_USD_FIXTURE, date_str="2022", value=100.0
+    )
+    bodies = {_SV: main_body}
+
+    def observations(request: httpx.Request) -> httpx.Response:
+        sv = request.url.params.get("c[variableMeasured]", "")
+        body = bodies.get(sv, csv_header(["observationAbout"]))
+        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+
+    server = RateTableServer(
+        recipe_table_bodies(
+            _RECIPE, rates={"CurrencyUSD": {2022: 1.0}, "CurrencyEUR": {2022: 0.9}}
+        ),
+        fallback=observations,
+    )
+    return server.client(base_url=MATERIALISE_BASE_URL)
+
+
+def _materialise_graph() -> FakeGraphReader:
+    return FakeGraphReader(
+        arcs={
+            _SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            **conversion_arcs(
+                recipe_id=_RECIPE,
+                provenance_id=_PROVENANCE,
+                currencies=["CurrencyUSD", "CurrencyEUR"],
+            ),
+        },
+        facets={(_SV, _KEN): [facet_from_fixture(_USD_FIXTURE)]},
+    )
+
+
+def _graph() -> FakeGraph:
+    return FakeGraph(
+        nodes={
+            _KEN: {"label": "Kenya", "type": "Country"},
+            _SV: {"label": "Streamed unit parity amount", "arcs": _STD_ARCS},
+            _PROVENANCE: {"label": "Streamed Unit Source"},
+        },
+        detect={_QUERY: {"svs": [_SV], "cosine_scores": [0.9]}},
+        resolve={"Kenya": _KEN},
+        obs={
+            f"{_SV}|{_KEN}": [
+                {
+                    "facetId": "native",
+                    "earliestDate": "2022",
+                    "latestDate": "2022",
+                    "obsCount": 1,
+                    "provenanceId": _PROVENANCE,
+                    "unit": "CurrencyUSD",
+                    "dates": ["2022"],
+                    "values": [100.0],
+                }
+            ]
+        },
+    )
+
+
+def _run(*, rate_cache: RateTableCache | None):
+    return asyncio.run(
+        resolve_variable(
+            "amount",
+            identity_version="spec1",
+            entities=["Kenya"],
+            date_request=None,
+            detect_query=_QUERY,
+            role_query=_QUERY,
+            pac=True,
+            graph=_graph(),
+            resolver=make_resolver(_graph()),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            llm=_FixedBindLLM(),
+            base_timing={},
+            unit_text="EUR",
+            coverage=empty_coverage_snapshot(),
+            options=EngineOptions(
+                include_observations=True,
+                materialise_graph=_materialise_graph(),
+                materialise_sdmx=_materialise_sdmx(),
+                rate_cache=rate_cache,
+            ),
+        )
+    )
+
+
+def test_a_preview_serves_the_converted_points():
+    result = _run(rate_cache=RateTableCache())
+    assert result.status == "definite", result
+    assert [w.code for w in result.warnings] == ["membership_unverified"]
+    series = result.specs[0].resolved.observations.series[0]
+    assert series.conversion is not None
+    assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.9 / 1.0)]
+
+
+def test_converting_request_still_cites_dates_and_covers_the_converting_stat_var():
+    result = _run(rate_cache=RateTableCache())
+    assert result.status == "definite", result
+    spec = result.specs[0]
+
+    cited_dcids = {ref.ref for ref in spec.resolved.trace.resolved_sources}
+    assert _PROVENANCE in cited_dcids
+
+    sv = next(item for item in spec.resolved.members if item.ref.ref == _SV)
+    assert sv.data_date_range is not None
+    assert sv.data_date_range.start == "2022"
+    assert sv.data_date_range.end == "2022"
+
+    assert spec.resolved.coverage.has_data is True
+    if hasattr(spec.resolved.coverage, "observation_count"):
+        assert spec.resolved.coverage.observation_count == 1
+
+
+def test_a_preview_needs_a_rate_cache_to_reach_the_conversion():
+    with pytest.raises(MaterialisationUsageError):
+        _run(rate_cache=None)

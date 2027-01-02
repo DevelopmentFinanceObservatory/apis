@@ -1,15 +1,11 @@
-"""A request's facet filter applies once, to the candidates each series or pair elects from,
-before any election. Coverage, the headline, discovery and the preview all describe the
-facets the filter admits, and a pair whose best facet fails the filter serves its best
-facet that passes."""
+"""A request's facet filter applies once, to the candidates each series or pair elects from, before
+any election.
+"""
 
 from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
@@ -26,9 +22,10 @@ from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_covera
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.facets import FacetAdmission, filter_answer
 from search.engine.region.observations.fetch import _build_observations
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import (
@@ -72,7 +69,6 @@ _SOURCES = ["source/A", "source/B"]
 
 
 def _materialise_clients(observations: dict):
-    """Build role-bearing materialise doubles for a resubmit preview fixture."""
     pairs = {
         (stat_var, role_tuple): [
             ObsFacetFixture(
@@ -102,8 +98,6 @@ def _discover_and_resubmit(
     facets: dict,
     date_request: DateRequest = _LATEST,
 ):
-    """Discover Kenya and Norway on the open destination axis, then resubmit that answer
-    with `facets` bound, reading its preview."""
     if bulk:
         search_settings(obs_preview_max_pairs=1)
     index = patch_coverage(monkeypatch, rows, role_names=ROLE_NAMES, facet_metadata=facet_metadata)
@@ -121,9 +115,9 @@ def _discover_and_resubmit(
     resubmit_graph = FakeGraph(
         nodes=nodes(resolve=_RESOLVE, label_dcids=_SOURCES), detect={}, resolve={}, obs={}
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(
+        inp=DefinitionPayload(
             identity=BaseIdentity.model_validate(
                 {**spec.definition.identity.model_dump(mode="python"), "facets": facets}
             ),
@@ -148,7 +142,7 @@ def _dims(resolved) -> dict[str, int]:
     return {d.label: d.count for d in resolved.coverage.dimensions or []}
 
 
-# Kenya holds `fA` from source A with a 2023 point, Norway `fB` from source B with 2020.
+# Kenya has `fA` from source A with a 2023 point, Norway `fB` from source B with 2020.
 _SOURCE_ROWS = [
     (SV_DCID, "fA", UNBOUND_DONOR, KEN, [2023]),
     (SV_DCID, "fB", UNBOUND_DONOR, NOR, [2020]),
@@ -173,8 +167,6 @@ _SOURCE_OBSERVATIONS = {
 def test_a_source_bound_answer_dates_and_counts_the_bound_source(
     monkeypatch, search_settings, bulk: bool
 ) -> None:
-    """Bound to source B, the answer covers Norway's 2020 point alone: one recipient, one
-    source, 2020 in coverage and the headline, never Kenya's 2023 from source A."""
     resolved = _discover_and_resubmit(
         monkeypatch,
         search_settings,
@@ -201,8 +193,6 @@ def test_a_source_bound_answer_dates_and_counts_the_bound_source(
 def test_a_unit_bound_answer_heads_the_admitted_rows(
     monkeypatch, search_settings, bulk: bool
 ) -> None:
-    """Kenya's `fA` is in USD to 2021 and Norway's `fB` in EUR to 2023. Bound to USD, the
-    headline names Kenya's 2021 row, as coverage does, never Norway's EUR 2023."""
     resolved = _discover_and_resubmit(
         monkeypatch,
         search_settings,
@@ -235,8 +225,6 @@ def test_a_unit_bound_answer_heads_the_admitted_rows(
 
 
 def test_a_discovered_range_counts_the_sources_of_pairs_inside_it(monkeypatch) -> None:
-    """Kenya's source A has only 2010; Norway's source B has 2020. A 2019 to 2021 request
-    discovers Norway alone, so one source counts, the one the preview reads."""
     index = patch_coverage(
         monkeypatch,
         [
@@ -288,9 +276,7 @@ _METHOD_SET = {
 
 
 def test_a_set_filter_serves_the_best_admitted_facet_as_coverage_dates_it() -> None:
-    """A method set {M2, M3} admits `f2` alone. The per-pair preview elects among the
-    admitted facets and serves `f2`'s five points, and coverage under the same filter counts
-    those five, where electing `f1` first would reject the pair and serve nothing."""
+    """Electing `f1` before filtering would reject the pair and serve nothing."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_SET_OBS)
     entities = {"observationAbout": ["country/KEN"]}
     observations, warn = _build_observations(
@@ -348,7 +334,6 @@ _ADMIT_ALL = {"measurementMethod": FacetAxisFilter(predicate=lambda f: True)}
         pytest.param(_METHOD_SET, None, True, id="axes-leave-out-f1"),
         pytest.param(_ADMIT_ALL, None, False, id="axes-leave-out-nothing"),
         pytest.param(None, {"U2"}, False, id="units-leave-out-f1"),
-        # The units leave out f1, which the axes would also leave out.
         pytest.param(_METHOD_SET, {"U2"}, False, id="axes-leave-out-only-what-units-did"),
         pytest.param(_METHOD_SET, {"U1", "U2"}, True, id="axes-leave-out-a-unit-admitted-f1"),
     ],
@@ -356,10 +341,6 @@ _ADMIT_ALL = {"measurementMethod": FacetAxisFilter(predicate=lambda f: True)}
 def test_a_plan_is_request_filtered_only_where_the_axes_leave_a_facet_out(
     axes, units, marked
 ) -> None:
-    """`f1` (method M1, unit U1) and `f2` (M2, U2) serve the pair. The narrowed plan is marked
-    `request_filtered` exactly when the axis predicates leave out a facet the unit elections
-    admit: the elections decide the identity's own unit request, which a resolve of the
-    identity elects again."""
     obs = {
         key: [{**facet, "unit": f"U{facet['facetId'][-1]}"} for facet in facets]
         for key, facets in _SET_OBS.items()

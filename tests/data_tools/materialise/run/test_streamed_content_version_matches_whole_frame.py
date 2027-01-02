@@ -1,7 +1,5 @@
-"""Checks group `content_version` and rows across single- and multi-chunk runs.
-
-Setting `_FRAME_CHUNK_TARGET_ROWS` to 1 puts each member in its own chunk. The default (100,000)
-never splits these small fixtures.
+"""Group `content_version` and rows match across single- and multi-chunk runs. A chunk target of 1
+puts each member in a separate chunk.
 """
 
 from __future__ import annotations
@@ -59,7 +57,6 @@ def _bodies() -> dict[str, str]:
 def _run(
     monkeypatch, *, target_rows: int | None
 ) -> tuple[str, tuple[tuple[object, ...], ...], int]:
-    """Runs a fresh group fetch and returns its version, concatenated rows, and chunk count."""
     if target_rows is not None:
         monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
     graph = FakeGraphReader(facets={(bare, ENTITY): [SHARED_FACET] for bare, _, _ in _MEMBERS})

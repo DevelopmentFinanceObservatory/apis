@@ -1,16 +1,12 @@
-"""Issue #881: a resubmit passes declared role facts to `_build_observations`.
-The creditor/debtor fixture checks that both roles reach the builder.
-"""
-
 from __future__ import annotations
 
 from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -38,13 +34,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypatch):
-    """Both roles bound (mirrors test_resubmit_donor_role_e2e.py's own case
-    (b), no discovery): `include_observations=True` reaches
-    `_phase_finalize`'s `_build_observations` call, patched here to capture
-    its kwargs. `member_facts` must no longer be the omitted default -- it
-    must carry an `ArcsMemberFacts`-backed entry for `_SV_DCID` whose
-    `read_declared_roles()` reports the family's real two-role signature,
-    built from `state.resolved_arcs` at zero extra graph reads."""
     resolve = {"France": FRA, "Kenya": KEN}
     observations = {
         SV_DCID: {
@@ -80,7 +69,7 @@ def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypat
     identity_entities = dict(fresh_spec.definition.identity.entities)
     identity_entities["origin"] = [FRA]
     identity_entities["destination"] = [KEN]
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=fresh_spec.definition.identity.model_copy(update={"entities": identity_entities}),
     )
 
@@ -91,7 +80,7 @@ def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypat
         return None, None
 
     with patch.object(preview_dispatch, "_build_observations", _spy):
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,

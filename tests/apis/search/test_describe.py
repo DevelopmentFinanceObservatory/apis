@@ -1,6 +1,4 @@
-"""`describe` answers a stored dataset through the engine's describe entry, which answers it
-as stored, with no words and no model call, on the offline fixture graph the
-dataset_resubmit tests use."""
+"""`describe` answers a stored dataset as stored, with no words and no model call."""
 
 from __future__ import annotations
 
@@ -9,11 +7,6 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-)
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.errors import MintedQueryMismatch
@@ -21,11 +14,9 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.issued import admitting
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe
-from search.engine.app import search_documents
 from search.engine.deps import search_deps
-from search.engine.entry import dataset_resubmit
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
-from search.engine.region import promote_validate
+from search.engine.region import definition_validate
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
@@ -51,15 +42,11 @@ def _listed_catalogue(bind_catalogue, serve_catalogue) -> None:
 
 
 class _NoModelLLM:
-    """Fails any model call: `describe` composes its part without one."""
-
     async def generate_structured(self, *, prompt, system, schema):
         raise AssertionError("describe called a model")
 
 
 def _gdp_of_india(*beside: str) -> StoredDefinition:
-    """India's GDP, and that of the places `beside` it, the identity `test_identity_entry_resolves_definite` posts, as the
-    registry stores it."""
     posted = make_identity(
         GDP_SHAPE,
         [_ACTIVITY_SOURCE_SLOT],
@@ -75,14 +62,6 @@ def _gdp_of_india(*beside: str) -> StoredDefinition:
     )
 
 
-def _stored_identity_entry(stored: StoredDefinition) -> ResubmitIdentityEntry:
-    """The identity entry that resubmits `stored` with its spec id as its words, as a v1
-    caller posts a stored definition."""
-    return ResubmitIdentityEntry.model_validate(
-        {"variable_text": stored.spec_id, "identity": dict(stored.identity)}
-    )
-
-
 def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
     stored = _gdp_of_india()
     graph = FakeGraph()
@@ -91,7 +70,6 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
         resolver=make_resolver(graph),
         llm=_NoModelLLM(),
         sdmx=FakeSdmxClient(),
-        documents=search_documents(),
         materialise_graph=member_walk_reader(graph),
     )
 
@@ -108,7 +86,6 @@ def test_describe_answers_the_part_the_describe_entry_answers_with_no_words():
     assert part.variable_text is None
     # A describe asks for no measure, so it departs from none.
     assert "closest_match" not in {departure.code for departure in part.departures}
-    # Timing is the one member two runs of one path differ on.
     untimed = {"timing_ms"}
     assert part.model_dump(mode="json", exclude=untimed) == described.model_dump(
         mode="json", exclude=untimed
@@ -131,7 +108,6 @@ def test_describe_says_of_no_place_that_somebody_asked_for_it():
         resolver=make_resolver(graph),
         llm=_NoModelLLM(),
         sdmx=FakeSdmxClient(),
-        documents=search_documents(),
         materialise_graph=member_walk_reader(graph),
     )
     with admitting(2):
@@ -155,21 +131,13 @@ def _described(stored: StoredDefinition) -> DescribeRequest:
 
 def test_describe_entry_answers_the_stored_definition_with_no_words():
     stored = _gdp_of_india()
-    # A described dataset is read as stored: no fresh search's choice runs over it.
-    with (
-        patch.object(dataset_resubmit, "served_posted_identity", side_effect=AssertionError),
-        patch.object(dataset_resubmit, "elect_latest_window", side_effect=AssertionError),
-    ):
-        (part,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
+    (part,) = offline_resolve(_described(stored), llm=_NoModelLLM()).parts
 
-    (resubmitted,) = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[_stored_identity_entry(stored)]))
-    ).parts
     assert part.status == "definite"
     assert part.spec.spec_id == stored.spec_id
     assert part.spec.definition.identity.model_dump(exclude_none=True) == stored.identity
     assert [m.ref.ref for m in part.spec.resolved.members] == [
-        m.ref.ref for m in resubmitted.spec.resolved.members
+        "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
     ]
     assert part.variable_text is None
 
@@ -180,14 +148,11 @@ def test_describe_entry_refuses_an_answer_read_as_another_query():
     def _read_elsewhere(identity):
         return identity.model_copy(update={"requested_window": IdentityWindowLatest()})
 
-    with patch.object(promote_validate, "canonicalise_identity", side_effect=_read_elsewhere):
-        # A resubmit answers the identity it read.
-        (resubmitted,) = offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=[_stored_identity_entry(stored)]))
-        ).parts
-        assert resubmitted.spec.spec_id != stored.spec_id
-        with pytest.raises(MintedQueryMismatch, match=stored.spec_id) as mismatch:
-            offline_resolve(_described(stored), llm=_NoModelLLM())
+    with (
+        patch.object(definition_validate, "canonicalise_identity", side_effect=_read_elsewhere),
+        pytest.raises(MintedQueryMismatch, match=stored.spec_id) as mismatch,
+    ):
+        offline_resolve(_described(stored), llm=_NoModelLLM())
     assert mismatch.value.members == ["requested_window"]
 
 

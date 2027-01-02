@@ -1,5 +1,3 @@
-"""Tests the packaged registry's contents, its packaging, and validation refusals."""
-
 from __future__ import annotations
 
 import importlib.resources
@@ -76,8 +74,6 @@ def _summed(
     exclusions: str = "",
     header: bool = True,
 ) -> str:
-    """A base entry excluding `series` of `provenance`, or a second exclusion of the entry
-    before it with `header` off."""
     entry = f'[[base]]\nsource = "{source}"\nlabel = "{source}"\n{exclusions}' if header else ""
     return entry + (
         f'[[base.series_exclusions]]\nprovenance = "{provenance}"\nreason = "{reason}"\n'
@@ -131,8 +127,7 @@ def test_un_agencies_exclude_the_series_derived_from_dfo_data() -> None:
             assert exclusion.series.startswith(f"undata/{segment}/SERIES-")
             assert exclusion.reason == "superseded_by_dfo"
     assert "undata/sdg/SERIES-DT_TDS_DECT" in {e.series for e in by_segment["sdg"].exclusions}
-    # Climate finance, TOSSD and a public debt measure: DFO imports none of
-    # their sources, so they stay admitted.
+    # DFO imports none of these sources, so they stay admitted.
     assert not {e.series for e in by_segment["sdg"].exclusions} & {
         "undata/sdg/SERIES-DC_FIN_CLIMT",
         "undata/sdg/SERIES-DC_OSSD_GRT",
@@ -141,8 +136,6 @@ def test_un_agencies_exclude_the_series_derived_from_dfo_data() -> None:
 
 
 def test_un_agencies_declare_the_side_and_price_basis_of_their_series() -> None:
-    """Climate finance provided sits on the provider, TOSSD receipts on the recipient, and
-    UNIDO's GDP at constant 2015 prices is real. No excluded series declares a fact."""
     registry = load_registry()
     declarations = registry.series_declarations()
     facts = {
@@ -218,8 +211,7 @@ label = "World Health Organization (WHO)"
 
 
 def _superseded(**fields: str) -> str:
-    """A base entry whose one exclusion is superseded by the UN, with `fields`
-    replacing the valid defaults. An empty value drops the key."""
+    """An empty value drops the key."""
     values = {
         "provenance": "dc/base/X",
         "reason": "superseded_by_un_system",
@@ -234,7 +226,6 @@ def _superseded(**fields: str) -> str:
 
 
 def _series(*series: str, reason: str = "superseded_by_dfo", extra: str = "") -> str:
-    """The SDG agency excluding `series`, each naming a DFO provenance."""
     rows = ", ".join(
         f'{{ series = "{one}", reason = "{reason}", dfo_provenance = "provenance/Y"{extra} }}'
         for one in series
@@ -243,7 +234,6 @@ def _series(*series: str, reason: str = "superseded_by_dfo", extra: str = "") ->
 
 
 def _declared(*rows: str) -> str:
-    """The SDG agency declaring `rows`, each an inline table."""
     return _UN + f"declarations = [{', '.join(rows)}]\n"
 
 

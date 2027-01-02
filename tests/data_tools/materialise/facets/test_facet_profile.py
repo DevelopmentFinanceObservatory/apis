@@ -1,7 +1,6 @@
-"""A variable's facet profile: the default it reports is what a mint naming no place, years or
-facet elects (P4), its scope's countries fallback is marked (P8), and its cache keys on the
-catalogue build, binds that catalogue and the caller's graph release in the flight, and stores no
-failed or late flight."""
+"""A variable's facet profile: the default a mint naming no place, years or facet elects (P4), the
+countries fallback mark (P8) and the cache.
+"""
 
 from __future__ import annotations
 
@@ -91,7 +90,6 @@ _BASE = _facet("fB", _BASE_PROVENANCE, obs_count=66)
 
 
 def overlap(*, build_id: str = "overlap") -> Catalogue:
-    """Population held by DFO (OECD DAC1) and by World Development Indicators."""
     return restrictive_catalogue(
         provenances=[provenance_row(_DFO_PROVENANCE, DFO), provenance_row(_BASE_PROVENANCE, BASE)],
         dfo_variables=[POPULATION],
@@ -101,7 +99,6 @@ def overlap(*, build_id: str = "overlap") -> Catalogue:
 
 
 def _base_only(*, build_id: str = "base-only") -> Catalogue:
-    """The same provenances, with population listed under base Data Commons alone."""
     return restrictive_catalogue(
         provenances=[provenance_row(_DFO_PROVENANCE, DFO), provenance_row(_BASE_PROVENANCE, BASE)],
         base_variables={POPULATION: ([_BASE_PROVENANCE], [])},
@@ -110,9 +107,6 @@ def _base_only(*, build_id: str = "base-only") -> Catalogue:
 
 
 class ProfileGraph(FakeGraphReader):
-    """`FakeGraphReader` taking the facet read's byte cap, which it records. `fail` raises
-    from the next facet reads it counts down; `gate` holds each facet read until it is set."""
-
     def __init__(self, *, fail: int = 0, gate: threading.Event | None = None, **kwargs) -> None:
         super().__init__(**kwargs)
         self.max_bytes: list[int | None] = []
@@ -139,8 +133,7 @@ class ProfileGraph(FakeGraphReader):
 
 
 class _FailingAvailability(ScopeAvailability):
-    """Availability whose read of a variable in `statuses` fails with that HTTP status, as
-    `Count_Person`'s does on dev with 500, until `failures` reads have failed."""
+    """As `Count_Person`'s read does on dev with 500."""
 
     def __init__(self, *, statuses: Mapping[str, int], failures: int = 1_000, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -187,8 +180,6 @@ def _default_ids(profile: FacetProfile | ProfileUnavailable) -> list[str | None]
 def _sdmx(
     rows_for: Callable[[httpx.Request], str], *, role: str, availability: ScopeAvailability | None
 ) -> tuple[SdmxClient, list[httpx.Request]]:
-    """Serves the default place scope's availability, and each data read the rows `rows_for`
-    gives it. Records the data reads."""
     recorded: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -232,8 +223,6 @@ def _dispatched(recorded: list[httpx.Request]) -> list[str]:
 
 
 def _assert_profile_is_the_mint(profile: FacetProfile, result, recorded) -> None:
-    """The profile's default is the facet group the mint fetched, under the refs its trace
-    records for each axis."""
     assert sorted(f.facet_id or "" for f in profile.default) == _dispatched(recorded)
     top = profile.default[0]
     refs = {entry["axis"]: entry["ref"] for entry in result.trace.facets}
@@ -244,19 +233,16 @@ def _assert_profile_is_the_mint(profile: FacetProfile, result, recorded) -> None
     }
 
 
-# --- P4: the profile's default is a no-place mint's election ------------------------------
-
-
 @pytest.mark.parametrize(
     ("facets_by_place", "elected"),
     [
-        # DFO holds one place of three, so the broader base facet serves (decision 14).
+        # DFO has one place of three, so the broader base facet serves (decision 14).
         pytest.param(
             {PLACES[0]: [_DFO, _BASE], **{p: [_BASE] for p in PLACES[1:]}},
             "fB",
             id="dfo-narrower",
         ),
-        # DFO holds every place the base facet holds, so DFO leads despite fewer observations.
+        # DFO covers every base place, so it leads despite fewer observations.
         pytest.param({p: [_DFO, _BASE] for p in PLACES}, "fD", id="dfo-as-broad"),
     ],
 )
@@ -313,8 +299,7 @@ _RECIPIENTS = ("country/R1", "country/R2", "country/R3")
 
 
 def test_a_role_bearing_profile_defaults_to_what_a_no_place_mint_elects():
-    """`fWide` covers three recipients in one year; `fLong` one recipient over eleven years.
-    Breadth across every role tuple elects `fWide`; a count alone would elect `fLong`."""
+    """Breadth across every role tuple elects `fWide`; a count alone would elect `fLong`."""
     coverage = build_coverage_index(
         [
             *((_FLOWS, "fWide", "country/DONOR", r, [2015]) for r in _RECIPIENTS),
@@ -359,7 +344,7 @@ def test_a_role_bearing_profile_defaults_to_what_a_no_place_mint_elects():
     _assert_profile_is_the_mint(profile, result, recorded)
     assert profile.breadth == {"fWide": 3, "fLong": 1}
     assert profile.places_by_facet == {}
-    # Coverage answers a role-bearing variable, so the profile reads no graph facets.
+    # Coverage answers a role-bearing variable, so no graph facets are read.
     assert graph.max_bytes == []
 
 
@@ -371,8 +356,6 @@ def test_a_role_bearing_profile_defaults_to_what_a_no_place_mint_elects():
     ],
 )
 def test_a_role_bearing_profile_defaults_to_the_method_the_graph_declares(declared, default):
-    """`fFull` covers three recipients and `fWeighting` one, under one provenance. The
-    ranking elects the broader facet; a declared method elects its facet, as a mint does."""
     coverage = build_coverage_index(
         [
             *((_FLOWS, "fFull", "country/DONOR", r, [2022]) for r in _RECIPIENTS),
@@ -418,8 +401,6 @@ def test_a_role_bearing_profile_defaults_to_the_method_the_graph_declares(declar
 
 
 def test_a_declared_dataset_s_member_facets_profile_under_the_dataset(bind_catalogue):
-    """The profile's candidates carry the Ledger dataset's id, as an election reads them, so
-    a reader of the provenance axis on a profile reads the dataset and never a member."""
     north, south = _facet("fN", NORTH), _facet("fS", SOUTH, obs_count=66)
     bind_catalogue(
         restrictive_catalogue(
@@ -447,9 +428,6 @@ def test_a_declared_dataset_s_member_facets_profile_under_the_dataset(bind_catal
     assert {f.dataset_id for f in profile.default} == {LEDGER}
 
 
-# --- P8: the countries fallback is marked ------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("statuses", "fallback"),
     [
@@ -459,7 +437,7 @@ def test_a_declared_dataset_s_member_facets_profile_under_the_dataset(bind_catal
 )
 def test_a_scope_that_falls_back_to_countries_is_marked(bind_catalogue, statuses, fallback):
     bind_catalogue(overlap())
-    # Earth holds data too, so a full listing reaches it and the countries fallback does not.
+    # Earth has data too, so the countries fallback does not reach it.
     graph = _graph({**{p: [_BASE] for p in PLACES}, "Earth": [_BASE]})
     availability = _FailingAvailability(
         statuses=statuses, data=[(POPULATION, p) for p in (*PLACES, "Earth")]
@@ -477,9 +455,6 @@ def test_a_scope_that_falls_back_to_countries_is_marked(bind_catalogue, statuses
     assert profile.countries_fallback is fallback
     assert profile.places == (PLACES if fallback else (*PLACES, "Earth"))
     assert _default_ids(profile) == ["fB"]
-
-
-# --- the cache ------------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -503,8 +478,7 @@ def _cache(
     )
 
 
-# DFO and base hold every place, so DFO leads under the overlap catalogue and the base facet,
-# with more observations, leads under the other.
+# DFO and base cover every place, so DFO leads under the overlap catalogue and base under the other.
 EVERY_PLACE_BOTH = {p: [_DFO, _BASE] for p in PLACES}
 
 
@@ -541,8 +515,6 @@ def test_another_coverage_build_is_another_entry(executor):
 def test_a_release_serving_the_same_views_shares_the_profile(
     executor, tmp_path: Path, second_release: dict[str, str], shared: bool
 ):
-    """A profile reads the release's views, so a release whose coverage view reads another
-    part or build year reads it again, and one serving the same views hits."""
     graph = _graph(EVERY_PLACE_BOTH)
     cache = _cache(graph, executor)
     first = open_view_release(tmp_path / "a")
@@ -561,8 +533,7 @@ def test_a_release_serving_the_same_views_shares_the_profile(
 
 
 def test_a_flight_reads_under_the_catalogue_it_is_keyed_on(executor):
-    """The caller's context binds the overlap catalogue, which a flight would otherwise
-    inherit; the flight keyed on the other catalogue elects under that one."""
+    """A flight would otherwise inherit the caller's bound catalogue."""
     cache = _cache(_graph(EVERY_PLACE_BOTH), executor)
 
     with bound_catalogue(overlap()):
@@ -574,7 +545,7 @@ def test_a_flight_reads_under_the_catalogue_it_is_keyed_on(executor):
 
 
 def test_a_flight_reads_under_the_callers_graph_release(executor, tmp_path: Path):
-    """A flight runs in an empty context, so it binds the release its caller has bound."""
+    """A flight runs in an empty context, so it binds the caller's release."""
     manifest = build_view_release((tmp_path / "releases").as_uri())
     release = ReleaseService(
         uri=(tmp_path / "releases").as_uri(), local_dir=tmp_path / "local"
@@ -625,7 +596,7 @@ def test_a_late_flight_is_a_timeout_gap_and_stores_nothing(executor, flight_time
 
     assert late == {POPULATION: ProfileUnavailable(stat_var=POPULATION, gap=ProfileGap.TIMEOUT)}
     if wait_s is None:
-        # The expired flight published nothing, so the next call reads again.
+        # The expired flight published nothing.
         found = cache.profiles([POPULATION], catalogue=catalogue, coverage=coverage, deadline=None)
         assert _default_ids(found[POPULATION]) == ["fD"]
         assert len(graph.max_bytes) == 2
@@ -660,17 +631,14 @@ def test_a_failed_flight_is_a_gap_and_the_next_call_reads_again(
     assert not profile.countries_fallback
 
 
-# --- isolation: one variable's fault leaves its siblings standing -------------------------
-
 _SIBLINGS = ("Var_A", "Var_B", "Var_C")
 
 
 @pytest.mark.parametrize(
     ("fault", "gap"),
     [
-        # Var_B's availability answers a gateway status, so its scope is unsettled.
         pytest.param("unsettled", ProfileGap.UNSETTLED_SCOPE, id="unsettled-scope"),
-        # Var_B's own probe raises: a read error is transient, anything else a defect.
+        # A read error is transient, anything else a defect.
         pytest.param(GraphReadError("read failed"), ProfileGap.FAILED, id="own-probe-read-fails"),
         pytest.param(ValueError("bug"), ProfileGap.DEFECT, id="own-probe-defect"),
     ],
@@ -678,7 +646,7 @@ _SIBLINGS = ("Var_A", "Var_B", "Var_C")
 def test_one_failing_variable_fails_alone_and_its_siblings_are_cached(
     executor, monkeypatch, fault, gap
 ):
-    # Var_B holds its own facet, so a probe can tell its read from its siblings'.
+    # Var_B has a separate facet, so a probe can tell its read from its siblings'.
     held = {"Var_A": _BASE, "Var_B": _facet("fVarB", _BASE_PROVENANCE), "Var_C": _BASE}
     graph = ProfileGraph(
         facets={(sv, place): [held[sv]] for sv in _SIBLINGS for place in PLACES},
@@ -714,16 +682,15 @@ def test_one_failing_variable_fails_alone_and_its_siblings_are_cached(
     for outcome in (first, second):
         assert outcome["Var_B"] == ProfileUnavailable(stat_var="Var_B", gap=gap)
         assert _default_ids(outcome["Var_A"]) == _default_ids(outcome["Var_C"]) == ["fB"]
-    # Each variable reads in a flight of its own. The second call finds the siblings stored
-    # and reads the failed variable alone.
+    # Each variable reads in a separate flight.
     assert sorted(flights[:3]) == [(sv,) for sv in _SIBLINGS]
     assert flights[3:] == [("Var_B",)]
 
 
 class _PairCappedGraph(ProfileGraph):
-    """Records each facet read's variables and places, and raises the byte cap on a read
-    naming more than `cap_pairs` variable and place pairs, as a read past `MAX_BYTES`
-    would."""
+    """Raises the byte cap past `cap_pairs` variable and place pairs, as a read past `MAX_BYTES`
+    would.
+    """
 
     def __init__(self, *, cap_pairs: int, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -751,18 +718,14 @@ class _PairCappedGraph(ProfileGraph):
 @pytest.mark.parametrize(
     ("pairs_per_read", "cap_pairs", "largest_read"),
     [
-        # Three variables at three places, one place a read: three reads of three pairs.
         pytest.param(3, 9, 3, id="chunked-by-pairs"),
-        # One read of all nine pairs passes the cap, so it is read again in halves, places
-        # first and then variables, down to reads that fit.
+        # Past the cap, the read is halved, places first and then variables.
         pytest.param(1_000, 2, 2, id="halved-past-the-cap"),
     ],
 )
 def test_a_wide_scope_reads_in_chunks_and_each_facet_keeps_every_place(
     monkeypatch, pairs_per_read, cap_pairs, largest_read
 ):
-    """Breadth is each facet's places, so a scope read in pieces gives the profile one read
-    gives: every variable's facet holds all three places, and no variable fails."""
     monkeypatch.setattr(facet_profile, "PAIRS_PER_READ", pairs_per_read)
     graph = _PairCappedGraph(
         cap_pairs=cap_pairs,
@@ -787,15 +750,13 @@ def test_a_wide_scope_reads_in_chunks_and_each_facet_keeps_every_place(
         assert isinstance(outcome, FacetProfile), outcome
         assert outcome.breadth == {"fB": len(PLACES)}
         assert outcome.places_by_facet == {"fB": frozenset(PLACES)}
-    # Every pair was served by exactly one read.
     assert sorted((sv, p) for svs, places in served for sv in svs for p in places) == sorted(
         (sv, p) for sv in _SIBLINGS for p in PLACES
     )
 
 
 class _TogetherGraph(ProfileGraph):
-    """Holds each facet read until `reads` of them are in flight at once; reads made one after
-    another break the barrier at its timeout."""
+    """Serial reads break the barrier at its timeout."""
 
     def __init__(self, *, reads: int, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -807,8 +768,9 @@ class _TogetherGraph(ProfileGraph):
 
 
 def test_the_widest_default_scope_reads_its_chunks_side_by_side():
-    """A variable at `place_scope.MAX_EVERY_PLACE` places reads every `PAIRS_PER_READ` chunk
-    at once, so its flight's budget covers one read rather than one per chunk."""
+    """At `place_scope.MAX_EVERY_PLACE` places, so the flight's budget covers one read, not one per
+    chunk.
+    """
     places = [f"country/P{n:04}" for n in range(default_presence.MAX_EVERY_PLACE)]
     graph = _TogetherGraph(
         reads=-(-len(places) // facet_profile.PAIRS_PER_READ),
@@ -835,28 +797,25 @@ def test_the_widest_default_scope_reads_its_chunks_side_by_side():
 
 
 class _SlowVariableGraph(ProfileGraph):
-    """Holds every facet read naming `slow` for `delay` seconds."""
-
-    def __init__(self, *, slow: str, delay: float, **kwargs) -> None:
+    def __init__(self, *, slow: str, released: threading.Event, **kwargs) -> None:
         super().__init__(**kwargs)
         self._slow = slow
-        self._delay = delay
+        self._released = released
 
     def observation_facets_batch_many(self, **kwargs) -> dict[str, dict[str, list[Facet]]]:
         if self._slow in kwargs["stat_vars"]:
-            time.sleep(self._delay)
+            self._released.wait(30)
         return super().observation_facets_batch_many(**kwargs)
 
 
 def test_a_cold_batch_stores_each_variable_that_finishes_and_a_retry_reads_the_rest(
     executor, monkeypatch
 ):
-    """A variable whose reads outlast the flight's budget times out alone: its siblings'
-    flights finish and store, so a retry reads only the slow variable, and a batch of cold
-    variables makes progress however many it names."""
+    """A variable that outlasts the flight's budget times out alone, and its siblings are stored."""
+    released = threading.Event()
     graph = _SlowVariableGraph(
         slow="Var_B",
-        delay=1.0,
+        released=released,
         facets={(sv, place): [_BASE] for sv in _SIBLINGS for place in PLACES},
         child_places={("Earth", "Country"): list(PLACES)},
     )
@@ -868,11 +827,15 @@ def test_a_cold_batch_stores_each_variable_that_finishes_and_a_retry_reads_the_r
         return real_profiles(stat_vars, **kwargs)
 
     monkeypatch.setattr(facet_profile, "read_facet_profiles", recording_profiles)
-    cache = _cache(graph, executor, flight_timeout_s=0.5)
+    # Only the blocked variable can outlast this budget, even on a busy machine.
+    cache = _cache(graph, executor, flight_timeout_s=3.0)
     catalogue, coverage = overlap(), empty_coverage()
 
-    first = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
-    second = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
+    try:
+        first = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
+        second = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
+    finally:
+        released.set()
 
     for outcome in (first, second):
         assert outcome["Var_B"] == ProfileUnavailable(stat_var="Var_B", gap=ProfileGap.TIMEOUT)

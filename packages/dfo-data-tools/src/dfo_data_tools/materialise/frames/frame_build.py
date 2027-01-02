@@ -1,9 +1,4 @@
-"""Build grammar `Frame`s from SDMX rows or Arrow tables.
-
-`build_frame` wraps `Frame.build`. The table functions call
-`build_frame_from_arrow` under the observation-table contract. Content-version
-minting is in `content_version.py`, and FRAME1 serialisation in `formats.py`.
-"""
+"""Build grammar `Frame`s from SDMX rows or Arrow tables."""
 
 from __future__ import annotations
 
@@ -39,33 +34,27 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 
 RECIPE_UNIT_TYPE = canonical_frame_schema(derive_columns(()), recipe=True).field(UNIT_COLUMN).type
-"""The `unit` column's type when some cell carries a recipe."""
-
-# Mirrors the grammar's internal `StatVar` prefix. `test_frame_build.py` checks it.
+# Mirrors the grammar's internal prefix. A test checks it.
 _STAT_VAR_REF_PREFIX = "dcid:"
 _MEASUREMENT_METHOD_COLUMN = "measurementMethod"
 
 
 def canonicalize_stat_var_ref(value: str) -> str:
-    """Adds `dcid:` to bare `variableMeasured` values. Prefixed values pass through."""
     if value.startswith(_STAT_VAR_REF_PREFIX):
         return value
     return f"{_STAT_VAR_REF_PREFIX}{value}"
 
 
 def build_frame(*, role_keys: Iterable[str], rows: Iterable[Mapping[str, object]]) -> Frame:
-    """Wraps `Frame.build`. An empty `rows` iterable yields a columns-only `Frame`."""
     return Frame.build(role_keys=role_keys, rows=rows)
 
 
 @dataclass(frozen=True)
 class ParquetFrameChunks:
-    """A fresh pass over a canonical frame had as Parquet bytes, one `Frame` per row group, on
-    each call. Each pass opens a new `ParquetFile` over a zero-copy `BufferReader`, so repeated
-    passes copy nothing and have at most one row group's rows. Every `Frame` takes the frame's
-    `unit` layout, the recipe layout when `recipe`, a cell of the frame with a recipe,
-    whatever layout the bytes encode (`widen_frame_table`). `column_chunks` reads one column other
-    than `unit` without decoding the others."""
+    """A canonical frame as Parquet bytes, read back one row group at a time on each pass.
+
+    Every `Frame` takes the recipe `unit` layout when `recipe`, whatever the bytes encode.
+    """
 
     parquet_bytes: bytes | memoryview
     columns: tuple[str, ...]
@@ -78,26 +67,20 @@ class ParquetFrameChunks:
             yield Frame(columns=self.columns, table=table)
 
     def column_chunks(self, column: str) -> Iterator[pa.ChunkedArray]:
-        """`column` of each row group in order."""
         reader = pq.ParquetFile(pa.BufferReader(self.parquet_bytes))
         for row_group_index in range(reader.num_row_groups):
             yield reader.read_row_group(row_group_index, columns=[column])[column]
 
     @property
     def num_rows(self) -> int:
-        """The frame's row count, read from the Parquet footer alone."""
         return pq.ParquetFile(pa.BufferReader(self.parquet_bytes)).metadata.num_rows
 
 
 class ParquetFrameSink:
-    """Writes each frame chunk as one row group of an in-memory Parquet file, which `finish`
-    returns as the `ParquetFrameChunks` that reads it back chunk for chunk.
+    """Writes frame chunks as row groups of an in-memory Parquet file.
 
-    A chunk includes the recipe `unit` layout when one of its cells includes a recipe, so a
-    later chunk can need the layout an earlier one lacks. Every row group is written in the
-    recipe layout, which keeps every cell, and the frame's layout is applied as it is read
-    back. The first chunk sets the shared columns. Durable storage happens only after a
-    successful materialisation.
+    A later chunk can need the recipe `unit` layout, so every row group is written in it and the
+    frame's layout is applied on read.
     """
 
     def __init__(self) -> None:
@@ -114,33 +97,20 @@ class ParquetFrameSink:
         self._writer.write_table(widened)
 
     def finish(self, *, columns: tuple[str, ...]) -> ParquetFrameChunks:
-        """The frame written, whose columns are `columns`, read back from a zero-copy view of
-        the bytes. The view keeps the sink alive and blocks later writes, so this is the last
-        call."""
+        """Must be the last call, as the zero-copy view blocks later writes."""
         assert self._writer is not None, "ParquetFrameSink.finish() called before any chunk"
         self._writer.close()
         return ParquetFrameChunks(self._sink.getbuffer(), columns=columns, recipe=self._recipe)
 
 
 def unit_cell_for_rebuild(value: object) -> object:
-    """Converts a `UnitRequest` or `ComposedUnit` cell to JSON for rebuilding a `Frame` from
-    `.rows`.
-
-    `Frame.build` accepts a string, mapping, or `None` for `unit`, but rejects
-    `UnitRequest` and `ComposedUnit` with `FrameError`. Other cell values pass through
-    unchanged.
-    """
+    """`Frame.build` rejects `UnitRequest` and `ComposedUnit`, so convert them to JSON."""
     if isinstance(value, (UnitRequest, ComposedUnit)):
         return unit_cell_to_json(value)
     return value
 
 
 def _canonical_variable_column(table: pa.Table) -> pa.Array:
-    """`table[variableMeasured]`, canonicalised to the grammar's
-    `dcid:`-prefixed spelling per distinct value: the column is
-    dictionary-encoded, `canonicalize_stat_var_ref` runs once per distinct
-    value, and the result is mapped back through the dictionary indices.
-    """
     dict_array = as_dictionary_array(pc.dictionary_encode(table[VARIABLE_COLUMN]).combine_chunks())
     canonical_dictionary = pa.array(
         [
@@ -153,8 +123,6 @@ def _canonical_variable_column(table: pa.Table) -> pa.Array:
 
 
 def names_reporters(table: pa.Table) -> bool:
-    """Whether a row of `table` names the member provenance that reported it, a non-null
-    `reporting_organisation` cell (`columnar.dataset_cells`)."""
     if REPORTING_ORGANISATION_COLUMN not in table.column_names:
         return False
     return table[REPORTING_ORGANISATION_COLUMN].null_count < table.num_rows
@@ -163,18 +131,10 @@ def names_reporters(table: pa.Table) -> bool:
 def _grammar_table(
     table: pa.Table, *, role_keys: Sequence[str], stat_var: str, reporting_organisation: bool
 ) -> pa.Table:
-    """Validates `table` and derives the grammar table used by both table builders.
+    """Validate `table` and derive the grammar table.
 
-    `stat_var` must start with `dcid:` or raises `MaterialisationUsageError`.
-    Each canonicalised `variableMeasured` value must match it, or the first
-    mismatch in table order raises `UpstreamResponseError`. Null parsed values
-    raise `MaterialisationUsageError` because callers must filter observed rows.
-
-    The output contains `stat_var`, each role, `time_period`, `value`, `unit`,
-    `measurementMethod`, and `provenance`, and `reporting_organisation` when
-    `reporting_organisation`, null in every row where `table` names no reporter. It remains
-    a table so group members' tables can be concatenated before one `build_frame_from_arrow`
-    call.
+    Raises `MaterialisationUsageError` for an unprefixed `stat_var` or null parsed values, which
+    callers must filter, and `UpstreamResponseError` for another variable's rows.
     """
     if not stat_var.startswith(_STAT_VAR_REF_PREFIX):
         raise MaterialisationUsageError(
@@ -230,13 +190,7 @@ def build_frame_from_table(
     stat_var: str,
     reporting_organisation: bool | None = None,
 ) -> Frame:
-    """Builds from an observed-row table under `observation_schema`.
-
-    The frame includes the `reporting_organisation` column when `reporting_organisation` is
-    true, and when it is `None` exactly when a row of `table` names its reporter
-    (`names_reporters`), so a plain table's frame has no such column. Empty tables produce
-    the same columns-only `Frame` as `build_frame`.
-    """
+    """With `reporting_organisation=None` the column appears only when a row names its reporter."""
     role_keys = tuple(role_keys)
     if reporting_organisation is None:
         reporting_organisation = names_reporters(table)
@@ -255,14 +209,7 @@ def build_frame_from_member_tables(
     role_keys: Sequence[str],
     reporting_organisation: bool | None = None,
 ) -> Frame:
-    """Builds one group `Frame` from each member's `(stat_var, table)` pair.
-
-    Each table gets `_grammar_table`'s checks, then the tables are
-    concatenated before one `build_frame_from_arrow` call. The frame includes the
-    `reporting_organisation` column as `build_frame_from_table` decides it, over every
-    member's rows. A caller building one frame in several chunks passes the decision, so
-    every chunk has the same columns. Empty input yields a columns-only `Frame` with no rows.
-    """
+    """A caller building one frame in chunks passes `reporting_organisation`, so columns match."""
     role_keys = tuple(role_keys)
     if reporting_organisation is None:
         reporting_organisation = any(names_reporters(table) for _, table in tables_by_stat_var)
@@ -293,8 +240,6 @@ def build_frame_from_member_tables(
 
 
 def period_grains(frame: Frame) -> dict[str, str]:
-    """Each grain of `frame`'s periods (`parse_time_period`) mapped to its earliest period.
-    One entry for a frame that binds, none for an empty one."""
     grains: dict[str, str] = {}
     periods = pc.unique(frame.table[TIME_PERIOD_COLUMN]).to_pylist()
     for period in sorted(str(period) for period in periods if period is not None):
@@ -303,9 +248,7 @@ def period_grains(frame: Frame) -> dict[str, str]:
 
 
 def fold_method_periods(held: dict[str, tuple[str, str]], frame: Frame) -> None:
-    """Widens `held`, each `measurementMethod` mapped to the earliest and latest period its
-    rows have, by `frame`'s rows. Rows with no method are left out. Periods compare as
-    strings, which orders the periods of one grain, as `columnar.continuation_mask` does."""
+    """Rows with no method are left out. Periods compare as strings, which orders one grain."""
     table = frame.table
     if table.num_rows == 0:
         return
@@ -326,9 +269,5 @@ def fold_method_periods(held: dict[str, tuple[str, str]], frame: Frame) -> None:
 
 
 def declared_roles(result: SdmxDataResult) -> tuple[str, ...]:
-    """Returns the role columns from the SDMX response header, unchanged.
-
-    `role_bindings` can be empty when every entity is unbound. The SDMX
-    response header supplies declared roles independently of graph defaults.
-    """
+    """The response header supplies roles even when every entity is unbound."""
     return result.roles

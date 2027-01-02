@@ -1,6 +1,3 @@
-"""Pins the heading: possessive order, flow-family role wording, measure nouns, the size
-rule, open roles, and the how slots a heading leaves silent."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -68,8 +65,6 @@ def _how(prop: str, dcid: str, label: str) -> Slot:
     )
 
 
-# A CRS row of the code index: an aid table declares the provider's account, which
-# decides the flow family of an index row.
 _CRS_GROSS_ODA = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode11330_Nominal"
@@ -92,7 +87,6 @@ def _with(spec: Spec, **resolved: object) -> Spec:
 
 
 def _with_measure_label(spec: Spec) -> Spec:
-    """mls-001's Spec with the measure label the engine gives its imputed partition."""
     label = measure_label_for_partition(MeasurePartition(values=_MLS_001_PARTITION, members=()))
     labelled = _with(spec, measure_label=label.text, measure_label_axes=label.axes)
     return labelled.model_copy(
@@ -233,9 +227,6 @@ def _heading_cases() -> list[object]:
 def test_a_disbursement_reads_in_the_family_its_index_row_declares(
     dcid: str, constraint_properties: tuple[str, ...], expected: str
 ):
-    """A served member the code index holds reads in its datasets' account, so DAC1, DAC2a
-    and DAC2b disbursements read as aid as the CRS does. An IDS disbursement, outside the
-    index, keeps the debt family its constraint values give."""
     spec = _spec(
         population_type=_ref("FinancialFlow", "Financial flow"),
         measured_property=_ref("amount", "amount"),
@@ -248,9 +239,6 @@ def test_a_disbursement_reads_in_the_family_its_index_row_declares(
 
 @pytest.mark.parametrize(("spec", "expected"), _heading_cases())
 def test_heading_reads_in_possessive_order_with_family_wording(spec: Spec, expected: str):
-    """The possessor role leads, the noun names the defaults that change the number, and
-    the counterpart takes the family's preposition. Every how slot the noun states keeps
-    a silent token, and every token is in the heading."""
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
     assert sentence_from_plan(plan) == expected
@@ -259,7 +247,6 @@ def test_heading_reads_in_possessive_order_with_family_wording(spec: Spec, expec
 
 
 def test_role_tokens_carry_the_role_refs():
-    """Origin and destination tokens carry their role's binding_ref and entity refs."""
     spec = _aid(
         entities=[_entity_to("country/KEN", "Kenya"), _entity_from("country/DEU", "Germany")]
     )
@@ -315,8 +302,6 @@ _DONORS = [
     ],
 )
 def test_a_role_names_at_most_three_entities(donors, groups, expected: str):
-    """More than three entities read as a count with the family noun; a group reads by
-    its size and name. Neither leads in possessive form."""
     spec = _aid(entities=[_entity_to("country/ETH", "Ethiopia"), *donors])
     spec = _with(spec, entity_groups=groups)
     plan = render_sentence_plan(spec)
@@ -367,8 +352,9 @@ _AFRICA = {"destination": EntityGroup(ref="africa", label="Africa", entity_type=
     ],
 )
 def test_an_unallocated_amount_is_not_counted_as_a_country(recipients, groups, counted, said):
-    """A summed region binds the amounts its source allocates to no country. The heading
-    counts them after the countries, and their token still states every entity it binds."""
+    """A summed region also binds amounts its source allocates to no country, counted after the
+    countries.
+    """
     spec = _aid(entities=[_entity_from("country/DEU", "Germany"), *recipients])
     plan = heading_tokens(
         heading_from_parts(
@@ -393,14 +379,13 @@ def test_an_unallocated_amount_is_not_counted_as_a_country(recipients, groups, c
         ("africa", "Africa", "Continent"),
         ("WesternAfrica", "Western Africa", "UNGeoRegion"),
         ("undata-geo/G00134000", "Americas", "GeoRegion"),
-        # A posted `entity_type` is informational: the reading keys on the `dcid`.
         ("EasternAfrica", "Eastern Africa", "Country"),
     ],
 )
 def test_a_region_group_reads_as_the_places_in_it(dcid: str, label: str, entity_type: str):
-    """A group whose node is a region the membership policy holds reads by its size and
-    name as the places in it, since a place in a region is no member of it. The policy
-    decides, whatever the node's graph type: dev types the Americas a `GeoRegion`."""
+    """A place in a region is no member of it, and the membership policy decides what is a region
+    whatever the node's graph type: dev types the Americas a `GeoRegion`.
+    """
     region = EntityGroup(ref=dcid, label=label, entity_type=entity_type)
     spec = _aid(entities=[_entity_to("country/ETH", "Ethiopia"), *_DONORS])
     spec = _with(spec, entity_groups={"origin": region})
@@ -422,8 +407,7 @@ def test_a_region_group_reads_as_the_places_in_it(dcid: str, label: str, entity_
     ],
 )
 def test_an_open_role_reads_its_count(member_count: int, expected: str):
-    """An open role counted by coverage is a role-only token. A count of one with no
-    name says nothing, so it reads nothing, never "1 recipients"."""
+    """A count of one with no name says nothing, so it reads nothing, never "1 recipients"."""
     spec = _aid(
         entities=[_entity_from("country/DEU", "Germany")],
         coverage=CoverageBreadth(
@@ -437,8 +421,6 @@ def test_an_open_role_reads_its_count(member_count: int, expected: str):
 
 
 def test_an_open_role_with_no_count_reads_all_unless_a_how_value_narrows_it():
-    """With a flow family and served members, an uncounted open role is the total over
-    it. A spoken how value narrows that role, so "all" would overstate it."""
     plan = render_sentence_plan(_debt_stock())
     assert sentence_from_plan(plan) == "Kenya's outstanding external debt owed to all creditors."
     creditors = next(t for t in plan if t.role == "origin")
@@ -471,9 +453,7 @@ def _options(prop: str, *, values: int, truncated: bool) -> SlotOptions:
     ],
 )
 def test_a_bound_how_slot_speaks_whatever_its_observed_options_hold(values: int, truncated: bool):
-    """A bound how value speaks beside an authored noun whatever its slot's options hold.
-    The one-observed row is a resubmit's menu: the posted members carry only the bound
-    value, as the first answer's recalled members need not."""
+    """The one-observed row is a resubmit's menu, whose posted members have only the bound value."""
     spec = _aid(
         entities=[_entity_to("country/KEN", "Kenya"), _entity_from("country/DEU", "Germany")]
     )
@@ -491,9 +471,6 @@ def test_a_bound_how_slot_speaks_whatever_its_observed_options_hold(values: int,
 
 
 def test_values_the_members_share_beside_an_authored_noun_are_silent():
-    """Beside a measure label, an open axis whose members agree on one value ("standard
-    grant") restricts nothing, so its slot stays silent; a sibling-distinguishing
-    property still renders it."""
     spec = _aid(
         entities=[_entity_to("country/MWI", "Malawi"), _entity_from("org/GF", "Global Fund")]
     )
@@ -528,9 +505,6 @@ def test_values_the_members_share_beside_an_authored_noun_are_silent():
 
 
 def test_mls_001_names_the_imputed_multilateral_measure_once():
-    """mls-001, "Imputed multilateral ODA from Norway", recorded on dev: the code index's
-    label for the imputed partition is the noun, so neither the flow type nor the aid
-    type it names repeats as a how phrase."""
     recorded = recorded_spec(json.loads(Path(__file__).with_name("mls_001_spec.json").read_text()))
     spec = _with_measure_label(recorded)
     plan = render_sentence_plan(spec)
@@ -544,10 +518,9 @@ def test_mls_001_names_the_imputed_multilateral_measure_once():
 
 
 def test_every_sentence_surface_leaves_out_a_slot_the_five_tuple_pins():
-    """mls-001 as recorded: its measure label names neither pinned slot (`crsTypeOfFlow`,
-    `dac2aAidType` on the imputed five-tuple), so only the pins keep "for imputed
-    multilateral ODA" out of the Spec's sentence, the envelope's, a candidates reading's
-    and a no-data claim."""
+    """mls-001's measure label names neither pinned slot, so only the pins keep "for imputed
+    multilateral ODA" out of the sentences.
+    """
     spec = recorded_spec(json.loads(Path(__file__).with_name("mls_001_spec.json").read_text()))
     assert not spec.resolved.measure_label_named_values
     sentence = render_sentence_plan(spec)
@@ -576,8 +549,6 @@ def test_every_sentence_surface_leaves_out_a_slot_the_five_tuple_pins():
 
 
 def test_heading_tokens_leave_out_the_period_and_take_claim_form():
-    """mls-001's heading without its period, closed or in claim form: a lead keeps its
-    case in claim form, and a noun that opens the heading is lowered there."""
     recorded = recorded_spec(json.loads(Path(__file__).with_name("mls_001_spec.json").read_text()))
     plan = heading_for(_with_measure_label(recorded))
     heading = plan.heading
@@ -597,7 +568,6 @@ def test_heading_tokens_leave_out_the_period_and_take_claim_form():
     assert "sectors" not in content_words(sentence_from_plan(heading_tokens(heading)))
 
 
-# The measure partition bind elects for mls-001.
 _MLS_001_PARTITION = (
     ("populationType", "FinancialFlow"),
     ("measuredProperty", "attributedAmount"),

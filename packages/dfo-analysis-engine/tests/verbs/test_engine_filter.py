@@ -1,8 +1,3 @@
-"""`run_filter`: row-value predicate filtering, the no-unit-resolution
-policy, the valid-empty-result policy, determinism (order perturbation), and
-every refusal condition.
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,9 +23,6 @@ from dfo_analysis_engine.verbs.filter import (
 _FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 
-# Golden file -----------------------------------------------------------------
-
-
 def test_golden_worked_filter_matches_the_committed_fixture() -> None:
     golden = json.loads((_FIXTURES / "filter_golden.json").read_text())
     frame = plain_single_unit_frame()
@@ -51,9 +43,6 @@ def test_golden_worked_filter_matches_the_committed_fixture() -> None:
     assert actual == golden["expected_kept_row_summaries"]
 
 
-# Declared policy: row-value predicates only, no unit/facet resolution ----------
-
-
 def test_policy_predicates_are_applied_as_a_conjunction() -> None:
     frame = plain_single_unit_frame()
     predicates = (
@@ -72,9 +61,6 @@ def test_policy_no_predicates_keeps_every_row() -> None:
 
 
 def test_dropped_rows_are_reported_as_a_predicate_exclusion() -> None:
-    """`plain_single_unit_frame`'s five providers at 2021: a
-    `time_period >= "2022"` predicate drops exactly those five rows, one per
-    provider, reported as one `predicate` exclusion."""
     frame = plain_single_unit_frame()
     predicates = (OrderedThresholdPredicate(column="time_period", op="gte", value="2022"),)
     result = run_filter(frame, predicates=predicates)
@@ -93,10 +79,7 @@ def test_dropped_rows_are_reported_as_a_predicate_exclusion() -> None:
 
 
 def test_policy_category_match_on_the_unit_column_narrows_a_heterogeneous_frame() -> None:
-    """The declared boundary: filter is exempt from unit/facet resolution.
-    Predicates apply directly to the frame's raw column values, so a
-    heterogeneous-unit frame is filterable without refusing -- narrowing by
-    `unit` itself is an ordinary category_match, not scope narrowing."""
+    """`filter` is exempt from unit and facet resolution."""
     frame = multi_unit_frame()
     result = run_filter(
         frame, predicates=(CategoryMatchPredicate(column="unit", values=("dcid:USDollar",)),)
@@ -106,10 +89,7 @@ def test_policy_category_match_on_the_unit_column_narrows_a_heterogeneous_frame(
 
 
 def test_policy_empty_result_is_not_an_error() -> None:
-    """The declared policy: an empty result after
-    filtering is not a refusal -- `Frame.build` accepts a valid, columns-only
-    empty frame, so this test fails if a `filter_empty_result` refusal is
-    ever introduced instead."""
+    """An empty result is not a refusal."""
     frame = plain_single_unit_frame()
     result = run_filter(
         frame, predicates=(OrderedThresholdPredicate(column="value", op="gt", value=1e20),)
@@ -118,32 +98,16 @@ def test_policy_empty_result_is_not_an_error() -> None:
     assert result.frame.rows == ()
 
 
-# Determinism -------------------------------------------------------------------
-
-
 def _row_mapping_with_reversed_key_order(
     frame: Frame, row: tuple[object, ...]
 ) -> dict[str, object]:
-    """`row`'s cells, keyed by `frame.columns` but inserted in the
-    opposite order (`status` dropped -- reserved, never caller-supplied).
-    `Frame.build` sorts the *list* of rows it's given, which absorbs any
-    perturbation to row order. It says nothing about a perturbation to one
-    row *mapping's* key insertion order, which this builds instead."""
+    """`Frame.build` sorts rows, which absorbs row order but not one row mapping's key order."""
     pairs = [(key, value) for key, value in zip(frame.columns, row, strict=True) if key != "status"]
     return dict(reversed(pairs))
 
 
 def test_row_key_order_and_predicate_order_perturbation_produce_an_identical_result() -> None:
-    """The two perturbations that reach this engine (row order
-    itself is absorbed by `Frame.build`'s sort, so shuffling it proves
-    nothing): each row mapping's key insertion order and `predicates`'
-    tuple order. Two predicates make the second dimension
-    non-trivial. Unlike `group_by`/`rank_by`/`entity_by`/`join_keys`,
-    `predicates` is a conjunction over every row independently -- keeping a
-    row is order-independent by construction, and `FilterRowSummary.row_key`
-    is built from `frame.columns`, independent of predicate order, so
-    (on this valid, non-conflicting pair) this is a direct equality, not the
-    order-insensitive comparison the column-sequence verbs need."""
+    """`predicates` is a conjunction over each row, so direct equality is right."""
     frame = plain_single_unit_frame()
     predicates = (
         OrderedThresholdPredicate(column="value", op="gte", value=20_000_000_000),
@@ -159,9 +123,6 @@ def test_row_key_order_and_predicate_order_perturbation_produce_an_identical_res
 
     assert perturbed.kept_row_summaries == original.kept_row_summaries
     assert perturbed.frame == original.frame
-
-
-# Predicate operators -------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -185,13 +146,8 @@ def test_ordered_threshold_operators_over_value(
     assert result.kept_row_count == expected_kept
 
 
-# Ordered threshold over time_period -----------------------------------------------
-
-
 def _mixed_grain_frame() -> Frame:
-    """One reporter's observations across three grains, so `time_period`'s
-    lexical ordering is exercised across a year, a year-month, and another
-    year, not only within one grain."""
+    """So that lexical ordering of `time_period` is tested across grains."""
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -222,9 +178,7 @@ def test_ordered_threshold_over_time_period_filters_a_mixed_grain_frame() -> Non
 
 
 def test_ordered_threshold_over_time_period_keeps_a_coarse_period_at_its_own_start() -> None:
-    """`gt "2014"` keeps `"2015"`: a coarse period compares at its
-    start, so the year `"2015"` sorts after the year `"2014"` even though
-    neither includes a month or day."""
+    """A coarse period compares at its start."""
     frame = _mixed_grain_frame()
     result = run_filter(
         frame, predicates=(OrderedThresholdPredicate(column="time_period", op="gt", value="2014"),)
@@ -234,9 +188,7 @@ def test_ordered_threshold_over_time_period_keeps_a_coarse_period_at_its_own_sta
 
 
 def test_ordered_threshold_over_time_period_drops_a_coarse_period_below_a_finer_bound() -> None:
-    """`gte "2015-06"` drops `"2015"`: the year `"2015"` sorts before the
-    finer `"2015-06"` bound, the same one semantic edge `gt "2014"` shows
-    from the other side."""
+    """The year `"2015"` sorts before the finer bound `"2015-06"`."""
     frame = _mixed_grain_frame()
     result = run_filter(
         frame,
@@ -274,8 +226,7 @@ def test_ordered_threshold_over_time_period_drops_a_coarse_period_below_a_finer_
 def test_ordered_threshold_refuses_an_operand_of_the_wrong_type(
     column: str, operand: float | str, actual_type: str, expected_type: str
 ) -> None:
-    """An interval operand against `time_period` would compare as a string,
-    so `gte "2015/2016"` would drop 2015 and keep every later period."""
+    """An interval operand would compare as a string, so `gte "2015/2016"` would drop 2015."""
     frame = _mixed_grain_frame()
     with pytest.raises(FilterPredicateValueTypeMismatchError) as exc_info:
         run_filter(
@@ -287,9 +238,6 @@ def test_ordered_threshold_refuses_an_operand_of_the_wrong_type(
     assert exc_info.value.expected_type == expected_type
 
 
-# Refusals ------------------------------------------------------------------------
-
-
 def test_unknown_predicate_column_refuses() -> None:
     frame = plain_single_unit_frame()
     with pytest.raises(FilterUnknownColumnError) as exc_info:
@@ -299,14 +247,7 @@ def test_unknown_predicate_column_refuses() -> None:
     assert exc_info.value.columns == ("donor",)
 
 
-# Schema-level type check -----------------------------------------------------
-
-
 def test_category_match_on_unit_over_a_null_unit_row_keeps_declared_and_drops_null() -> None:
-    """The documented workflow: `category_match` on `unit` narrows a
-    heterogeneous frame -- including one row whose `unit` was never
-    declared at all. The null row never matches (it isn't a type error),
-    so it is dropped like any other non-matching row, never refused."""
     frame = unit_partially_declared_frame()
     result = run_filter(
         frame, predicates=(CategoryMatchPredicate(column="unit", values=("dcid:USDollar",)),)
@@ -317,10 +258,7 @@ def test_category_match_on_unit_over_a_null_unit_row_keeps_declared_and_drops_nu
 
 
 def test_predicate_order_does_not_change_the_outcome() -> None:
-    """A mistyped predicate and a legitimate one, in both orders, refuse
-    identically -- the type check runs over every predicate before any row
-    is inspected, so the outcome never depends on which predicate a
-    short-circuiting per-row check would have reached first."""
+    """The type check runs over every predicate before any row is read."""
     frame = plain_single_unit_frame()
     mistyped = OrderedThresholdPredicate(column="reporter", op="gte", value=1)
     legitimate = CategoryMatchPredicate(column="reporter", values=("dcid:USA",))
@@ -334,8 +272,7 @@ def test_predicate_order_does_not_change_the_outcome() -> None:
 
 
 def test_mistyped_predicate_against_an_empty_frame_still_refuses() -> None:
-    """An empty frame type-checks nothing about any actual cell -- the
-    check is schema-level, so it fires regardless of row count."""
+    """The check is schema-level."""
     empty_frame = Frame.build(role_keys=["reporter"], rows=[])
     with pytest.raises(FilterPredicateTypeMismatchError):
         run_filter(
@@ -361,16 +298,9 @@ _USD_PER_PERSON = {"numerator": "USD", "denominator": {"stat_var": "dcid:Count_P
 def test_category_match_on_unit_over_a_unit_object_cell_refuses(
     units: list[object], actual_type: str
 ) -> None:
-    """A `unit` cell can include a `grammar.UnitRequest` or
-    `grammar.ComposedUnit` object rather than a plain string (`Frame.build`
-    normalises a dict `unit` this way). `unit`'s declared type admits
-    this, so a `category_match` predicate on `unit` passes the schema-level
-    check -- but an object against a closed set of plain strings never
-    matches, so without this refusal every row with one would be
-    silently dropped rather than matched or refused, whatever the other
-    rows have. Refuses with `FilterUnitConversionUnsupportedError`, not
-    `FilterPredicateTypeMismatchError`: the predicate kind and column are
-    legal (see that exception's docstring)."""
+    """A unit object never matches a set of strings, so without this refusal such rows would be
+    dropped silently.
+    """
     frame = Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -391,8 +321,7 @@ def test_category_match_on_unit_over_a_unit_object_cell_refuses(
 
 
 def test_predicate_against_status_always_refuses() -> None:
-    """`status` is always `None` at this grammar version -- neither
-    predicate kind can legitimately touch it."""
+    """`status` is always `None` at this grammar version."""
     frame = plain_single_unit_frame()
     with pytest.raises(FilterPredicateTypeMismatchError) as exc_info:
         run_filter(frame, predicates=(CategoryMatchPredicate(column="status", values=("x",)),))

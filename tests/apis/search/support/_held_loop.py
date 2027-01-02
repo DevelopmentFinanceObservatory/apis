@@ -1,5 +1,3 @@
-"""Holds the event loop past the timer of `deadline.await_read`, on either event loop."""
-
 from __future__ import annotations
 
 import asyncio
@@ -7,17 +5,15 @@ import threading
 import time
 from typing import Any
 
-# The timer `await_read` arms while the loop is held, and how long the loop stays held once
-# the read has ended, which leaves the timer due when the loop runs again.
+# `await_read`'s timer, and how long the loop stays held after the read so the timer is due.
 _TIMER_S = 0.01
 _OVERRUN_S = 0.05
 
 
 class HeldLoop:
-    """Holds the loop in each `await_read` until the read's thread has ended and the timer is
-    due. The hold is queued behind the read's start and runs in the same pass, before any
-    timer can, so a slow machine changes nothing. The read's own budget plays no part, and a
-    test sets one no machine reaches. `loops` has the type of each loop held."""
+    """The hold is queued behind the read's start and runs before any timer can, so a slow machine
+    changes nothing. A test sets a read budget no machine reaches.
+    """
 
     def __init__(self) -> None:
         self.loops: list[str] = []

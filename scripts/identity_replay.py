@@ -20,7 +20,6 @@ def _mapped_ids(snapshot: Snapshot) -> dict[str, str]:
 
 
 def _ids(value: object, mapping: dict[str, str], path: tuple[str | int, ...] = ()) -> dict:
-    """Compare every occurrence in its original answer field and part."""
     found = {}
     if isinstance(value, dict):
         for key, child in value.items():
@@ -36,7 +35,7 @@ def _ids(value: object, mapping: dict[str, str], path: tuple[str | int, ...] = (
 
 
 def compare(first: dict, second: dict, snapshot: Snapshot) -> dict:
-    """Fail closed on different corpora, incomplete evidence, or changed dataset ids."""
+    """Fails closed on different corpora, incomplete evidence or changed dataset ids."""
     if first["scope"] != "full" or second["scope"] != "full":
         raise ValueError("Both recordings must cover the full corpus")
     if (

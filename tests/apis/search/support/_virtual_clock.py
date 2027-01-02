@@ -1,33 +1,9 @@
-"""Run a resolve on one thread under a virtual clock and record each request's span in ticks.
+"""Run a resolve on one thread under a virtual clock and record each request's span in ticks, so
+machine load cannot change how requests are seen to overlap.
 
-`VirtualRequests` measures how the requests of one resolve overlap without reading a wall
-clock, so machine load cannot change the result. `install` puts three pieces in place:
-
-- The offline doubles' public methods: each outermost request takes one tick and records
-  its name, first argument, and start and end ticks. A method named in `free` is a call the
-  live client answers without a request, and takes no tick.
-- The event loop's `run_in_executor`, which `asyncio.to_thread` calls: the function runs
-  while the loop waits for it, at the virtual time it is submitted, its requests follow one
-  another from that time, and its future resolves at the tick the last of them ends.
-  Functions launched together therefore overlap, and a function awaited after another
-  follows it. A function for the default executor runs on the loop's thread; one for a
-  named executor runs on that executor, which may be bound to its own thread.
-- `ThreadPoolExecutor` in the modules given: each job runs on the calling thread from the
-  tick it is submitted at, so the jobs of one pool overlap, and joining a job (`result`,
-  `shutdown`) moves the clock to the tick it ends. A pool a module builds at import is
-  replaced by an executor that runs its jobs the same way. `install` always replaces the
-  pools that settle a StatVar's default place scope and check its places
-  (`dfo_data_tools.materialise.reads.place_scope`), so its availability and node reads run on the clock, beside
-  the request that waits for them.
-- `dfo_data_tools.platform.runtime.executor.map_in_threads` as `dfo_data_tools.indexes.statvar_members.enumerate` calls it: each item
-  runs on the calling thread, on one of `max_workers` slots from the tick that slot's last
-  item ended, so up to `max_workers` items overlap, and the call returns at the tick the last
-  of them ends. `install` always replaces it.
-
-`VirtualRequests.run` runs a coroutine on `VirtualClockLoop`, whose time moves only when a
-timer is due or a request takes its tick. A request from a thread the loop is not waiting
-for raises, and so does a loop left waiting on such a thread, since either runs off the
-virtual clock.
+Work handed to an executor or a replaced thread pool runs while the loop waits, from the tick it was
+submitted, so jobs launched together overlap. A request from a thread the loop is not waiting for
+raises, as does a loop left waiting on one, since either runs off the virtual clock.
 """
 
 from __future__ import annotations
@@ -48,13 +24,14 @@ import pytest
 from dfo_data_tools.indexes.statvar_members import role_elections
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 
-# One request's duration in loop seconds: a power of two, so sums of ticks are exact.
+# A power of two, so sums of ticks are exact.
 _TICK = 2.0**-10
 
 
 class _TimerSkippingSelector:
-    """Wraps a selector: a wait for the next timer advances the loop's clock to it instead
-    of sleeping. A wait with no timer due would never end, so it raises."""
+    """A wait for the next timer advances the clock instead of sleeping; with no timer due it would
+    never end, so it raises.
+    """
 
     def __init__(self, inner: selectors.BaseSelector, loop: VirtualClockLoop) -> None:
         self._inner = inner
@@ -72,15 +49,9 @@ class _TimerSkippingSelector:
 
 
 class VirtualClockLoop(asyncio.SelectorEventLoop):
-    """An event loop whose time is a counter. It moves when the loop would wait for a timer,
-    and `clock` moves it by hand. Executor functions run while the loop waits for them
-    (module docstring)."""
-
     def __init__(self) -> None:
         self._now = 0.0
-        # The clock of the executor function running now, else `None`.
         self._function_clock: float | None = None
-        # Whether that function runs on a named executor's thread.
         self.waiting_for_named_executor = False
         super().__init__(_TimerSkippingSelector(selectors.DefaultSelector(), self))
 
@@ -92,8 +63,6 @@ class VirtualClockLoop(asyncio.SelectorEventLoop):
 
     @property
     def clock(self) -> float:
-        """The virtual time of the code running now: the executor function's when one runs,
-        else the loop's."""
         return self._now if self._function_clock is None else self._function_clock
 
     @clock.setter
@@ -134,8 +103,6 @@ def _settle(
 
 
 class _JoinedFuture(Future):
-    """A finished job of an `_InlineExecutor`; reading it moves the clock to its end."""
-
     def __init__(self, requests: VirtualRequests) -> None:
         super().__init__()
         self._requests = requests
@@ -151,10 +118,7 @@ class _JoinedFuture(Future):
 
 
 class VirtualRequests:
-    """Records the span of every request of one resolve in ticks of a virtual clock."""
-
     def __init__(self) -> None:
-        # (name, first argument, start tick, end tick) of each outermost request.
         self.spans: list[tuple[str, Any, int, int]] = []
         self._loop = VirtualClockLoop()
         self._thread = threading.current_thread()
@@ -169,11 +133,9 @@ class VirtualRequests:
         self._loop.clock = value
 
     def join(self, end: float) -> None:
-        """Move the clock to `end` when it is behind it."""
         self.clock = max(self.clock, end)
 
     def run[T](self, coro: Coroutine[Any, Any, T]) -> T:
-        """Run `coro` to completion on the virtual-clock loop."""
         with asyncio.Runner(loop_factory=lambda: self._loop) as runner:
             return runner.run(coro)
 
@@ -186,10 +148,9 @@ class VirtualRequests:
         executors: Iterable[tuple[ModuleType, str]] = (),
         free: Iterable[str] = (),
     ) -> None:
-        """Patch the public methods of `doubles` but those named in `free`, the
-        `ThreadPoolExecutor` name of each module in `pools`, and each `(module, name)` in
-        `executors`, a pool the module built at import. The default place scope's settle and
-        node check pools are replaced in every case."""
+        """`free` names calls the live client answers without a request. A pool built at import goes
+        in `executors`; the place scope's pools are replaced in every case.
+        """
         free = frozenset(free)
         monkeypatch.setattr(default_presence, "pool", self._executor_type()())
         monkeypatch.setattr(place_scope, "check_pool", self._executor_type()())
@@ -204,7 +165,6 @@ class VirtualRequests:
             monkeypatch.setattr(module, name, self._executor_type()())
 
     def first(self, name: str, argument: Any = None) -> tuple[int, int]:
-        """The span of the first request named `name`, with `argument` first when given."""
         return min(
             (start, end)
             for n, a, start, end in self.spans
@@ -212,8 +172,6 @@ class VirtualRequests:
         )
 
     def serial_depth(self, *, excluding: Collection[int] = ()) -> int:
-        """The longest chain of requests each starting once the previous one has ended,
-        leaving out the spans at the indices `excluding` names."""
         spans = sorted(
             (start, end)
             for index, (_, _, start, end) in enumerate(self.spans)
@@ -228,11 +186,9 @@ class VirtualRequests:
     def _map_in_threads[T, R](
         self, fn: Callable[[T], R], items: Sequence[T], *, max_workers: int, **_options: Any
     ) -> list[R]:
-        """`dfo_data_tools.platform.runtime.executor.map_in_threads` on the clock. Each of `max_workers` slots
-        takes the next item once its last one ends, every item runs under a copy of the
-        caller's context, and the clock ends at the latest end. Once an item fails, no item
-        starts at or after the tick it failed at, and the earliest failed item's error
-        raises."""
+        """Once an item fails, no item starts at or after that tick, and the earliest failed item's
+        error raises.
+        """
         start = self.clock
         context = contextvars.copy_context()
         slots = [start] * max(1, min(max_workers, len(items)))
@@ -283,8 +239,6 @@ class VirtualRequests:
         requests = self
 
         class _InlineExecutor:
-            """Stands in for `ThreadPoolExecutor` (module docstring)."""
-
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 self._ends: list[float] = []
 

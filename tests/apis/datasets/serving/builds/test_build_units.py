@@ -1,7 +1,3 @@
-"""The v2 `cv_` (`stores.database.version_id`), the files a build attempt writes (`builds.files`) through
-the GCS create-only writer (`stores.artifacts.named`), a job's progress writes
-(`builds.build.JobProgress`) and the problem a refused job stores (`v2_jobs.job_problem`)."""
-
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +6,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -111,9 +107,6 @@ class TestVersionId:
 
 
 class _HookedSends:
-    """`GcsNamedObjects` that calls `on_send` with a file's name as its sink closes, before the
-    object is stored."""
-
     def __init__(self, client: FakeGCSClient, on_send: Callable[[str], object]) -> None:
         self._inner = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
         self._on_send = on_send
@@ -149,8 +142,7 @@ def _write_attempt(objects, chunks=None, progress=None):
 
 
 _READS_BEFORE_THE_FILES = 1
-"""How often a write reads the frame before it encodes the first file: once, for what the variables
-are broken down by."""
+"""Once, for what the variables are broken down by."""
 
 
 class TestSends:
@@ -311,7 +303,6 @@ class TestFiles:
             data = stored[file.object_name]
             assert (file.bytes, file.sha256) == (len(data), hashlib.sha256(data).hexdigest())
         table = pq.read_table(io.BytesIO(stored[prefix + "canonical.parquet"]))
-        # One column per axis, as the frame has them, and no label column.
         assert tuple(table.column_names) == columns
         assert not any(column.endswith("_name") for column in columns)
         assert table.num_rows == len(_ROWS)
@@ -531,14 +522,12 @@ class TestJobProblem:
         }
 
     def test_a_deterministic_refusal_asks_for_a_fix(self):
-        spec = ProblemSpec(status=422, code="over_ceiling", retryable=False)
+        spec = ProblemSpec(status=422, code="too_many_rows", retryable=False)
 
         assert job_problem(spec)["action"] == "fix"
 
 
 class _RecordingJobs:
-    """A job store that keeps the problem a job failed with."""
-
     def __init__(self) -> None:
         self.problems: list[Mapping[str, object]] = []
 
@@ -546,19 +535,20 @@ class _RecordingJobs:
         self.problems.append(problem)
 
 
-def _gone_problem(dataset: str) -> Mapping[str, object]:
+def _gone_problem(dataset: str, *, held: bool = False) -> Mapping[str, object]:
     jobs = _RecordingJobs()
+    row = {"reason": "no_family", "taxonomy_digest": "0" * 64} if held else None
+    tx = SimpleNamespace(fetch_one=lambda *_: row)
+    store = SimpleNamespace(transaction=lambda: nullcontext(tx))
     job = SimpleNamespace(id="job_1", dataset=dataset, attempt_count=1)
 
-    _fail(job, job_store=jobs, exc=PinnedPeriodGoneError("gone"))  # ty: ignore[invalid-argument-type]
+    _fail(job, job_store=jobs, store=store, exc=PinnedPeriodGoneError("gone"))  # ty: ignore[invalid-argument-type]
 
     (problem,) = jobs.problems
     return problem
 
 
 def test_a_rebuild_whose_recorded_period_is_gone_renders_as_a_fix_with_no_wait():
-    """The stored problem answers under a code the registry renders as `fix`: no
-    `Retry-After`, and a `next` that is the dataset's plain version request."""
     problem = _gone_problem("ds_1")
 
     answered = stored_problem(problem)
@@ -573,9 +563,14 @@ def test_a_rebuild_whose_recorded_period_is_gone_renders_as_a_fix_with_no_wait()
     assert body["next"] == [{"method": "POST", "href": "/v2/datasets/ds_1/versions", "body": {}}]
 
 
+def test_a_rebuild_of_an_old_id_that_was_not_carried_over_offers_no_new_version():
+    problem = _gone_problem("ds_1", held=True)
+
+    assert is_period_gone(problem)
+    assert "next" not in problem
+
+
 def test_a_derived_rebuild_names_its_own_versions_request_when_an_input_period_is_gone():
-    """The input's problem names the input dataset; the derived job's names the derived one,
-    and a replaced-version problem of another cause keeps the `next` it has."""
     from_input = _gone_problem("ds_input")
     other = {"status": 410, "code": "version_replaced", "action": "fix", "next": [{"href": "/x"}]}
 
@@ -586,9 +581,6 @@ def test_a_derived_rebuild_names_its_own_versions_request_when_an_input_period_i
 
 
 def _derived_job_over_gone_input(monkeypatch, *, inputs):
-    """Runs `_derived_outcome` of a rebuild whose only input's fixed version cannot be
-    reproduced, with the input read left to `_recorded_versions`, and returns the stored
-    problems. A job that ends before its build has recorded its row estimate."""
     from contextlib import nullcontext
 
     from dfo_apis.datasets.execution import v2_jobs
@@ -644,9 +636,6 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
 def test_a_derived_job_ends_the_input_period_refusal_with_no_next_naming_the_input(
     monkeypatch, inputs
 ):
-    """The derived job's problem is the 410 `version_replaced` with action `fix`, no `next`,
-    and a detail naming the input by its name in the definition, which the read of the
-    input's version sets."""
     (problem,) = _derived_job_over_gone_input(monkeypatch, inputs=inputs)
 
     assert (problem["code"], problem["action"]) == ("version_replaced", "fix")
@@ -694,13 +683,6 @@ def test_a_derived_job_ends_the_input_period_refusal_with_no_next_naming_the_inp
 def test_a_deferred_failure_names_the_alias_of_the_failed_version(
     monkeypatch, inputs, recorded, mode, named, stored
 ) -> None:
-    """The input's job, which the derived job waited on, failed with the input's own problem
-    (`next` naming the input dataset); the resumed derived job stores it with no `next`,
-    naming the input whose version that job built, by dataset and version where two inputs
-    bind one dataset. A rebuild that was to check the amounts of an unexpired version again fails
-    nothing: the job goes on with that version."""
-    from contextlib import nullcontext
-
     from dfo_apis.datasets.execution import v2_jobs
 
     now = datetime(2026, 12, 1, tzinfo=UTC)
@@ -799,9 +781,6 @@ def test_every_fault_of_an_input_points_at_that_input_or_nowhere(named) -> None:
 def test_a_waited_input_failed_at_its_callers_queue_cap_fails_the_derived_job_as_its_caller_reads_it(
     derived_caller, code
 ) -> None:
-    """The input's job failed at its own caller's queue cap. A derived job of that caller
-    stores the cap's `429`; a derived job of another caller stores the retryable `503`
-    (`jobs.problem_for`)."""
     from dfo_apis.datasets.execution import v2_jobs
     from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUE_FULL
 
@@ -844,9 +823,6 @@ def test_a_waited_input_failed_at_its_callers_queue_cap_fails_the_derived_job_as
 def test_a_joined_input_failed_at_its_callers_queue_cap_raises_the_problem_its_caller_reads(
     monkeypatch, derived_caller, code
 ) -> None:
-    """The derived build joins its input's job, which failed at its own caller's queue cap:
-    the build raises the cap's `429` for that caller and the retryable `503` for any other
-    (`jobs.problem_for`)."""
     from dfo_apis.datasets.execution import v2_jobs
     from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUE_FULL
 
@@ -882,8 +858,6 @@ def test_a_joined_input_failed_at_its_callers_queue_cap_raises_the_problem_its_c
 
 @dataclass(frozen=True)
 class _Request:
-    """The one field of a `MaterialisationRequest` `under_recorded_window` reads."""
-
     window: RequestedWindow
 
 
@@ -908,8 +882,6 @@ def test_a_rebuild_reads_an_open_range_to_the_recorded_end(window, recorded, end
 
 @dataclass(frozen=True)
 class _StatVarRequest:
-    """The three fields of a `MaterialisationRequest` `under_recorded_periods` reads."""
-
     stat_var: str
     window: RequestedWindow
     component: str | None = None
@@ -954,8 +926,7 @@ def test_a_rebuild_repeats_the_latest_read_its_statvar_recorded(window, recorded
 
 
 def test_a_statvar_that_served_nothing_and_elected_no_year_expects_no_rows() -> None:
-    """A read with no coverage elects no year and, serving nothing, has none to read. It
-    still expects no row, so a rebuild that now reads rows for it refuses."""
+    """So a rebuild that now reads rows for it refuses."""
     (rebuilt,) = under_recorded_periods(
         [_StatVarRequest("dcid:A", RequestedWindow("latest"))],  # ty: ignore[invalid-argument-type]
         {"latest_years": [{"stat_var": "dcid:A", "elected": None, "served": None}]},
@@ -979,10 +950,7 @@ def test_a_statvar_that_served_nothing_and_elected_no_year_expects_no_rows() -> 
     ],
 )
 def test_a_statvar_that_served_nothing_reads_its_siblings_periods(periods, unserved) -> None:
-    """The index elected 2018 for a member C that served no row, and its siblings served
-    2017. C reads 2017 at the periods they served, so the rebuild's group year stays the
-    recorded one and a row of C at those periods is read. A sibling recorded with no period
-    marks a record from before periods, read by the year alone."""
+    """A sibling recorded with no period marks a record from before periods, read by the year alone."""
     window = RequestedWindow("latest")
     recorded = [
         {"stat_var": "dcid:A", "elected": 2017, "served": 2017, "served_period": periods[0]},
@@ -1036,12 +1004,9 @@ _X_AT_2016 = {"dcid:A": ("bilateral", 2016, "2016-12"), "dcid:B": ("bilateral", 
     ],
 )
 def test_an_unserved_member_reads_its_own_components_year_and_periods(members, expected) -> None:
-    """A composite's components materialise as separate groups, each electing its own year.
-    `members` maps each `StatVar` to its component and the year and period it served. An
-    unserved member reads the year and periods its own component served, so a row of it at
-    another component's period, which its group never read, is not read again. One in a
-    component with no served member reads the year the index elected for it, 2015. Served
-    members keep their own period."""
+    """A composite's components materialise as separate groups, each electing its year. `members`
+    maps each `StatVar` to its component and the year and period it served.
+    """
     window = RequestedWindow("latest")
     recorded = [
         {"stat_var": sv, "elected": 2015 if year is None else year, "served": year}
@@ -1074,8 +1039,9 @@ def test_an_unserved_member_reads_its_own_components_year_and_periods(members, e
 def test_a_dfo_source_is_known_by_the_release_whatever_else_the_build_read(
     imported_data, known_by
 ) -> None:
-    """A run that also read a base source is unkeyed, and its DFO source still moves with
-    the release's import."""
+    """A run that also read a base source is unkeyed, and its DFO source still moves with the
+    release's import.
+    """
     release = current_release()
     catalogue = FakeCatalogue(
         provenances={

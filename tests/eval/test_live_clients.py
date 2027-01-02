@@ -1,5 +1,3 @@
-"""score_clients yields the checks' live reads and closes what it opened."""
-
 import pytest
 
 from search.eval import live_clients

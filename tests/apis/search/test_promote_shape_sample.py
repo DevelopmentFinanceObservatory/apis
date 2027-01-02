@@ -1,12 +1,8 @@
-"""The promote samples a posted axis's values across the shape's five-tuple family only for a
-shape the code index does not carry, the one shape whose slot taxonomy grounding reads
-(`promote_shape._reads_slot_taxonomy`).
+"""The promote samples a posted axis's values across the five-tuple family only for a shape the code
+index does not carry (`definition_shape._reads_slot_taxonomy`).
 
-The recorded set is every declared composite's table identity and component identities,
-derived from one composite identity per declaration (`dfo_data_tools.indexes.code_index.model.composites`), over a fixture
-graph holding every StatVar of the fixture code index. The OECD headline's identities post a
-`dacTypeOfFinance` slot their members do not declare, so they are the ones that reach the
-sample.
+The OECD headline's identities post a `dacTypeOfFinance` slot their members do not declare, so they
+reach the sample.
 """
 
 from __future__ import annotations
@@ -25,7 +21,6 @@ import pytest
 from dfo_apis.search.families.values import measure_election
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.families.values.measure_families import log_refused_election
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
@@ -38,8 +33,9 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNam
 from dfo_data_tools.indexes.statvar_members.logged import UNINDEXED, logged_five_tuple
 from dfo_data_tools.indexes.statvar_members.types import FIVE_TUPLE_MEMBERS, FiveTuple
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
-from search.engine.region import promote_shape
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region import definition_shape
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._axis_doubles import (
@@ -77,7 +73,7 @@ _CRS_INCLUSIVE, _DAC2A_INCLUSIVE, _DAC2A_BILATERAL, HEADLINE = (c.provenance for
 YEARS = list(range(2005, 2025))
 _WINDOW = {"kind": "range", "start_year": 2015, "end_year": 2020}
 
-# Sorts ahead of every fixture StatVar, so the family page holds it.
+# Sorts ahead of every fixture `StatVar`, so the family page includes it.
 _SAMPLED_MEMBER = "0_sampled_family_member"
 
 
@@ -96,7 +92,6 @@ def _shape(measured_property: str) -> dict:
 
 
 def composites() -> dict[str, dict]:
-    """One identity per declared composite (`COMPOSITES`)."""
     crs = education_aid_identity(source=_CRS_INCLUSIVE)
     crs["entities"] = {"origin": [USA], "destination": [_KEN]}
     return {
@@ -113,7 +108,6 @@ def composites() -> dict[str, dict]:
             "requested_window": _WINDOW,
             "facets": {"provenance": {"state": "value", "ref": _DAC2A_INCLUSIVE}},
         },
-        # A donor's total aid as the website posts it.
         HEADLINE: {
             "identity_version": "spec1",
             "shape": _shape("amount"),
@@ -168,7 +162,6 @@ def member_node(row) -> dict:
 
 @pytest.fixture(scope="module")
 def graph() -> FakeGraph:
-    """The United States, Kenya and every StatVar of the fixture code index."""
     return FakeGraph(
         nodes={
             USA: {"label": "United States", "type": "Country"},
@@ -179,8 +172,6 @@ def graph() -> FakeGraph:
 
 
 def _sampled_member(identity: dict) -> dict[str, tuple[str, ...]]:
-    """A family member of `identity`'s five-tuple declaring each posted slot at a code the
-    index holds for it, so a sample confirms every posted axis."""
     shape = identity["shape"]
     props = [slot["property"] for slot in identity["slots"]]
     codes = {
@@ -203,8 +194,6 @@ def _sampled_member(identity: dict) -> dict[str, tuple[str, ...]]:
 
 
 class SampleReader(FakeMintGraphReader):
-    """Records every reverse read at the point of read, and refuses each unless `serve`."""
-
     def __init__(self, *, serve: bool, arcs) -> None:
         super().__init__(arcs=arcs)
         self.serve = serve
@@ -220,7 +209,6 @@ class SampleReader(FakeMintGraphReader):
 
 
 def _coverage(identity: BaseIdentity):
-    """Series over 2005 to 2024 for every member a mint of `identity` serves."""
     members = sorted(served_members(identity) or ())
     assert members
     donor_only = not identity.entities.get("destination")
@@ -241,9 +229,9 @@ def _promote(
     option_coverage: bool = False,
 ):
     identity = BaseIdentity.model_validate(identity_document)
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
-        inp=ResubmitIdentityPayload(identity=identity),
+        inp=DefinitionPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=_coverage(identity),
@@ -259,21 +247,20 @@ def _promote(
 
 def _sample_log(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
     return [
-        json.loads(record.getMessage().removeprefix("promote family axis sample "))
+        json.loads(record.getMessage().removeprefix("definition family axis sample "))
         for record in caplog.records
-        if record.name == promote_shape.__name__
+        if record.name == definition_shape.__name__
     ]
 
 
 def test_an_index_carried_shape_never_requests_the_family_sample(
     graph: FakeGraph, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ):
-    """The headline's net component binds three slots and posts `dacTypeOfFinance`, which its
-    members do not declare, on a five-tuple the index carries: the promote answers without
-    the reverse read, and with its options counted asks for no other value of a bound slot."""
     asked: list[object] = []
-    monkeypatch.setattr(promote_shape, "read_bound_options", lambda *args: asked.append(args) or {})
-    caplog.set_level(logging.INFO, logger=promote_shape.__name__)
+    monkeypatch.setattr(
+        definition_shape, "read_bound_options", lambda *args: asked.append(args) or {}
+    )
+    caplog.set_level(logging.INFO, logger=definition_shape.__name__)
     reader = SampleReader(serve=False, arcs=walk_arcs(graph))
 
     _promote(_HEADLINE_NET, graph, reader, option_coverage=True)
@@ -287,23 +274,21 @@ def test_an_index_carried_shape_never_requests_the_family_sample(
 def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
     key: str, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
 ):
-    """Forcing the sample open, served by a family member declaring every posted axis,
-    yields the Spec the gated promote yields with every reverse read refused. That member is
-    outside the index, so the family is read from the graph."""
+    """The serving member is outside the index, so the family is read from the graph."""
     identity = _RECORDED[key]
     gated = _promote(identity, graph, SampleReader(serve=False, arcs=walk_arcs(graph)))
 
     additions: list[dict[str, list[str]]] = []
-    sample = promote_shape._family_axis_sample
+    sample = definition_shape._family_axis_sample
 
     def recorded_sample(state, axes):
         found = sample(state, axes)
         additions.append(found.by_axis)
         return found
 
-    monkeypatch.setattr(promote_shape, "_reads_slot_taxonomy", lambda shape: True)
-    monkeypatch.setattr(promote_shape, "_family_axis_sample", recorded_sample)
-    monkeypatch.setattr(promote_shape, "_listed_axis_values", lambda state, axes: None)
+    monkeypatch.setattr(definition_shape, "_reads_slot_taxonomy", lambda shape: True)
+    monkeypatch.setattr(definition_shape, "_family_axis_sample", recorded_sample)
+    monkeypatch.setattr(definition_shape, "_listed_axis_values", lambda state, axes: None)
     arcs = {_SAMPLED_MEMBER: _sampled_member(identity), **walk_arcs(graph)}
     sampled = _promote(identity, graph, SampleReader(serve=True, arcs=arcs))
 
@@ -316,8 +301,6 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
 
 @dataclass
 class _DeadlineRecordingReader(AxisConfirmingGraphReader):
-    """Records each family sample's lead and deadline."""
-
     sample_reads: list[tuple[str, float | None]] = field(default_factory=list)
 
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
@@ -332,17 +315,15 @@ class _DeadlineRecordingReader(AxisConfirmingGraphReader):
 def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     whole: bool, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ):
-    """An unbound gender slot on Person/count, which the index does not carry, is confirmed
-    by the family sample under the request deadline, and its options are the family's. The log
-    line leaves out `count`, a property the index does not know. The menu says more values may
-    exist after a sample, and that it is complete after a read of the whole family."""
     if whole:
         monkeypatch.setattr(
-            promote_shape, "_listed_axis_values", lambda state, axes: {"gender": ["Female", "Male"]}
+            definition_shape,
+            "_listed_axis_values",
+            lambda state, axes: {"gender": ["Female", "Male"]},
         )
-    caplog.set_level(logging.INFO, logger=promote_shape.__name__)
+    caplog.set_level(logging.INFO, logger=definition_shape.__name__)
     gender = unbound_slot("how", "gender", "gender")
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=make_identity(
             PERSON_COUNT_SHAPE, [gender], entities=[subject_entity("country/IND")]
         ),
@@ -353,7 +334,7 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     )
     deadline = time.monotonic() + 60
 
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=FakeGraph(),
@@ -408,8 +389,8 @@ def _family_row(name: str, five_tuple: FiveTuple) -> StatVarRow:
     )
 
 
-# Every five-tuple in turn down the dcids, held in reverse dcid order, so table order is not
-# the graph's. Two names of `_AMOUNT` differ in case alone, held against code point order.
+# Held in reverse dcid order, so table order is not the graph's. Two names of `_AMOUNT` differ in
+# case alone, against code point order.
 _FAMILY_ROWS = (
     *(
         _family_row(f"{number:04}", _FAMILIES[number % len(_FAMILIES)])
@@ -421,8 +402,6 @@ _FAMILY_ROWS = (
 
 
 def _family_index(*, listed: frozenset[FiveTuple]):
-    """An index of `_FAMILY_ROWS` alone, about half the rows of each five-tuple in `listed`
-    listed ones and every other row an index row."""
     index = copy.copy(get_index())
     held = [
         row
@@ -445,7 +424,6 @@ def _sample_family(
     *,
     qualifier: str | None,
 ) -> tuple[list[str], list[str]]:
-    """The sampled values of `flowKind`, and the leads of the reverse reads made for them."""
     index = _family_index(listed=listed)
     monkeypatch.setattr(measure_election, "get_index", lambda: index)
     reader = SampleReader(
@@ -465,7 +443,7 @@ def _sample_family(
         deadline=None,
         family_measurement_qualifiers=frozenset({qualifier}),
     )
-    sample = promote_shape._family_axis_sample(cast(Any, state), ("flowKind", "undeclared"))
+    sample = definition_shape._family_axis_sample(cast(Any, state), ("flowKind", "undeclared"))
     assert sample.by_axis.keys() <= {"flowKind"}
     assert sample.whole is not bool(reader.subject_reads)
     return sample.by_axis.get("flowKind", []), reader.subject_reads
@@ -477,8 +455,6 @@ def _sample_family(
 def test_a_listed_family_gives_every_value_its_variables_declare(
     ft: FiveTuple, monkeypatch: pytest.MonkeyPatch
 ):
-    """An index that lists the five-tuple gives the values of its whole family and of no
-    other, with no reverse read. They start with those the graph sample gives, in its order."""
     qualifier = ft.measurement_qualifier
     whole, reads = _sample_family(ft, frozenset({ft}), monkeypatch, qualifier=qualifier)
     assert reads == []
@@ -508,7 +484,7 @@ def test_a_family_the_index_may_lack_members_of_is_read_from_the_graph(
 
 @pytest.mark.parametrize("member", FIVE_TUPLE_MEMBERS)
 def test_a_log_line_names_only_the_five_tuple_members_the_index_knows(member: str):
-    """A member no indexed StatVar states can be the caller's text, whichever member it is."""
+    """A member no indexed `StatVar` states can be the caller's text."""
     indexed = next(iter(get_index().datasets_by_five_tuple))
 
     assert logged_five_tuple(indexed) == indexed

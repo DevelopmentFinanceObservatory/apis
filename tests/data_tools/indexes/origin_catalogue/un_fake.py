@@ -1,6 +1,3 @@
-"""A UN deployment for tests: StatVarGroups, variables and topics over `/v2/node`,
-and the site's group counts."""
-
 from __future__ import annotations
 
 import threading
@@ -35,7 +32,6 @@ type Arcs = dict[str, list[dict[str, Any]]]
 
 
 def target(dcid: str, name: str | None = None, *types: str) -> dict[str, Any]:
-    """One arc target as `/v2/node` answers it."""
     node: dict[str, Any] = {"dcid": dcid, "provenanceId": WHO}
     if name is not None:
         node["name"] = name
@@ -75,8 +71,6 @@ def topic(*children: dict[str, Any], arc: str = "relevantVariable", kind: str = 
 
 
 def sample_nodes() -> dict[str, Arcs]:
-    """WHO with two series: mortality, whose by-sex variables sit in a group of
-    their own, and an aid series. The topic tree reaches every variable."""
     statvar = "StatisticalVariable"
     return {
         WHO_ROOT: group("undata/g/Root", "WHO (UN Data)"),
@@ -113,29 +107,16 @@ def sample_nodes() -> dict[str, Arcs]:
 
 
 class FakeUn:
-    """`UnMirrorGraph` and `UnGroupCounts` over `nodes`, each node's out-arcs.
+    """`UnMirrorGraph` and `UnGroupCounts` over `nodes`. Hazards, copying the UN's:
 
-    A `<-property` read answers `page_size` subjects per node and page. An
-    `->*` read answers whole nodes up to `arc_targets_per_page` targets, then
-    a token; one node over it pages through its targets.
-
-    Hazards: a `<-` read naming a node in `repeating` that needs a second
-    page answers the same token from then on, and one naming a node in
-    `idle` answers a fresh token and the first page again. With
-    `batches_repeat`, a `<-` read naming several nodes does as one naming a
-    `repeating` node does, and each of its nodes reads well alone. The next
-    `replaying[node]` reads naming the node with a token answer the first
-    page and that token again, `<-` and `->*` alike. A node in `truncating`
-    answers only that many subjects and no token. A `->[name]` or `->[typeOf]` read
-    answers each node's targets of that property whole. The next
-    `omitting[node]` `->*`, `->[name]` or `->[typeOf]` reads naming the node leave
-    it out of their answer, and the next `emptying[node]` such reads naming it beside
-    other nodes answer it with no arcs. `counts` overrides a
-    group's count, `None` removing it. A read whose nodes include every
-    dcid of one set in `refused` is refused as the front door refuses it,
-    with the `GraphReadError` `GraphClient.post` raises from
-    `FrontDoorRefused`. `failing` fails every read, and the first
-    `rate_limited` reads are answered with HTTP 429.
+    - a `<-` read of a `repeating` node past one page repeats its token; `idle` sends fresh tokens
+      with page one; `batches_repeat` repeats for reads naming several nodes.
+    - `replaying[node]` reads with a token answer page one and that token again.
+    - a `truncating` node answers that many subjects and no token.
+    - `omitting[node]` reads leave the node out; `emptying[node]` reads naming it beside others give
+      it no arcs.
+    - a read naming every dcid of a set in `refused` gets the front door's refusal.
+    - `failing` fails every read; the first `rate_limited` get HTTP 429.
     """
 
     def __init__(self, nodes: Mapping[str, Arcs] | None = None, *, page_size: int = 500) -> None:
@@ -157,9 +138,8 @@ class FakeUn:
         self.requests: list[dict] = []
         self.count_reads: list[str] = []
         self.max_in_flight = 0
-        # With `hold_until` set, each request waits until that many are in flight, so a
-        # test sees the client's concurrency cap whatever the runner's thread timing. A
-        # client that never reaches it releases them after `hold_timeout` seconds.
+        # With `hold_until` set, requests wait until that many are in flight, whatever the thread
+        # timing; they are released after `hold_timeout` seconds.
         self.hold_until: int | None = None
         self.hold_timeout = 2.0
         self._in_flight = 0
@@ -168,8 +148,6 @@ class FakeUn:
 
     def close(self) -> None:
         return None
-
-    # --- /v2/node -------------------------------------------------------------
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
         assert path == "/v2/node"
@@ -208,8 +186,6 @@ class FakeUn:
                 self._in_flight -= 1
 
     def _named(self, nodes: list[str], property: str) -> dict:
-        """A `->[name]` or `->[typeOf]` read: each node's `property` targets, `{}` for a node
-        with none."""
         data = {}
         for node in nodes:
             found = self.nodes.get(node, {}).get(property, [])
@@ -217,8 +193,6 @@ class FakeUn:
         return {"data": data}
 
     def _omit(self, body: dict) -> dict:
-        """`body` without each node `omitting` still leaves out, and with no arcs for each
-        node `emptying` still empties in an answer naming several."""
         with self._lock:
             data = body.get("data") or {}
             for node in list(data):
@@ -239,7 +213,6 @@ class FakeUn:
         return found[: self.truncating.get(node, len(found))]
 
     def _replays(self, nodes: list[str], token: str | None) -> bool:
-        """Whether this read answers its first page and its own token again."""
         if token is None:
             return False
         with self._lock:
@@ -306,10 +279,7 @@ class FakeUn:
             )
         return {"data": data}
 
-    # --- Group counts ---------------------------------------------------------
-
     def descendants(self, group_dcid: str) -> set[str]:
-        """The variables of `group_dcid` and every group under it, untruncated."""
         variables: set[str] = set()
         stack = [group_dcid]
         while stack:

@@ -1,28 +1,16 @@
-"""The datasets an answer's quantity is published in, each as a ready request or a greyed
-row (`mint_sources`).
-
-Each row derives from the part's origin (`PartOrigin`), including the first answer's identity,
-entity groups and assumptions, and the original measure and window (`PartAsked`). Switching
-sources keeps that origin, so the menu stays stable. The mint uses the bound code and measure
-indices and the request's coverage snapshot without calling the model or graph.
-
-A row represents the origin's `Quantity`. Keep a concept binding if the target declares
-every code system it uses. Otherwise look up the binding's counterpart by concept
-(`CodeIndex.counterpart`).
-Omit table-local codes (`CodeIndex.is_table_local`), such as IATI transaction types.
+"""Offer an answer's quantity from each dataset publishing it, or grey the row, with no model or
+graph call.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import logging
 import threading
 import weakref
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, cast, get_args
+from typing import Literal, cast
 
-from dfo_apis.search.binding.whole_reading import total_label
 from dfo_apis.search.families.identity_edit import composite_table_identity
 from dfo_apis.search.families.values.bound_values import (
     served_members,
@@ -36,16 +24,12 @@ from dfo_apis.search.families.values.measure_families import (
     elect_default_partition,
     measure_axis_value,
 )
+from dfo_apis.search.models.parts.asked import PartAsked
+from dfo_apis.search.models.parts.assumption import Assumption
 from dfo_apis.search.models.parts.departure import (
     role_ref,
 )
-from dfo_apis.search.models.request import (
-    MAX_ORIGIN_OFFERS,
-    Operation,
-    PartOrigin,
-    ResubmitIdentityEntry,
-)
-from dfo_apis.search.models.spec.spec_id import identity_spec_id, note_offers
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
@@ -90,14 +74,14 @@ from dfo_data_tools.platform.vocabulary.roles import (
     axis_for_role,
     role_key_axis,
 )
-from search.engine.region.facets import facet_admitted
-from search.engine.region.resubmit import composite_mint
-from search.engine.region.resubmit_request import (
+from search.engine.region.definition_read import composite_mint
+from search.engine.region.definition_request import (
     pinned_provenance_scope,
     posted_date_request,
     posted_facet_filter,
     served_posted_identity,
 )
+from search.engine.region.facets import facet_admitted
 from search.engine.spec_build import measure_label_for_partition
 
 logger = logging.getLogger(__name__)
@@ -112,24 +96,10 @@ GreyReason = Literal[
     "no_data",
     "mint_failed",
 ]
-"""Why a dataset of the origin's quantity offers no request, in the order the mint checks:
-the part's source mentions exclude its table (`source_excluded`); the dataset publishes no
-figure on a side the origin binds a place or party on, or breaks
-down by member as the request asked (`role_not_published`); a bound code reads as a concept
-the dataset's code systems state no counterpart of (`no_counterpart`) or as no concept
-stated for them (`not_declared`); the request named a measure value the dataset does not
-publish (`measure_not_published`); the request's facet pins, a unit, method or provenance,
-admit none of the series the dataset holds (`facet_not_available`); or the coverage snapshot
-holds no series of the minted identity (`no_data`). A row whose mint raises greys
-`mint_failed`."""
+"""Why a dataset is not offered. The values are in the order the mint checks them."""
 
-# The coverage role each flow axis reads.
 _COVERAGE_ROLE: Mapping[RoleAxis, Role] = {"destination": "recipient", "origin": "donor"}
 
-# The role keys a posted entity group is keyed by.
-_ROLE_KEYS: Mapping[str, EntityRoleKey] = {key: key for key in get_args(EntityRoleKey)}
-
-# The election refusals a served-member read raises (`bound_values.served_members`).
 _MEMBER_REFUSALS = (
     MemberEnumerationTooLarge,
     MemberRoleDisagreement,
@@ -138,25 +108,19 @@ _MEMBER_REFUSALS = (
 
 
 @dataclass(frozen=True, slots=True)
-class SourceOffer:
-    """A dataset of the origin's quantity, offered as a ready request.
+class PartOrigin:
+    identity: BaseIdentity
+    entity_groups: Mapping[EntityRoleKey, EntityGroup] | None
+    assumptions: Sequence[Assumption]
+    asked: PartAsked
 
-    `identity` is the identity minted for it, and `entry` the dataset_resubmit identity entry
-    that posts it, including the origin, and echoes the part's words. It is None for a
-    part with no words, such as a described dataset, which a request cannot post. `spec_id`
-    is the Spec it answers, and `served` the identity of that Spec, which differs from `identity`
-    where that asks a composite for its latest year. `origin` is true for the origin's dataset, whose
-    entry posts the origin identity as it is. `measure_label` names the measure the
-    request reads. `measure_differs` means the target lacks the origin's measure and the
-    election chose a different measure. `years` contains the first and last years with data
-    in the requested window. `series` counts the observation groups in the last year.
-    `caveats` contains the dataset's codes from `Quantity.caveats` and `concept_narrower`,
-    `concept_broader` or `concept_overlapping` where a translated code, or the dataset's
-    whole table (`Quantity.scopes`), covers less, more or other than the origin's."""
+
+@dataclass(frozen=True, slots=True)
+class SourceOffer:
+    """`served` differs from `identity` where that asks a composite for its latest year."""
 
     dataset: str
     identity: BaseIdentity
-    entry: ResubmitIdentityEntry | None
     spec_id: str
     served: BaseIdentity
     origin: bool
@@ -169,15 +133,9 @@ class SourceOffer:
 
 @dataclass(frozen=True, slots=True)
 class GreyedSource:
-    """A dataset of the origin's quantity that does not offer any request, and why (`GreyReason`).
-    `spec_id` is the Spec its minted identity would answer, where the row greyed after its
-    identity was minted (`no_data`, `facet_not_available`), so a click on the row while it
-    was offered still reads as one of the origin's sources. None for any other row."""
-
     dataset: str
     reason: GreyReason
     caveats: tuple[str, ...]
-    spec_id: str | None = None
 
 
 type MintedSource = SourceOffer | GreyedSource
@@ -187,29 +145,12 @@ def mint_sources(
     origin: PartOrigin,
     *,
     identity_version: IdentityVersion,
-    variable_text: str | None,
-    operations: Sequence[Operation] = (),
     excluded: frozenset[str] = frozenset(),
     coverage: CoverageSnapshot,
 ) -> tuple[MintedSource, ...]:
-    """One row per dataset of the quantity `origin` answers (`CodeIndex.quantity_of`), in
-    serving order (`DatasetDeclaration.rank`), the origin's dataset included, each an
-    offer (`SourceOffer`) or a greyed row (`GreyedSource`). Empty where the origin's identity pins
-    a `StatVar`, reads no dataset or measures no declared quantity.
-
-    `variable_text` and `operations` are the part's, which every entry echoes. A part with no
-    words (`variable_text` None) mints every row's identity and posts no entry.
-    `excluded` is also the part's, the provenances the part's source mentions exclude that a
-    composite reads as a component table (`DefinitePart.excluded_sources`). A minted identity is served with
-    no composite reading one (`PartFacts.excluded`), as the part's search served it. A
-    dataset the origin's request excluded (`PartAsked.excluded_datasets`) greys
-    `source_excluded`. A dataset
-    other than the origin's mints its identity from the origin's (`_mint`), and the
-    origin's row posts the origin identity as it is. Every entry includes `origin` with the spec_ids of these rows among its offers (`with_offers`), so
-    the part it rebuilds offers this same menu. The identities read the bound release's
-    code index, and `coverage` is the request's snapshot. A row that fails to mint is
-    logged with its dataset and the origin's spec_id and greys `mint_failed`, and the
-    other rows stand (`_row`)."""
+    """One row per dataset of the origin's quantity, in serving order. A row that fails to mint
+    greys `mint_failed` and the others stand.
+    """
     identity = origin.identity
     if not isinstance(identity.shape, IdentityShapeSchema):
         return ()
@@ -224,8 +165,6 @@ def mint_sources(
     context = _Context(
         identity_version=identity_version,
         origin=origin,
-        variable_text=variable_text,
-        operations=tuple(operations),
         coverage=coverage,
         index=index,
         axes=get_measure_index().axes,
@@ -234,35 +173,10 @@ def mint_sources(
         excluded=excluded,
     )
     ranked = sorted(quantity.datasets, key=lambda dataset: (index.datasets[dataset].rank, dataset))
-    rows = tuple(_row(context, dataset) for dataset in ranked)
-    offering = with_offers(origin, rows)
-    if offering is origin:
-        return rows
-    return tuple(
-        dataclasses.replace(row, entry=row.entry.model_copy(update={"origin": offering}))
-        if isinstance(row, SourceOffer) and row.entry is not None
-        else row
-        for row in rows
-    )
-
-
-def with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
-    """Add the `spec_id` from each row to `origin.offers`, skipping the origin's row and
-    rows without an ID. Append prior offers and cap the result at `MAX_ORIGIN_OFFERS` so a
-    posted row keeps its origin (`wire.keeps_origin`). An earlier offer can survive a
-    `mint_failed` row because the failed row has no ID. The ids it adds are noted
-    (`spec_id.note_offers`) in the listing's own block, which passes them to the run only once
-    the listing's result is accepted (`spec_id.held_offers`, `wire.listed_sources`)."""
-    own = identity_spec_id(origin.identity)
-    minted = [row.spec_id for row in rows if row.spec_id is not None and row.spec_id != own]
-    note_offers(minted)
-    offers = list(dict.fromkeys([*minted, *origin.offers]))[:MAX_ORIGIN_OFFERS]
-    return origin if offers == origin.offers else origin.model_copy(update={"offers": offers})
+    return tuple(_row(context, dataset) for dataset in ranked)
 
 
 def _row(context: _Context, dataset: str) -> MintedSource:
-    """Use `_origin_row` for the home dataset and `_mint` for the others. If either raises,
-    log the dataset and the origin's `spec_id` and return a greyed `mint_failed` row."""
     try:
         return _origin_row(context) if dataset == context.home else _mint(context, dataset)
     except Exception:
@@ -276,12 +190,8 @@ def _row(context: _Context, dataset: str) -> MintedSource:
 
 @dataclass(frozen=True, slots=True)
 class _Context:
-    """What every row of one menu reads."""
-
     identity_version: IdentityVersion
     origin: PartOrigin
-    variable_text: str | None
-    operations: tuple[Operation, ...]
     coverage: CoverageSnapshot
     index: CodeIndex
     axes: tuple[MeasureAxis, ...]
@@ -291,7 +201,6 @@ class _Context:
 
     @property
     def facts(self) -> ScopeFacts:
-        """The scope facts a minted identity is served under, the part's exclusions in them."""
         return ScopeFacts(
             identity_version=self.identity_version,
             index=self.index,
@@ -299,28 +208,10 @@ class _Context:
             part=PartFacts(excluded=self.excluded),
         )
 
-    def entry(
-        self, identity: BaseIdentity, groups: Mapping[EntityRoleKey, EntityGroup] | None
-    ) -> ResubmitIdentityEntry | None:
-        """The identity entry posting `identity` with `groups`, including the origin and the
-        part's exclusions, or None for a part with no words, which an entry cannot echo."""
-        if self.variable_text is None:
-            return None
-        return ResubmitIdentityEntry(
-            variable_text=self.variable_text,
-            identity=identity,
-            entity_groups=dict(groups) if groups else None,
-            operations=list(self.operations),
-            origin=self.origin,
-            excluded_sources=sorted(self.excluded),
-        )
-
 
 def _answering_dataset(
     identity: BaseIdentity, index: CodeIndex, coverage: CoverageSnapshot
 ) -> str | None:
-    """The declared dataset `identity` reads: its table identity's family's
-    (`composite_table_identity`, `identity_dataset`), or None."""
     try:
         table = composite_table_identity(identity, pointer="", coverage=coverage).identity
     except EngineInputError:
@@ -330,19 +221,13 @@ def _answering_dataset(
 
 
 def _origin_row(context: _Context) -> MintedSource:
-    """The origin's dataset: its identity posted as it is, with its groups and
-    assumptions."""
     origin = context.origin
     values = _asked_values(context)
     partition = tuple((axis.axis, values.get(axis.axis)) for axis in context.axes)
-    entry = context.entry(origin.identity, origin.entity_groups)
-    if entry is not None:
-        entry = entry.model_copy(update={"assumptions": list(origin.assumptions) or None})
     return _offer(
         context,
         dataset=context.home,
         identity=origin.identity,
-        entry=entry,
         partition=partition,
         caveats=context.quantity.caveats.get(context.home, ()),
         measure_differs=False,
@@ -351,14 +236,11 @@ def _origin_row(context: _Context) -> MintedSource:
 
 
 def _asked_values(context: _Context) -> dict[str, str]:
-    """Map each measure axis in `origin.asked` to its requested value."""
     return {item.axis: item.value for item in context.origin.asked.measure}
 
 
 def _mint(context: _Context, target: str) -> MintedSource:
-    """`target`'s row: the origin's identity minted in `target`'s families, codes and
-    parties, checked in order for the part's exclusions, its roles, its codes, its measure
-    and its data. The rows it selects among are `target`'s memo (`target_rows`)."""
+    """Mint `target`'s row, greying it at the first of roles, codes, measure or data that fails."""
     index, quantity, identity = context.index, context.quantity, context.origin.identity
     caveats = list(quantity.caveats.get(target, ()))
 
@@ -374,9 +256,8 @@ def _mint(context: _Context, target: str) -> MintedSource:
     bound, translation_caveats, refusal = _translate(
         index, identity, target=target, measure_axes=measure_axes
     )
-    # Check roles on rows selected by translated codes and target defaults before refusing
-    # an untranslatable code. DAC1 declares a recipient only for two aid types, so its
-    # humanitarian aid row is greyed for the role.
+    # Check roles before refusing an untranslatable code: DAC1 declares a recipient only for two aid
+    # types, so its humanitarian aid row greys for the role.
     defaulted = {**_target_defaults(index, held, bound, held.every), **bound}
     if not _roles_published(context, held.role_axes(held.select(index, defaulted) or held.every)):
         return grey("role_not_published")
@@ -386,8 +267,7 @@ def _mint(context: _Context, target: str) -> MintedSource:
     if (scope := _scope_caveat(context, target, bound)) is not None:
         caveats.append(scope)
 
-    # A row whose family has no code on a system the origin binds would read the code's
-    # whole table, so it cannot answer the origin's codes.
+    # A row with no code on a system the origin binds would read the code's whole table.
     selected = held.select(index, bound)
     for system in bound:
         selected &= held.holding.get(system, frozenset())
@@ -416,8 +296,8 @@ def _mint(context: _Context, target: str) -> MintedSource:
     parties = _parties(context, target, held.role_axes(partition_rows))
     if isinstance(parties, str):
         return grey(parties)
-    entities, groups, open_roles = parties
-    if _leaves_out_parties(context, groups):
+    entities, open_roles, leaves_out_parties = parties
+    if leaves_out_parties:
         caveats.append("concept_narrower")
 
     document = _document(
@@ -433,7 +313,6 @@ def _mint(context: _Context, target: str) -> MintedSource:
         context,
         dataset=target,
         identity=minted,
-        entry=context.entry(minted, groups),
         partition=wanted,
         caveats=tuple(caveats),
         measure_differs=measure_differs,
@@ -442,19 +321,13 @@ def _mint(context: _Context, target: str) -> MintedSource:
 
 
 type _PartitionKey = tuple[tuple[str, str | None], ...]
-"""A measure partition's value on every measure axis, in axis order."""
 
 
 @dataclass(frozen=True, slots=True)
 class TargetRows:
-    """The rows one dataset publishes on the five-tuples of one quantity, indexed for the
-    mint's set reads (`target_rows`). A row is its position in `rows`, and a row set a
-    frozenset of positions.
-
-    `by_code` indexes rows by code within each system. `holding` indexes the rows with
-    any code in a system. `by_partition` has the rows of each measure
-    partition, `by_role` the rows declaring a role on each flow axis, and `families` each
-    family's properties with its rows."""
+    """One dataset's rows on one quantity, indexed for the mint. A row set is a frozenset of
+    positions in `rows`.
+    """
 
     rows: tuple[StatVarRow, ...]
     every: frozenset[int]
@@ -465,8 +338,7 @@ class TargetRows:
     families: tuple[tuple[frozenset[str], frozenset[int]], ...]
 
     def select(self, index: CodeIndex, bound: Mapping[str, frozenset[str]]) -> frozenset[int]:
-        """The rows whose code on each bound system is one a binding reads
-        (`CodeIndex.expansion`), or that have no code there."""
+        """Rows whose code on each bound system the binding reads, or that have no code there."""
         selected = self.every
         for system, codes in bound.items():
             by_code = self.by_code.get(system, {})
@@ -477,32 +349,25 @@ class TargetRows:
         return selected
 
     def partitions(self, rows: frozenset[int]) -> dict[_PartitionKey, frozenset[int]]:
-        """Group `rows` by measure partition and omit empty partitions."""
         return {key: held & rows for key, held in self.by_partition.items() if held & rows}
 
     def role_axes(self, rows: frozenset[int]) -> frozenset[RoleAxis]:
-        """The flow axes one of `rows` declares a role on."""
         return frozenset(axis for axis, held in self.by_role.items() if held & rows)
 
     def codes(self, system: str, rows: frozenset[int]) -> frozenset[str]:
-        """The codes in `system` that occur in `rows`."""
         return frozenset(code for code, held in self.by_code.get(system, {}).items() if held & rows)
 
     def properties(self, rows: frozenset[int]) -> frozenset[str]:
-        """The properties of families that contain any of `rows`."""
         return frozenset().union(*(props for props, held in self.families if held & rows))
 
     def systems(self) -> frozenset[str]:
-        """The properties of every family."""
         return frozenset().union(*(props for props, _ in self.families))
 
     def dcids(self, rows: frozenset[int]) -> tuple[str, ...]:
-        """The `StatVar` dcids of `rows`, in row order."""
         return tuple(self.rows[position].dcid for position in sorted(rows))
 
 
-# Each release's code index's memo of `TargetRows`, by quantity and dataset. The rows a
-# release publishes do not change, so each is built once and dies with its index.
+# `TargetRows` per code index. A release's rows do not change, and the entries die with the index.
 _TARGET_ROWS: weakref.WeakKeyDictionary[CodeIndex, dict[tuple[str, str], TargetRows]] = (
     weakref.WeakKeyDictionary()
 )
@@ -510,8 +375,6 @@ _TARGET_ROWS_LOCK = threading.Lock()
 
 
 def target_rows(index: CodeIndex, quantity: Quantity, dataset: str) -> TargetRows:
-    """The rows `dataset` publishes on `quantity`'s five-tuples in `index`
-    (`build_target_rows`), built on first read and kept for the index's lifetime."""
     with _TARGET_ROWS_LOCK:
         memo = _TARGET_ROWS.setdefault(index, {})
         found = memo.get((quantity.id, dataset))
@@ -523,16 +386,13 @@ def target_rows(index: CodeIndex, quantity: Quantity, dataset: str) -> TargetRow
 
 
 def warm_target_rows(index: CodeIndex) -> None:
-    """Build every dataset's `TargetRows` of every quantity `index` declares, so the first
-    mint of a release reads its rows from memory."""
+    """Build every `TargetRows` up front, so the first mint of a release reads them from memory."""
     for quantity in index.quantities:
         for dataset in quantity.datasets:
             target_rows(index, quantity, dataset)
 
 
 def build_target_rows(index: CodeIndex, quantity: Quantity, dataset: str) -> TargetRows:
-    """`dataset`'s rows on the five-tuples measuring `quantity` (`Quantity.measures`), each
-    family's rows that `dataset` publishes, indexed by code, measure partition and role."""
     axes = get_measure_index().axes
     rows: list[StatVarRow] = []
     families: list[tuple[frozenset[str], frozenset[int]]] = []
@@ -566,7 +426,6 @@ def build_target_rows(index: CodeIndex, quantity: Quantity, dataset: str) -> Tar
 
 
 def _quantity_families(index: CodeIndex, quantity: Quantity, target: str) -> list[IndexFamily]:
-    """The families `target` publishes on a five-tuple measuring `quantity`."""
     return [
         family
         for five_tuple, families in index.families_by_five_tuple.items()
@@ -586,13 +445,10 @@ def _quantity_families(index: CodeIndex, quantity: Quantity, target: str) -> lis
 
 
 def _flow_axis(axis: RoleAxis | None) -> RoleAxis | None:
-    """`axis` where it is a flow axis, else None."""
     return axis if axis is not None and axis in _COVERAGE_ROLE else None
 
 
 def _roles_published(context: _Context, declared: frozenset[RoleAxis]) -> bool:
-    """Whether each flow side the origin binds a place or party on, other than as a whole
-    population, and each requested member breakdown (`_asked_open_roles`), appears in `declared`."""
     if not _asked_open_roles(context.origin) <= declared:
         return False
     groups = context.origin.entity_groups or {}
@@ -607,9 +463,9 @@ def _roles_published(context: _Context, declared: frozenset[RoleAxis]) -> bool:
 
 
 def _asked_open_roles(origin: PartOrigin) -> frozenset[RoleAxis]:
-    """The flow sides explicitly requested as member breakdowns, as in "by recipient".
-    Exclude roles opened by default, as recorded by an `open_role` assumption
-    (`Assumption.binding_ref`, `role_ref`). A row may read the total on such a side."""
+    """Flow sides requested as member breakdowns. Sides opened by default (an `open_role`
+    assumption) are excluded, since a row may read the total there.
+    """
     filled = {
         assumption.binding_ref
         for assumption in origin.assumptions
@@ -623,17 +479,11 @@ def _asked_open_roles(origin: PartOrigin) -> frozenset[RoleAxis]:
 def _translate(
     index: CodeIndex, identity: BaseIdentity, *, target: str, measure_axes: frozenset[str]
 ) -> tuple[dict[str, frozenset[str]], tuple[str, ...], GreyReason | None]:
-    """The codes `identity` binds outside its measure axes, read in `target`'s code systems,
-    with the caveats the translations include, and why the first that does not translate
-    fails, None where every one translates. The codes that translate are read either way.
+    """`identity`'s codes read in `target`'s code systems.
 
-    A table-local system's codes stay with their table. Each binding `concept_bindings`
-    splits the rest into includes unchanged where `target` declares every system it binds,
-    and otherwise translates to its counterpart (`CodeIndex.counterpart`): `absent` greys
-    `no_counterpart` and `undeclared` greys `not_declared`. Two codes landing on one system
-    keep the one lying within the other (`CodeIndex.code_within`), as DAC2a's humanitarian
-    aid (216) within its ODA (206). If neither code contains the other, grey the row as
-    `not_declared`."""
+    Of two codes landing on one system the narrower is kept, and if neither contains the other the
+    row greys `not_declared`.
+    """
     bound: dict[str, frozenset[str]] = {}
     for slot in legacy_read_identity(identity).slots:
         if slot.property in measure_axes or index.is_table_local(slot.property):
@@ -671,7 +521,6 @@ def _translate(
 
 
 def _within(index: CodeIndex, inner: Collection[str], outer: Collection[str]) -> bool:
-    """Whether every code of `inner` is a code of `outer` or lies within one."""
     return all(
         any(code == above or index.code_within(code, above) for above in outer) for code in inner
     )
@@ -680,14 +529,9 @@ def _within(index: CodeIndex, inner: Collection[str], outer: Collection[str]) ->
 def _scope_caveat(
     context: _Context, target: str, bound: Mapping[str, frozenset[str]]
 ) -> str | None:
-    """How `target`'s row compares with the origin's where either dataset's whole table lies
-    within a concept (`Quantity.scopes`) the other's does not, and the codes translated into
-    `target`, `bound`, bind none within it (`_binds_within`).
-
-    `concept_narrower` where `target`'s table is the scoped one, as DAC2a's figure for an
-    IATI answer binding no flow type counts its ODA alone. `concept_broader` where the
-    origin's is, as IATI's figure for a DAC2a answer counts every flow, ODA among them. Both
-    at once, two tables scoped to different concepts, is `concept_overlapping`."""
+    """The caveat where one dataset's whole table lies within a concept the other's does not and
+    `bound` binds no code within it: narrower, broader, or overlapping when both hold.
+    """
     scopes = context.quantity.scopes
     target_scope, home_scope = scopes.get(target), scopes.get(context.home)
     if target_scope == home_scope:
@@ -704,9 +548,7 @@ def _scope_caveat(
 def _binds_within(
     context: _Context, target: str, bound: Mapping[str, frozenset[str]], concept_id: str
 ) -> bool:
-    """Whether `bound` binds, on every code system of a member of concept `concept_id`
-    that `target` declares, codes lying within that member's. A concept the index does not
-    declare reads as bound within, so it does not add any caveat."""
+    """A concept the index does not declare reads as bound within, so it adds no caveat."""
     concept = context.index.concept(concept_id)
     if concept is None:
         return True
@@ -727,11 +569,9 @@ def _target_defaults(
     bound: Mapping[str, frozenset[str]],
     rows: frozenset[int],
 ) -> dict[str, frozenset[str]]:
-    """The declared default of each code system `held`'s families declare and `bound`
-    leaves open, where `rows`, the elected partition's, have its code. The default is one
-    declared for an open system, or for a system open while a bound code lies under one of
-    its `when_bound_under` codes. A default declared for words the question names
-    (`when_named`) is not applied, since a row reads no words."""
+    """Defaults for words the question names (`when_named`) are not applied, since a row reads no
+    words.
+    """
     systems = held.systems() & index.declarations.keys()
     codes = [code for values in bound.values() for code in values]
     out: dict[str, frozenset[str]] = {}
@@ -754,38 +594,25 @@ def _target_defaults(
     return out
 
 
-type _Parties = tuple[dict[str, list[str]], dict[EntityRoleKey, EntityGroup], list[RoleAxis]]
+type _Parties = tuple[dict[str, list[str]], list[RoleAxis], bool]
 
 
 def _parties(
     context: _Context, target: str, declared: frozenset[RoleAxis]
 ) -> _Parties | GreyReason:
-    """The origin's entities read in `target`, the groups they are asked for as, and the
-    open roles `target` declares. An explicitly requested open role (`_asked_open_roles`)
-    that `target` does not declare greys `role_not_published`, and one the answer filled
-    is left out.
-
-    A party on a flow side reads as its closure in `target` (`CodeIndex.party_closure`).
-    A side the origin reads as a whole population is left open, so the door binds
-    `target`'s containing total there (`whole_totals.with_containing_total`). A
-    region's total `target` does not publish reads as its members and the residuals the
-    total counts beside them that `target` publishes (`region.published_residuals`), where
-    the total sums its members, or is a recipients' one that nearly does
-    (`_leaves_out_parties`), and `target` publishes one of them. Members it does not publish
-    stay in the list, as in a first answer, which names those without data. Otherwise the side
-    greys `role_not_published`, or `no_data` where `target` publishes no member."""
+    """The origin's entities read in `target`, or why the row greys. A whole population stays open
+    so the served identity binds `target`'s containing total.
+    """
     index = context.index
     identity = context.origin.identity
     groups_in = context.origin.entity_groups or {}
     entities: dict[str, list[str]] = {}
-    groups: dict[EntityRoleKey, EntityGroup] = {}
+    leaves_out_parties = False
     for key, dcids in identity.entities.items():
         axis = _flow_axis(role_key_axis(key))
         group = groups_in.get(key)
         if axis is None:
             entities[key] = list(dcids)
-            if group is not None:
-                groups[_ROLE_KEYS[key]] = group
             continue
         if group is not None and group.whole_of:
             continue
@@ -805,35 +632,17 @@ def _parties(
                 ):
                     return "no_data"
                 read = [*group.members, *residuals]
-                group = group.model_copy(update={"total": None, "members": None})
+                leaves_out_parties |= not total.sums_members
         closed = sorted(
             {p for dcid in read for p in index.party_closure(dcid, axis=axis, datasets=(target,))}
         )
         if not closed:
             return "no_data"
         entities[key] = closed
-        if group is not None:
-            groups[_ROLE_KEYS[key]] = group
-        elif (role := _ROLE_KEYS.get(key)) is not None and len(read) == 1 and closed != read:
-            groups[role] = EntityGroup(ref=read[0], label=total_label(read[0]))
     if not _asked_open_roles(context.origin) <= declared:
         return "role_not_published"
     open_roles = [role for role in identity.open_roles or () if role in declared]
-    return entities, groups, open_roles
-
-
-def _leaves_out_parties(context: _Context, groups: Mapping[EntityRoleKey, EntityGroup]) -> bool:
-    """Whether a side reads the members of a total that counts others beside them, as the least
-    developed countries' total counts Laos."""
-    held = context.origin.entity_groups or {}
-    return any(
-        group.total is None
-        and (named := held.get(key)) is not None
-        and named.total is not None
-        and (total := context.index.parties.get(named.total)) is not None
-        and not total.sums_members
-        for key, group in groups.items()
-    )
+    return entities, open_roles, leaves_out_parties
 
 
 def _document(
@@ -845,11 +654,9 @@ def _document(
     entities: Mapping[str, list[str]],
     open_roles: Sequence[RoleAxis],
 ) -> dict[str, object]:
-    """Build the row's identity with a slot for each property and the partition's value on
-    each measure axis. Bind slots in `bound` and leave the rest open. Keep the origin's
-    window, or restore a `latest` window and its excluded-year opt-ins if the original
-    request was for the latest year. Keep the facets other than the provenance pin and
-    use the partition's basis (`measure_basis.edit_basis`)."""
+    """The row's identity document. Keeps the origin's window, restoring a `latest` request with its
+    excluded-year opt-ins, and keeps facets other than the provenance pin.
+    """
     identity = context.origin.identity
     origin = identity.model_dump(mode="json", exclude_none=True)
     slots: list[dict[str, object]] = []
@@ -896,11 +703,7 @@ def _document(
 
 
 def _served(context: _Context, document: Mapping[str, object], target: str) -> BaseIdentity:
-    """`document` as the identity a request for `target` posts: canonical
-    (`members.canonical_identity`), pinned to `target` unless the index elects `target`
-    for it unpinned, bound to the bilateral composite a fresh search reads it as
-    (`provider.with_bilateral_default`), and with each open flow side bound to `target`'s
-    containing total as the door binds it (`resubmit_request.served_posted_identity`)."""
+    """`document` as the identity a request for `target` would post."""
     index = context.index
     unpinned = _identity(index, document, target=target)
     if _dataset_of(index, unpinned) == target:
@@ -925,8 +728,7 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
 def _identity(
     index: CodeIndex, document: Mapping[str, object], *, target: str | None = None
 ) -> BaseIdentity:
-    """`document` as a canonical identity. An identity version 2 document states the family
-    of the variables `target`, the dataset a request reads them from, publishes."""
+    """An identity version 2 document states the family of the variables `target` publishes."""
     if document.get("identity_version") == 2:
         sources = () if target is None else (target,)
         return BaseIdentity.model_validate(import_search_query(document, sources=sources))
@@ -943,21 +745,14 @@ def _offer(
     *,
     dataset: str,
     identity: BaseIdentity,
-    entry: ResubmitIdentityEntry | None,
     partition: tuple[tuple[str, str | None], ...],
     caveats: Sequence[str],
     measure_differs: bool,
     origin: bool,
 ) -> MintedSource:
-    """The row for `identity`, posted as `entry`, read as the door reads it. The row has the window the
-    latest-year election serves (`provider.elect_latest_window`), the table identity a composite reads
-    (`composite_table_identity`), and its served members (`bound_values.served_members`). It also has the
-    partition's measure label (`spec_build.measure_label_for_partition`, a composite's
-    through `CompositeMint.measure_label`), and the years and observation-group count
-    from the coverage snapshot. Count observation groups across a composite's served
-    components (`_composite_coverage`) or under a table's admitted facets (`_coverage`). Grey a row
-    as `no_data` if it has no members or years, or `facet_not_available` if its facet pins
-    exclude all available rows."""
+    """The row for `identity`, read as a search serves it. Greys `no_data` with no members or years,
+    and `facet_not_available` if the facet pins exclude every row.
+    """
     caveats = tuple(dict.fromkeys(caveats))
     served = elect_latest_window(identity, context.facts)
     try:
@@ -966,9 +761,7 @@ def _offer(
     except (EngineInputError, *_MEMBER_REFUSALS):
         members = None
     if not members:
-        return GreyedSource(
-            dataset=dataset, reason="no_data", caveats=caveats, spec_id=identity_spec_id(served)
-        )
+        return GreyedSource(dataset=dataset, reason="no_data", caveats=caveats)
     variables = sorted(members)
     label = measure_label_for_partition(
         MeasurePartition(values=partition, members=tuple(variables)), identity=table
@@ -982,14 +775,11 @@ def _offer(
     else:
         held = _coverage(context, variables, table)
     if isinstance(held, str):
-        return GreyedSource(
-            dataset=dataset, reason=held, caveats=caveats, spec_id=identity_spec_id(served)
-        )
+        return GreyedSource(dataset=dataset, reason=held, caveats=caveats)
     years, series = held
     return SourceOffer(
         dataset=dataset,
         identity=identity,
-        entry=entry,
         spec_id=identity_spec_id(served),
         served=served,
         origin=origin,
@@ -1002,14 +792,10 @@ def _offer(
 
 
 type _Held = tuple[tuple[int, int], int | None]
-"""The first and last year a row's answer holds, and the series it holds in its headline
-year."""
+"""Years as (first, last), and the series in the headline year."""
 
 
 def _composite_coverage(composite: CompositeMint) -> _Held | GreyReason:
-    """Return the composite's served year range (`CompositeMint.years`) and headline
-    observation-group count, if available (`CompositeMint.headline`).
-    Return `no_data` if no component serves a year."""
     years = composite.years
     if not years:
         return "no_data"
@@ -1020,14 +806,9 @@ def _composite_coverage(composite: CompositeMint) -> _Held | GreyReason:
 def _coverage(
     context: _Context, variables: Sequence[str], table: BaseIdentity
 ) -> _Held | GreyReason:
-    """Return the first and last years with data and the observation-group count in the
-    last year, using the posted identity's places, provenance scope, facet filter and
-    window (`resubmit_request.pinned_provenance_scope`, `posted_facet_filter`,
-    `posted_date_request`). For a `latest` window, use the elected year for both bounds
-    (`CoverageIndex.family_latest`). For a range, apply its excluded-year opt-ins
-    (`DateRequest.reads_held`) before counting groups by year. Return `facet_not_available`
-    if the facet filter excludes all available rows, or `no_data` if there is no data in
-    the requested window."""
+    """Years with data and the last year's observation-group count under the posted identity's
+    places, provenance, facets and window.
+    """
     index = context.coverage.index
     bound = {
         _COVERAGE_ROLE[axis]: frozenset(dcids)
@@ -1062,7 +843,6 @@ def _coverage(
     held = [year for year, count in counts.items() if count]
     if not held:
         return "no_data"
-    # Reuse the last year's observation-group count for the headline.
     return (min(held), max(held)), counts[max(held)]
 
 
@@ -1075,10 +855,9 @@ def _admitted_rows(
     bound: Mapping[Role, frozenset[str]],
     table: BaseIdentity,
 ) -> frozenset[ServedRow] | None:
-    """The coverage rows of `variables` under `bound` whose facet `table`'s facet filter
-    admits (`posted_facet_filter`), each facet read by its provenance, method and unit
-    (`CoverageIndex.facet_metadata`), as `(variable, facet_id, None, None)` patterns. None
-    where `table` pins no facet axis, so every row counts."""
+    """Coverage rows the table's facet filter admits, or None where it pins no facet axis, so every
+    row counts.
+    """
     facet_filter = posted_facet_filter(table.facets)
     if not facet_filter:
         return None

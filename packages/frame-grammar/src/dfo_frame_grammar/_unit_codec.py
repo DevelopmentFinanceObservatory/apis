@@ -1,9 +1,4 @@
-"""The canonical Arrow form of the `unit` cell and its conversions to and
-from `grammar.UnitCell`.
-
-`frame`, `columnar` and `arrow` all read and write the `unit` column through
-these functions, and this module imports none of them.
-"""
+"""The canonical Arrow form of the `unit` cell and its conversions to and from `grammar.UnitCell`."""
 
 from __future__ import annotations
 
@@ -17,8 +12,6 @@ from dfo_spec_kit.identity import canonicalize
 from dfo_frame_grammar import grammar
 from dfo_frame_grammar.grammar import FrameError
 
-# The children of `request` that only the recipe layout contains: the
-# optional conversion members of a converted unit cell.
 _CONVERSION_MEMBERS = ("recipe", "deflation_basis")
 
 
@@ -36,14 +29,10 @@ def _unit_request_type(
 
 
 def _unit_type(*, recipe: bool) -> pa.StructType:
-    """The one nullable tagged representation of the unit union: exactly
-    one member is non-null in a non-null cell. `composed` contains the JCS text
-    of a composed unit's JSON form.
+    """Exactly one member of a non-null cell is non-null.
 
-    `request` contains the `recipe` and `deflation_basis` children only in
-    the recipe layout, which a column takes when some cell contains either
-    member. Without one the column is the layout frame grammar `1.0.0`
-    reads, so a frame with neither stores as it did under that release.
+    The `recipe` and `deflation_basis` children appear only when some cell needs them, so a frame
+    without either stores as under grammar `1.0.0`.
     """
     return pa.struct(
         [
@@ -54,10 +43,7 @@ def _unit_type(*, recipe: bool) -> pa.StructType:
     )
 
 
-# Every layout of the `unit` struct a release stored: the two-member
-# `struct<ref, request>`, which lacks a composed unit, the three-member
-# struct without conversion members, the frame grammar `1.1.0` recipe layout,
-# whose `request` contains `recipe` alone, and the current recipe layout.
+# Every layout of the `unit` struct a release stored.
 _TWO_MEMBER_UNIT_TYPE = pa.struct(
     [
         pa.field("ref", pa.string()),
@@ -80,15 +66,11 @@ _STORED_UNIT_TYPES = (
 
 
 def _holds_recipe(unit: pa.Array | pa.ChunkedArray) -> bool:
-    """Whether some cell of a `unit` column in one of `_STORED_UNIT_TYPES`
-    contains a conversion member, `recipe` or `deflation_basis`, and so needs
-    the recipe layout. Reads validity bitmaps only."""
     if unit.type not in (_RECIPE_ONLY_UNIT_TYPE, _unit_type(recipe=True)):
         return False
     chunks = unit.chunks if isinstance(unit, pa.ChunkedArray) else [unit]
     for chunk in chunks:
-        # `flatten` folds each parent's validity into its children, so a
-        # member under a null request or a null unit does not count.
+        # `flatten` folds parent validity into children, so a member under a null does not count.
         request = cast(pa.StructArray, chunk).flatten()[1]
         members = cast(pa.StructArray, request).flatten()[3:]
         if any(member.null_count < len(member) for member in members):
@@ -97,9 +79,6 @@ def _holds_recipe(unit: pa.Array | pa.ChunkedArray) -> bool:
 
 
 def _conform_unit(unit: pa.Array, *, recipe: bool) -> pa.Array:
-    """`unit`, a column in one of `_STORED_UNIT_TYPES`, in the recipe layout
-    when `recipe` is true or some cell contains a recipe, and in the layout
-    without the `recipe` child otherwise. Every cell is unchanged."""
     target = _unit_type(recipe=recipe or _holds_recipe(unit))
     if unit.type == target:
         return unit
@@ -130,14 +109,10 @@ def _conform_unit(unit: pa.Array, *, recipe: bool) -> pa.Array:
 
 
 def _unit_array(cells: list[dict[str, object] | None]) -> pa.Array:
-    """Tagged struct values, as `_unit_to_arrow` gives them, as a `unit`
-    column in the layout its cells need."""
     return _conform_unit(pa.array(cells, _unit_type(recipe=True)), recipe=False)
 
 
 def _unit_to_arrow(cell: grammar.UnitCell | None) -> dict[str, object] | None:
-    """`cell` as the tagged struct value `pa.array` reads. A member left out
-    is null."""
     if cell is None:
         return None
     if isinstance(cell, str):
@@ -148,7 +123,6 @@ def _unit_to_arrow(cell: grammar.UnitCell | None) -> dict[str, object] | None:
 
 
 def _without_nulls(struct: Mapping[Any, object]) -> dict[str, object]:
-    """The non-null members of a struct value as `to_pylist` reads it."""
     return {key: value for key, value in struct.items() if value is not None}
 
 
@@ -175,13 +149,9 @@ def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def _composed_unit_from_text(text: str) -> grammar.ComposedUnit:
-    """Parse and validate the JSON text of a composed unit, refusing text
-    that is not JSON, repeats a member name, or contains anything but a
-    composed unit."""
     try:
         parsed = json.loads(text, object_pairs_hook=_unique_members)
-    # `ValueError` covers `JSONDecodeError` and an integer past Python's digit
-    # limit. `RecursionError` covers nesting past the interpreter's depth.
+    # `ValueError` covers an integer past Python's digit limit, `RecursionError` deep nesting.
     except (ValueError, RecursionError) as exc:
         raise FrameError(
             "invalid_unit", f"composed unit text is not JSON: {exc}"
@@ -195,18 +165,11 @@ def _composed_unit_from_text(text: str) -> grammar.ComposedUnit:
 
 
 def _canonical_unit_from_mapping(raw: object) -> grammar.UnitCell | None:
-    """The validated cell of one tagged struct value, read from its single
-    non-null member: a `ref` string, a `request` struct with its null
-    members dropped, or the JSON text of a `composed` unit. A null struct
-    is a null unit. `unit_cells`, `Frame.rows` and the Arrow build read a
-    `unit` column through it, so each refuses a stored cell outside these
-    forms.
+    """The validated cell of one tagged struct value.
 
     Raises:
-        FrameError: `schema_violation` for a struct with no member or more
-            than one, a member of the wrong type, or an empty ref;
-            `invalid_unit` for a request or composed member outside its
-            form.
+        FrameError: `schema_violation` for a struct without exactly one member of the right
+            type, `invalid_unit` for a request or composed member outside its form.
     """
     if raw is None:
         return None

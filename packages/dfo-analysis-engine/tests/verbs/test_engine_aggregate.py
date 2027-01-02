@@ -1,7 +1,3 @@
-"""`run_aggregate`: group-by reduction, coverage over absent grain cells,
-determinism (order/identity perturbation), and every refusal condition.
-"""
-
 from __future__ import annotations
 
 import json
@@ -59,9 +55,6 @@ _PER_HEAD_JSON = {"numerator": "dcid:USDollar", "denominator": {"stat_var": "dci
 _PER_HEAD = ComposedUnit(numerator="dcid:USDollar", denominator=StatVarPart("dcid:Count_Person"))
 
 
-# Golden file -----------------------------------------------------------------
-
-
 def test_golden_worked_aggregate_matches_the_committed_fixture() -> None:
     golden = json.loads((_FIXTURES / "aggregate_golden.json").read_text())
     frame = plain_single_unit_frame()
@@ -90,12 +83,7 @@ def test_golden_worked_aggregate_matches_the_committed_fixture() -> None:
     assert actual_groups == golden["expected_groups"]
 
 
-# Determinism -------------------------------------------------------------------
-
-
 def test_replay_from_raw_parameters_alone_is_bit_identical() -> None:
-    """No `AggregateOpSpec` in the loop -- exactly `execution_record.content`'s
-    `parameters` shape, parsed as plain JSON."""
     frame = plain_single_unit_frame()
     original = run_aggregate(frame, group_by=("reporter",), aggregation="sum")
 
@@ -114,22 +102,12 @@ def test_replay_from_raw_parameters_alone_is_bit_identical() -> None:
 def _row_mapping_with_reversed_key_order(
     frame: Frame, row: tuple[object, ...]
 ) -> dict[str, object]:
-    """`row`'s cells, keyed by `frame.columns` but inserted in the
-    opposite order (`status` dropped -- reserved, never caller-supplied).
-    `Frame.build` sorts the *list* of rows it's given, which absorbs any
-    perturbation to row order. It says nothing about a perturbation to one
-    row *mapping's* key insertion order, which this builds instead."""
+    """`Frame.build` sorts rows, which absorbs row order but not one row mapping's key order."""
     pairs = [(key, value) for key, value in zip(frame.columns, row, strict=True) if key != "status"]
     return dict(reversed(pairs))
 
 
 def _summary_key(summary: GroupSummary) -> tuple[object, ...]:
-    """`GroupSummary` equality with `group_key` order-insensitive --
-    `group_key`'s tuple order mirrors whatever order `group_by` was
-    called with (see `run_aggregate`'s `group_key_map = dict(zip(group_by,
-    key, ...))`), so two calls differing only in `group_by`'s column order
-    produce different `group_key` tuples despite describing the
-    identical group."""
     return (
         frozenset(summary.group_key),
         summary.value,
@@ -140,28 +118,10 @@ def _summary_key(summary: GroupSummary) -> tuple[object, ...]:
 
 
 def test_row_key_order_and_group_by_order_perturbation_produce_an_equivalent_result() -> None:
-    """The two perturbations that reach this engine (row order
-    itself is absorbed by `Frame.build`'s sort, so shuffling it proves
-    nothing): each row mapping's key insertion order, and `group_by`'s
-    column order. `group_by=("reporter", "recipient")` -- two
-    same-typed role columns, not a role column and `time_period` -- makes
-    the second dimension non-trivial without also making a mis-association
-    unobservable: `time_period` is regex-bound
-    (`^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$`) while a role value like
-    `dcid:USA` never matches it, so pairing `group_by` with the wrong
-    `key` value (`run_aggregate`'s `group_key_map = dict(zip(group_by,
-    key, strict=True))`) would crash inside this function's
-    `Frame.build(role_keys=role_in_group_by, rows=output_rows)` call before
-    either of this test's assertions ever runs -- proving the crash
-    happened, not that the mis-association was ever caught by the
-    invariance check below. Two role columns are both plain `dcid:`
-    strings, so the identical mis-association instead produces a
-    well-formed (but wrong) frame, which is what makes this test's
-    assertions the thing that catches it. `run_aggregate` never
-    canonicalises `group_by` itself (see `calls.canonical_columns`, which `calls.call_verb` calls before this
-    function ever runs), so `group_key`'s tuple order does move with the
-    perturbation. `_summary_key` is what makes the comparison honest about
-    that instead of hiding it."""
+    """`group_by` uses two role columns: pairing a key with the wrong column then builds a
+    well-formed wrong frame that the assertions catch, where `time_period`'s format check would
+    crash first.
+    """
     frame = _frame(
         [
             _row(reporter="dcid:USA", year="2020", value=10.0, recipient="dcid:KEN"),
@@ -184,9 +144,7 @@ def test_row_key_order_and_group_by_order_perturbation_produce_an_equivalent_res
 
 
 def test_fsum_is_used_not_a_naive_running_sum() -> None:
-    """At this magnitude a naive `+=` loses precision that `sums.summed_total`
-    (`math.fsum`) doesn't -- proof the engine totals through it rather than an
-    accumulator loop."""
+    """A naive `+=` loses precision at this magnitude."""
     values = [1e16, 1.0, 1.0, 1.0]
     frame = _frame([_row(year=str(2017 + i), value=v) for i, v in enumerate(values)])
 
@@ -204,9 +162,6 @@ def test_mean_divides_the_fsum_by_the_group_row_count() -> None:
     frame = _frame([_row(value=1.0), _row(reporter="dcid:GBR", value=3.0)])
     result = run_aggregate(frame, group_by=(), aggregation="mean")
     assert result.group_summaries[0].value == 2.0
-
-
-# max / min -----------------------------------------------------------------------
 
 
 def test_max_returns_the_value_and_the_period_that_supplied_it() -> None:
@@ -273,8 +228,7 @@ _USA_2018_TO_2022_GBR_TO_2020 = [
 def test_sum_and_mean_stamp_every_row_with_the_call_wide_span(
     rows: list[dict], label: str, aggregation: str
 ) -> None:
-    """Every output row includes the one label covering every period the
-    call reduced, including a group whose rows stop earlier."""
+    """Including a group whose rows stop earlier."""
     result = run_aggregate(_frame(rows), group_by=("reporter",), aggregation=aggregation)
     time_idx = result.frame.columns.index("time_period")
     assert [row[time_idx] for row in result.frame.rows] == [label, label]
@@ -305,9 +259,7 @@ def test_single_row_group_under_max_carries_that_rows_own_period() -> None:
 
 
 def test_output_row_time_period_carries_the_winning_period_under_max() -> None:
-    """With `time_period` outside `group_by`, the output row's
-    `time_period` cell names the period that supplied the max
-    value, not only the span's latest year."""
+    """The label names the period that supplied the max, not the span's latest year."""
     frame = _frame(
         [
             _row(year="2020", value=10.0),
@@ -342,9 +294,6 @@ def test_reduce_breaks_a_min_tie_by_the_earliest_period_regardless_of_order(
     assert value_period == "2020"
 
 
-# Coverage over absent grain cells -----------------------------------------------
-
-
 def test_sparse_frame_coverage_counts_absent_grid_cells() -> None:
     frame = sparse_coverage_frame()
     result = run_aggregate(frame, group_by=("recipient", "time_period"), aggregation="sum")
@@ -369,9 +318,6 @@ def test_empty_group_by_reduces_the_whole_frame_to_one_group() -> None:
     assert result.present_cell_count == 1
 
 
-# Unit/facet resolution wired through to the engine -----------------------------
-
-
 def test_heterogeneous_unit_frame_refuses() -> None:
     frame = multi_unit_frame()
     with pytest.raises(UnitHeterogeneousError):
@@ -384,7 +330,7 @@ def test_pinned_unit_disambiguates_and_filters_the_computed_rows() -> None:
         frame, group_by=("reporter",), aggregation="sum", pinned_unit="dcid:USDollar"
     )
     assert result.resolved_unit == "dcid:USDollar"
-    # Only the USD-denominated rows (2 years x 3 providers) contribute.
+    # Only the USD rows contribute.
     assert {
         key: value for summary in result.group_summaries for key, value in summary.group_key
     } != {}
@@ -397,12 +343,6 @@ def test_pinned_unit_not_present_refuses() -> None:
 
 
 def test_unpinned_path_excludes_unitless_rows_like_the_pinned_path_does() -> None:
-    """The declared policy: a row leaving `unit` unbound is excluded from
-    the arithmetic on the unpinned path exactly as the pinned path already
-    excludes it (a pinned filter can never match `None`) -- not silently
-    summed in, and reported structurally as a `unit_unbound` exclusion (see
-    `test_unpinned_path_reports_the_excluded_unitless_row_as_an_exclusion`),
-    not restated as a separate warning."""
     frame = unit_and_unitless_row_frame()
     result = run_aggregate(frame, group_by=(), aggregation="sum")
     assert result.group_summaries[0].value == 100.0
@@ -412,9 +352,6 @@ def test_unpinned_path_excludes_unitless_rows_like_the_pinned_path_does() -> Non
 
 
 def test_unpinned_path_reports_the_excluded_unitless_row_as_an_exclusion() -> None:
-    """The warning above names the excluded count in prose. The structured
-    fact a consumer can act on is in `result.exclusions`: one
-    `unit_unbound` record naming ETH's row and its `recipient`."""
     frame = unit_and_unitless_row_frame()
     result = run_aggregate(frame, group_by=(), aggregation="sum")
     assert len(result.exclusions.records) == 1
@@ -426,11 +363,9 @@ def test_unpinned_path_reports_the_excluded_unitless_row_as_an_exclusion() -> No
 
 
 def test_excluded_unitless_row_still_counts_as_a_skipped_cell_in_a_grouped_aggregate() -> None:
-    """An excluded row must not silently delete its whole group from
-    the grid: `expected_cell_count` is derived from the rows before
-    `exclude_unitless` drops any, so ETH's group counts as an expected-
-    but-missing cell -- coverage accounting is this module's honesty
-    mechanism, and a 100%-coverage report here would be false."""
+    """`expected_cell_count` is taken before `exclude_unitless` drops rows, so an excluded group
+    still counts as missing rather than reporting full coverage.
+    """
     frame = unit_and_unitless_row_frame()
     result = run_aggregate(frame, group_by=("recipient",), aggregation="sum")
     assert len(result.group_summaries) == 1
@@ -441,12 +376,7 @@ def test_excluded_unitless_row_still_counts_as_a_skipped_cell_in_a_grouped_aggre
 
 
 def test_pinned_path_reports_the_same_coverage_as_the_unpinned_path() -> None:
-    """Pinning `pinned_unit` already excludes ETH's unitless row for
-    free (`None` never matches a real pin) -- that must not make the
-    pinned path's `expected_cell_count` blind to the same excluded
-    group the unpinned path already counts as skipped. Both paths warn
-    on the identical unitless row. Only one of them should not get to
-    call it 100% coverage."""
+    """The pinned path must count the same skipped group as the unpinned one."""
     frame = unit_and_unitless_row_frame()
     unpinned = run_aggregate(frame, group_by=("recipient",), aggregation="sum")
     pinned = run_aggregate(
@@ -463,11 +393,6 @@ def test_pinned_path_reports_the_same_coverage_as_the_unpinned_path() -> None:
 
 
 def test_pinned_path_reports_excluded_unitless_rows_same_as_the_unpinned_path() -> None:
-    """Same policy, same observability: pinning `pinned_unit` already
-    excludes the unitless row from the arithmetic for free (`None` never
-    matches a real pin), but that must still surface, structurally, as the
-    same `unit_unbound` exclusion the unpinned path already reports, not
-    silence."""
     frame = unit_and_unitless_row_frame()
     result = run_aggregate(frame, group_by=(), aggregation="sum", pinned_unit="dcid:USDollar")
     assert result.group_summaries[0].value == 100.0
@@ -490,9 +415,6 @@ def test_facet_auto_selection_is_recorded_on_the_result() -> None:
     result = run_aggregate(frame, group_by=("reporter",), aggregation="sum")
     assert result.facet_selections[0].axis == "provenance"
     assert result.warnings
-
-
-# Refusals owned by the engine itself --------------------------------------------
 
 
 def test_unsupported_aggregation_refuses() -> None:
@@ -565,9 +487,9 @@ def test_non_finite_result_refuses() -> None:
 
 
 def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Frame:
-    """`rows` as a stored frame (`Frame.from_table`) whose row `at` has `value`, which no
-    built frame may have. `Frame.build` sorts rows by reporter and then period, and `at`
-    indexes that sorted order."""
+    """`Frame.from_table` allows a value no built frame may have. `at` indexes the rows as sorted by
+    reporter then period.
+    """
     built = _frame(rows)
     position = built.table.schema.get_field_index("value")
     values = built.table.column("value").to_pylist()
@@ -583,10 +505,7 @@ def _stored_frame(rows: list[dict[str, object]], *, value: float, at: int) -> Fr
 def test_a_group_holding_a_value_that_is_not_finite_refuses(
     value: float, at: int, aggregation: str, group_by: list[str]
 ) -> None:
-    """The bad value is in a dcid:USA row, the first (2020) or the last (2021), after a
-    finite 2020 value. A one-member group (by reporter and period) and a two-member group
-    (by reporter) with `inf` or NaN refuse, whatever the member's position under `max`
-    and `min`."""
+    """The bad value's position must not matter under `max` and `min`."""
     if aggregation == "min" and value == math.inf:
         value = -math.inf  # `min` over a finite member and `inf` is that finite member
     frame = _stored_frame(
@@ -601,9 +520,7 @@ def test_a_group_holding_a_value_that_is_not_finite_refuses(
 def test_a_sum_whose_running_total_overflows_on_the_way_is_its_exact_total(
     aggregation: str, expected: float
 ) -> None:
-    """`math.fsum` raises on 1e308 + 1e308 before -1e308 arrives, though the exact total is
-    finite. The group serves it, as a groupby collapse of the same cells does
-    (`sums.summed_total`)."""
+    """`math.fsum` raises on 1e308 + 1e308 before -1e308 arrives, though the exact total is finite."""
     frame = _frame(
         [
             _row(year="2020", value=1e308),
@@ -615,9 +532,6 @@ def test_a_sum_whose_running_total_overflows_on_the_way_is_its_exact_total(
     result = run_aggregate(frame, group_by=(), aggregation=aggregation)
 
     assert [summary.value for summary in result.group_summaries] == [expected]
-
-
-# A composed unit ---------------------------------------------------------------
 
 
 def _per_head_frame() -> Frame:
@@ -658,8 +572,7 @@ def test_a_sum_over_a_frame_mixing_a_composed_and_a_plain_unit_refuses_as_hetero
 
 @pytest.mark.parametrize("aggregation", ["sum", "max"])
 def test_a_null_role_cell_in_group_by_refuses_at_the_output_frame(aggregation: str) -> None:
-    """A stored frame (`Frame.from_table`) can have a null role cell, which no output frame
-    may include, so grouping by that role refuses with the frame grammar's error."""
+    """A stored frame can have a null role cell, which no output frame may include."""
     built = _frame([_row(reporter="dcid:USA", year="2020"), _row(reporter="dcid:USA", year="2021")])
     position = built.table.schema.get_field_index("reporter")
     table = built.table.set_column(position, "reporter", pa.array([None, None], pa.string()))

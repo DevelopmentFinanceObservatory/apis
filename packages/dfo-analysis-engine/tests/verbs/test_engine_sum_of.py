@@ -1,7 +1,3 @@
-"""`run_sum_of`: period intersection, the per-period sum, the facet policy,
-the result's `stat_var`, and every refusal condition.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -22,8 +18,7 @@ from dfo_analysis_engine.verbs.sum_of import run_sum_of
 
 _OWN_REF = "dcid:ops_" + "e" * 32
 
-# Nigerian naira at constant 2024 prices, as DAC2a aid (a provider's deflator) and IDS debt
-# service (the debtor's) are converted, and as a cell that names no deflation basis.
+# As DAC2a aid (provider's deflator), IDS debt service (debtor's), and a cell naming no basis.
 _NGN_2024 = {"currency": "NGN", "prices": "constant", "base_year": 2024}
 _NGN_DONOR = {**_NGN_2024, "deflation_basis": "donor"}
 _NGN_RECIPIENT = {**_NGN_2024, "deflation_basis": "recipient"}
@@ -46,9 +41,6 @@ def _row(
 
 
 def test_two_datasets_sum_over_the_years_both_report() -> None:
-    """Reported bilateral flows (2010-2024) plus modelled imputed shares
-    (2011-2023). The sum covers 2011-2023, each side's coverage is stated,
-    and the differing facets are warned about and left unbound."""
     bilateral, imputed = two_source_sum_frame_pair()
 
     result = run_sum_of(bilateral, imputed, stat_var=_OWN_REF, left_entity={}, right_entity={})
@@ -225,8 +217,6 @@ def test_two_sides_deflated_alike_sum() -> None:
 
 
 def test_two_sides_in_a_composed_unit_refuse() -> None:
-    """Both sets of per-head observations use the same unit, so the pairing's unit
-    rules pass and the sum is refused for what it would add."""
     per_head = {"numerator": "dcid:USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
     left = _frame([_row(value=2.0, unit=per_head)])
     right = _frame([_row(value=6.0, stat_var="dcid:Y", unit=per_head)])

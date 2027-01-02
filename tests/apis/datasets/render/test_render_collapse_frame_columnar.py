@@ -1,9 +1,7 @@
-"""A streamed groupby collapse builds its grammar frame from the fold's Arrow table
-(`render.collapse_frame`) and hashes it per column (`dfo_data_tools.materialise.frames.content_version.
-stream_frame_sha256`). Each render here checks, at every collapse, that the Arrow build equals
-the row build (`Frame.build`) it replaced, cell for cell and byte for byte, on the fold output
-and on its empty slice, and that the hash is the grammar's `frame_sha256`. The pinned digests
-are what the row build rendered for the same inputs: the frame hash and the written file."""
+"""A streamed groupby collapse's Arrow build of its grammar frame equals the row build
+(`Frame.build`) it replaced, cell for cell and byte for byte. The pinned digests are what the row
+build rendered.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +12,6 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes, frame_sha256
 
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import RenderedDefinition, render_and_store
@@ -34,7 +31,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 
 
 def _purpose(code: str, parent: str | None) -> CodeRow:
@@ -93,7 +90,6 @@ _INDEX = CodeIndex(
             absent_reading="zero",
             plain_name=plain_name,
         )
-        # No StatVar carries `crsCooperationModality`, so no frame decodes it.
         for code_system, plain_name in (
             ("crsPurpose", "sector"),
             ("crsTypeOfFinance", "type"),
@@ -101,7 +97,7 @@ _INDEX = CodeIndex(
         )
     ),
     datasets=tuple(dataset for dataset in DATASETS if dataset.id == CRS),
-    # Purpose 130 is a code no StatVar holds, so a selection can list a code no row carries.
+    # Purpose 130 is a code no `StatVar` has, so a selection can list a code no row has.
     codes=(*_PURPOSES, _purpose("130", None), *_FINANCES, _MODALITY),
     statvars=tuple(
         StatVarRow(
@@ -138,8 +134,6 @@ _UNIT_BY_RECIPIENT: Mapping[str, object] = {
     _GHANA: _CONVERTED,
     _DEVELOPING: _COMPOSED,
 }
-"""Each recipient's rows in another `unit` form: a ref, a converted unit in the recipe
-layout, a composed unit. A provider's rows of `country/FRA` have no unit."""
 
 
 def _frame(
@@ -149,10 +143,6 @@ def _frame(
     values: Mapping[str, float] | None = None,
     stat_vars: Sequence[tuple[str, CodeRow, CodeRow]] = _STAT_VARS,
 ) -> Frame:
-    """Every StatVar's rows for two providers, `recipients` and two years, with distinct
-    values, a method on one provider's rows and `CRS` provenance. `methods` gives a StatVar's
-    rows of that provider another method, which a sum adding it to another StatVar refuses.
-    `values` gives a StatVar's rows one value. `stat_vars` are the StatVars with rows."""
     rows: list[dict[str, object]] = []
     for position, (dcid, _purpose_row, _finance_row) in enumerate(stat_vars):
         for provider in ("country/USA", "country/FRA"):
@@ -182,9 +172,6 @@ _TOTALS_ONLY = _frame((_DEVELOPING,))
 
 
 def _checked_collapse_frame(monkeypatch: pytest.MonkeyPatch) -> list[pa.Table]:
-    """Wraps `render.collapse_frame` so each call also builds the frame from the fold
-    output's tuple rows, and from its empty slice both ways, and checks they agree. Returns
-    the list of fold outputs it saw."""
     build = render.collapse_frame
     seen: list[pa.Table] = []
 
@@ -219,7 +206,6 @@ def _render(
         spec={"spec_id": "spec_columnar"},
         provenance_refs=list(provenance_refs),
         citations={},
-        reproducing_call=None,
         content_version=mint_version(frame),
         artifact_store=artifact_store,
         entity_columns=_ENTITY_COLUMNS,
@@ -229,7 +215,6 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=2_000_000,
         frame_rows=frame.num_rows,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered, artifact_store.fetch(rendered.artifact.url)

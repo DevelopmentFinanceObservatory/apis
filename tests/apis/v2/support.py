@@ -1,9 +1,8 @@
-"""The contract document as the repository holds it, read independently of the packaged copy."""
-
 from __future__ import annotations
 
 import functools
 import json
+import secrets
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -25,10 +24,8 @@ from dfo_apis.stores.database.stored_facts import (
 if TYPE_CHECKING:
     from dfo_apis.v2.edit_checks import EditChecks
 
-WITH_V1 = True
+WITH_V1 = False
 CONTRACT = Path(__file__).resolve().parents[3] / "contract" / "v2" / "openapi.yaml"
-# The document with every response-only schema closed, so a member the contract does not
-# declare fails a check.
 STRICT_CONTRACT = CONTRACT.with_name("openapi.strict.json")
 
 
@@ -52,7 +49,6 @@ def _validator(schema_name: str) -> jsonschema.Draft202012Validator:
 
 
 def schema_errors(schema_name: str, body: object) -> list[str]:
-    """Where `body` breaks the strict contract schema `schema_name`, one line per error."""
     errors = sorted(_validator(schema_name).iter_errors(body), key=str)
     return [f"{list(error.absolute_path)}: {error.message}" for error in errors]
 
@@ -60,16 +56,13 @@ def schema_errors(schema_name: str, body: object) -> list[str]:
 def facts_of(
     *, build: BuildFacts | None = None, rules: int = CALCULATION_RULES, **members: object
 ) -> dict[str, Any]:
-    """The facts of a version as a row stores them, made under the build `rules`, with only the
-    `members` a test needs."""
     stated = (build or BuildFacts()).model_copy(update={"rules": rules})
+    members.setdefault("rows_sha256", secrets.token_hex(32))
     return {"facts_format": FACTS_FORMAT, **members, BUILD: stated.document}
 
 
 @functools.cache
 def _stored_validator() -> jsonschema.Draft202012Validator:
-    """The stored form of a version's facts: the members that the strict contract declares for a
-    version and a build writes, its files as sizes and digests, and `build`."""
     base = "#/components/schemas/VersionFactsBase/properties/"
     written = ("data_built_at", "release", "title", "sentence", "rows_sha256", "coverage", "series")
     written += ("series_total", "unit", "preview", "citation", "dimensions", "warnings")
@@ -110,8 +103,6 @@ def _stored_validator() -> jsonschema.Draft202012Validator:
 
 
 def stored_facts_errors(stored: Mapping[str, Any]) -> list[str]:
-    """Where the facts a version row holds are not in the stored form (`stored_facts`), one line
-    per error. `build` is in it where reading it and writing it again changes nothing."""
     found = sorted(_stored_validator().iter_errors(stored), key=str)
     errors = [f"{list(error.absolute_path)}: {error.message}" for error in found]
     if not errors and (again := build_facts(stored).document) != stored[BUILD]:
@@ -120,8 +111,6 @@ def stored_facts_errors(stored: Mapping[str, Any]) -> list[str]:
 
 
 class ComponentClient(TestClient):
-    """Sends each component create under a new `Idempotency-Key`, unless the test names one."""
-
     def post(self, url: str, **kwargs: Any) -> httpx.Response:
         if url == "/v2/components":
             headers = kwargs.get("headers") or {}
@@ -130,9 +119,6 @@ class ComponentClient(TestClient):
 
 
 def fake_graph_checks(graph: Any = None) -> Callable[[], EditChecks]:
-    """The edit checks a test's `/v2` app passes as `build_v2_app(edit_checks=...)`: route 5's
-    checks (`edit_checks.edit_checks`) over the bound release's code index and `graph`, a
-    `FakeGraph`, empty when omitted. Each call reads the index the test has bound then."""
     from dfo_apis.v2.edit_checks import edit_checks
     from dfo_data_tools.indexes.code_index.model.shared import get_index
     from tests.fixtures import FakeGraph

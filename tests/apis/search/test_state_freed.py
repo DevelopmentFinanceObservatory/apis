@@ -1,5 +1,3 @@
-"""Whether what a search or a resubmit built is freed as soon as it has answered."""
-
 from __future__ import annotations
 
 import gc
@@ -15,12 +13,6 @@ from dfo_apis.search.binding.binders.base import Binder, BindRequest
 from dfo_apis.search.binding.binders.fallback import FallbackBinder
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.binders.jev.binder import JevBinder
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-)
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.runtime.clients.jev_client import JevError, JevResponse
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -33,21 +25,21 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemSpec
 from search.engine.core import resolve_async
-from search.engine.region import phase_shared, pipeline, resubmit_promote
-from search.engine.region.promote_state import _PromoteState
+from search.engine.region import definition_phases, phase_shared, pipeline
+from search.engine.region.definition_state import _DefinitionState
 from search.engine.region.state import ResolveState
 from tests.apis.search.support import _harness
 from tests.apis.search.support._binders import FakeAsk
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.test_dataset_resubmit import _INDIA, gdp_entry
+from tests.apis.search.test_dataset_resubmit import _INDIA, gdp_identity
 
-type _States = list[weakref.ref[ResolveState | _PromoteState]]
+type _States = list[weakref.ref[ResolveState | _DefinitionState]]
 
 
 @pytest.fixture
 def states(monkeypatch: pytest.MonkeyPatch) -> Iterator[_States]:
-    """A weak reference to each state the test's requests build, their copies included,
-    with the garbage collector off."""
+    """Weak references, taken with the garbage collector off."""
     built: _States = []
 
     class WatchedResolveState(ResolveState):
@@ -58,7 +50,7 @@ def states(monkeypatch: pytest.MonkeyPatch) -> Iterator[_States]:
             built.append(weakref.ref(state))
             return state
 
-    class WatchedPromoteState(_PromoteState):
+    class WatchedPromoteState(_DefinitionState):
         __slots__ = ("__weakref__",)
 
         def __new__(cls, *_args: object, **_kwargs: object) -> WatchedPromoteState:
@@ -67,7 +59,7 @@ def states(monkeypatch: pytest.MonkeyPatch) -> Iterator[_States]:
             return state
 
     monkeypatch.setattr(pipeline, "ResolveState", WatchedResolveState)
-    monkeypatch.setattr(resubmit_promote, "_PromoteState", WatchedPromoteState)
+    monkeypatch.setattr(definition_phases, "_DefinitionState", WatchedPromoteState)
     collecting = gc.isenabled()
     gc.disable()
     try:
@@ -78,13 +70,11 @@ def states(monkeypatch: pytest.MonkeyPatch) -> Iterator[_States]:
 
 
 def _left(states: _States) -> list[str]:
-    """The class of each state still alive."""
     return [type(state()).__name__ for state in states if state() is not None]
 
 
 class _FailingAsk(FakeAsk):
-    """A `FakeAsk` raising a new error on each call. One it kept would hold, by its
-    traceback, the frames of the search."""
+    """A kept error would keep the search's frames alive through its traceback."""
 
     def __init__(self, error: Callable[[], Exception]) -> None:
         super().__init__()
@@ -99,8 +89,6 @@ def _jev(ask: FakeAsk) -> Binder:
 
 
 class _RefusedBinder(GeminiBinder):
-    """A binder whose every reply the bind schema refuses."""
-
     async def bind(self, request: BindRequest, *, llm: SupportsLLM) -> NoReturn:
         raise LLMOutputRefused("a binding names no value", usage=None)
 
@@ -119,7 +107,7 @@ class _RefusedBinder(GeminiBinder):
 def test_a_search_frees_its_states(
     states: _States, caplog: pytest.LogCaptureFixture, binder: Binder, statuses: list[str]
 ) -> None:
-    # The log capture would keep the logged defect, whose traceback holds the bind's frames.
+    # The log capture would keep the logged defect, whose traceback has the bind's frames.
     caplog.set_level(logging.CRITICAL, logger="dfo_apis.search.binding.binders.fallback")
     response = offline_resolve(make_request("population and birth rate in Ethiopia"), binder=binder)
     assert [part.status for part in response.parts] == statuses
@@ -128,17 +116,16 @@ def test_a_search_frees_its_states(
 
 
 def test_a_resubmit_frees_its_state(states: _States) -> None:
-    entry = gdp_entry(_INDIA, "GDP")
-    response = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry])))
+    response = offline_resolve(describe_request(gdp_identity(_INDIA)))
     assert response.status == "definite"
     assert states
     assert _left(states) == []
 
 
 async def _error_text(*args: Any, **kwargs: Any) -> str | None:
-    """The code of the refusal `resolve_async` raises, or the text of its error. Caught inside
-    the event loop, as the route catches it: the frame of `asyncio.run` keeps the task it ran,
-    and a task that ended in an error keeps the error's frames."""
+    """Caught inside the event loop, as the route does: `asyncio.run` keeps a failed task and its
+    frames.
+    """
     try:
         await resolve_async(*args, **kwargs)
     except EngineInputError as exc:
@@ -167,19 +154,14 @@ def test_a_refused_resubmit_frees_its_state(
     facets: dict[str, IdentityBindingValue] | None,
     code: str,
 ) -> None:
-    entry = gdp_entry(place, "GDP")
-    identity = entry.identity.model_copy(update={"facets": facets})
-    refused = entry.model_copy(update={"identity": identity})
+    identity = gdp_identity(place).model_copy(update={"facets": facets})
     monkeypatch.setattr(_harness, "resolve_async", _error_text)
-    request = ResolveRequest(input=DatasetResubmitInput(entries=[refused]))
-    assert offline_resolve(request) == code
+    assert offline_resolve(describe_request(identity)) == code
     assert states
     assert _left(states) == []
 
 
 async def _served_refusal(*args: Any, **kwargs: Any) -> ProblemSpec | None:
-    """The problem the route serves for the refusal `resolve_async` raises, caught inside the
-    event loop as `_error_text` catches it."""
     try:
         await resolve_async(*args, **kwargs)
     except EngineInputError as exc:
@@ -187,26 +169,10 @@ async def _served_refusal(*args: Any, **kwargs: Any) -> ProblemSpec | None:
     return None
 
 
-@pytest.mark.parametrize(
-    ("candidates", "pointer", "served"),
-    [
-        (False, None, None),
-        (True, None, None),
-        (False, "/input/entity_groups", "/input/entries/0/entity_groups"),
-        (True, "/input/entity_groups", "/input/entries/0/candidates/0/entity_groups"),
-        (False, "/input/facets/unit", "/input/entries/0/identity/facets/unit"),
-    ],
-    ids=["identity", "candidates", "identity-field", "candidates-field", "nested-field"],
-)
+@pytest.mark.parametrize("pointer", [None, "/input/entity_groups"], ids=["no-field", "field"])
 def test_a_refusal_keeps_its_fields_and_frees_its_state(
-    states: _States,
-    monkeypatch: pytest.MonkeyPatch,
-    candidates: bool,
-    pointer: str | None,
-    served: str | None,
+    states: _States, monkeypatch: pytest.MonkeyPatch, pointer: str | None
 ) -> None:
-    """One naming a field is served at the entry's own pointer, and one naming none leaves
-    each entry as it was raised. Everything else it states is served as raised."""
     stated = {
         "code": "request_invalid",
         "status": 422,
@@ -215,23 +181,13 @@ def test_a_refusal_keeps_its_fields_and_frees_its_state(
         "retryable": True,
     }
 
-    def _phase_refused(state: _PromoteState) -> NoReturn:
+    def _phase_refused(state: _DefinitionState) -> NoReturn:
         raise EngineInputError("the members share no shape", pointer=pointer, **stated)
 
-    monkeypatch.setattr(resubmit_promote, "_PROMOTE_PHASES", (_phase_refused,))
+    monkeypatch.setattr(definition_phases, "_DEFINITION_PHASES", (_phase_refused,))
     monkeypatch.setattr(_harness, "resolve_async", _served_refusal)
-    entry = gdp_entry(_INDIA, "GDP")
-    if candidates:
-        others = [gdp_entry(place, "GDP").identity for place in (_INDIA, "country/KEN")]
-        entry = ResubmitCandidatesEntry(
-            variable_text="GDP",
-            ordering="intent_rank",
-            truncated=False,
-            candidates=[ResubmitCandidate(identity=identity) for identity in others],
-        )
-    request = ResolveRequest(input=DatasetResubmitInput(entries=[entry]))
-    assert offline_resolve(request) == ProblemSpec(
-        detail="the members share no shape", pointer=served, **stated
+    assert offline_resolve(describe_request(gdp_identity(_INDIA))) == ProblemSpec(
+        detail="the members share no shape", pointer=pointer, **stated
     )
     assert states
     assert _left(states) == []

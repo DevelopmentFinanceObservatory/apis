@@ -1,7 +1,4 @@
-"""Shape classification and ShapeDraft construction.
-
-Pure module: no I/O, no LLM, no graph calls.
-"""
+"""Shape classification and `ShapeDraft` construction. Pure: no I/O, no LLM, no graph calls."""
 
 from __future__ import annotations
 
@@ -14,8 +11,7 @@ from dfo_apis.search.families.count_units import is_count_unit, is_person_count_
 from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.families.series.reading_coverage import ReadingCoverage
 
-# dfo_apis.search.models.terms.vocab.Axis is the binder's slot axis (what/how/where/when), unrelated
-# to dfo_data_tools.platform.vocabulary.declared_roles.RoleAxis (origin/destination) imported above.
+# This `Axis` is the binder's slot axis, unrelated to `RoleAxis`.
 from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.runtime.errors import RoleEntityUnplaced
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import SourceRef
@@ -24,25 +20,17 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX,
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
-# Fallback label when the shape group has no ->name arc. This leaf is imported
-# by bind.py and derive.py, keeping resolution modules out of the bind path.
 STANDARD_SHAPE_LABEL = "standard Data Commons"
 
 type Pool = Literal["ours", "un_system"]
-"""The resolver whose recall reached a shape: ours, or the UN System Data Commons'. Each
-scores on its own scale, so each pool meets its own score floor. The UN pool's shapes are
-elected on the UN pass (`region.pipeline`), and with `SEARCH_UN_ON_FIRST_MENU` also on our
-pass's menu beside ours (`region.phase_intake._merge_un_pool`)."""
-
-# ShapeDraft is the ungrounded shape representation used inside the pipeline.
+"""Whose recall reached a shape. The two pools score on different scales, so each has a separate
+floor.
+"""
 
 
 @dataclass(frozen=True)
 class SlotKeyDraft:
-    """Ungrounded slot identity: axis + property dcid + display label.
-
-    The property_dcid may be None for the when/source axis slots (observation-facet layer).
-    """
+    """`property_dcid` is `None` for the when and source slots."""
 
     axis: Axis
     property_dcid: str | None  # None for when/source
@@ -51,198 +39,111 @@ class SlotKeyDraft:
 
 @dataclass(frozen=True, slots=True)
 class UpstreamSource:
-    """The one source, and the Data Commons serving it, that every member of
-    an upstream shape comes through (`derive.upstream_source`)."""
-
     source: SourceRef
     data_commons: DataCommons
 
 
 @dataclass(frozen=True)
 class ShapeDraft:
-    """Ungrounded shape: five-tuple dcids + ordered slot keys.
-
-    sv_arc_facts and slot_taxonomy are stamped by derive.derive_shapes to
-    avoid re-reading node_arcs per SV.
-    """
+    """A shape before grounding: five-tuple dcids and ordered slot keys."""
 
     shape_id: str
     label: str
 
-    # Five-tuple dcids. Required members use "" for absent arcs. A Shape groups on
-    # whatever tuple subset the SV asserts (derive.derive_shapes).
+    # `""` marks an absent arc.
     pop_type_dcid: str
     meas_prop_dcid: str
     stat_type_dcid: str
     meas_qual_dcid: str | None
     meas_denom_dcid: str | None
 
-    # Slot keys in display order
     slot_keys: tuple[SlotKeyDraft, ...]
 
-    # The population type's graph name, else its dcid, included from derive_shapes. Every
-    # member of the family shares it, so it describes the whole family. None on a shape
-    # derive did not build.
+    # `None` on a shape derive did not build.
     pop_type_name: str | None = field(default=None, compare=False)
-    # True when the denominator arc points to a ProvisionalNode, including one
-    # with a dcid. False with an absent arc. This distinction drives per-capita
-    # checks and takes precedence over meas_denom_dcid in identity and shape ids.
+    # True for a ProvisionalNode denominator, even with a dcid. It takes precedence over
+    # `meas_denom_dcid` in identity and shape ids.
     meas_denom_unresolved: bool = False
-    # Per-SV arc facts dict (sv_dcid -> raw arcs), included from derive_shapes.
     sv_arc_facts: dict[str, dict] | None = field(default=None, compare=False)
-    # True when sv_arc_facts is complete and False when it is a
-    # recall sample, however many members recall returned. Directly
-    # built drafts default to complete, preventing consumers from widening facts
-    # whose completeness the constructor leaves unknown.
+    # False when `sv_arc_facts` is a recall sample. Directly built drafts default to complete, so
+    # readers do not widen facts of unknown completeness.
     sv_arc_facts_complete: bool = field(default=True, compare=False)
-    # The catalogue family whose members the shape stands for, stamped by derive_shapes on a
-    # group whose membership the graph walk decides and whose family the catalogue's tables
-    # selection (`derive.held_family`): its slot taxonomy reads that family, and so does
-    # `bound_values.shape_member_facts`, beside sv_arc_facts. None on every other shape and
-    # on one narrowed to some of its members.
+    # The catalogue family the shape stands for beside `sv_arc_facts`. `None` once narrowed.
     held_family: FamilyKey | None = field(default=None, compare=False)
-    # The family keys of the role classes of this shape's ratio family other than its base
-    # (`walked_members.ratio_twins_of`), stamped by derive_shapes on the group it merges over
-    # the base. The shape stands for the members the catalogue lists for them too
-    # (`bound_values.shape_population_arcs`), so a ratio and its by-creditor twin are one
-    # shape, as a stock and its by-creditor twin are. Empty on every other shape and on one
-    # narrowed to some of its members.
+    # Role classes of a ratio family other than its base, so a ratio and its by-creditor twin are
+    # one shape.
     twin_families: tuple[FamilyKey, ...] = field(default=(), compare=False)
-    # The shape_id of the shape spanning ratio twins that the role-class election resolved
-    # this one from (`bound_values.on_ratio_class`), the menu reading it stands in for: its
-    # `shape_id` is that of the denominator it resolved to. None on every other shape.
+    # The `shape_id` of the menu shape spanning ratio twins that this one was resolved from.
     menu_shape_id: str | None = field(default=None, compare=False)
-    # The role set the role-class election narrowed a shape to
-    # (`bound_values._recalled_role_class_shape`): its population has the members of
-    # held_family that declare that set alone. None on a shape no election narrowed.
+    # The role set an election narrowed the shape to.
     held_roles: frozenset[str] | None = field(default=None, compare=False)
-    # The members of sv_arc_facts the mint's walk of this shape is seeded with
-    # (`bound_values.elected_role_class_shape`): on a shape narrowed from the members it
-    # stood for (`walked_members.narrowed_to`), the former members, so a walk is seeded
-    # with recalled members and never with a family's members. None seeds every member.
+    # Members the mint's walk is seeded with, so a narrowed shape seeds from recalled members, never
+    # a whole family. `None` seeds all.
     walk_seeds: frozenset[str] | None = field(default=None, compare=False)
-    # The what and how slot properties a breakdown decision left out of slot_keys
-    # (`phase_election._narrow_to_breakdown`). A member asserting one is no member of the
-    # identity minted from the shape, so admission leaves it out
-    # (`standard_members.admit_standard_members`). Empty on a shape no decision narrowed.
+    # Slots a breakdown decision left out. A member asserting one is not in the identity, so
+    # admission drops it.
     omitted_slots: frozenset[str] = field(default=frozenset(), compare=False)
-    # Per-shape bind taxonomy: "axis:property_dcid" -> a list of values a
-    # member asserts (facts.read_slot_taxonomy).
+    # "axis:property_dcid" to the values members assert.
     slot_taxonomy: dict[str, list[str]] | None = field(default=None, compare=False)
-    # True when slot_taxonomy covers the full indexed population, and False when it
-    # comes from recall-sampled sv_arc_facts. Bind display and SlotOptions.truncated
-    # depend on this distinction. Directly built drafts default to False.
+    # False when the taxonomy comes from a recall sample, which bind display and truncation depend
+    # on.
     slot_taxonomy_index_sourced: bool = field(default=False, compare=False)
-    # The keys of slot_taxonomy whose values are those of the whole five-tuple family
-    # though the taxonomy is not index-sourced, so their menus are not truncated.
+    # Taxonomy keys that cover the whole family, so their menus are not truncated.
     whole_taxonomy_keys: frozenset[str] = field(default=frozenset(), compare=False)
-    # By bound property and option value, the members the mint resolves for a pick of the
-    # value, or None for a value whose members are undecided. A resubmit that counts its
-    # options sets it (`bound_options.read_bound_options`). None on every other shape.
+    # Members per bound property and option value, `None` where undecided. Set only on resubmits
+    # that count options.
     bound_option_members: Mapping[str, Mapping[str, Mapping[str, MemberFacts] | None]] | None = (
         field(default=None, compare=False)
     )
-    # Highest cosine score among the group's recalled members, or None when all
-    # arrived through topic expansion. None supplies no strength evidence for margins or
-    # confidence. Measure-family collapse may raise it to the family's max score.
-    # It can differ from the member that supplied the label.
+    # Best cosine score of recalled members, `None` for topic expansion only. It may not be the
+    # label's member.
     representative_score: float | None = field(default=None, compare=False)
-    # Ordering key for an expansion-only group: its strongest topic-root score,
-    # capped below the best recalled candidate. Rank sorts use it. Floors and weak-score
-    # checks use measured_score. Confidence and margins use representative_score.
+    # Sorting only, for expansion-only groups. Floors use `measured_score`, confidence
+    # `representative_score`.
     expansion_rank_score: float | None = field(default=None, compare=False)
-    # Recall score of the strongest topic root that reached an expansion-only group,
-    # uncapped. None when a member was recalled. measured_score reads it.
+    # Uncapped topic-root score of an expansion-only group.
     expansion_root_score: float | None = field(default=None, compare=False)
-    # The topic root that reached an expansion-only group: the root of the leaf its
-    # expansion rank comes from. None when a member was recalled. The bind menu seats a
-    # root with every leaf or none (`region.seating.seat_menu`).
+    # The bind menu seats a topic root with every leaf or none.
     expansion_root: str | None = field(default=None, compare=False)
-    # Whether group members have observations at the named countries, read by derive. None
-    # marks an unrun or failed-open probe, while False means it ran and found none. The
-    # slot defaults read it (`bind_repair.apply_shape_slot_defaults`).
+    # `None` is an unrun or failed probe, `False` means it ran and found nothing.
     place_available: bool | None = field(default=None, compare=False)
-    # Per member, the places the part names at which it has observations, each with the
-    # years available in its facets there (`reading_coverage.observed_years`), set by the
-    # availability read over a menu shape when the part names a place other than a country
-    # (`region.availability.read_menu_availability`). A member with data at no such place
-    # maps to an empty mapping. None when that read did not run or failed for this shape.
+    # Set only when the part names a place other than a country. An empty mapping means no data
+    # there, `None` means unread.
     named_place_coverage: Mapping[str, ReadingCoverage] | None = field(default=None, compare=False)
-    # The places the read behind the availability above covered: derive's probe at the
-    # named countries, or the menu read at every place the part names. A read that did not find any
-    # data establishes absence at these places only (`region.availability`). Empty when no
-    # read ran.
+    # A read that found no data shows absence at these places only.
     availability_places: frozenset[str] = field(default=frozenset(), compare=False)
-    # Units of the facets reporting the group's observations at the queried place, with
-    # None for a facet that names no unit. None when the probe did not run or did not find any
-    # data. `measures_count` reads it.
+    # `None` in the set is a facet with no unit. The field is `None` without a probe or data.
     place_units: frozenset[str | None] | None = field(default=None, compare=False)
-    # Per member, the probed places at which it has observations, each with the years its
-    # facets there report (`reading_coverage.observed_years`). A member with data at no probed
-    # place maps to an empty mapping. None when the derive probe did not run or failed, and
-    # for a role-bearing shape, whose observations the subject-facet probe cannot see. The
-    # default-reading collapse (`measure_families.collapse_measure_families`) reads it.
+    # `None` for role-bearing shapes, whose observations the subject-facet probe cannot see.
     member_coverage: Mapping[str, ReadingCoverage] | None = field(default=None, compare=False)
-    # Labels for observed constraint-value dcids support query-word matching in
-    # bind repair and qualifier detection. derive_shapes gets graph labels in a
-    # batch, but uses CodeRow.label (without its system suffix) for indexed dcids.
-    # None when another constructor built the draft.
     value_labels: dict[str, str] | None = field(default=None, compare=False)
-    # Every role a confirmed group member declares, in first-seen arc order.
-    # Subject-only groups declare ("observationAbout"). None when the draft
-    # came from a constructor other than derive_shapes or promote.
+    # In first-seen arc order. `None` unless derive or promote built the draft.
     declared_roles: tuple[str, ...] | None = field(default=None, compare=False)
-    # The subset of declared_roles that some member does not declare, such as
-    # the creditor role of a total/by-creditor twin pair. A query may fill an
-    # optional role. Admission keeps the members that answer the roles it fills.
+    # Declared roles some member lacks. A query may fill them.
     optional_roles: frozenset[str] = field(default=frozenset(), compare=False)
-    # True when any confirmed member is a direct recall. The bind menu reserves
-    # space for recalled shapes, and family collapse includes this flag from any
-    # recalled sibling.
     recalled: bool = field(default=False, compare=False)
-    # The members retrieval scored against the question (`derive_shapes`), Topic expansions
-    # excluded, which can sort ahead of them in sv_arc_facts. Empty on a shape derive did
-    # not build.
+    # Members retrieval scored, which may not sort first in `sv_arc_facts`.
     scored_members: frozenset[str] = field(default=frozenset(), compare=False)
-    # True when every confirmed member is a row recall added for its five-tuple past the
-    # cut (`clients.graph.with_rival_families`, `with_reading_families`). Such a shape
-    # displaces only shapes of its five-tuple (`place_roles.without_unasked_axes`).
+    # Every member was added by recall past the cut. It displaces only shapes of its five-tuple.
     rival: bool = field(default=False, compare=False)
-    # True when every confirmed member is a rival row recall added for a query phrase no
-    # recalled family of its five-tuple reads (`clients.graph.with_reading_families`).
+    # Every member is a rival row recall added for an unread query phrase.
     closure: bool = field(default=False, compare=False)
-    # When every confirmed member is a row recall added for another convention basis of
-    # recalled families (`clients.graph.with_rival_families`), those families
-    # (`clients.graph.family_ref`). The binder does not read such a shape while a shape of
-    # one of them stands on the menu, and the house policies' pool takes it only beside one
-    # (`phase_rank_bind._HousePolicyStep`).
+    # Families this shape is another convention basis of. The binder skips it while one of them is
+    # on the menu.
     basis_of: frozenset[str] = field(default=frozenset(), compare=False)
-    # The resolver whose recall reached the shape (`Pool`). A variable our resolver recalls
-    # under a superseded dcid derives as its UN successor and stays in our pool.
+    # A superseded dcid deriving as its UN successor stays in our pool.
     pool: Pool = field(default="ours", compare=False)
-    # The datasets the part may answer this shape's five-tuple from, in serving order,
-    # stamped by shape candidacy (`bound_values.shape_for_part`): the dataset the part
-    # names, else the five-tuple's eligible publishers. None before candidacy and on a
-    # shape no candidacy kept, whose pre-bind readers read every dataset. It enters
-    # equality and the hash, since a named and an unnamed part read different rows.
+    # Datasets the part may answer from, in serving order, `None` before candidacy. Part of equality
+    # and hash, since a named and unnamed part read different rows.
     datasets: tuple[str, ...] | None = None
-    # The dataset the part names, stamped by shape candidacy beside `datasets`: the one the
-    # part asks for, or the one opt-in dataset an unnamed part may answer the shape from;
-    # None otherwise. Only an identity naming a dataset implies its invariants
-    # (`walked_members.shape_invariants`).
+    # Only an identity naming a dataset implies its invariants.
     named_dataset: str | None = None
-    # False for shapes rebuilt from a posted identity, which have no retrieval
-    # score. Their place confidence uses data availability alone. Expansion-only
-    # Expansion-only shapes count as retrieved, so a missing score caps confidence.
+    # False for shapes rebuilt from a posted identity. Expansion-only shapes count as retrieved, so
+    # a missing score caps confidence.
     retrieved: bool = field(default=True, compare=False)
 
     @property
     def rank_score(self) -> float | None:
-        """Ordering key: representative_score, else expansion_rank_score, else None.
-
-        representative_score drives strength checks. expansion_rank_score only orders
-        expansion-only shapes.
-        """
         return (
             self.representative_score
             if self.representative_score is not None
@@ -251,8 +152,7 @@ class ShapeDraft:
 
     @property
     def measured_score(self) -> float | None:
-        """The recall score a shape meets the score floor and the weak-match band on:
-        representative_score, else the expansion's topic-root score, else None."""
+        """The score the floor and weak-match band read."""
         return (
             self.representative_score
             if self.representative_score is not None
@@ -260,21 +160,16 @@ class ShapeDraft:
         )
 
 
-# Observation-facet slots
 _WHEN_SLOT = SlotKeyDraft(axis="when", property_dcid=None, label="time window")
 _SOURCE_SLOT = SlotKeyDraft(axis="source", property_dcid=None, label="data source")
 
-# The subject-place slot has no constraint property, like when/source. It appears
-# in resolved slots but stays out of the bind prompt and identity hash. The entity
-# itself is already included in resolved.entities.
+# In resolved slots, but not in the bind prompt or identity hash.
 _WHERE_SLOT = SlotKeyDraft(axis="where", property_dcid=None, label="place")
 
 
 def is_ratio_backed_sv(sv_dcid: str) -> bool:
-    """True when a dcid uses Data Commons' ``_AsAFractionOf_`` ratio suffix.
-
-    Ratio suffixes fall outside sibling construction's token-per-constraint grammar.
-    Refinement is disabled for those shapes.
+    """The `_AsAFractionOf_` suffix falls outside sibling construction's grammar, so refinement is
+    off.
     """
     return "_AsAFractionOf_" in sv_dcid
 
@@ -288,12 +183,7 @@ def identity_shape_for(
     meas_denom_dcid: str | None,
     meas_denom_unresolved: bool = False,
 ) -> dict:
-    """Build the identity core's ``statvar_schema`` arm from five-tuple dcids.
-
-    Omit empty dcids. An unresolved denominator takes precedence over its dcid,
-    which may name a dangling ProvisionalNode. Resolved dcids retain their case.
-    The plain dict is validated with the full identity projection by the caller.
-    """
+    """Empty dcids are left out. An unresolved denominator wins over its dcid, which may dangle."""
     shape: dict[str, object] = {"kind": "statvar_schema"}
     if pop_type_dcid:
         shape["population_type"] = pop_type_dcid
@@ -311,23 +201,17 @@ def identity_shape_for(
 
 
 def declared_role_names(shape: ShapeDraft) -> tuple[str, ...]:
-    """Return declared non-subject roles, or () for subject-only or unbuilt drafts."""
     if shape.declared_roles in (None, ("observationAbout",)):
         return ()
     return shape.declared_roles or ()
 
 
 def required_role_names(shape: ShapeDraft) -> tuple[str, ...]:
-    """Return the non-subject roles every member declares, in declared order."""
     return tuple(role for role in declared_role_names(shape) if role not in shape.optional_roles)
 
 
 def declares_shape_roles(shape: ShapeDraft, roles: Sequence[str]) -> bool:
-    """True when `roles` is a role set some member of `shape` could declare.
-
-    The set must have every required role and nothing outside `declared_roles`.
-    A draft without declared roles accepts any set.
-    """
+    """A draft without declared roles accepts any set."""
     if shape.declared_roles is None:
         return True
     declared = frozenset(roles)
@@ -336,22 +220,16 @@ def declares_shape_roles(shape: ShapeDraft, roles: Sequence[str]) -> bool:
 
 
 def is_role_bearing(shape: ShapeDraft) -> bool:
-    """True when the group's members declare a non-subject entity role."""
     return bool(declared_role_names(shape))
 
 
 def role_class(shape: ShapeDraft) -> frozenset[str]:
-    """The non-subject roles the group's members declare, as a set: the form every
-    role-class comparison and key reads, since `declared_roles` keeps arc order. Subject-only
-    and unbuilt drafts give the empty set."""
+    """A set, since `declared_roles` keeps arc order."""
     return frozenset(declared_role_names(shape))
 
 
 def measures_count(shape: ShapeDraft) -> bool:
-    """True when the group's values are counts: its measured property is ``count``, or
-    every facet reporting its data at the queried place includes a count unit
-        (`unit.count.is_count_unit`). An SDG or UN System variable measures ``value`` and says it
-        counts only through its unit."""
+    """A UN or SDG variable measures `value` and says it counts only through its unit."""
     if shape.meas_prop_dcid == "count":
         return True
     units = shape.place_units
@@ -359,10 +237,6 @@ def measures_count(shape: ShapeDraft) -> bool:
 
 
 def counts_persons(shape: ShapeDraft) -> bool:
-    """True when the group's values count persons: its population type is ``Person`` and
-    it measures a count (`measures_count`), or every facet reporting its data at the queried
-        place includes a unit counting persons (`unit.count.is_person_count_unit`), as a UN
-        System variable says it does."""
     if shape.pop_type_dcid == "Person" and measures_count(shape):
         return True
     units = shape.place_units
@@ -370,18 +244,12 @@ def counts_persons(shape: ShapeDraft) -> bool:
 
 
 def is_un_shape(shape: ShapeDraft) -> bool:
-    """True when every member dcid is a UN System Data Commons variable (`undata/`)."""
     members = shape.sv_arc_facts
     return bool(members) and all(dcid.startswith(UN_ID_PREFIX) for dcid in members)
 
 
 def role_names_by_axis(shape: ShapeDraft) -> dict[RoleAxis, str]:
-    """Map declared flow axes to role names, optional roles included.
-
-    Returns ``{}`` for subject-only shapes and for roles the axis vocabulary cannot
-    place. Use ``declared_role_names`` to distinguish them. Raises ValueError when
-    two roles name the same axis.
-    """
+    """Raises `ValueError` when two roles name one axis."""
     return roles_by_axis(declared_role_names(shape))
 
 
@@ -392,13 +260,10 @@ def entities_by_role(
     subject: Sequence[str] = (),
     role_names: Mapping[RoleAxis, str] | None = None,
 ) -> dict[str, list[str]]:
-    """Map flow-axis entities to the role names used on the resolve wire.
+    """Flow-axis entities by wire role name.
 
-    Subject-only shapes read ``subject``. Role-bearing shapes read ``by_axis`` and
-    reject subject values. Empty axis lists are omitted. ``role_names`` overrides
-    axis lookup for roles refreshed from the graph. Declaration checks read the shape's declaration.
-    Raises RoleEntityUnplaced for an unassignable entity and
-    ValueError when declared roles share an axis.
+    Raises `RoleEntityUnplaced` for an unassignable entity and `ValueError` when declared roles
+    share an axis.
     """
     declared = declared_role_names(shape)
     if not declared:
@@ -430,12 +295,7 @@ def family_label(
     prop_labels: Mapping[str, str],
     value_labels: Mapping[str, str],
 ) -> str:
-    """Label a multi-member family by its population type and the values every member shares.
-
-    A property enters the label only when every member contains it at one value, so an
-    unbound slot's values never appear. Shared properties follow the first member's
-    constraint order and read as UN System variable names do: ``Name [Property=Value]``.
-    """
+    """Label a family by population type and the values every member shares."""
     first, *rest = member_constraints
     shared = [
         f"{prop_labels.get(prop, prop)}={value_labels.get(value, value)}"
@@ -476,21 +336,12 @@ def shape_draft_from(
     recalled: bool,
     retrieved: bool = True,
 ) -> ShapeDraft:
-    """Build a ShapeDraft and classify each constraint property with ``classify_axis``.
-
-    Axis classification uses observed values for date and place-fraction rules, alongside
-    ``AXIS_OVERRIDES``. Adds the where, when, and source facet slots after constraint slots.
-
-    An empty five-tuple dcid means the arc is absent. `meas_denom_unresolved` is true when
-    the denominator target has no dcid or is a dcid-bearing ProvisionalNode.
-    """
+    """`""` marks an absent five-tuple arc."""
     constraint_slot_keys: list[SlotKeyDraft] = []
     for prop_dcid in constraint_props:
         observed = prop_observed_values.get(prop_dcid, [])
         axis = classify_axis(prop_dcid, observed)
-        # Keep the graph's original label (including a dcid echo) intact in
-        # the draft. The binder consumes these bytes, while presentation-only
-        # humanisation happens when the wire SlotKey is assembled.
+        # The draft keeps the graph's label, which the binder reads. Humanising happens on the wire.
         label_text = prop_labels.get(prop_dcid, prop_dcid)
         constraint_slot_keys.append(
             SlotKeyDraft(axis=axis, property_dcid=prop_dcid, label=label_text)

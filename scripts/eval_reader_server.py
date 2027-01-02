@@ -1,12 +1,11 @@
-"""Count a revision's actual local parser replay without replacing its parser."""
+"""Count a revision's parser replay without replacing its parser."""
 
 from __future__ import annotations
 
 import sys
 
 if __name__ == "__main__":
-    # This file may be in the head checkout while the app being measured is in base.
-    # Do not let the head's scripts directory shadow modules in the selected tree.
+    # This file may be in head while the app is in base, so head's scripts must not shadow modules.
     sys.path.pop(0)
 
 import os
@@ -21,12 +20,9 @@ COUNT_PATH = "/eval/reads/"
 
 
 def instrument(server):
-    """Count the parse calls of each eval request around the server's own handler, retaining
-    its exact response.
+    """Count parse calls per eval request around the server's handler, keeping its exact response.
 
-    The app under measure copies the `x-eval-request` id of the question it answers onto its
-    parse call. `GET /eval/reads/<id>` answers the calls with that id as `count`, and as
-    `unattributed` the calls that had none, any of which may be that request's.
+    Calls without an `x-eval-request` id count as `unattributed`.
     """
     original = server.RequestHandlerClass
     lock = Lock()

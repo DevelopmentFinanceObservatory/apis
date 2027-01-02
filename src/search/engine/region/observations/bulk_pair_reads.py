@@ -1,33 +1,9 @@
-"""Batch a role-bearing preview's per-pair reads into exact SDMX requests.
+"""Batch a role-bearing preview's per-pair reads into fewer SDMX requests.
 
-The per-pair preview runs one `materialise_preview` per member and bound role tuple
-(`fetch._Dispatch`), and each streams rows from SDMX in a separate request. Above
-`obs_preview_concurrency` reads those requests run in more than one wave of the preview's
-pool. `BulkPairSdmx` stands in for the materialise SDMX client those reads share: the first
-read of a request fetches, in one `stream_data_batches` call, the rows of every planned read
-the request covers, and each read is then served the rows its request selects from them.
-Materialise runs on each read over those rows, so election, collapse, conversion and the
-preview assembly see the rows a separate request would have returned.
-
-A read's rows are the bulk rows whose variable is the read's, whose dcid on each role the read
-filters is one it names, and whose facet id is one it dispatches. SDMX filters variables,
-entities and facets as a product, and `LATEST` keeps the newest row of each observation group (a variable,
-its role values and its facet), so the rows of a narrower request are the rows of a wider one
-that match its filters. Reads are grouped by the roles their variables declare and the roles
-they filter, so one bulk request never mixes variables whose responses would name different
-role columns.
-
-A bulk request identifies the union of its reads' dcids on each role, so it requests exactly the required
-variable and role combinations only when the reads differ on at most one role. A time period's reads of a
-group are therefore split into requests whose reads share every role's dcids but one, and
-share the dcids of that one role per variable. The varying role is the one that gives the
-fewest requests. The client splits a request further when it exceeds the URL budget.
-
-Every case the selection cannot reproduce goes to the wrapped client, request by request: a
-request no planned read matches, a bulk read that fails, crosses its row or byte cap or the
-deadline, a response whose role columns differ from the group's declared roles, and a response
-including a row with no facet id. A bulk read that cannot serve costs each read a request,
-with the failures and partial delivery of a variable read.
+`BulkPairSdmx` fetches the union of the planned reads and serves each read its rows, so materialise
+sees the rows a separate request would return: SDMX filters variables, entities and facets as a
+product and `LATEST` is per observation group. Any request the bulk rows cannot reproduce goes to
+the wrapped client.
 """
 
 from __future__ import annotations
@@ -70,11 +46,7 @@ type _Group = tuple[frozenset[str], frozenset[str]]
 
 @dataclass(frozen=True)
 class PlannedRead:
-    """One variable read the preview will make: its bare `variable`, the dcids it filters
-    each bound role on (`bound`, in the read's role order), the facet ids it may dispatch
-    (its planned group), the roles its variable declares, under a `latest` window the year
-    its member elected (`elected_year`), and outside one the periods it asks for
-    (`periods`, `dfo_data_tools.materialise.run.preview_generation.SpanRead.fetched_periods`), None for every period."""
+    """One variable read the preview will make. `periods` is None for every period."""
 
     variable: str
     bound: _Bound
@@ -86,14 +58,10 @@ class PlannedRead:
 
     @property
     def group(self) -> _Group:
-        """The reads one bulk request may serve together: the same declared roles and the
-        same filtered roles."""
         return self.declared_roles, frozenset(role for role, _dcids in self.bound)
 
     def requests(self, period: _Period) -> bool:
-        """Whether materialise's read may ask for `period`. Outside `latest` it asks for its
-        `periods`. Under `latest` it asks for `LATEST` or the one year its member elected
-        (`dfo_data_tools.materialise.run.served_rows.time_period_for_window`)."""
+        """Under `latest` the read asks for `LATEST` or the one year its member elected."""
         if not self.latest:
             return period == self.periods
         if period == "LATEST":
@@ -103,8 +71,7 @@ class PlannedRead:
 
 @dataclass
 class _Request:
-    """One bulk request: the `reads` it serves and, once read, its rows (None when the bulk
-    read cannot serve them). `lock` makes the first read to need it the only one to fetch."""
+    """`lock` makes the first read needing the request the only one to fetch."""
 
     reads: tuple[PlannedRead, ...]
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -114,8 +81,6 @@ class _Request:
 
 @dataclass(frozen=True)
 class _BulkRows:
-    """A bulk response: its role columns and every row."""
-
     roles: tuple[str, ...]
     table: pa.Table
 
@@ -129,9 +94,7 @@ def _period_key(time_period: Literal["LATEST"] | Sequence[str] | None) -> _Perio
 
 
 def _bound_key(entities: Mapping[str, EntityFilter]) -> _Bound | None:
-    """`entities` as a planned read's `bound`, a population as its members
-    (`dfo_data_tools.datacommons.sdmx.query.Among.members`), or None for a containment filter, which no planned read
-    sends."""
+    """None for a containment filter, which no planned read sends."""
     bound: list[tuple[str, tuple[str, ...]]] = []
     for role, dcids in entities.items():
         if isinstance(dcids, ContainedIn):
@@ -141,10 +104,10 @@ def _bound_key(entities: Mapping[str, EntityFilter]) -> _Bound | None:
 
 
 def _plan_requests(reads: Sequence[PlannedRead]) -> dict[tuple[str, _Bound], _Request]:
-    """`reads`, which share a group, split into requests whose filters select exactly the required
-    variable and role combinations. The reads of a request share every role's dcids but those of one
-    role `varying`, and share the union of that role's dcids per variable. The role chosen is
-    the one giving the fewest requests, the first of the group's filtered roles on a tie."""
+    """Split `reads` of one group into requests selecting exactly the required combinations.
+
+    A request takes the union of dcids per role, so its reads may differ on one role only.
+    """
     roles = [role for role, _dcids in reads[0].bound]
     best: dict[tuple[object, ...], list[PlannedRead]] | None = None
     for varying in roles or [None]:
@@ -171,9 +134,7 @@ def _plan_requests(reads: Sequence[PlannedRead]) -> dict[tuple[str, _Bound], _Re
 
 
 class BulkPairSdmx:
-    """The materialise SDMX client for one preview's `reads`, serving each read's
-    `stream_data_batches` from one bulk request per group and time period (module
-    docstring), and every other call through `inner`. `deadline` bounds the bulk reads."""
+    """The materialise SDMX client for one preview, serving each read from a bulk request."""
 
     def __init__(
         self, inner: SdmxClient, reads: Sequence[PlannedRead], *, deadline: float | None
@@ -200,9 +161,11 @@ class BulkPairSdmx:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
-        """`SdmxClient.stream_data_batches`, served from the bulk rows when one planned read
-        makes this request, else by the wrapped client. A served read past `max_rows` raises
-        `SdmxCapExceededError`, as its request would."""
+        """Served from the bulk rows when a planned read makes this request, else by the wrapped
+        client.
+
+        A served read past `max_rows` raises `SdmxCapExceededError`, as its request would.
+        """
         period = _period_key(time_period)
         bound = _bound_key(entities)
         read = (
@@ -246,9 +209,7 @@ class BulkPairSdmx:
         yield rows.roles, iter(selected.to_batches())
 
     def _bulk_rows(self, read: PlannedRead, period: _Period) -> _BulkRows | None:
-        """The bulk rows of the request that serves `read` at `period`, read once for every
-        planned read of the request, or None when the bulk read cannot serve them. Only the
-        workers needing the same request wait on its read."""
+        """None when the bulk read cannot serve. Only workers needing the same request wait on it."""
         key = (read.group, period)
         with self._lock:
             if key not in self._requests:
@@ -324,8 +285,6 @@ class BulkPairSdmx:
 
 
 def _select(rows: _BulkRows, variable: str, *, bound: _Bound, facet_ids: Sequence[str]) -> pa.Table:
-    """The rows of `rows` a request for `variable`, filtering each role of `bound` on its
-    dcids and the facets on `facet_ids`, returns."""
     table = rows.table
     # A response states a variable bare or `dcid:`-prefixed.
     variables = pa.array([variable, f"{_STAT_VAR_PREFIX}{variable}"], type=pa.string())

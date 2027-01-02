@@ -1,6 +1,3 @@
-"""A currency a raw-text reading posts on a part reaches that part's leg as its unit text,
-best effort, as a parsed part's `unit` does."""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,8 +30,6 @@ pytestmark = pytest.mark.usefixtures(
 async def _legs_unit_texts(
     reading: dict, *, query: str
 ) -> list[tuple[str, str | None, bool, list[str]]]:
-    """Each leg's variable, unit text, best-effort flag and dropped phrases, for `query`
-    read as `reading`."""
     legs: list[tuple[str, str | None, bool, list[str]]] = []
 
     async def _resolve_variable(variable, **kwargs):
@@ -52,7 +47,7 @@ async def _legs_unit_texts(
     with (
         patch(READ_WITH_GEMINI, fallback_read(reading)),
         patch("search.engine.fanout.resolve_variable", _resolve_variable),
-        patch("search.engine.entry.parsed._stream_combined_regions", fake_combined_regions([])),
+        patch("search.engine.entry.parsed.combined_answer_events", fake_combined_regions([])),
     ):
         async with scoped_concurrency():
             async for _ in raw_text.handle(

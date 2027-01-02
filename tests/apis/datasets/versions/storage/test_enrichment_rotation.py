@@ -1,10 +1,5 @@
 """A file that can hold a party-kind cell is linked under a key salted with the code index's
 `enrichment_digest`, so a change to a party's kind re-renders it; any other file keeps its key.
-
-Two code indexes that differ in one party's kind serve the same version from one shared store.
-The party-kind file each lists carries its index's digest as `enrichment_stamp`, and its
-`rendering` is the same under both. A frame with no party role writes no party-kind cell, so
-its file has one link under both.
 """
 
 from __future__ import annotations
@@ -24,12 +19,12 @@ from dfo_apis.datasets.versions.storage.version_store import (
 from dfo_apis.datasets.wire.records.versions import (
     carries_party_kind,
     enrichment_stamp,
-    link_digest,
 )
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary import roles
+from tests.apis.datasets._v1_rows import link_digest
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 
 _CHANGED_PARTY = "DACAfricaUnallocated"
@@ -42,7 +37,6 @@ def index_x() -> CodeIndex:
 
 @pytest.fixture(scope="module")
 def index_y(index_x: CodeIndex) -> CodeIndex:
-    """The fixture index with one residual read as a party."""
     payload = json.loads(gzip.decompress(INDEX_FIXTURE.read_bytes()))
     for row in payload["parties"]:
         if row["dcid"] == _CHANGED_PARTY:
@@ -95,10 +89,9 @@ _EXTENDER_KINDS = {**_PARQUET, "layout": "frame", "columns": [f"{_EXTENDER}_part
 def test_a_file_linked_party_free_under_an_earlier_party_role_set_is_not_served_now(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Before spec-kit 8a3b452 placed `financingExtender` on a flow axis, a frame whose one
-    role was the extender held no party role, so its kind file was linked under `NO_PARTY_ROLE`
-    with empty kind cells. That link answers no lookup under today's roles; the digest-salted
-    and unsalted keys are the same under both."""
+    """Before spec-kit 8a3b452 placed `financingExtender` on a flow axis, such a frame's kind file
+    was linked under `NO_PARTY_ROLE` with empty kind cells.
+    """
     digest = "d" * 64
     earlier = {role: axis for role, axis in roles.ROLE_AXES.items() if role != _EXTENDER}
     with monkeypatch.context() as before:

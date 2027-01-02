@@ -103,10 +103,14 @@ tier (``left_core``).
 
 Scoring reads the graph, SDMX and the graph release's coverage view
 (``search.eval.live_clients``), so the environment needs the same graph settings and
-``GRAPH_RELEASE_URI`` as the apps. ``--api-version 2`` also needs ``RECORDS_PRINCIPAL`` to
-read a dataset's members and, in paired mode, ``BASE_GRAPH_RELEASE_URI``, the release base's
-answers are scored under. ``DATASETS_FIRST_PARTY_PRINCIPAL``, the apps' own setting, goes with
-every v2 question, which they answer at a guest's rate without it. Version 1 scores both sides under ``GRAPH_RELEASE_URI``.
+``GRAPH_RELEASE_URI`` as the apps, and in paired mode ``BASE_GRAPH_RELEASE_URI``, the release
+base's answers are scored under. Under ``--test-accounts``, which says that every target is a test
+app, it reads a dataset's members and asks every question as the test accounts of
+``tests/service_accounts.py`` (``search.eval.local_proof``). A deployed app takes the token of ``search.eval.apis_auth`` instead, from an account with the ``records`` and
+``publish`` grants. For a deployed service behind ``gcloud run services proxy``, set
+``DFO_APIS_AUDIENCE`` to the service's own URL, and an ``http`` target on this machine gets that
+token too. A target that answers 401 or 403 stops the run with exit code 2. ``RECORDS_PRINCIPAL`` and ``DATASETS_FIRST_PARTY_PRINCIPAL`` are the shared secrets of a
+base build that reads them, sent beside those tokens.
 ``just eval-paired`` and ``just eval-run`` wrap the two modes.
 """
 
@@ -129,7 +133,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx
 from dfo_evals.records import write_run
@@ -140,7 +144,7 @@ from dfo_data_tools.indexes.binding.release import bound_served_release, current
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
-from search.eval.apis_auth import apis_auth
+from search.eval.apis_auth import apis_auth, auth_error
 from search.eval.cases import (
     CHECK_NAMES,
     DEFAULT_CORPUS_DIR,
@@ -176,6 +180,7 @@ from search.eval.gate import (
     judge,
 )
 from search.eval.live_clients import score_clients
+from search.eval.local_proof import local_proof
 from search.eval.run_record import parse_run_id, record_manifest, run_record
 from search.eval.runner import (
     EVAL_HEADERS,
@@ -184,11 +189,9 @@ from search.eval.runner import (
     build_request,
     extend_run,
     fetch_schema,
-    members_door_reader,
     modal_sample,
     native_release_mismatch,
     run_cases,
-    run_v2_cases,
 )
 from search.eval.summary import paired_markdown, single_markdown, single_text
 
@@ -211,25 +214,20 @@ type Movement = Literal[
     "unchanged",
 ]
 
-# The order the report lists a case's rounds in, whichever finished first.
 ROUNDS: tuple[Round, ...] = ("head", "base_probe", "base", "confirm_head", "confirm_base")
 BASE_ROUNDS: frozenset[Round] = frozenset({"base_probe", "base", "confirm_base"})
 CORE_TIER = "core"
-
-# The infrastructure error the runner records for a 504, the app's own deadline or the
-# gateway's (search.eval.runner._post).
+API_VERSION: Final = 2
+# What the runner records for a 504, from the app or the gateway.
 _TIMEOUT_ERROR = "HTTP 504"
 
-# Above the engine's 45-second request deadline, as in search.eval.runner.
+# Above the engine's 45-second request deadline.
 _TIMEOUT_S = 90.0
 
 
 @dataclass(frozen=True)
 class Reads:
-    """The graph, SDMX and coverage reads the checks score against, the origin
-    catalogue the graph client's reads need bound, and the release service whose served
-    release a run binds beside it. Base's answers are scored under ``base_release``, or under
-    ``release`` when it is None."""
+    """Base answers are scored under `base_release`, or `release` when it is None."""
 
     catalogue: Catalogue
     release: ReleaseService
@@ -237,57 +235,48 @@ class Reads:
     graph: GraphClient | None = None
     sdmx: EngineSdmxClient | None = None
     coverage: ServedCoverage | None = None
-    api_version: Literal[1, 2] = 1
-    records_principal: str = field(default="", repr=False)
-    first_party_principal: str = field(default="", repr=False)
     head_parser_observer: str | None = None
     base_parser_observer: str | None = None
+    test_accounts: bool = False
 
-    def context(
-        self, schema: Mapping[str, Any], side: Side, *, url: str, guide_digest: str | None = None
-    ) -> ScoreContext:
-        """The context scoring answers of the app at `url`, whose members door names the
-        StatVars its Specs serve."""
-        if self.api_version == 2 and not self.records_principal:
-            raise SetupError("RECORDS_PRINCIPAL is required for native membership reads")
+    def context(self, schema: Mapping[str, Any], side: Side, *, url: str) -> ScoreContext:
         return ScoreContext(
-            schema=WireSchema.from_openapi(schema)
-            if self.api_version == 2
-            else WireSchema.from_document(schema),
+            schema=WireSchema.from_openapi(schema),
             graph=self.graph,
             sdmx=self.sdmx,
             coverage=self.coverage,
             catalogue=self.catalogue,
             side=side,
-            api_version=self.api_version,
-            # A proof that was sought and failed has already raised (`_guide_proof`).
-            guide_index_complete=True if guide_digest is not None else None,
+            guide_index_complete=True,
             parser_observer=self.head_parser_observer
             if side == "head"
             else self.base_parser_observer,
-            source_url=url if self.api_version == 2 else None,
-            records_principal=self.records_principal,
-            first_party_principal=self.first_party_principal,
-            members=members_door_reader(url) if self.api_version == 1 else None,
+            source_url=url,
+            records_headers=grant_proof(
+                "records", secret_env="RECORDS_PRINCIPAL", test_accounts=self.test_accounts
+            ),
+            first_party_headers=grant_proof(
+                "publish",
+                secret_env="DATASETS_FIRST_PARTY_PRINCIPAL",
+                test_accounts=self.test_accounts,
+            ),
         )
 
 
-def _runner_for(ctx: ScoreContext) -> Any:
-    return run_v2_cases if ctx.api_version == 2 else run_cases
+def grant_proof(grant: str, *, secret_env: str, test_accounts: bool) -> dict[str, str]:
+    secret = os.environ.get(secret_env)
+    return {
+        **(local_proof(grant) if test_accounts else {}),
+        **({"x-dfo-principal": secret} if secret else {}),
+    }
 
 
 def _runner_options(ctx: ScoreContext) -> dict[str, Any]:
-    if ctx.api_version == 1:
-        return {}
-    return {"observer_url": ctx.parser_observer, "principal": ctx.first_party_principal}
+    return {"observer_url": ctx.parser_observer, "headers": ctx.first_party_headers}
 
 
 @dataclass(frozen=True)
 class SampleScore:
-    """Every check's result on one sample. ``sample`` is None for a sample that failed on
-    infrastructure, which fails ``task_outcome`` and is n/a on every
-    other check (``score_run``)."""
-
     sample: Sample | None
     results: dict[str, Result]
     modal: bool
@@ -299,11 +288,6 @@ class SampleScore:
     def observation(
         self, check: str, side: Side, *, part_count: int | None = None
     ) -> Observation | None:
-        """The check's observation on this sample. A failed run is infra at base and a
-        scored sample at head, where the PR may be what made it fail. A base observation of
-        a check a wrong answer can pass carries the sample's content checks
-        (``search.eval.gate.WRONG_ANSWER_CHECKS``) and ``part_count``, the parts the case
-        expects."""
         result = self.results.get(check)
         if result is None:
             return None
@@ -329,27 +313,16 @@ class SampleScore:
 
 @dataclass
 class CaseState:
-    """One case through the rounds the gate sends it to."""
-
     case: Case
     file: str
     new_case: bool
-    # Checks base's `known_failure` names and head's drops: judged as new, the rest paired.
     dropped_known: frozenset[str] = frozenset()
     rounds: dict[Round, list[SampleScore]] = field(default_factory=dict)
     infra_errors: dict[Round, str] = field(default_factory=dict)
     judgements: dict[str, Judgement] = field(default_factory=dict)
     first_head: SampleScore | None = None
-    """Head's first sample, None until it ran or when its run failed on infrastructure."""
     improvement: bool | None = None
-    """None for a case that was no improvement candidate, or whose check was lost to
-    infrastructure; True when the candidate was confirmed improved, False when it was not
-    (``run_paired``)."""
-    api_version: Literal[1, 2] = 1
-    """The API version both sides answered under, which ``judge`` reads."""
     improvement_lost: bool = False
-    """The candidate's extension or confirm pair failed on infrastructure, so whether it
-    improved is not judged."""
 
     def observations(self, round_: Round, check: str) -> list[Observation] | None:
         if round_ not in self.rounds:
@@ -384,17 +357,12 @@ class CaseState:
                 known_failure=check in known,
                 known_task_failure="task_outcome" in known,
                 new_case=self.new_case or check in self.dropped_known,
-                api_version=self.api_version,
             )
 
     def waiting_for(self, outcome: Outcome) -> bool:
         return any(j.outcome == outcome for j in self.judgements.values())
 
     def wants_more_samples(self) -> bool:
-        """Whether more head samples could change a verdict: a check outside the known
-        failures has no head pass from a sample that reached it, or a known failure passed,
-        which is reported fixed only when it passes on every sample. Infra and a known task
-        failure's failed run stay what they are on any number of samples."""
         settled = {Outcome.PASS, Outcome.KNOWN_FAILURE, *NOT_JUDGED}
         return any(
             judgement.fixed
@@ -406,9 +374,7 @@ class CaseState:
 
 @dataclass(frozen=True)
 class Shard:
-    """Shard ``index`` of ``count``, numbered from 1: the cases whose id's sha256 is
-    ``index - 1`` modulo ``count``. A digest, unlike ``hash``, puts a case in the same
-    shard in every process."""
+    """A sha256 digest, unlike `hash`, puts a case in the same shard in every process."""
 
     index: int
     count: int
@@ -422,11 +388,7 @@ class Shard:
 
 
 def parse_shard(spec: str) -> Shard:
-    """``K/N`` with ``1 <= K <= N``, as ``--shard`` takes it.
-
-    Raises:
-        argparse.ArgumentTypeError: ``spec`` is not of that form.
-    """
+    """`K/N`, with `1 <= K <= N`."""
     index, _, count = spec.partition("/")
     try:
         shard = Shard(int(index), int(count))
@@ -439,16 +401,12 @@ def parse_shard(spec: str) -> Shard:
 
 @dataclass(frozen=True)
 class Selection:
-    """Cases picked by ``--case``, ``--file``, ``--shard`` and ``--tier``; empty tuples, no
-    shard and no tier pick everything."""
-
     case_ids: tuple[str, ...] = ()
     files: tuple[str, ...] = ()
     shard: Shard | None = None
     tier: str | None = None
 
     def pick(self, by_file: Mapping[str, list[Case]]) -> dict[str, list[Case]]:
-        """The selected cases, refusing a case id or file the corpus does not hold."""
         known_ids = {case.id for cases in by_file.values() for case in cases}
         unknown = [c for c in self.case_ids if c not in known_ids]
         unknown += [f"file {f}" for f in self.files if f not in by_file]
@@ -459,7 +417,6 @@ class Selection:
     def filter(
         self, by_file: Mapping[str, list[Case]], *, by_tier: bool = True
     ) -> dict[str, list[Case]]:
-        """The selected cases ``by_file`` holds. ``by_tier=False`` ignores ``tier``."""
         return {
             stem: [
                 case
@@ -472,18 +429,17 @@ class Selection:
         }
 
     def holds(self, case_id: str) -> bool:
-        """Whether the case ids and the shard pick ``case_id``."""
         if self.case_ids and case_id not in self.case_ids:
             return False
         return self.shard is None or self.shard.holds(case_id)
 
 
 class SetupError(Exception):
-    """The run cannot start: a corpus, a ref, or a filter is wrong."""
+    """The run cannot start."""
 
 
 async def _guide_proof(url: str, *, expected_release: str, client: httpx.AsyncClient) -> str:
-    """Require proof that the replay has loaded its complete guide index."""
+    """Require proof that the replay has loaded its whole guide index."""
     try:
         response = await client.get(f"{url.rstrip('/')}/internal/eval/guide-index")
         response.raise_for_status()
@@ -501,12 +457,9 @@ async def _guide_proof(url: str, *, expected_release: str, client: httpx.AsyncCl
 
 
 async def _check_guide_proof(
-    url: str, expected: str | None, *, expected_release: str, client: httpx.AsyncClient
+    url: str, expected: str, *, expected_release: str, client: httpx.AsyncClient
 ) -> None:
-    if (
-        expected is not None
-        and await _guide_proof(url, expected_release=expected_release, client=client) != expected
-    ):
+    if await _guide_proof(url, expected_release=expected_release, client=client) != expected:
         raise SetupError("guide index changed during evaluation")
 
 
@@ -515,18 +468,16 @@ def _checks() -> list[str]:
 
 
 def known_checks(case: Case) -> frozenset[str]:
-    """The checks in the case's ``known_failure.checks``."""
     return frozenset(case.known_failure.checks) if case.known_failure else frozenset()
 
 
 def load_base_corpus(
     ref: str, corpus_dir: Path = DEFAULT_CORPUS_DIR
 ) -> tuple[dict[str, list[Case]] | None, str]:
-    """The corpus at ``ref``, from the same directory as ``corpus_dir``, loaded under the
-    head case model. Returns None with the reason when it does not load.
+    """Returns None with the reason when the corpus at `ref` does not load.
 
     Raises:
-        SetupError: git cannot read ``ref``.
+        SetupError: git cannot read `ref`.
     """
     try:
         listed = _git(corpus_dir, "ls-tree", "-r", "--name-only", ref, "--", ".")
@@ -555,23 +506,16 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _check_sample_release(sample: Sample) -> None:
-    """Detect an app release swap during a native run, including a missing stamp."""
     if native_release_mismatch(sample, current_release().release_id):
         raise SetupError("native answer release is missing or differs from the evaluator release")
 
 
 def score_run(case: Case, run: CaseRun, ctx: ScoreContext) -> list[SampleScore]:
-    """Score every sample of ``run``, with the derived ``answer`` check; checks in
-    ``MODAL_ONLY_CHECKS`` run on the modal sample alone. Every sample reads the run's
-    agreement (``ScoreContext.run_agreement``), so ``agreement`` scores the run on each.
-
-    A run that failed on infrastructure adds one failed sample after its completed ones:
-    ``task_outcome`` scores its error and fails, every other check is n/a, and ``answer``
-    follows from them. Its completed samples vote for their own modal sample.
+    """Checks in `MODAL_ONLY_CHECKS` run on the modal sample alone. An infrastructure failure adds
+    one failed sample, and the completed ones still vote for their modal sample.
     """
-    if ctx.api_version == 2:
-        for sample in run.samples:
-            _check_sample_release(sample)
+    for sample in run.samples:
+        _check_sample_release(sample)
     ctx = ctx.for_case()
     modal = run.modal
     if run.samples:
@@ -584,7 +528,7 @@ def score_run(case: Case, run: CaseRun, ctx: ScoreContext) -> list[SampleScore]:
             results=score_with_answer(
                 case,
                 sample.body,
-                replace(ctx, parser_calls=sample.parser_calls) if ctx.api_version == 2 else ctx,
+                replace(ctx, parser_calls=sample.parser_calls),
                 skip=() if sample is modal else MODAL_ONLY_CHECKS,
             ),
             modal=sample is modal,
@@ -614,8 +558,6 @@ def _score_round(
         if run.infra_error is not None:
             state.infra_errors[round_] = run.infra_error
 
-    # Checks read the graph and coverage synchronously, so cases score on threads. Each
-    # task runs in a copy of this context, which carries the bound origin catalogue and release.
     with ThreadPoolExecutor(max_workers=workers) as pool:
         tasks = [pool.submit(contextvars.copy_context().run, one, s) for s in states]
         for task in tasks:
@@ -623,12 +565,10 @@ def _score_round(
 
 
 def _release_scope(release: ReleaseService | None) -> AbstractContextManager[object]:
-    """Bind ``release`` for the block; None keeps the release the run already binds."""
     return nullcontext() if release is None else bound_served_release(release)
 
 
 async def _with_release(awaitable: Any, release: ReleaseService | None) -> Any:
-    """Keep a concurrent scoring task on the release its app serves (`_release_scope`)."""
     with _release_scope(release):
         return await awaitable
 
@@ -644,16 +584,11 @@ async def run_paired(
     client: httpx.AsyncClient,
     reads: Reads,
 ) -> list[CaseState]:
-    """Run the gate over every eligible case in ``head_cases`` and return each case with
-    its final verdicts. ``base_cases`` is None when the base corpus does not load.
+    """Run the gate over every eligible case. `base_cases` is None when the base corpus does not
+    load.
 
-    The head round and the base probe, one base sample of every case that is not new,
-    run side by side under one bound of ``concurrency`` posts. ``judge`` never reads the
-    probe: a case whose verdict needs base takes the probe, extended to ``samples``, as
-    its base round. An improvement candidate (``_improvement_candidate``) extends both
-    sides to ``samples`` and, when every head sample still passes ``answer`` and every
-    base sample still fails it plainly, takes the confirm round beside the candidate
-    regressions.
+    `judge` never reads the base probe. A case whose verdict needs base takes the probe, extended to
+    `samples`, as its base round.
     """
     new_ids = _new_ids(head_cases, base_cases)
     dropped = _dropped_known(head_cases, base_cases)
@@ -663,7 +598,6 @@ async def run_paired(
             stem,
             case.id in new_ids,
             dropped.get(case.id, frozenset()),
-            api_version=reads.api_version,
         )
         for stem, cases in head_cases.items()
         for case in cases
@@ -671,22 +605,13 @@ async def run_paired(
     ]
     head_release_id = reads.release.snapshot().release_id
     base_release_id = (reads.base_release or reads.release).snapshot().release_id
-    head_guide = (
-        await _guide_proof(head_url, expected_release=head_release_id, client=client)
-        if reads.api_version == 2
-        else None
-    )
+    head_guide = await _guide_proof(head_url, expected_release=head_release_id, client=client)
     head_ctx = reads.context(
-        await fetch_schema(head_url, client=client, api_version=reads.api_version),
+        await fetch_schema(head_url, client=client),
         "head",
         url=head_url,
-        guide_digest=head_guide,
     )
-    base_guide = (
-        await _guide_proof(base_url, expected_release=base_release_id, client=client)
-        if reads.api_version == 2
-        else None
-    )
+    base_guide = await _guide_proof(base_url, expected_release=base_release_id, client=client)
     old = [s for s in states if not s.new_case]
     if not old:
         await _run_head(
@@ -705,10 +630,9 @@ async def run_paired(
         )
         return states
     base_ctx = reads.context(
-        await fetch_schema(base_url, client=client, api_version=reads.api_version),
+        await fetch_schema(base_url, client=client),
         "base",
         url=base_url,
-        guide_digest=base_guide,
     )
     gate = asyncio.Semaphore(concurrency)
     async with asyncio.TaskGroup() as tasks:
@@ -810,9 +734,7 @@ async def run_paired(
 
 
 def _round_infra(state: CaseState, rounds: Sequence[Round]) -> bool:
-    """Whether any of ``rounds`` lost a sample to infrastructure: a run error, a sample
-    whose run failed, an ``answer`` a failed graph or coverage read left infra, or a
-    degraded base sample, which the gate reads as inconclusive."""
+    """A degraded base sample counts, since the gate reads it as inconclusive."""
     for round_ in rounds:
         if round_ in state.infra_errors:
             return True
@@ -827,7 +749,6 @@ def _round_infra(state: CaseState, rounds: Sequence[Round]) -> bool:
 
 
 def _lose_improvement(state: CaseState) -> None:
-    """Mark the candidate's improvement check as lost to infrastructure."""
     state.improvement = None
     state.improvement_lost = True
 
@@ -841,9 +762,7 @@ async def _run_probe(
     ctx: ScoreContext,
     gate: asyncio.Semaphore,
 ) -> dict[str, CaseRun]:
-    """Run every case once at base, a case that sets ``repeat`` that many times, and score
-    the samples with the head case as the ``base_probe`` round. Returns the runs."""
-    runs = await _runner_for(ctx)(
+    runs = await run_cases(
         [s.case for s in states],
         url=url,
         samples=1,
@@ -868,9 +787,6 @@ async def _extend_round(
     ctx: ScoreContext,
     gate: asyncio.Semaphore,
 ) -> None:
-    """Extend each case's run in ``runs`` to ``samples`` samples on the app at ``url`` and
-    score every sample as ``round_``. A run that failed on infrastructure, or holds
-    ``samples`` already, is scored as it is."""
     by_need: dict[int, list[Case]] = {}
     for state in states:
         run = runs[state.case.id]
@@ -879,8 +795,8 @@ async def _extend_round(
     async with asyncio.TaskGroup() as tasks:
         pending = [
             tasks.create_task(
-                # Exactly ``need``: the run being extended already took the case's ``repeat``.
-                _runner_for(ctx)(
+                # Exactly `need`: the run being extended already took the case's `repeat`.
+                run_cases(
                     cases,
                     url=url,
                     samples=need,
@@ -904,7 +820,6 @@ async def _extend_round(
 
 
 def _head_passes(scores: Sequence[SampleScore]) -> bool:
-    """Whether there is a head sample and every one answered and passed ``answer``."""
     return bool(scores) and all(
         not s.infra and (r := s.results.get(ANSWER)) is not None and r.verdict == Verdict.PASS
         for s in scores
@@ -912,9 +827,6 @@ def _head_passes(scores: Sequence[SampleScore]) -> bool:
 
 
 def _plain_failures(scores: Sequence[SampleScore]) -> bool:
-    """Whether there is a base sample and every one is a plain ``answer`` failure: it
-    answered, was neither degraded nor refused as a malformed request, and failed
-    ``answer`` on a full read. Any other sample is no base failure to improve on."""
     return bool(scores) and all(
         s.sample is not None
         and not s.sample.degraded
@@ -927,8 +839,6 @@ def _plain_failures(scores: Sequence[SampleScore]) -> bool:
 
 
 def _improvement_candidate(state: CaseState) -> bool:
-    """Whether the case may have improved: it is not new, every head sample passes
-    ``answer``, and the first probe sample is a plain ``answer`` failure."""
     probe = state.rounds.get("base_probe", [])
     return (
         not state.new_case
@@ -938,8 +848,6 @@ def _improvement_candidate(state: CaseState) -> bool:
 
 
 def _improvement_holds(state: CaseState) -> bool:
-    """Whether an extended candidate still passes ``answer`` on every head sample and
-    fails it plainly on every base sample."""
     return _head_passes(state.rounds.get("head", [])) and _plain_failures(
         state.rounds.get("base", [])
     )
@@ -948,8 +856,6 @@ def _improvement_holds(state: CaseState) -> bool:
 async def _off_loop(
     executor: Executor | None, fn: Callable[..., None], *args: Any, **kwargs: Any
 ) -> None:
-    """Run ``fn`` on a thread of ``executor`` in a copy of this context, as
-    ``asyncio.to_thread`` does on the default pool."""
     context = contextvars.copy_context()
     await asyncio.get_running_loop().run_in_executor(
         executor, functools.partial(context.run, fn, *args, **kwargs)
@@ -967,15 +873,10 @@ async def _run_head(
     gate: asyncio.Semaphore | None = None,
     executor: Executor | None = None,
 ) -> dict[str, CaseRun]:
-    """Run and judge every case once at head, then give each case that
-    ``wants_more_samples`` the rest of its ``samples`` and judge it on all of them.
-    Returns each case's run, every sample it took.
-
-    ``gate``, when given, bounds posts in flight across every call sharing it. Scoring runs
-    on a worker thread of ``executor`` (the event loop's default pool when None), so runs of
-    other cases keep posting while one scores.
+    """`gate` bounds posts across every call sharing it. Scoring runs on `executor` threads, so
+    other cases keep posting.
     """
-    first = await _runner_for(ctx)(
+    first = await run_cases(
         [s.case for s in states],
         url=url,
         samples=1,
@@ -991,7 +892,7 @@ async def _run_head(
     more = [s for s in states if s.wants_more_samples()]
     if samples == 1 or not more:
         return first
-    rest = await _runner_for(ctx)(
+    rest = await run_cases(
         [s.case for s in more],
         url=url,
         samples=samples - 1,
@@ -1017,11 +918,10 @@ async def _confirm_round(
     head_ctx: ScoreContext,
     base_ctx: ScoreContext,
 ) -> tuple[dict[str, CaseRun], dict[str, CaseRun]]:
-    """One head sample and then one base sample per case, cases in parallel."""
     gate = asyncio.Semaphore(concurrency)
 
     async def one(case: Case, url: str, ctx: ScoreContext) -> dict[str, CaseRun]:
-        return await _runner_for(ctx)(
+        return await run_cases(
             [case], url=url, samples=1, concurrency=1, client=client, **_runner_options(ctx)
         )
 
@@ -1042,9 +942,6 @@ async def _confirm_round(
 
 @dataclass(frozen=True)
 class SingleRun:
-    """Single mode's judged cases, in corpus order, and the Pydantic Evals report of their
-    modal samples, with the digest of the cases it ran."""
-
     states: list[CaseState]
     report: EvaluationReport[CaseInputs, ScoredAnswer, CorpusCase]
     dataset_digest: str
@@ -1059,17 +956,10 @@ async def run_single(
     client: httpx.AsyncClient,
     reads: Reads,
 ) -> SingleRun:
-    """Run every eligible case on one app as head, sampling as the paired head does.
-
-    The eligible cases run as the corpus dataset (``search.eval.corpus_dataset``), at most
-    ``concurrency`` at a time, sharing one bound of ``concurrency`` posts and a pool of
-    ``concurrency`` scoring threads. Each case's task runs and judges it alone and returns
-    its modal sample's scores, which ``SearchChecks`` labels. Every request is built before
-    the first post.
+    """Run every eligible case on one app as head. Every request is built before the first post.
 
     Raises:
-        Exception: The first exception a case's task raised, a fault in the driver; the
-            other cases are cancelled (``evaluate.evaluate_or_raise``).
+        Exception: The first exception a case's task raised, which cancels the others.
         RuntimeError: The evaluator raised.
     """
     dataset = corpus_dataset(cases, implemented_checks=CHECKS)
@@ -1079,16 +969,11 @@ async def run_single(
     for eval_case in dataset.cases:
         build_request(by_id[eval_case.inputs.case_id][0])
     release_id = reads.release.snapshot().release_id
-    guide_digest = (
-        await _guide_proof(url, expected_release=release_id, client=client)
-        if reads.api_version == 2
-        else None
-    )
+    guide_digest = await _guide_proof(url, expected_release=release_id, client=client)
     ctx = reads.context(
-        await fetch_schema(url, client=client, api_version=reads.api_version),
+        await fetch_schema(url, client=client),
         "head",
         url=url,
-        guide_digest=guide_digest,
     )
     gate = asyncio.Semaphore(concurrency)
     states: dict[str, CaseState] = {}
@@ -1096,7 +981,7 @@ async def run_single(
 
     async def task(inputs: CaseInputs) -> ScoredAnswer:
         case, stem = by_id[inputs.case_id]
-        state = CaseState(case, stem, new_case=True, api_version=reads.api_version)
+        state = CaseState(case, stem, new_case=True)
         states[case.id] = state
         await _run_head(
             [state],
@@ -1122,28 +1007,19 @@ async def run_single(
 
 
 def scored_answer(state: CaseState) -> ScoredAnswer:
-    """The case's modal head sample with every check's result on it.
-
-    The answer is infra when its run failed on infrastructure, leaving no sample to vote
-    for, or when ``answer`` is not a definite failure and a read it counts failed
-    (``evaluator.answer_is_infra``).
+    """Infra when the run failed on infrastructure, or a read `answer` counts failed.
 
     Raises:
-        ValueError: The head round holds no single modal sample.
+        ValueError: The head round has no single modal sample.
     """
     modal = [score for score in state.rounds.get("head", []) if score.modal]
     if len(modal) != 1:
         raise ValueError(f"case {state.case.id!r}: {len(modal)} modal head samples, not 1")
     (score,) = modal
-    trace_id = None
-    if score.sample is not None:
-        diagnostics = score.sample.body.get("diagnostics")
-        if isinstance(diagnostics, dict) and isinstance(diagnostics.get("trace_id"), str):
-            trace_id = diagnostics["trace_id"]
     return ScoredAnswer(
         results=score.results,
         infra=answer_is_infra(score.results, run_failed=score.infra),
-        trace_id=trace_id,
+        trace_id=score.sample.trace_id if score.sample is not None else None,
     )
 
 
@@ -1152,17 +1028,11 @@ def case_set_changes(
     base_cases: Mapping[str, list[Case]] | None,
     selection: Selection,
 ) -> dict[str, Any]:
-    """The selected cases the change deleted, made ineligible, gave a new known failure,
-    or moved out of the core tier.
+    """The selected cases the change deleted, made ineligible, gave a new known failure or moved out
+    of the core tier.
 
-    Only cases the case ids, files and shard of ``selection`` pick count, so a filtered run
-    does not report edits elsewhere in the corpus while the shards together cover it all.
-    The tier does not narrow these lists: they cost no model call, and a full case's edit
-    matters to the nightly. A selected base case is deleted when no head file holds it.
-    A head case is compared with the base case of the same id. ``left_core``, filled only
-    when ``selection`` has a tier, lists the cases core at base and in another tier at
-    head. A base corpus that does not load counts as empty, so every selected ineligible
-    case and known failure at head is listed.
+    The tier does not narrow these lists: they cost no model call, and a full case's edit matters to
+    the nightly. A base corpus that does not load counts as empty.
     """
     head_ids = {case.id for cases in head_cases.values() for case in cases}
     head = _by_id(selection.filter(head_cases, by_tier=False))
@@ -1208,19 +1078,14 @@ def _expectation_hashes(by_file: Mapping[str, list[Case]]) -> dict[str, str]:
 
 
 def _marked(case: Case) -> set[str]:
-    """The checks ``case`` names in its ``known_failure``."""
     return set(case.known_failure.checks) if case.known_failure else set()
 
 
 def _dropped_known(
     head_cases: Mapping[str, list[Case]], base_cases: Mapping[str, list[Case]] | None
 ) -> dict[str, frozenset[str]]:
-    """The checks each head case drops from the ``known_failure`` of the base case of the
-    same id, for the cases that drop any.
-
-    The expectation hash leaves ``known_failure`` out, and dropping a check claims it now
-    passes, so the gate runs the case and judges the dropped checks as new: a dropped check
-    that still fails reads ``new_case_failure``. Its other checks keep their base comparison.
+    """A check dropped from `known_failure` claims it now passes, but the expectation hash leaves it
+    out, so the gate judges it as new.
     """
     base = _by_id(base_cases or {})
     return {
@@ -1234,12 +1099,8 @@ def _dropped_known(
 def _new_ids(
     head_cases: Mapping[str, list[Case]], base_cases: Mapping[str, list[Case]] | None
 ) -> set[str]:
-    """The ids of the head cases judged as new against ``base_cases``: a new expectation
-    hash (``is_new_case``), or an eligible case whose base case is ineligible.
-
-    The expectation hash leaves out ``activation`` and ``slice``, so a case going live
-    keeps its hash, yet base never gated it and holds no baseline for it. When the base
-    corpus does not load every case is new.
+    """The expectation hash leaves out `activation` and `slice`, so a case going live keeps its hash
+    though base has no baseline for it.
     """
     base_hashes = None if base_cases is None else _expectation_hashes(base_cases)
     base = _by_id(base_cases or {})
@@ -1259,8 +1120,6 @@ def _new_ids(
 def _changed_ids(
     head_cases: Mapping[str, list[Case]], base_cases: Mapping[str, list[Case]]
 ) -> set[str]:
-    """The ids of the head cases new or changed against ``base_cases``: judged as new
-    (``_new_ids``) or a check dropped from ``known_failure`` (``_dropped_known``)."""
     return _new_ids(head_cases, base_cases) | _dropped_known(head_cases, base_cases).keys()
 
 
@@ -1269,12 +1128,7 @@ def with_changed_cases(
     base_cases: Mapping[str, list[Case]] | None,
     selection: Selection,
 ) -> dict[str, list[Case]]:
-    """The cases ``selection`` picks plus, under a tier, every case its other filters pick
-    that is new or changed against ``base_cases``, in corpus order per file.
-
-    Without a tier, or when the base corpus does not load (every case would count as new),
-    this is the selection alone.
-    """
+    """The selection, plus under a tier every new or changed case its other filters pick."""
     picked = selection.filter(head_cases)
     if selection.tier is None or base_cases is None:
         return picked
@@ -1286,21 +1140,9 @@ def with_changed_cases(
 
 
 def case_movement(state: CaseState) -> Movement:
-    """What the change did to the case, the first of these that holds:
+    """The first of these that holds for the case.
 
-    - ``regressed``: a check's verdict is a regression or unverifiable at base;
-    - ``structural``: ``structural`` failed at head. The check validates head's response
-      against the PR's own response models and is n/a at base, so no base sample bears on
-      it;
-    - ``new_failing``: a check failed on the new or changed case;
-    - ``not_judged``: a check could not be judged (``search.eval.gate.NOT_JUDGED``), or an
-      improvement candidate's check was lost to infrastructure;
-    - ``improved``: a confirmed improvement (``run_paired``);
-    - ``fixed``: a known failure passed on every head sample;
-    - ``unstable``: a check's verdict is unstable, a pass failed on some head sample, or an
-      improvement candidate was not confirmed;
-    - ``new``: the case is new or changed against base;
-    - ``unchanged``: anything else.
+    `structural` failure is n/a at base, since it validates head's response against the PR's models.
     """
     outcomes = {j.outcome for j in state.judgements.values()}
     if outcomes & {Outcome.REGRESSION, Outcome.UNVERIFIABLE_AT_BASE}:
@@ -1322,14 +1164,10 @@ def case_movement(state: CaseState) -> Movement:
 
 
 def count_probe_failures(states: Sequence[CaseState]) -> int:
-    """Cases whose base probe run failed on infrastructure, whatever the HTTP status."""
     return sum(1 for state in states if "base_probe" in state.infra_errors)
 
 
 def rate_pair(state: CaseState) -> dict[str, bool] | None:
-    """Whether head's first sample and the first probe sample passed ``answer``, the pair
-    the report's overall rate compares. None for a new case, when either side has no
-    sample or failed on infrastructure, or when either verdict is neither pass nor fail."""
     probe = state.rounds.get("base_probe")
     if state.new_case or state.first_head is None or not probe:
         return None
@@ -1342,7 +1180,6 @@ def rate_pair(state: CaseState) -> dict[str, bool] | None:
 
 
 def _answer_passed(score: SampleScore) -> bool | None:
-    """True on an ``answer`` pass, False on a failure, None on anything else."""
     result = score.results.get(ANSWER)
     if score.infra or result is None:
         return None
@@ -1350,8 +1187,6 @@ def _answer_passed(score: SampleScore) -> bool | None:
 
 
 def count_timeouts(states: Sequence[CaseState]) -> int:
-    """Runs whose final failure was a 504, the app's deadline or the gateway's, one per
-    round of a case. A base round that is its probe's failed run is the probe's 504."""
     return sum(
         1
         for state in states
@@ -1361,7 +1196,6 @@ def count_timeouts(states: Sequence[CaseState]) -> int:
 
 
 def build_report(states: Sequence[CaseState], **header: Any) -> dict[str, Any]:
-    """The JSON report: the run header and, per case, every sample and check verdict."""
     cases = {state.case.id: _case_report(state) for state in states}
     return {**header, "cases": cases}
 
@@ -1390,7 +1224,7 @@ def _case_report(state: CaseState) -> dict[str, Any]:
         "dropped_known_failure": sorted(state.dropped_known),
         "tier": case.tier,
         "known_failure": list(case.known_failure.checks) if case.known_failure else [],
-        # Issue 0 means none is filed yet, which is no issue to link.
+        # Issue 0 means none is filed yet.
         "known_failure_issue": (case.known_failure.issue or None) if case.known_failure else None,
         "movement": case_movement(state),
         "improvement_lost": state.improvement_lost,
@@ -1402,8 +1236,6 @@ def _case_report(state: CaseState) -> dict[str, Any]:
 
 
 def _answer_detail(state: CaseState) -> str:
-    """The check behind each head-side sample's ``answer``, in sample order:
-    ``disposition / disposition / measure``."""
     scores = [*state.rounds.get("head", ()), *state.rounds.get("confirm_head", ())]
     return " / ".join(
         result.detail or result.verdict.value
@@ -1422,7 +1254,6 @@ def _sample_entry(score: SampleScore) -> dict[str, Any]:
     sample = score.sample
     if sample is None:
         return {"infra": True}
-    diagnostics = sample.body.get("diagnostics")
     return {
         "status": sample.status,
         "modal": score.modal,
@@ -1430,19 +1261,15 @@ def _sample_entry(score: SampleScore) -> dict[str, Any]:
         "request_rejected": sample.request_rejected,
         "attempts": sample.attempts,
         "elapsed_s": round(sample.elapsed_s, 3),
-        "trace_id": diagnostics.get("trace_id") if isinstance(diagnostics, dict) else None,
+        "trace_id": sample.trace_id,
     }
 
 
 def single_exit_code(states: Sequence[CaseState]) -> int:
-    """1 when a check outside its case's known failures passed on no sample, else 3 on
-    infrastructure, else 0. Single mode judges every case as new, so a check with no pass
-    reads ``new_case_failure`` or ``structural_failure``."""
     return exit_code(j.outcome for s in states for j in s.judgements.values())
 
 
 def write_responses(states: Sequence[CaseState], path: Path) -> None:
-    """Every scored response body as JSON lines, keyed by case, round and sample index."""
     with path.open("w", encoding="utf-8") as fh:
         for state in states:
             for round_, scores in state.rounds.items():
@@ -1469,9 +1296,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--api-version",
         type=int,
-        choices=(1, 2),
-        default=1,
+        choices=(API_VERSION,),
+        default=API_VERSION,
         help="Search API version for both sides",
+    )
+    parser.add_argument(
+        "--test-accounts",
+        action="store_true",
+        help="every target admits the test accounts of tests/service_accounts.py: ask as them",
     )
     parser.add_argument("--samples", type=int, default=3, help="samples per case (default 3)")
     parser.add_argument("--concurrency", type=int, default=16, help="posts in flight (default 16)")
@@ -1514,9 +1346,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 async def run(args: argparse.Namespace, *, reads: Reads, client: httpx.AsyncClient) -> int:
-    """Run the mode ``args`` selects, write its outputs, and return the exit code."""
-    if args.head_url and reads.api_version == 2 and reads.base_release is None:
-        raise SetupError("a paired v2 evaluation needs a base graph release")
+    if args.head_url and reads.base_release is None:
+        raise SetupError("a paired evaluation needs a base graph release")
     with bound_catalogue(reads.catalogue), bound_served_release(reads.release):
         return await _run_bound(args, reads=reads, client=client)
 
@@ -1534,15 +1365,13 @@ async def _run_bound(args: argparse.Namespace, *, reads: Reads, client: httpx.As
         "samples": args.samples,
         "shard": str(args.shard) if args.shard else None,
         "tier": args.tier,
+        "api_version": API_VERSION,
     }
-    if reads.api_version == 2:
-        header["api_version"] = 2
 
     single, plan = None, None
     if args.single_url:
         started_at = datetime.now(UTC)
-        # The record's id and revision resolve before any case runs, so a bad one stops
-        # the run before it spends anything.
+        # A bad record id or revision stops the run before it spends anything.
         plan = _plan_record(args, started_at=started_at) if args.records else None
         single = await run_single(
             picked,
@@ -1594,7 +1423,7 @@ async def _run_bound(args: argparse.Namespace, *, reads: Reads, client: httpx.As
         args.summary.write_text(markdown)
     if args.responses:
         write_responses(states, args.responses)
-    # Last, after every other output, so a record that cannot be written loses nothing else.
+    # Last, so a record that cannot be written loses no other output.
     if single is not None and plan is not None:
         _write_record(args, single, plan=plan)
     return code
@@ -1602,19 +1431,15 @@ async def _run_bound(args: argparse.Namespace, *, reads: Reads, client: httpx.As
 
 @dataclass(frozen=True)
 class RecordPlan:
-    """The run record's id, revision and start time, fixed before the run."""
-
     run_id: str
     revision: str
     started_at: datetime
 
 
 def _plan_record(args: argparse.Namespace, *, started_at: datetime) -> RecordPlan:
-    """Fix the run record's id and revision before any case runs.
-
-    Raises:
-        SetupError: The records directory cannot be created or written, the run directory
-            already exists, or ``--revision`` is absent and git cannot read HEAD.
+    """Raises:
+    SetupError: The records directory cannot be written, the run directory exists, or git
+        cannot read HEAD.
     """
     run_id = args.run_id or started_at.strftime("single-%Y%m%dT%H%M%SZ")
     suite_dir = args.records / SUITE
@@ -1632,7 +1457,6 @@ def _plan_record(args: argparse.Namespace, *, started_at: datetime) -> RecordPla
 
 
 def _write_record(args: argparse.Namespace, single: SingleRun, *, plan: RecordPlan) -> None:
-    """Write single mode's run record under ``args.records``."""
     environment = {"url": args.single_url, "samples": str(args.samples)}
     if args.shard:
         environment["shard"] = str(args.shard)
@@ -1653,11 +1477,8 @@ def _write_record(args: argparse.Namespace, single: SingleRun, *, plan: RecordPl
 
 
 def _head_revision(corpus_dir: Path) -> str:
-    """The commit the corpus checkout is at: the run record's revision in single mode,
-    the report's ``head_sha`` in paired mode.
-
-    Raises:
-        SetupError: git cannot read HEAD.
+    """Raises:
+    SetupError: git cannot read HEAD.
     """
     try:
         return _git(corpus_dir, "rev-parse", "HEAD").strip()
@@ -1676,8 +1497,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--run-id and --revision describe the run record, so they need --records")
     if args.samples < 1:
         parser.error("--samples must be at least 1")
-    # A crash must not read as a regression (1) or as infrastructure (3), each of which the
-    # workflow reports as a result, so every unexpected error exits 2.
+    # A crash must not read as a regression (1) or infrastructure (3), so it exits 2.
     try:
         catalogue = _load_catalogue()
         release = _load_release()
@@ -1686,12 +1506,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             score_clients() as clients,
         ):
             base_release = None
-            if args.api_version == 2:
-                # Each v2 answer names its release, so both services hold theirs for the run.
-                release.recheck_only_on_refresh()
-                if args.head_url:
-                    base_release = _load_base_release(release, Path(base_dir))
-                    base_release.recheck_only_on_refresh()
+            # Each answer names its release, so both services keep theirs for the run.
+            release.recheck_only_on_refresh()
+            if args.head_url:
+                base_release = _load_base_release(release, Path(base_dir))
+                base_release.recheck_only_on_refresh()
             reads = Reads(
                 catalogue=catalogue,
                 release=release,
@@ -1699,11 +1518,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 graph=clients.graph,
                 sdmx=clients.sdmx,
                 coverage=clients.coverage,
-                api_version=args.api_version,
-                records_principal=os.environ.get("RECORDS_PRINCIPAL", ""),
-                first_party_principal=os.environ.get("DATASETS_FIRST_PARTY_PRINCIPAL", ""),
                 head_parser_observer=os.environ.get("HEAD_PARSER_OBSERVER_URL") or None,
                 base_parser_observer=os.environ.get("BASE_PARSER_OBSERVER_URL") or None,
+                test_accounts=args.test_accounts,
             )
             return asyncio.run(_main_async(args, reads))
     except SetupError as exc:
@@ -1715,7 +1532,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _load_catalogue() -> Catalogue:
-    """The origin catalogue ``ORIGIN_CATALOGUE_URI`` names, loaded as the app loads it."""
     try:
         return get_catalogue_service().snapshot()
     except Exception as exc:
@@ -1723,7 +1539,6 @@ def _load_catalogue() -> Catalogue:
 
 
 def _load_release() -> ReleaseService:
-    """The release service ``GRAPH_RELEASE_URI`` names, opened as the app opens it."""
     try:
         return get_release_service()
     except Exception as exc:
@@ -1731,7 +1546,6 @@ def _load_release() -> ReleaseService:
 
 
 def _load_base_release(head: ReleaseService, local_dir: Path) -> ReleaseService:
-    """Open the explicitly staged base release, even when it differs from head."""
     uri = os.environ.get("BASE_GRAPH_RELEASE_URI", "").strip()
     if not uri:
         raise SetupError("BASE_GRAPH_RELEASE_URI is required for the base graph release")
@@ -1752,6 +1566,10 @@ async def _main_async(args: argparse.Namespace, reads: Reads) -> int:
         except httpx.HTTPError as exc:
             print(f"eval infrastructure error: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 3
+        except Exception as exc:
+            if refused := auth_error(exc):
+                raise SetupError(str(refused)) from exc
+            raise
 
 
 if __name__ == "__main__":

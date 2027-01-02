@@ -1,6 +1,3 @@
-"""Route 5's derive checks answer a sum that its read's schema refuses (`derive._check_steps`) as
-`400 request_invalid` at the steps."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace

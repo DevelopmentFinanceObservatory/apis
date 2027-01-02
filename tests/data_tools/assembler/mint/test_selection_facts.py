@@ -1,5 +1,3 @@
-"""Pin a card's selection facts to the series it draws, built through the write path."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -32,8 +30,6 @@ def _clock() -> datetime.datetime:
 
 
 def _facts(*, release, frame, intent) -> SelectionFacts:
-    """Builds the card as a create does, then computes its facts from what the candidate
-    holds."""
     candidate = build_candidate(
         patch={
             **intent,
@@ -71,7 +67,6 @@ def _row(*, stat_var, period, value=1.0, unit=None):
 
 
 def _paired_frame(*, health, education):
-    """Two variables over the same two sectors and two flow types, paired as named."""
     return stored_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
@@ -117,9 +112,7 @@ def test_same_dimension_totals_paired_apart_give_different_facts_for_a_health_ca
 
 
 def _reported_frame(reporters: dict[str, str | None] | None, *, frame_ref: FrameRef = _FRAME_REF):
-    """Health grants to Ethiopia and Kenya, each recipient's rows filed by the reporting
-    organisation `reporters` names, or rows naming no reporter when it is `None`, in the frame
-    `frame_ref` names."""
+    """`reporters` names who filed each recipient's rows; None means rows naming no reporter."""
     rows = [
         {
             **_row(stat_var="dcid:Health_Grant", period=period),
@@ -188,7 +181,6 @@ def test_a_card_counts_the_reporting_organisations_of_the_rows_it_draws(
     assert facts.reporting_organisations == counted
 
 
-# A computed frame: an Analysis output's pair.
 _COMPUTED_REF = FrameRef(spec_id="ops_" + "e" * 32, content_version="ocv_" + "f" * 32)
 
 
@@ -204,11 +196,10 @@ _COMPUTED_REF = FrameRef(spec_id="ops_" + "e" * 32, content_version="ocv_" + "f"
 def test_a_card_drawing_a_row_that_shows_no_reporter(
     release, frame_ref, rendering, kept, recipient
 ):
-    """Ethiopia's rows show no reporter. On a computed frame such a row sets North's figures
-    beside South's, as a compare's rows do, and on a dataset collapse it is a total whose rows
-    differ in reporter (`dfo_data_tools.materialise.output.groupby_codes`), so a card drawing them keeps the
-    version's count. On a raw dataset frame it is a row that reads no reporter, which counts
-    0. Kenya's rows show North, read alone, on every frame."""
+    """Ethiopia's rows show no reporter. On a computed frame or a dataset collapse such a row
+    combines reporters, so the card keeps the version's count; on a raw dataset frame it counts
+    0.
+    """
     frame = dataclasses.replace(
         _reported_frame(
             {"country/ETH": None, "country/KEN": "provenance/North"}, frame_ref=frame_ref
@@ -231,8 +222,7 @@ def test_a_card_drawing_a_row_that_shows_no_reporter(
 
 
 def test_a_stat_card_counts_the_reporters_of_its_headline_period_alone(release):
-    """A stat card's headline 2021 comes from North. South files only 2020, a period the card
-    binds but does not draw, so the card counts one reporter and states no caveat."""
+    """South files only 2020, which the card binds but does not draw."""
     rows = [
         {**_row(stat_var="dcid:Health_Grant", period=period), "reporting_organisation": reporter}
         for period, reporter in (("2020", "provenance/South"), ("2021", "provenance/North"))
@@ -287,7 +277,7 @@ def test_a_stat_card_counts_the_reporters_of_its_headline_period_alone(release):
 def test_periods_and_counts_stay_inside_the_card_window(
     release, window, first, last, values, missing
 ):
-    # The malaria series runs 2015 to 2024 and holds no 2018 value.
+    # The malaria series has no 2018 value.
     facts = _facts(
         release=release,
         frame=malaria_ethiopia_resolved_frame(),
@@ -320,7 +310,7 @@ def test_status_counts_are_unknown_not_zero(release):
 
     (drawn,) = facts.series
     assert drawn.status.model_dump() == {"estimated": None, "provisional": None}
-    # A stat card names no window, so its window is the frame's coverage.
+    # A stat card names no window, so it takes the frame's coverage.
     assert facts.window == Span(start="2015", end="2024")
 
 
@@ -339,8 +329,7 @@ def _weo_rows(*, estimated_from: int) -> list[dict[str, object]]:
 
 
 def _weo_frame(*, estimated_from: int):
-    """IMF WEO GDP for Ethiopia from 2016 to 2030: reported with no method before
-    `estimated_from`, estimated from it on."""
+    """IMF WEO GDP reported with no method before `estimated_from` and estimated from it on."""
     return stored_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
@@ -349,8 +338,7 @@ def _weo_frame(*, estimated_from: int):
 
 
 def _continued_weo_frame(*, estimated_from: int):
-    """`_weo_frame`, its estimates continuing the reported series (`trace.continuations`), so
-    one series holds both."""
+    """The estimates continue the reported series, so one series has both."""
     return build_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
@@ -461,9 +449,7 @@ _WEO = "provenance/IMFWorldEconomicOutlook"
 def test_latest_reported_value_skips_projections_and_reads_partial_marks(
     release, estimated_from, method, partial_from, latest
 ):
-    """WEO marks its projected years `Estimated`, so a series of them reports no value. A
-    reported series' latest value is partial when a mark the version recorded for its row
-    reaches it."""
+    """WEO marks projected years `Estimated`, so they report no value."""
     frame = _weo_frame(estimated_from=estimated_from)
     if partial_from is not None:
         frame = dataclasses.replace(

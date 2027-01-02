@@ -1,5 +1,3 @@
-"""Resolve standard shapes by probing observations through the injected graph client."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -94,26 +92,10 @@ def facets_at_own_places(
     needs_dates: bool,
     settled: Callable[[Mapping[str, dict[str, list[Facet]]]], bool] | None = None,
 ) -> dict[str, dict[str, list[Facet]]]:
-    """Read each `StatVar`'s facets at its places (`places_of`), keeping only those.
+    """Read each `StatVar`'s facets at its places, keeping only those.
 
-    Of two read plans, the one with fewer chunks runs, the per-scope plan on a tie, its reads
-    one after another. The per-scope plan reads the statistical variables sharing a place set
-    together, in first-`StatVar` order; the union plan reads every `StatVar` at the union of
-    their places, in `places_of` order. Each read is chunked by `facet_reads`. Either way a
-    `StatVar` keeps its facets at its places alone, so both plans return the same result.
-    A `StatVar` with no places maps to `{}` and is not read.
-
-    `settled`, given the facets read so far, says whether the caller does not need any more of
-    them. The reads stop after the first read it accepts, and the statistical variables no read
-    reached are left out of the result. Each read is then split into the groups the graph sends
-    apart (`EngineGraphClient.observation_read_groups`), so `settled` is asked after every
-    request: the UN System Data Commons reads by GET, about 70 statistical variables to a
-    request, and a read of a 2,896-member family at one place is 40 of them. A plan of several
-    reads starts with the first `StatVar` alone, at its places, and runs in full where that does
-    not settle the caller. The read that names the `StatVar` again takes it from the request's
-    record (`request_facets.RequestFacets`) where the client has an observation cache, the
-    record had room for it and that read is at the same places; otherwise it asks for it again.
-    A plan of one read holds every `StatVar`.
+    The cheaper of per-place-set and union reads runs, with the same result. `settled` lets the
+    caller stop early, leaving unread variables out of the result.
     """
     by_places: dict[tuple[str, ...], list[str]] = {}
     for sv, places in places_of.items():
@@ -152,24 +134,18 @@ def facets_at_own_places(
 
 @dataclass
 class FacetBatch:
-    """The facet reads the resolves of one Spec share while its place sets settle.
-
-    The Spec is resolved at a set's node and, where the node has no data, at the set's
-    members. The first resolve reads each `StatVar` at `places`, every place either reading
-    binds, beside its places, in one read. A later resolve whose places that read
-    covered does not make any request.
+    """The facet reads the resolves of one Spec share, so a later resolve whose places were covered
+    makes no request.
     """
 
     places: tuple[str, ...]
-    # The pairs read, by date need, and the facets the reads returned for them.
+    # Keyed by date need.
     _read: set[tuple[bool, str, str]] = field(default_factory=set)
     _held: dict[tuple[bool, str], dict[str, list[Facet]]] = field(default_factory=dict)
 
     def facets(
         self, graph: EngineGraphClient, places_of: Mapping[str, Sequence[str]], *, needs_dates: bool
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Each `StatVar`'s facets at its places (`facets_at_own_places`), reading only
-        the statistical variables with a place no earlier read covered."""
         unread = {
             sv: tuple(dict.fromkeys((*places, *self.places)))
             for sv, places in places_of.items()
@@ -188,25 +164,20 @@ class FacetBatch:
 
 
 class _Probe(NamedTuple):
-    """What `_probe_and_scan` read and found."""
-
-    # Each member read, to its facets at its places that its elected dataset publishes.
+    # Only the facets each member's elected dataset publishes.
     facets_by_sv: dict[str, dict[str, list[Facet]]]
     # Members with a point in the years read, in probe order.
     confirmed: list[ConfirmedMember]
-    # Members with data at their places only in other years.
     outside_years: list[ConfirmedMember]
-    # The confirmed members with a point in the years the request judges by
-    # (`dates.DateRequest.judged`), all of them unless the request trails.
+    # Members with a point in the years the request judges by, all of them unless it trails.
     judged: frozenset[str]
-    # Whether every member was read, so `confirmed` counts every member with a point.
+    # Whether `confirmed` counts every member with a point.
     read_all: bool
 
 
 def _positive_entities(
     by_entity: Mapping[str, list[Facet]], places: Sequence[str], years: PlanYears
 ) -> set[str]:
-    """The places of `places` at which `by_entity` has a point in `years`."""
     return {entity for entity in places if has_points(by_entity.get(entity, []), years)}
 
 
@@ -223,35 +194,11 @@ def _probe_and_scan(
     elects: Sequence[str] | None = None,
     facet_batch: FacetBatch | None = None,
 ) -> _Probe:
-    """Probe the members at their places (`places_of`, `facets_at_own_places`), then
-    scan the members read for points in `years`, each at its places. With `facet_batch`
-    the probe is one of the reads a settling Spec shares (`FacetBatch.facets`).
+    """Probe the members at their places, then scan for points in `years`.
 
-    `elects` gives the order for an answer that serves one member. Choose the first member
-    with a point in `judged_years`. A trailing request confirms members over the wider
-    `years` window and judges them over the years that could contain its newest point.
-    Stop once a member has a point in `judged_years` and every higher-ranked member has
-    been read, or once every member has been read.
-    The first member is read alone where the family takes several reads (`facets_at_own_places`):
-    "latest life expectancy data" at the default scope elects the family's total from that
-    read, where reading all 351 members of the catalogue family takes 27 reads of 2 to 3 s each.
-    A family one read covers is read whole.
-    Without `elects`, as for a set binding, a family keeping several members, which the
-    answer serves together, or a family whose `minted` members include an elected dataset,
-    every member is read, and so is every member of a `facet_batch` read.
-
-    Combine a member's facets across its places. Confirm the member where it has a point
-    in `years` (`plan_series.has_points`). Election happens after confirmation.
-
-    A member of an index-resolved family keeps only the facets its elected dataset
-    publishes (`datasets`), the ones a mint serves it from. Each member a mint of the answer
-    serves (`minted`) is first checked as the mint checks it, over every facet it has at
-    its places (`check_elected_datasets`). A member the reads stopped before is not
-    checked, so `elects` is given only when no member of `minted` has an elected dataset.
-
-    Returns the facets of the members read, the confirmed members, the members with data
-    at their places in other years only, which make an empty answer one for the window
-    rather than the place, and whether every member was read.
+    `elects`, the election order of a one-member answer, stops the read once the winner is settled,
+    since a large family takes many slow reads. Give it only when no `minted` member has an elected
+    dataset: each minted member is checked as the mint checks it, and unread ones are not.
     """
 
     def settled(read: Mapping[str, dict[str, list[Facet]]]) -> bool:
@@ -267,9 +214,6 @@ def _probe_and_scan(
                 return True
         return True
 
-    # Each member is read at its places, the entities its mint reads it at. A member the
-    # mint serves is checked over every facet there, and each keeps the facets its elected
-    # dataset publishes.
     own = (
         facets_at_own_places(
             graph,
@@ -323,13 +267,9 @@ def _coverage_label(
     place_dcids: list[str] | None,
     default_scope: DefaultPlaceScope | None,
 ) -> tuple[str, bool]:
-    """The coverage label and plural flag of an answer read at `answer_places`.
-
-    `default_scope` is the default scope of the members the answer names, on a default-scope
-    probe. ``worldwide`` applies to such a scope that is Earth alone, and to
-    ``place_dcids == ["Earth"]`` on any other probe. Any other plural answer is labelled
-    ``places`` when its default scope is every place with data, which spans every level and
-    type, else ``countries``; one place's is ``sources``."""
+    """The coverage label and plural flag. Every place with data spans all levels and types, so it
+    is `places`, not `countries`.
+    """
     is_plural = len(answer_places) > 1
     worldwide = is_worldwide_scope(
         list(answer_places) if default_scope is not None else place_dcids
@@ -351,13 +291,7 @@ def _no_data_at_place(
     population: MemberPopulation,
     family_total_absent: FamilyTotalAbsent | None,
 ) -> Materialised:
-    """The flagged-unavailable carrier for a probed population with no
-    member confirmed to have data at this place: has_data=False, no
-    facets, and available_at_place=False. region/__init__.py turns this
-    into a no_data response including the representative Spec as
-    flagged_match. ``family_total_absent`` is set when the representative is
-    not its family's total.
-    """
+    """The result for a population with no member confirmed at this place, which becomes `no_data`."""
 
     return Materialised(
         sv_dcids=[representative_sv],
@@ -382,12 +316,9 @@ def _standard_plan(
     years: PlanYears,
     scope: bool,
 ) -> PairPlan:
-    """The read plan of an answer serving `svs` under `years`, each at its places
-    (`places_of`). `svs` are members the family election keeps (`_elect_family`, the mint's
-    antichain), so the plan reads each of them at each of its places with facets, a
-    member of an index-resolved family from its elected dataset's facets alone
-    (`read_plan.in_elected_datasets`), every election under the defaults `declared` names.
-    A scope-defaulted place set previews one facet across every place (`BulkScope`)."""
+    """The read plan of an answer serving `svs`. A scope-defaulted place set previews one facet
+    across places.
+    """
     plan = plan_standard(
         {
             (sv, entity): facets
@@ -419,14 +350,9 @@ def no_data_in_years(
     population: MemberPopulation,
     family_total_absent: FamilyTotalAbsent | None,
 ) -> Materialised:
-    """The carrier for a population with data at the place outside the years
-    read: has_data=False and available_at_place=True, with `member`'s facets and the gap the
-    years asked leave in `dateless_plan`, the plan the answer builds with its window removed
-    (`read_plan.window_gap`). The region answers `no_observations` for the window, its
-    `year_unavailable` departure naming the requested years and the span with data. Only
-    a range leaves data outside the years read: under a latest or every-date read it is the
-    flagged-unavailable carrier (`_no_data_at_place`).
-    ``family_total_absent`` is set when `member` is not its family's total."""
+    """The result for data at the place only outside the years read. Only a range can have that, so
+    a latest or every-date read is `_no_data_at_place`.
+    """
 
     sv, facets, _entities = member
     years = asked_years(date_request)
@@ -460,14 +386,11 @@ def newest_year_ahead(
     *,
     before: int,
 ) -> int | None:
-    """The newest year before `before`, the first judged year, that any member ahead of
-    `winner` in election order (`served`) has at its places, or `None` if no earlier year is found
-    (`Materialised.passed_over_newest_year`). Years from `before` on are left out: such
-    a member has no point in the judged years, so any later year lies past them, and a
-    floor taken from it could pass the winner's newest year. A member whose read does not list any
-    complete years (`ObservedYears.years` None) counts its last year where that lies before
-    `before`, and otherwise `before - 1`, the latest possible year before `before`,
-    unless its first year lies at `before` or later."""
+    """The newest year before `before` that any member ahead of `winner` has, else None.
+
+    Later years are left out, since a floor from one could pass the winner's newest. A member
+    without a complete year list counts the latest year it could have before `before`.
+    """
     years: list[int] = []
     for sv in served[: served.index(winner)]:
         if sv not in data_by_sv or (held := observed_years(data_by_sv[sv][1])) is None:
@@ -498,18 +421,8 @@ def _materialise_collected(
     population: MemberPopulation,
     family_total_absent: FamilyTotalAbsent | None,
 ) -> Materialised:
-    """Build a result from the collected members and their facets, the plan electing under
-    the defaults `declared` names.
-
-    A plan that serves no point in its years (`read_plan.serves_nothing`) returns the
-    carrier for data outside them (`no_data_in_years`). A scope-defaulted probe lists the
-    places the plan serves as its scope members.
-
-    A single winner supplies the result. A ``kind="set"`` collect emits every
-    member and unions their facets, and the read plan reads the collected members. Coverage
-    states what the plan serves. Plural probes also retain per-entity facets for each
-    emitted member at its places (`places_of`). This standard subject probe does not
-    confirm a directional destination.
+    """Build a result from the collected members. A plan serving no point in its years returns
+    `no_data_in_years`.
     """
 
     collected_svs = [sv for sv, _, _ in collected]
@@ -572,51 +485,15 @@ def standard_resolve(
 ) -> Materialised | NoDataDraft | MaterialisedCandidates:
     """Resolve a confirmed shape against its subject entities.
 
-    Probe the admitted members at their places (`facets_at_own_places`), through
-    `facet_batch` when the Spec's place sets are settling (`FacetBatch`), in election order:
-    an answer naming one member reads them only until its election settles
-    (`_probe_and_scan`), and its confirmed count is then a floor
-    (`MemberPopulation.confirmed_exact`). A family the answer serves whole, or one with a
-    kept member that has an elected dataset, is read whole, since the mint serves or checks
-    each such member. Bindings determine eligibility.
-    The answer reads the members the datasets mint keeps from the eligible family
-    (``_elect_family``). A family with no total serves every one of them whose constraints
-    are known and that has a point in the years read, as a mint of its definition does,
-    which drops the rest. A family with a total, or one whose kept members' constraints are
-    all unknown, elects the first of them in election order that has one, and a
-    ``kind="set"`` binding returns each of them, in probe order. With none, a kept member
-    with data at the place in other years answers for the window
-    (``no_data_in_years``), and with no kept member with data the first in election
-    order is flagged as unavailable. A result naming one member, served or flagged, that
-    is not the family's total records it in ``family_total_absent``. A place-set probe unions facets across
-    its entities. An empty default scope can return before a probe because its presence
-    read already established the result.
-
-    ``default_presence`` defaults the place scope of a shape with no subject entity, in
-    place of ``place_dcids``. Each member the result can name (the kept family) is read at
-    its default scope, which is where a datasets mint fetches it, and every other member
-    counts only towards the confirmed population, read at the union of the scopes of the kept
-    members that can answer. Each scope is read through `ConsultedPresence.consulted_scope`
-    or `consulted_union`, so a countries fallback this request alone took that shapes the
-    result keeps the answer out of the response cache.
-    The result includes the union of the scopes of the statistical variables it names as
-    ``default_scope``, unsettled when the scope of a member it serves, or tried ahead of the
-    one it elects, did not settle, and none when no member asserts every bound property, since it then
-    serves no `StatVar`. A presence read that lacks one of those members raises
-    `AssertionError`. A subject entity beside it raises too.
-
-    With no place, return bare coverage after requiring an explicit match for
-    every bound property. With a place probe and no observations, return the
-    unavailable carrier with ``available_at_place=False``. The no-place path
-    uses ``None`` because availability was unassessed. Empty or ineligible
-    populations return a named ``NoDataDraft``, and bound values that together exclude
-    every member return its ``BoundValuesUnrealisable`` form. Shape-level candidate selection
-    belongs to the caller. This function resolves one shape.
+    The answer reads the members the datasets mint keeps, so it matches what can be downloaded.
+    `default_presence` derives a default place scope for a shape with no subject entity, and a
+    countries fallback it takes keeps the answer out of the response cache. A presence read lacking
+    a needed member, or a subject entity beside it, raises `AssertionError`. With no place,
+    `available_at_place` is None.
     """
 
     place_dcid = next(iter(entities.get("observationAbout", ())), None)
 
-    # A standard shape declares no flow role, so it does not leave any axis open.
     admitted = admit_standard_members(
         shape, bindings, entity_role_keys(entities, open_axes=()).bound
     )
@@ -637,16 +514,15 @@ def standard_resolve(
             )
         place_dcids = list(default_presence.consulted_union(answering).places)
 
-    # The members the answer asked for: every one it serves, or tried in election order.
+    # Every member served, or tried in election order.
     asked = answering if multi_collect else served
-    # The places the default-scope facet reads covered, once they have been read.
     read_places: set[str] | None = None
 
     def scoped(result: Materialised) -> Materialised:
-        """`result` settled on the default scope of the statistical variables it serves, unsettled
-        when that of any `asked` member is: a member with no row at its countries can have one
-        at a place this request did not read. A scope naming a place the facet reads did not
-        cover raises. An unread place can still have data."""
+        """Settle `result` on the scope of the variables it serves, unsettled when any asked
+        member's is, since that member can have a place left unread. A scope naming an unread
+        place raises.
+        """
         if default_presence is None:
             return result
         scope = default_presence.consulted_union(result.sv_dcids)
@@ -669,8 +545,7 @@ def standard_resolve(
         exact=exact,
     )
     if scope_check.terminal is not None:
-        # With no member asserting every bound property the result serves no `StatVar`: it
-        # names its representative only to flag it, and settles on no default scope.
+        # Such a result serves no `StatVar` and settles on no default scope.
         if not admitted.family.members:
             return scope_check.terminal
         return scoped(scope_check.terminal)
@@ -687,7 +562,6 @@ def standard_resolve(
         )
 
     members, probe_entities, needs_dates = probe_key
-    # Members in election order, so the reads reach the answering member first.
     kept = set(family.order)
     places_of = member_places(
         [*family.order, *(sv for sv in members if sv not in kept)],
@@ -710,8 +584,7 @@ def standard_resolve(
         judged_years=judged_years,
         datasets=datasets,
         minted=family.order,
-        # The mint checks every kept member's elected dataset, so such a family is read
-        # whole, and so is one the answer serves every member of.
+        # The mint checks every kept member's elected dataset, so such a family is read whole.
         elects=None
         if multi_collect or serves_every or not datasets.keys().isdisjoint(family.order)
         else family.order,
@@ -723,7 +596,7 @@ def standard_resolve(
         probe.outside_years,
     )
 
-    # The members confirmed in the years the request judges by, the members it states.
+    # Members confirmed in the judged years.
     population = MemberPopulation(
         admitted=len(member_facts),
         admitted_dcids=tuple(member_facts),
@@ -731,12 +604,8 @@ def standard_resolve(
         exact=exact,
         confirmed_exact=probe.read_all,
     )
-    # The answer serves the `served` members with a point in the years read, every one
-    # of them, or the first in election order with a point in the years the request judges
-    # by. An answer none of whose members has a point in those judged years is one for the
-    # window, naming a member with data at the place in other years. Both lists keep
-    # only the members the datasets mint keeps, a set binding's in probe order and any
-    # other's in election order.
+    # A window answer, with no member in the judged years, names one with data in other years. Only
+    # members the mint keeps are listed.
     judged = probe.judged
     passed_over_newest_year: int | None = None
     if multi_collect:
@@ -749,7 +618,7 @@ def standard_resolve(
         held = [data_by_sv[sv] for sv in served if sv in data_by_sv and sv not in judged]
         if not serves_every:
             collected, held = [m for m in collected if m[0] in judged][:1], held[:1]
-            # Only a trailing span settles its years, the one reader of the floor.
+            # Only a trailing span settles its years, and it alone reads the floor.
             if (
                 collected
                 and date_request is not None
@@ -762,7 +631,6 @@ def standard_resolve(
                 )
     if not any(member[0] in judged for member in collected):
         collected = []
-    # A window answer without a point names only its first member with data outside the window.
     named_members = collected or held[:1]
     family_total_absent: FamilyTotalAbsent | None = None
     if family.order and len(named_members) <= 1:
@@ -838,11 +706,7 @@ def standard_resolve(
 def _option_datasets(
     query: FamilyQuery | None, prop: str, sv_by_option: Mapping[str, Sequence[str] | None]
 ) -> dict[str, ElectedDatasets]:
-    """The elected dataset of each `StatVar` of `sv_by_option` that is a member of the family
-    the code index elects for `query` with `prop` bound to its option, by option. A `StatVar`
-    outside that family is absent from its option's map, which is empty when the family
-    contains none. An option the index does not decide is absent, as is every option without
-    `query` or when `prop` is not one of its slots."""
+    """Each option's elected datasets. An option the code index does not decide is absent."""
     values = [value for value, svs in sv_by_option.items() if svs]
     if query is None or prop not in query.slots or not values:
         return {}
@@ -880,33 +744,11 @@ def standard_option_coverage(
     facets_pinned: bool = False,
     query: FamilyQuery | None = None,
 ) -> list[SlotOptions]:
-    """Probe option values across the shape's sibling members.
+    """Probe option values across the shape's sibling members, each `StatVar` once.
 
-    One batch covers matching statistical variables from every slot, with each `StatVar`
-    probed once. ``SEARCH_MAX_OPTIONS`` limits option values, not probe size.
-    The preview uses recalled ``sv_arc_facts`` because bound members are not
-    yet known. A missing ``materialise_graph`` is a no-op. Each option's coverage is
-    stated from a plan over its matching facets (`plan_standard`) under the request's
-    years: the group the plan elects for each `StatVar` across the probed places under the
-    defaults the probed statistical variables declare in `graph` (`facet_policy.read_declared_policies`),
-    as an answer would serve it. Under a range the probe reads the facets' dates
-    (`read_plan.reads_dates`), so the plan judges each facet by its points in the window.
-
-    A member counts only the facets its elected dataset publishes. With `query`, the
-    answer's family query, the dataset is the one the code index elects once the option is
-    bound (`dfo_data_tools.indexes.code_index.views.members.option_families`), so an option reports the table that would
-    serve it, and a member outside that table's family counts nothing for it. Without
-    `query`, or for an option the index does not decide, it is the member's dataset in
-    `datasets`, the answer's family.
-
-    `pick_members`, keyed by slot property then option value, names the members a pick of
-    each option reads (`option_coverage._pick_members`). With it each option is probed
-    over those members of the family its election serves and includes `served_rows`, the
-    rows its plan serves as the download counts them (`download.pair_extent`). The count is
-    an upper bound under `facets_pinned`, when the answer's identity binds a facet. An
-    option mapped to no member counts 0, and one mapped to None is left unprobed and
-    uncounted. Without `pick_members` an option is probed over every member including its
-    value, and includes coverage alone.
+    `SEARCH_MAX_OPTIONS` limits option values, not probe size. A member counts only its elected
+    dataset's facets, so an option reports the table that would serve it. With `pick_members`,
+    `served_rows` is an upper bound under `facets_pinned`, and a None entry stays uncounted.
     """
 
     place_dcid = next(iter(entities.get("observationAbout", ())), None)
@@ -917,14 +759,13 @@ def standard_option_coverage(
     if materialise_graph is None:
         return slot_options
 
-    # Option coverage uses recalled arcs because it runs before binding.
+    # Runs before binding, so it uses recalled arcs.
     probe_key = standard_probe_key(list(sv_arc_facts), place_dcid, date_request, place_dcids)
     if probe_key is None:
         return slot_options
     _members, probe_entities, _answer_reads_dates = probe_key
     is_plural = len(probe_entities) > 1
 
-    # Union matching statistical variables so a member serving several slots is probed once.
     resolved: dict[int, SlotOptions] = {}
     pending: list[tuple[int, SlotOptions, str, dict[str, list[str] | None]]] = []
     union_svs: set[str] = set()
@@ -980,11 +821,10 @@ def standard_option_coverage(
             svs = sv_by_option.get(dcid) if dcid else None
             option_datasets = by_option.get(dcid, datasets) if dcid else datasets
             if svs is not None and dcid in by_option:
-                # The option's election serves its family alone.
                 svs = [sv for sv in svs if sv in option_datasets]
             if not svs:
-                # Preserve fields this wrapper does not set. A pick reading no member
-                # serves nothing. A pick whose members are unknown stays uncounted.
+                # A pick reading no member serves nothing, and one with unknown members stays
+                # uncounted.
                 counted = (
                     {"served_rows": 0, "served_rows_exact": True}
                     if svs is not None and pick_members is not None

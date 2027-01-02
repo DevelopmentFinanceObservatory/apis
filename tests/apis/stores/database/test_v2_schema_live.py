@@ -1,9 +1,4 @@
-"""The v2 schema from 1011 to 1017, applied to a fresh database over rows 1010 left.
-
-Each test migrates an empty database to 1010, seeds what the later files read, applies the
-rest, and checks what the database itself refuses: the constraints and the runtime role's
-grants. The functions that write these tables are tested with them.
-"""
+"""The v2 schema from 1011 to 1017, applied over rows 1010 left: what the database itself refuses."""
 
 from __future__ import annotations
 
@@ -26,6 +21,7 @@ from dfo_apis.stores.database.migrate import (
     migration_manifest,
     verify_compatible,
 )
+from dfo_data_tools.platform.telemetry.job_output import failure_fields
 from tests.apis.stores.database.live_database import SERVER_DSN, cluster_lock, connect_to
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
@@ -67,9 +63,6 @@ type Apply = Callable[[Sequence[str]], list[str]]
 def staged_database(
     tmp_path: Path, *, first: str, seed_v1: bool = True
 ) -> Iterator[tuple[Run, Apply]]:
-    """An empty database migrated through every file before `first`, holding the rows
-    `seed_v1_pinned` writes. Yields a statement runner on it, and a function that applies the
-    named files of `MIGRATIONS_DIR` and returns what applied."""
     name = f"v2_schema_t{uuid4().hex[:12]}"
     with cluster_lock() as admin:
         admin.run(f'CREATE DATABASE "{name}"')
@@ -102,8 +95,6 @@ def staged_database(
 
 @pytest.fixture
 def migrated(tmp_path: Path) -> Iterator[Callable[[], Run]]:
-    """An empty database migrated to 1010. Calling the fixture's value applies 1011 to 1015,
-    asserts that exactly those applied, and returns a statement runner on the database."""
     with staged_database(tmp_path, first=_FROZEN[0]) as (run, apply):
 
         def rest() -> Run:
@@ -115,7 +106,6 @@ def migrated(tmp_path: Path) -> Iterator[Callable[[], Run]]:
 
 @pytest.fixture
 def migrated_to_1017(tmp_path: Path) -> Iterator[Run]:
-    """An empty database migrated through 1017 over the rows 1010 left."""
     with staged_database(tmp_path, first=_FROZEN[0]) as (run, apply):
         assert apply((*_FROZEN, *_LATER)) == [*_FROZEN, *_LATER]
         yield run
@@ -138,16 +128,15 @@ def _runner(conn: pg8000.legacy.Connection) -> Run:
 
 
 def refused(run: Run, sql: str, *params: object, role: str | None = None) -> str:
-    """The SQLSTATE the database answers `sql` with."""
     with pytest.raises(pg8000.exceptions.DatabaseError) as refused:
         run(sql, *params, role=role)
     return cast(dict, refused.value.args[0])["C"]
 
 
 def seed_v1_pinned(run: Run) -> None:
-    """Dataset `DATASET` with version `NEW_CV`, which an `id_map` row of kind `pinned_cv` maps
-    the old `cv_` to. v1 subject A maps to the dataset through `spec_v1`, B is a dataset of its
-    own, and both have a record of the old `cv_`; a derived rendering of A shares it too."""
+    """A v1 subject A maps to the dataset through `spec_v1`, B is a separate dataset, and both have
+    a record of the old `cv_`, which a derived rendering of A shares.
+    """
     for spec in (DATASET, OLD_B):
         run(
             "INSERT INTO datasets.spec_registry "
@@ -350,9 +339,6 @@ def test_component_settlement_migrates_over_existing_daily_counts(tmp_path: Path
 def test_a_rows_digest_index_past_its_time_limit_is_rolled_back_and_applies_on_the_next_deploy(
     tmp_path: Path, kept: str, shortened: tuple[str, str], sqlstate: str
 ) -> None:
-    """A write under way keeps the build waiting past the shortened limit. The failed run records
-    and leaves nothing, and the prior image's writes go on. The next run applies the file, and the
-    file after it runs with neither limit. The prior image is then approved to run beside it."""
     name, after = "1025_v2_version_rows_digest.sql", "1026_after.sql"
     with staged_database(tmp_path, first=name, seed_v1=False) as (run, apply):
         staged = tmp_path / "migrations"
@@ -386,3 +372,57 @@ def test_a_rows_digest_index_past_its_time_limit_is_rolled_back_and_applies_on_t
         (staged / after).unlink()
         run("DELETE FROM datasets.dataset_store_schema_migrations WHERE version = %s", after)
         assert verify_compatible(connect=connect, other=prior, migrations_dir=staged) == []
+
+
+_ROWS_DIGEST = "1043_v2_version_rows_digest_required.sql"
+_WRITTEN = (
+    "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+    "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), %s, '{}')"
+)
+
+
+@contextmanager
+def _before_the_digest_is_required(tmp_path: Path) -> Iterator[tuple[Run, Apply]]:
+    with staged_database(tmp_path, first=_ROWS_DIGEST, seed_v1=False) as (run, apply):
+        run(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, '2', '\\x7b7d', '')",
+            DATASET,
+        )
+        run(
+            "INSERT INTO datasets.v2_dataset (dataset_id, identity_version) VALUES (%s, '2')",
+            DATASET,
+        )
+        yield run, apply
+
+
+def test_versions_without_a_rows_digest_stop_the_file_that_requires_one(tmp_path: Path) -> None:
+    required = "SELECT convalidated FROM pg_constraint WHERE conname = %s"
+    name = "v2_version_rows_digest_check"
+    with _before_the_digest_is_required(tmp_path) as (run, apply):
+        run(_WRITTEN, NEW_CV, DATASET, {})
+        run(_WRITTEN, "cv_" + "2" * 32, DATASET, {"rows_sha256": "5e0d"})
+        with pytest.raises(pg8000.exceptions.DatabaseError) as stopped:
+            apply((_ROWS_DIGEST,))
+        assert failure_fields(stopped.value) == {
+            "sqlstate": "55000",
+            "schema": "datasets",
+            "table": "v2_version",
+            "constraint": name,
+        }
+        assert run(required, name) == []
+
+        run('UPDATE datasets.v2_version SET facts = facts || \'{"rows_sha256": "5e0d"}\'')
+        assert apply(()) == [_ROWS_DIGEST]
+        assert run(required, name) == [(True,)]
+
+
+def test_every_write_of_a_version_states_its_rows_digest(tmp_path: Path) -> None:
+    with _before_the_digest_is_required(tmp_path) as (run, apply):
+        assert apply((_ROWS_DIGEST,)) == [_ROWS_DIGEST]
+        for facts in ({}, {"rows_sha256": None}):
+            assert refused(run, _WRITTEN, NEW_CV, DATASET, facts) == CHECK
+        run(_WRITTEN, NEW_CV, DATASET, {"rows_sha256": "5e0d"})
+        dropped = "UPDATE datasets.v2_version SET facts = facts - 'rows_sha256'"
+        assert refused(run, dropped) == CHECK

@@ -1,9 +1,7 @@
-"""Whether a change ends in the newest year its sources report, which routes 8 and 10 state on each
-entry of a version's `one_year_members` as `end_is_latest`.
+"""Whether a change ends in the newest year its sources report (`end_is_latest`).
 
-A member with no figure for that year may have one not yet published. The newest year moves with the
-release while a stored version stays, also one whose inputs cover a fixed period, so no version
-records the answer. It is read from the coverage of the release that serves the request.
+The newest year moves with the release while a stored version stays, so no version records the
+answer.
 """
 
 from __future__ import annotations
@@ -20,13 +18,10 @@ from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.v2.runtime import DatasetsRuntime
 
 type InputTraces = Mapping[str, Mapping[str, Mapping[str, Any] | None]]
-"""The traces of the base versions under each input of a version (`base_traces`), by its name."""
-
 _MEMBER = "one_year_members"
 
 
 def read_traces(tx: Transaction, version: Version) -> InputTraces:
-    """The traces under each input that an entry of `version` names, none where it has no entry."""
     entries: Any = version.facts.get(_MEMBER) or ()
     return {
         name: base_traces(
@@ -39,10 +34,9 @@ def read_traces(tx: Transaction, version: Version) -> InputTraces:
 def with_latest_ends(
     body: Mapping[str, Any], traces: InputTraces, *, runtime: DatasetsRuntime
 ) -> dict[str, Any]:
-    """`body`, a version's facts, with `end_is_latest` on each of its `one_year_members`: whether
-    `window_end` is the newest year the sources of the entry's `inputs` report for the variables
-    read, by the coverage of the bound release. False where that year is not known. A caller has
-    closed the transaction that read `traces`, as the scope can wait for a release."""
+    """`end_is_latest` is false where the year is not known. The caller has closed the transaction
+    that read `traces`, as the scope can wait for a release.
+    """
     if not traces:
         return dict(body)
     with runtime.request_scope():

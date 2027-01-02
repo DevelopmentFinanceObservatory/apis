@@ -1,19 +1,9 @@
-"""The invariant checker: invariants 1 to 8, 11, 12, 13 and 14 of the retention design, read
-by SQL, bucket listing, the v1 snapshot read and the `/v2` version routes, after every commit,
-before every object call, and once the schedule and `recover` have run.
+"""Checks the retention design's invariants after every commit, before every object call, and after
+the schedule and `recover`. Each violation starts `inv<N>`, so a schedule's expected failures
+name what they break.
 
-Invariant 14 says every pending keep has an owner: after `recover` runs with its retry age
-elapsed, no unkept version without a withdrawal has a live `hold` row older than that age.
-`recover` finishes such a keep from its working objects, or ends its `hold` rows with a
-refund when they have gone.
-
-Each violation is a string that starts with its code, `inv<N>` and a qualifier where one
-invariant has two readings, so a schedule's expected failures name the invariant they break.
-Invariant 12 (gate soundness, `gate_sound`) ends every schedule: the cited-frames gate runs
-over the final rows and buckets, and each pair it passes must read through routes 9 and 10
-with `ai`'s frame bucket gone. The slot schedules run it too, with their live references.
-Invariant 10 (slots) is read by `slot_violations` over the slot pass world, after each slot
-schedule. Invariant 9 (charges) is read by no schedule yet.
+Invariant 10 is `slot_violations`. Invariant 9 (charges) is read by no schedule. Invariant 14: after
+`recover` with its retry age elapsed, no unkept, unwithdrawn version has a live `hold` row.
 """
 
 from __future__ import annotations
@@ -52,34 +42,27 @@ from tests.apis.retention.worlds import World
 from tests.apis.stores.database import live_database as live
 from tests.apis.v2.test_versions_live import _Files
 
-# Operations whose pinned writes are a keep in place that the pin migration proved.
 _PROVED_KEEPS = ("migrate", "backfill")
 
 
 class Checker:
-    """Reads the invariants for one schedule over `world`, its buckets copied to `root`."""
-
     def __init__(self, world: World, root: Path) -> None:
         self.world = world
         self.root = root
-        # The passed pairs invariant 12 read through the routes at the end of the schedule.
         self.gate_reads = 0
         self.working = DirectoryObjects(root / "bucket")
         self.pinned = DirectoryObjects(root / "pinned", tier="pinned")
-        # One connection for every read, so a schedule opens one socket, not one per read.
+        # One connection for every read, so a schedule opens one socket.
         self._connection = live.connect_live()
         self._connection.autocommit = True
         self.violations: list[str] = []
-        # Versions seen lineage-withdrawn with no withdrawal row of their own.
         self.pending_closure: set[str] = set()
-        # The live hold ids of each withdrawn version when its withdrawal was first read.
         self.holds_at_withdrawal: dict[str, set[int]] = {}
 
     def close(self) -> None:
         self._connection.close()
 
     def rows(self, statement: str, *params: object) -> list[tuple]:
-        """The rows `statement` reads from the schedule's database."""
         return self._sql(statement, *params)
 
     def _sql(self, statement: str, *params: object) -> list[tuple]:
@@ -92,7 +75,6 @@ class Checker:
             self.violations.append(f"{violation} [{where}]")
 
     def codes(self) -> list[str]:
-        """The distinct violation codes, `inv1-transient` and the like, sorted."""
         return sorted({violation.split(":", 1)[0] for violation in self.violations})
 
     def on_step(self, actor: Actor, kind: str, detail: str) -> None:
@@ -103,7 +85,7 @@ class Checker:
             self.object_call(actor, kind.split(":")[0], detail, where)
 
     def after_commit(self, where: str) -> None:
-        # 1, closure: a version whose input is withdrawn has a withdrawal row of its own.
+        # 1, closure: a version whose input is withdrawn has a withdrawal row too.
         for (version_id,) in self._sql(
             "SELECT v.id FROM datasets.v2_version v WHERE NOT EXISTS (SELECT 1 FROM "
             "datasets.withdrawal w WHERE w.version_id = v.id) AND EXISTS (SELECT 1 FROM "
@@ -167,7 +149,6 @@ class Checker:
                     self._add(f"inv5: kept {version_id} lacks pinned {recorded}", where)
 
     def object_call(self, actor: Actor, kind: str, detail: str, where: str) -> None:
-        """Read 4 and 6 after a pinned write succeeded, and before a pinned delete."""
         tier, _, name = detail.partition(":")
         if tier != "pinned" or not name.startswith("cv_"):
             return
@@ -196,11 +177,9 @@ class Checker:
                 self._add(f"inv4: {name} placed before the map row of its pair", where)
 
     def final(self, *, migrated: bool) -> None:
-        """The checks after the schedule and `recover`: every commit check once more, closure
-        completed, the v1 read of a mapped withdrawn pair, and purge proofs."""
         self.after_commit("final")
         withdrawn = {row[0] for row in self._sql("SELECT version_id FROM datasets.withdrawal")}
-        # 1, read over time: each version once seen lineage-withdrawn has its own row.
+        # 1, read over time: each version once seen lineage-withdrawn has a withdrawal row.
         for version_id in sorted(self.pending_closure - withdrawn):
             self._add(f"inv1-lost: {version_id} never got its withdrawal row", "final")
         # 3, the v1 read: a pin the migration handled whose version is withdrawn is refused.
@@ -211,8 +190,7 @@ class Checker:
                     f"inv3-read: v1 serves {subject}@{content_version}, whose version is withdrawn",
                     "final",
                 )
-        # 14, owned pending keeps: the harness's `recover` retries every keep (`older_than`
-        # zero), and this runs after it, so no unkept, unwithdrawn version has a live hold.
+        # The harness's `recover` retries every keep (`older_than` zero), and this runs after it.
         for version_id, holds in self._sql(
             "SELECT v.id, count(*) FROM datasets.v2_version v JOIN datasets.hold h "
             "ON h.version_id = v.id AND h.released_at IS NULL WHERE v.kept_at IS NULL "
@@ -254,8 +232,6 @@ def _no_builds():
 
 
 def _version_reads(store: LiveDatasetStore, working: DirectoryObjects) -> TestClient:
-    """A client of the `/v2` datasets routes over `store`, the working bucket `working` and
-    the pinned bucket beside it, for reads alone: it holds no principal and builds nothing."""
     files = _Files(working)
     runtime = DatasetsRuntime(
         store=store,
@@ -272,7 +248,7 @@ def _version_reads(store: LiveDatasetStore, working: DirectoryObjects) -> TestCl
         task_client=FakeTaskClient(),
         request_scope=nullcontext,
         settings=DatasetsBuildSettings(),
-        principals=Principals(header="x-dfo-principal", secrets=()),
+        principals=Principals(),
     )
     app = build_v2_app([RouteGroup.DATASETS], datasets=runtime, allowed_origins=[])
     return TestClient(app, follow_redirects=False)
@@ -286,12 +262,9 @@ def gate_sound(
     export: ConversationExport | None = None,
     references: Iterable[CitingReference] = (),
 ) -> tuple[list[str], int]:
-    """12, gate soundness: run the cited-frames gate over the live database's rows, the
-    buckets `working` and `pinned`, `ai`'s frame bucket at `root / "ai"`, the conversation
-    `export` and the live `references`, then, with `ai`'s frame bucket moved away, read each
-    pair it passes through route 9 (`200`) and route 10 for each format a read needs (`302` to
-    an object that exists). Return the `inv12` violations and how many passed pairs were read,
-    so a caller can tell a check that read nothing."""
+    """Invariant 12. Returns the violations and how many passed pairs were read, so a caller can
+    tell a check that read nothing. Each pair must read with `ai`'s frame bucket moved away.
+    """
     violations: list[str] = []
     pool = ConnectionPool(connect=live.connect_live, size=2)
     ai = root / "ai"
@@ -339,8 +312,6 @@ def gate_sound(
 
 
 def _served(store: LiveDatasetStore, spec_id: str, content_version: str) -> tuple[str, str, dict]:
-    """The version that serves a pair (its pinned map row's target, else the pair's own
-    version), its dataset and its recorded files."""
     with store.transaction() as tx:
         mapped = tx.fetch_one(
             "SELECT new_version FROM datasets.pinned_version_map WHERE old_dataset = %s "
@@ -360,7 +331,6 @@ def _files(files: Any) -> list[str]:
 
 
 def _v1_refuses(subject: str, content_version: str) -> bool:
-    """Whether the v1 snapshot read of the pair refuses it, by the revocation it reads."""
     pool = ConnectionPool(connect=live.connect_live, size=1)
     try:
         reader = LiveSnapshotReader(store=LiveDatasetStore(connections=pool), facts_stamp=NO_FACTS)
@@ -371,11 +341,9 @@ def _v1_refuses(subject: str, content_version: str) -> bool:
 
 
 def slot_violations(world: SlotWorld, holder: str, steps: list[Step]) -> list[str]:
-    """Invariant 10 for the live slot `holder` of the slot pass world: its stored check (else
-    its card's frame), its newest `served_frame` entry and its one live `hold` row name one
-    version, and that version was not withdrawn before the entry or the check that put the
-    slot on it. `steps` is the schedule's log, in commit order: a check written after the
-    takedown's withdrawal commit is read from its place there, on no clock."""
+    """Invariant 10. `steps` is the schedule's log in commit order, so a check written after the
+    withdrawal commit is placed from there, on no clock.
+    """
     share_id, _, slot = holder.rpartition(":")
     card = world.shares.read_share(share_id=share_id).slots[int(slot) - 1].card
     assert card is not None and card.frame is not None
@@ -402,8 +370,8 @@ def slot_violations(world: SlotWorld, holder: str, steps: list[Step]) -> list[st
         # The entry's time and the withdrawal's are both read on the one Postgres server.
         if newest is not None and withdrawal["withdrawn_at"] < newest["first_served_at"]:
             violations.append(f"inv10-withdrawn: {holder} moved onto {on} after its withdrawal")
-        # The takedown's first commit writes the withdrawal; without one in the log, the
-        # version was withdrawn before the schedule began.
+        # The takedown's first commit writes the withdrawal; with none in the log, the version was
+        # withdrawn before the schedule began.
         withdrawn = next(
             (
                 i

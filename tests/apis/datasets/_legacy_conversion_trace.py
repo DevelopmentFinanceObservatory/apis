@@ -1,13 +1,7 @@
-"""A stored `trace.conversion` in the single-object shape and the list it migrates to.
+"""Migrations `0017` and `0020` rewrite `LEGACY_CONVERSION` into `MIGRATED_CONVERSION`.
 
-Migrations `0017_trace_conversion_entries.sql` and
-`0020_trace_conversion_entries_after_deploy.sql` in `src/dfo_apis/stores/database/migrations/` rewrite
-`LEGACY_CONVERSION` into `MIGRATED_CONVERSION`. The live migration test in
-`tests/apis/stores/database/test_live.py` asserts that mapping against Postgres, and the
-definition-door test serves `MIGRATED_CONVERSION` from a stored row.
-
-The `native_facets` keys sort differently in byte order (`ODA_Total` first) and
-under a linguistic collation such as `en_US.utf8` (`oda_Grants` first).
+The `native_facets` keys sort differently in byte order (`ODA_Total` first) and under a linguistic
+collation (`oda_Grants` first).
 """
 
 from __future__ import annotations

@@ -1,5 +1,4 @@
-"""A whole total (`PartyRow.whole`), a party's class and a whole total set load and refuse what
-they contradict; an index that carries no marker loads with no whole total."""
+"""Whole totals and party classes load, and refuse what they contradict."""
 
 from __future__ import annotations
 
@@ -92,7 +91,6 @@ def test_a_whole_total_and_a_set_load_and_answer_the_lookups():
     assert index.parties["DACPrivateDonors"].party_class == "private"
     assert index.parties["DACPrivateDonors"].marker(_DAC2B) is None
     assert index.parties["DACAllRecipients"].party_class is None
-    # A marker's classes are sorted.
     assert index.parties["DACAllRecipients"].marker(_DAC2A) == WholeMarker(
         dataset=_DAC2A, covers=("official", "residual"), years=(1984, 2024)
     )
@@ -105,8 +103,7 @@ def test_a_whole_total_and_a_set_load_and_answer_the_lookups():
 
 
 def test_side_classes_and_population_totals_read_classes_and_covers():
-    """Each side holds the classes of its parties, totals aside, and a population total is one
-    whose markers cover `official`: the private donors' total is no population total."""
+    """The private donors' total covers no `official` class, so it is no population total."""
     france = _total("France", [], datasets=[_DAC2A, _DAC2B], axes=["origin", "destination"])
     gates = _total("Gates", [], datasets=[_DAC2A], party_class="private")
     other = _total("DACOtherDonors", [], datasets=[_DAC2A], party_class="residual")
@@ -152,14 +149,12 @@ def test_the_fixture_index_holds_only_whole_totals_that_are_totals_of_known_clas
         if party.whole:
             assert party.kind == "total"
             assert all(set(marker.covers) <= PARTY_CLASSES for marker in party.whole)
-    # A population total covers the official parties of its side.
     assert {
         dcid
         for dcid, party in index.parties.items()
         if any("official" in marker.covers for marker in party.whole)
     } == {"DACAllRecipients", "DACOfficialDonors"}
-    # The developing countries' total is the bilateral side's total and carries no marker, so
-    # no unnamed side binds it as its side's whole population.
+    # It has no marker, so no unnamed side binds it as the whole population.
     assert index.parties["DACDevelopingCountries"].whole == ()
     assert "DACDevelopingCountries" not in index.population_totals_by_axis.get("destination", ())
 

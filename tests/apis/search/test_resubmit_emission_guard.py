@@ -1,7 +1,4 @@
-"""A resubmit must not serve a StatVar that fails to assert a bound property.
-The fixtures cover a lone non-asserting member, a valid co-answer, and the
-best partial match, including the no-entity gate.
-"""
+"""A resubmit must not serve a `StatVar` that fails to assert a bound property."""
 
 from __future__ import annotations
 
@@ -11,9 +8,6 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
@@ -21,7 +15,8 @@ from dfo_apis.search.models.terms.grammar import (
     SlotKey,
     SlotValue,
 )
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     make_identity,
@@ -55,10 +50,8 @@ _KEN_DCID = "country/KEN"
 _POP_TYPE = "TestIncidenceEvent"
 _MEAS_PROP = "testIncidence"
 _STAT_TYPE = "measuredValue"
-# Mirrors _sv_arcs' own populationType/measuredProperty/statType below --
-# resolve_spec_resubmit's standard path re-derives the shape from the posted
-# resolved_stat_var_dcids' real arcs and requires it to match the posted
-# shape structurally.
+# `resolve_definition` re-derives the shape from the posted StatVars' arcs and requires it to match
+# this one.
 _SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": _POP_TYPE,
@@ -94,8 +87,6 @@ _NODES = {
     _VAL_FEMALE: {"label": "Female", "type": "GenderType"},
 }
 
-# Only the bare, non-asserting aggregate has data at Kenya; the explicit
-# Female sibling has none.
 _OBS = {
     f"{_SV_BARE}|{_KEN_DCID}": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}],
 }
@@ -105,7 +96,7 @@ def _guard_graph(*, with_obs: bool = True) -> FakeGraph:
     return FakeGraph(nodes=_NODES, obs=_OBS if with_obs else {})
 
 
-def _resubmit_input() -> ResubmitIdentityPayload:
+def _resubmit_input() -> DefinitionPayload:
     entities = [subject_entity(_KEN_DCID)]
     gender_bound_slot = Slot(
         key=SlotKey(axis="how", property=_gref(_PROP_GENDER), label="gender"),
@@ -116,15 +107,13 @@ def _resubmit_input() -> ResubmitIdentityPayload:
         slots=[gender_bound_slot],
         entities=entities,
     )
-    return ResubmitIdentityPayload(
+    return DefinitionPayload(
         identity=base_identity,
     )
 
 
 def test_bound_gender_with_only_bare_aggregate_data_returns_no_data():
-    """SV_BARE has data but lacks gender=Female; SV_FEMALE asserts it but has
-    none. The resubmit returns no_data instead of serving either member."""
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=_resubmit_input(),
         graph=_guard_graph(),
@@ -138,9 +127,7 @@ def test_bound_gender_with_only_bare_aggregate_data_returns_no_data():
 
 
 def test_no_data_response_flags_the_explicit_member_as_the_match():
-    """The unavailable carrier names SV_FEMALE, the member that asserts the
-    bound gender, rather than SV_BARE, which has observations."""
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=_resubmit_input(),
         graph=_guard_graph(),
@@ -151,17 +138,13 @@ def test_no_data_response_flags_the_explicit_member_as_the_match():
     assert region.flagged_match is not None
     flagged_spec = region.flagged_match[0]
     assert [sv.ref.ref for sv in flagged_spec.resolved.members] == [_SV_FEMALE]
-    # outcomes.py's documented flagged_match contract: "its available_at_place is
-    # False and confidence is low" -- the carrier Spec must actually carry those
-    # fields, not ship the None/None "not assessed" default.
     assert flagged_spec.resolved.available_at_place is False
     assert flagged_spec.resolved.confidence == "low"
     assert region.gate == NO_MEMBER_HAS_DATA_AT_PLACE
 
 
 def test_no_data_anywhere_still_returns_no_data():
-    """With no observations for either sibling, the result remains no_data."""
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=_resubmit_input(),
         graph=_guard_graph(with_obs=False),
@@ -177,11 +160,6 @@ def test_no_data_anywhere_still_returns_no_data():
     assert [sv.ref.ref for sv in flagged_spec.resolved.members] == [_SV_FEMALE]
 
 
-# ---------------------------------------------------------------------------
-# Regression: mixed presence must not fabricate a no_data when an asserting
-# co-answer has real observations.
-# ---------------------------------------------------------------------------
-
 _IND_DCID = "country/IND"
 
 _URBAN_SV = "Count_Person_Urban_Female"  # pre-existing fixture: gender=Female, residence=Urban
@@ -190,28 +168,22 @@ _RURAL_ADULT_SV = "Count_Person_Rural_Female_Adult"  # synthetic: + age=Years18O
 
 
 def _mixed_presence_graph() -> FakeGraph:
-    """Build three India siblings: Urban_Female and Rural_Adult assert age;
-    Rural_Female asserts residence only. All three have observations."""
     fixtures_dir = Path(__file__).parents[2] / "fixtures"
     nodes = json.loads((fixtures_dir / "graph_nodes.json").read_text())
     obs = json.loads((fixtures_dir / "graph_obs.json").read_text())
 
-    # Both pre-existing fixture SVs carry a "name" arc but a null top-level
-    # "label" -- FakeGraph.node_labels_batch only reads the top-level field.
+    # `FakeGraph.node_labels_batch` reads the top-level label, which is null on these fixture SVs.
     for dcid in (_URBAN_SV, _RURAL_SV):
         if nodes[dcid].get("label") is None:
             name_nodes = nodes[dcid]["arcs"]["name"]["nodes"]
             nodes[dcid]["label"] = name_nodes[-1]["value"]
 
-    # "Years18Onwards" has no top-level fixture entry, unlike "Female"/"Urban"/
-    # "Rural" -- without it, node_labels_batch can't resolve it and grounding
-    # would silently drop the binding for want of a label.
+    # `Years18Onwards` has no fixture node, and grounding would drop the binding for want of a
+    # label.
     nodes["Years18Onwards"] = {"label": "Years18Onwards", "type": None}
 
-    # Patch age=Years18Onwards onto the Urban sibling -- the scenario needs
-    # `age` genuinely bound in base_identity (asserted by the first posted
-    # resolved StatVar, so the pre-filter seed-vs-base check passes), while
-    # the Rural (non-Adult) sibling stays silent on it.
+    # `age` must be bound in the base identity, asserted by the first posted `StatVar`, while the
+    # Rural sibling stays silent on it.
     nodes[_URBAN_SV]["arcs"]["age"] = {"nodes": [_prop_node("Years18Onwards", ["Class"])]}
     nodes[_URBAN_SV]["arcs"]["constraintProperties"]["nodes"].append(
         _prop_node("age", ["Property"])
@@ -264,9 +236,6 @@ def _mixed_presence_graph() -> FakeGraph:
 
 
 def test_mixed_presence_asserting_coanswer_with_data_returns_definite():
-    """Rural_Female has observations but omits bound age. Urban_Female and
-    Rural_Adult assert both age and residence, so the answer stays definite
-    and serves only those asserting members."""
     entities = [subject_entity(_IND_DCID)]
     age_slot = Slot(
         key=SlotKey(axis="how", property=_gref("age"), label="age"),
@@ -294,11 +263,10 @@ def test_mixed_presence_asserting_coanswer_with_data_returns_definite():
         slots=[age_slot, gender_slot, residence_slot],
         entities=entities,
     )
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity,
-        # Unedited echo of the original mint's own confirmed set.
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=_mixed_presence_graph(),
@@ -317,13 +285,6 @@ def test_mixed_presence_asserting_coanswer_with_data_returns_definite():
     )
 
 
-# ---------------------------------------------------------------------------
-# No-edits split-ownership, 3 bound properties, asymmetric partial matchers:
-# pins the guard's has_data short-circuit against the ranking mismatch its
-# own explicit_sv fallback (posted-order first element) would otherwise
-# introduce relative to the shared resolver's own best-partial-matcher pick.
-# ---------------------------------------------------------------------------
-
 _PROP_RESIDENCE = "placeOfResidenceClassification"
 _PROP_AGE = "age"
 _VAL_URBAN = "Urban"
@@ -334,10 +295,8 @@ _SV_LOW = "TEST/PartialMatch_AgeOnly"  # asserts 1 of 3: age
 
 _PARTIAL_POP_TYPE = "TestPartialIncidenceEvent"
 _PARTIAL_MEAS_PROP = "testPartialIncidence"
-# Mirrors _partial_sv_arcs' own populationType/measuredProperty/statType
-# below -- resolve_spec_resubmit's standard path re-derives the shape from
-# the posted resolved_stat_var_dcids' real arcs and requires it to match the
-# posted shape structurally.
+# `resolve_definition` re-derives the shape from the posted StatVars' arcs and requires it to match
+# this one.
 _PARTIAL_SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": _PARTIAL_POP_TYPE,
@@ -381,13 +340,8 @@ _PARTIAL_NODES = {
     _VAL_ADULT: {"label": "Adult", "type": "Thing"},
 }
 
-# Both posted siblings carry real observations at Kenya -- neither asserts
-# every bound property, so the outcome must be an honest flagged no_data, but
-# WHICH sibling is named as flagged_match matters: it must be SV_HIGH (the
-# best partial matcher, asserting 2 of 3 bound properties), matching whatever
-# a fresh mint of this same scenario would name via the shared resolver's own
-# ranking -- not SV_LOW, which only the guard's posted-order fallback would
-# pick were the short-circuit missing.
+# `flagged_match` must be SV_HIGH (two of three bound properties), as a fresh mint ranks it, and not
+# SV_LOW, which posted order would pick.
 _PARTIAL_OBS = {
     f"{_SV_HIGH}|{_KEN_DCID}": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}],
     f"{_SV_LOW}|{_KEN_DCID}": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}],
@@ -395,8 +349,6 @@ _PARTIAL_OBS = {
 
 
 def test_no_member_asserting_every_bound_property_answers_no_matching_slice():
-    """SV_HIGH asserts two of three bound properties; SV_LOW asserts one. Neither is a
-    member of the identity's family, so the election settles nothing, as the mint's does."""
     entities = [subject_entity(_KEN_DCID)]
     gender_slot = Slot(
         key=SlotKey(axis="how", property=_gref(_PROP_GENDER), label="gender"),
@@ -419,9 +371,9 @@ def test_no_member_asserting_every_bound_property_answers_no_matching_slice():
         slots=[gender_slot, residence_slot, age_slot],
         entities=entities,
     )
-    inp = ResubmitIdentityPayload(identity=base_identity)
+    inp = DefinitionPayload(identity=base_identity)
     graph = FakeGraph(nodes=_PARTIAL_NODES, obs=_PARTIAL_OBS)
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

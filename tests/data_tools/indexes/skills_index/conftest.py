@@ -1,5 +1,3 @@
-"""Provides the `SkillsGraph` test double with configurable coverage, arcs, and batch failures."""
-
 from __future__ import annotations
 
 import json
@@ -14,7 +12,7 @@ from dfo_data_tools.indexes.skills_index.graph import SubjectsCoverage, Subjects
 
 @pytest.fixture(autouse=True)
 def _no_read_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tries a failed graph read again at once, so a fake that always fails costs no wait."""
+    """So a fake that always fails costs no wait."""
     monkeypatch.setattr(build_module, "pause", lambda _seconds: None)
 
 
@@ -25,41 +23,23 @@ def stored(markdown: str) -> str:
 
 
 def skill_markdown(skill_id: str, *, description: str = "Does things.", body: str = "Body.") -> str:
-    """Returns a `SKILL.md` whose front matter names `skill_id`."""
     return f"---\nname: {skill_id}\ndescription: {description}\n---\n{body}\n"
 
 
 def skill_node(
     skill_id: str, *, description: str = "Does things.", body: str = "Body."
 ) -> dict[str, tuple[str, ...]]:
-    """Returns the arcs of a skill node whose stored `text` is `skill_markdown`."""
     return {"text": (stored(skill_markdown(skill_id, description=description, body=body)),)}
 
 
 class FakeSkillsGraph:
-    """`subjects`: `{(dcid, property): [subject_dcid, ...]}`, fed to
-    `node_subjects_many` -- a `(dcid, property)` pair absent from
-    `subjects` answers `SubjectsPage(dcids=(), coverage=SubjectsCoverage
-    .complete)`. `capped`: the set of `(dcid, property)` pairs whose page
-    reports `coverage=SubjectsCoverage.capped` regardless of how many
-    subjects it carries. `budget_exhausted`: the same, for
-    `coverage=SubjectsCoverage.budget_exhausted`. A pair is never in both
-    sets, matching `SubjectsCoverage`'s own mutual exclusivity.
-    `failing_subject_reads`: `(dcid, property)` pairs whose presence in a
-    `node_subjects_many` call makes the whole call raise. `arcs`:
-    `{dcid: {property: (value, ...)}}`, fed to `node_arcs_many` -- a
-    dcid absent from `arcs` answers `None`; a dcid present but missing a
-    requested property answers `()` for that property. A `node_arcs_many`
-    call naming any dcid in `failing_arc_dcids` raises. `calls` and
-    `arc_calls` record every `node_subjects_many` / `node_arcs_many`
-    call's own arguments, in order. `coverage_cls` is the `StrEnum` every
-    `SubjectsPage.coverage` this fake builds is drawn from -- it defaults
-    to `dfo_data_tools.indexes.skills_index.graph.SubjectsCoverage`, the class `build`/`expand`
-    themselves import, so most tests exercise a same-class comparison.
-    Passing `dfo_apis.search.retrieval.clients.graph.SubjectsCoverage` here instead
-    is what a real `SkillsGraph` implementation actually hands back, and
-    is the only way this suite can tell a by-value comparison in
-    `build`/`expand` apart from a by-identity one.
+    """An unlisted `(dcid, property)` pair answers a complete empty page; `capped` and
+    `budget_exhausted` set a page's coverage. A dcid absent from `arcs` answers `None`, a missing
+    property `()`.
+
+    `coverage_cls` defaults to the enum `build` and `expand` import. Passing the `SubjectsCoverage`
+    of `dfo_apis.search.retrieval.clients.graph`, as a real graph hands back, is the only way to
+    tell a by-value comparison there from a by-identity one.
     """
 
     def __init__(

@@ -1,7 +1,3 @@
-"""ProblemDetails/Envelope: field set, omit-when-absent, Envelope.response,
-ProblemSpec/Envelope.render, and ProblemSpec.to_canonical_data.
-"""
-
 from __future__ import annotations
 
 import json
@@ -204,7 +200,6 @@ def test_response_header_merge_does_not_let_a_caller_override_no_store():
 
 
 def test_response_header_merge_displaces_a_lowercase_cache_control():
-    """A lowercase cache-control key is replaced by `no-store`."""
     envelope = _envelope()
     response = envelope.response(
         status=405,
@@ -216,7 +211,6 @@ def test_response_header_merge_displaces_a_lowercase_cache_control():
 
 
 def _assert_exactly_one_cache_control_header(response, expected_value: str) -> None:
-    """Checks raw headers for exactly one `cache-control` line."""
     cache_control_lines = [
         value.decode("latin-1")
         for name, value in response.raw_headers
@@ -227,13 +221,12 @@ def _assert_exactly_one_cache_control_header(response, expected_value: str) -> N
 
 def test_response_header_merge_tolerates_none_and_empty_headers():
     envelope = _envelope()
-    # None is the default; an empty mapping must be just as harmless.
+    # An empty mapping must be as harmless as the None default.
     assert envelope.response(status=400, code="known_code", retryable=False, headers=None)
     assert envelope.response(status=400, code="known_code", retryable=False, headers={})
 
 
 def test_render_round_trips_a_bare_spec_through_response():
-    """`Envelope.render` matches `Envelope.response` for the same fields."""
     envelope = _envelope()
     spec = ProblemSpec(status=422, code="known_code", retryable=False)
     rendered = envelope.render(spec)
@@ -303,7 +296,7 @@ def test_to_canonical_data_is_json_serializable_with_every_field_populated():
         }
     ]
     assert data["constraint_id"] == "donor_country_required"
-    # Sorted for a stable digest input, regardless of construction order.
+    # Sorted for a stable digest input.
     assert list(data["headers"].keys()) == ["A-Header", "B-Header"]
 
 
@@ -331,7 +324,6 @@ _EVERY_FIELD_SPEC = ProblemSpec(
     count=4000,
     cap=4000,
     limit_name="MAX_LINE_CHART_SERIES",
-    retry_mode="correct_and_retry",
     headers={"A-Header": "1", "B-Header": "2"},
 )
 
@@ -353,8 +345,8 @@ def test_from_canonical_data_inverts_to_canonical_data_through_json(spec: Proble
 
 
 def test_every_problem_spec_field_survives_the_round_trip():
-    # A field added to `ProblemSpec` and left out of `to_canonical_data` fails here. The log line
-    # fields are the one exception: they stay out of the wire body and the canonical form.
+    # A field left out of `to_canonical_data` fails here, except the log line fields, which stay off
+    # the wire.
     data = _EVERY_FIELD_SPEC.to_canonical_data()
 
     wire_fields = set(ProblemSpec._fields) - {"log", "log_level", "log_traceback", "log_event"}
@@ -369,7 +361,6 @@ def test_every_problem_spec_field_survives_the_round_trip():
     ("field", "spec"),
     [
         pytest.param("limit_name", _EVERY_FIELD_SPEC._replace(limit_name=None), id="limit_name"),
-        pytest.param("retry_mode", _EVERY_FIELD_SPEC._replace(retry_mode=None), id="retry_mode"),
     ],
 )
 def test_a_spec_without_an_optional_member_writes_no_key_for_it(field: str, spec: ProblemSpec):

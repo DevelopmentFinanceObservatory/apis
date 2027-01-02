@@ -66,7 +66,6 @@ class _Slice:
 
 
 def _cells(shape: str, rows: int) -> list[tuple[int, int, int, int]]:
-    """`rows` cells of `shape` as (purpose, recipient, provider, year), in frame order."""
     if shape == "adversarial":
         return [(i % 2, (i // 2) // 20, 0, (i // 2) % 20) for i in range(rows)]
     if shape == "crs_random":
@@ -83,7 +82,6 @@ def _cells(shape: str, rows: int) -> list[tuple[int, int, int, int]]:
 
 
 def _frame(shape: str, rows: int) -> pa.Table:
-    """The canonical frame table of `shape`, every value a distinct lognormal float."""
     rng = random.Random(7)
     cells = _cells(shape, rows)
     columns = derive_columns(_ROLES)
@@ -111,7 +109,6 @@ def _frame(shape: str, rows: int) -> pa.Table:
 
 
 def _peak_rss_bytes() -> int:
-    """The process's peak resident set: `ru_maxrss` is bytes on macOS and KiB on Linux."""
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return peak if sys.platform == "darwin" else peak * 1024
 
@@ -125,8 +122,7 @@ def _run_case(path: Path, shape: str, rows: int, *, absent: str) -> dict[str, ob
         table = pa.ipc.open_file(source).read_all()
     slices = [_Slice(table.slice(start, _SLICE_ROWS)) for start in range(0, rows, _SLICE_ROWS)]
     gc.collect()
-    # Reading the file holds little beyond the frame, so the peak before the fold is the
-    # frame's, and the peak after it is the frame's and the fold's.
+    # Reading the file uses little beyond the frame, so the earlier peak is the frame's.
     baseline = _peak_rss_bytes()
     held: dict[str, int] = {}
     finish = groupby_codes.Encoder.finish
@@ -137,7 +133,7 @@ def _run_case(path: Path, shape: str, rows: int, *, absent: str) -> dict[str, ob
         arrays = [state.origin, state.stat_var, state.value, *state.grain, *state.facets]
         for column in codes.columns.values():
             arrays.extend((column.codes, column.cells))
-        # A column's codes are often the rows' own grain or facet array: count each once.
+        # A column's codes are often the rows' grain or facet array, so count each once.
         distinct = {id(array): array for array in arrays if array is not None}
         held["fold_state_bytes"] = sum(array.nbytes for array in distinct.values())
         return codes

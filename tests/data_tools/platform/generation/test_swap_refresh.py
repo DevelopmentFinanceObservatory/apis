@@ -1,5 +1,3 @@
-"""Swap preparation needs a new, successful read even within a poll interval."""
-
 from __future__ import annotations
 
 import threading

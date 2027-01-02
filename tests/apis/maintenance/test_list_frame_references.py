@@ -1,7 +1,3 @@
-"""`maintenance list-frame-references`: every card head and live share slot drawing a frame,
-each with the one disposition its pair takes in the SQLite dataset store double, read from the
-Presentation store fake a page at a time."""
-
 from __future__ import annotations
 
 import contextlib
@@ -17,11 +13,11 @@ import pg8000.exceptions
 import pytest
 from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
-from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
-from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord, recipe_hashes
+from dfo_apis.datasets.admission.pricing import MAX_OUTPUT_ROWS
+from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
-from dfo_apis.maintenance import descriptions, references, render_ahead, upkeep
+from dfo_apis.maintenance import references, upkeep
 from dfo_apis.maintenance.cited_gate import CitingReference
 from dfo_apis.maintenance.cli import (
     main,
@@ -41,6 +37,7 @@ from dfo_apis.presentation.store import provider as presentation_provider
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from tests.apis.datasets._analysis_doubles import Stores, source
+from tests.apis.datasets._v1_runs import store_recipe
 from tests.apis.datasets._verdict_cases import CASES, IDS, VerdictCase, hold, routed
 from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _analysed,
@@ -75,8 +72,6 @@ def _disposition(
 
 
 def _object_gone(stores: Stores, pair: tuple[str, str]) -> None:
-    """Delete from its bucket every object a link of `pair` names, leaving the links, as a
-    bucket's lifecycle rule or a hand deletion would."""
     with stores.store.transaction() as tx:
         locations = tx.fetch_all(
             "SELECT al.bucket, al.object_name FROM datasets.version_artifact va "
@@ -92,14 +87,11 @@ def _object_gone(stores: Stores, pair: tuple[str, str]) -> None:
 
 
 def _derived(stores: Stores) -> tuple[str, str]:
-    """The pair of a derived frame the analysis route stored, with its version 2 recipe."""
     row = _analysed(stores)
     return row["subject_id"], row["content_version"]
 
 
 def _hold_dataset(stores: Stores, derived: tuple[str, str]) -> tuple[str, str]:
-    """Record a dataset version linking the derived frame's stored files, so a tier holds its
-    frame."""
     _store_version(stores, _DATASET, _DATASET_V, _roles_coverage([]))
     _readable_manifest(stores, (_DATASET, _DATASET_V))
     _copy_links(stores, derived, (_DATASET, _DATASET_V))
@@ -107,8 +99,6 @@ def _hold_dataset(stores: Stores, derived: tuple[str, str]) -> tuple[str, str]:
 
 
 def _readable_manifest(stores: Stores, pair: tuple[str, str]) -> None:
-    """Give the dataset version `pair` the definition and citation a mint records, so the
-    card load reads its manifest."""
     definition = {
         "schema_version": 1,
         "spec_id": pair[0],
@@ -152,7 +142,6 @@ def _frozen(stores: Stores, pair: tuple[str, str]) -> None:
 
 
 def _pivot(stores: Stores, pair: tuple[str, str]) -> None:
-    """Give each root a mint option the runner does not read."""
     recipe = _recipe(stores, pair)
     roots = [
         {**root, "options": {**root["options"], "pivot": {"by": "time_period"}}}
@@ -175,7 +164,6 @@ def _unchanged(stores: Stores, pair: tuple[str, str]) -> None:
 
 
 def _unpublished(stores: Stores, pair: tuple[str, str]) -> None:
-    """Drop the pair's version and its links, keeping its recipe row."""
     with stores.store.transaction() as tx:
         for table in ("version_artifact", "version_record"):
             tx.execute(
@@ -191,7 +179,6 @@ _Change = Callable[[Stores, tuple[str, str]], None]
     ("changes", "aged", "expected"),
     [
         ([_unchanged], False, "served"),
-        # The card load refuses a frame past working retention, and a replay computes it again.
         ([_unchanged], True, "artifact_expired"),
         ([_revoked], False, "artifact_missing"),
         ([_drop_recipe], False, "recipe_missing"),
@@ -203,15 +190,12 @@ _Change = Callable[[Stores, tuple[str, str]], None]
         ([_frozen, _at_version_1, _revoked], False, "artifact_missing"),
         ([_frozen, _at_version_1], False, "recipe_frozen"),
         ([_pivot, _at_version_1], False, "recipe_frozen"),
-        # A frozen recipe never restores a frame the load refuses.
         ([_frozen], True, "artifact_missing"),
         ([_at_version_1], True, "recipe_unmigrated"),
         ([_drop_recipe], True, "recipe_missing"),
-        # A link whose object the bucket deleted loads nothing, as an aged-out frame.
         ([_object_gone], False, "artifact_expired"),
         ([_frozen, _object_gone], False, "artifact_missing"),
         ([_at_version_1, _object_gone], False, "recipe_unmigrated"),
-        # With no version row, the recipe alone decides: a replay computes the frame again.
         ([_unpublished], False, "artifact_expired"),
         ([_unpublished, _at_version_1], False, "recipe_unmigrated"),
         ([_unpublished, _frozen], False, "artifact_missing"),
@@ -288,7 +272,6 @@ _COLLAPSE_V = "cv_aid_dataset_summed"
 
 
 def _hold_collapse(stores: Stores, dataset: tuple[str, str]) -> tuple[str, str]:
-    """Record a collapse of the dataset version linking the same files."""
     collapse = (_DATASET, _COLLAPSE_V)
     _store_version(stores, *collapse, _roles_coverage([]), base=dataset[1])
     _readable_manifest(stores, collapse)
@@ -297,14 +280,11 @@ def _hold_collapse(stores: Stores, dataset: tuple[str, str]) -> tuple[str, str]:
 
 
 def _past_row_bound(stores: Stores, pair: tuple[str, str]) -> None:
-    """Record the dataset version `pair` as holding one row more than the card load reads
-    (`frame_store.frame_refusal`), as a version whose frame1 document an earlier backfill
-    converted holds."""
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.version_record SET coverage = %s "
             "WHERE subject_id = %s AND content_version = %s",
-            (json.dumps({"rows": PUBLISH_MAX_ROWS + 1, "dimensions": []}), *pair),
+            (json.dumps({"rows": MAX_OUTPUT_ROWS + 1, "dimensions": []}), *pair),
         )
 
 
@@ -320,13 +300,11 @@ def _unlinked(stores: Stores, pair: tuple[str, str]) -> None:
     ("change", "aged", "expected"),
     [
         (None, False, "served"),
-        # A card's load refuses a frame past working retention, and a refresh renders it again.
         (None, True, "artifact_expired"),
         ("unlinked", False, "artifact_expired"),
         ("revoked", False, "artifact_missing"),
         ("base-revoked", False, "artifact_missing"),
         ("object-gone", False, "artifact_expired"),
-        # The card load refuses a frame past its row bound, and a refresh holds the same rows.
         ("past-row-bound", False, "artifact_missing"),
     ],
     ids=[
@@ -363,7 +341,6 @@ def test_a_dataset_pair_needs_no_recipe_only_a_servable_frame(
 @pytest.mark.parametrize(
     ("pair", "expected"),
     [
-        # A publish from the bucket restores an unpublished derived frame with its recipe.
         (_ABSENT, "recipe_missing"),
         ((_DATASET, _DATASET_V), "artifact_missing"),
     ],
@@ -376,7 +353,6 @@ def test_a_pair_no_version_row_holds(pair: tuple[str, str], expected: str):
 
 
 def _load_refused(stores: Stores, pair: tuple[str, str], *, now: datetime) -> bool:
-    """Whether Presentation's card load, wired as in production, refuses the pair at `now`."""
     frames = LiveFrameStore(
         snapshots=stores.snapshot_reader,
         artifacts=stores.artifact_store,
@@ -424,11 +400,9 @@ _VERDICTS = {case.id: case for case in CASES}
 def test_the_card_load_refuses_exactly_the_pairs_listed_as_missing_or_expired(
     kind: str, version: str, verdict: str | None, aged: bool
 ):
-    """A reference is listed `artifact_missing` or `artifact_expired` exactly when the card
-    load refuses its pair, for both kinds, every version state, frame age and recipe verdict,
-    the load running whole. A `Settleable` recipe is listed `recipe_unmigrated` whatever its
-    frame's age, since the sweep settles it before a refresh can restore the frame, and an
-    unpublished derived pair `recipe_missing`, which a publish restores."""
+    """A `Settleable` recipe is listed `recipe_unmigrated` whatever its frame's age, since the sweep
+    settles it before a refresh can restore the frame.
+    """
     stores = Stores()
     frame, body = routed(stores, source(stores))
     derived = (frame.spec_id, frame.content_version)
@@ -453,7 +427,6 @@ def test_the_card_load_refuses_exactly_the_pairs_listed_as_missing_or_expired(
 
     refused = _load_refused(stores, pair, now=now)
     if kind == "derived" and version == "absent":
-        # The load refuses an unpublished derived frame until a publish restores it.
         assert (disposition, refused) == (FrameReferenceDisposition.RECIPE_MISSING, True)
         return
     settleable = verdict is not None and _VERDICTS[verdict].kind[0] == "settleable"
@@ -489,8 +462,6 @@ def _share(
     mode: str = "live",
     deleted: bool = False,
 ) -> None:
-    """Hold share `share_id` with one revision per list of slots, each slot a card revision
-    and the pair it draws, or `None` for an empty slot."""
     state = presentation.state
     state.shares[share_id] = {
         "id": share_id,
@@ -531,8 +502,6 @@ def _references(
 def _rig(
     *, current: bool = False
 ) -> tuple[Stores, FakePresentationStore, dict[str, tuple[str, str]]]:
-    """A served derived pair, a held dataset pair linking its files and an absent pair, the
-    files stored now when `current`, for the command line's own clock."""
     stores = Stores()
     if current:
         stores.now = datetime.now(UTC)
@@ -547,7 +516,6 @@ def test_each_card_head_and_live_share_slot_is_listed_once_with_its_disposition(
 ):
     stores, presentation, pairs = _rig()
     revisions = presentation.state.component_revisions
-    # An earlier revision drawing the absent pair is left out; only the head is read.
     revisions["cmp_a"] = [_revision(1, pairs["absent"]), _revision(2, pairs["served"])]
     revisions["cmp_b"] = [_revision(1, pairs["dataset"])]
     revisions["cmp_c"] = [_revision(1, pairs["dataset"]), _revision(2, None)]
@@ -614,9 +582,9 @@ def test_each_card_head_and_live_share_slot_is_listed_once_with_its_disposition(
 
 
 def test_the_cited_frames_inventory_names_each_references_own_holder():
-    """A card head is held by its component. A live share slot the slot pass does not keep,
-    here with the setting off, names no holder of its own, since a settle ends every hold of
-    the slot's holder."""
+    """A live share slot over a version 1 frame names no holder, since a settle ends every hold of
+    the slot's holder.
+    """
     stores, presentation, pairs = _rig()
     revisions = presentation.state.component_revisions
     revisions["cmp_a"] = [_revision(1, pairs["served"])]
@@ -638,23 +606,12 @@ def test_the_cited_frames_inventory_names_each_references_own_holder():
 _REFRESHED = ("ops_refreshed", "ocv_refreshed")
 
 
-@pytest.mark.parametrize(
-    ("setting", "v2_frame", "kept"),
-    [("1", True, True), ("0", True, False), ("1", False, False)],
-    ids=["slot-pass-keeps", "setting-off", "v1-card-frame"],
-)
+@pytest.mark.parametrize("v2_frame", [True, False], ids=["slot-pass-keeps", "v1-card-frame"])
 def test_a_switched_slot_cites_its_served_frame_and_its_cards_frame(
-    monkeypatch: pytest.MonkeyPatch, setting: str, v2_frame: bool, kept: bool
+    monkeypatch: pytest.MonkeyPatch, v2_frame: bool
 ):
-    """A switched slot cites the frame its check serves under the slot's holder only while the
-    slot pass keeps it (`share_holds.slot_pass_keeps`, the settle's predicate): with the
-    setting off, or a card frame that is no v2 version, a settle ends every hold of the slot's
-    holder, so the pair names no holder. The frame the card revision records, which a read
-    draws `stale`, is cited under the card's component, though the card's head has moved on."""
     from dfo_apis.datasets.serving.builds import share_holds
 
-    monkeypatch.setenv("DFO_V2_KEEPING", "1")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", setting)
     monkeypatch.setattr(share_holds, "is_v2_version", lambda store, **frame: v2_frame)
     stores, presentation, pairs = _rig(current=True)
     presentation.state.component_revisions["cmp_a"] = [
@@ -672,9 +629,7 @@ def test_a_switched_slot_cites_its_served_frame_and_its_cards_frame(
 
     assert references.reference_citers(presentation, stores.store) == [
         CitingReference(pairs["dataset"], Holder(kind="component", id="cmp_a")),
-        CitingReference(_REFRESHED, slot_holder("ShareAaa", 1), shown=True)
-        if kept
-        else CitingReference(_REFRESHED, shown=True),
+        CitingReference(_REFRESHED, slot_holder("ShareAaa", 1) if v2_frame else None, shown=True),
         CitingReference(pairs["served"], Holder(kind="component", id="cmp_a")),
     ]
 
@@ -684,7 +639,6 @@ def test_a_switched_slot_cites_its_served_frame_and_its_cards_frame(
     [
         (None, ["served"], 0),
         ("served", ["served"], 0),
-        # Live refresh moved the slot to a newer derived pair apis holds no recipe for.
         ("refreshed", ["refreshed", "served"], 1),
     ],
     ids=["unchecked", "checked-on-its-own-frame", "checked-on-a-refreshed-pair"],
@@ -696,9 +650,9 @@ def test_a_live_slot_is_listed_on_the_frame_its_check_serves_and_the_frame_it_re
     listed: list[str],
     code: int,
 ):
-    """A live slot serves the frame its newest-data check holds for its card revision, so the
-    gate judges that frame, and the frame the revision records when it differs, which the slot
-    falls back to when a check fails. A check held for another card revision is no check."""
+    """The slot falls back to the revision's frame when a check fails, so that frame is judged too.
+    A check held for another card revision is no check.
+    """
     stores, presentation, pairs = _rig(current=True)
     named = {**pairs, "refreshed": _REFRESHED}
     presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
@@ -744,8 +698,6 @@ def test_every_line_holds_exactly_the_contracts_keys():
 
 
 def test_reading_crosses_page_boundaries_for_cards_and_shares():
-    """Three cards and three shares read two to a page: the second page starts after the last
-    of the first, a share with no frame slot included, so nothing repeats or drops."""
     stores, presentation, pairs = _rig()
     for component_id in ("cmp_a", "cmp_b", "cmp_c"):
         presentation.state.component_revisions[component_id] = [_revision(1, pairs["served"])]
@@ -766,9 +718,6 @@ def test_reading_crosses_page_boundaries_for_cards_and_shares():
 
 
 class _WriterAfterFirstTransaction:
-    """A Presentation store on which another writer commits `write` once the first read
-    transaction ends, as a request landing while the listing pages would."""
-
     def __init__(self, inner: FakePresentationStore, write: Callable[[], None]) -> None:
         self._inner = inner
         self._write: Callable[[], None] | None = write
@@ -783,9 +732,7 @@ class _WriterAfterFirstTransaction:
 
 
 def test_a_write_landing_mid_scan_cannot_pass_a_reference_broken_at_every_instant():
-    """One write moves the broken pair from a card a later page reads to a card the first page
-    read. Before it and after it one card draws the broken pair, so a listing read in one
-    snapshot holds one broken reference whichever side of the write it reads."""
+    """One snapshot has exactly one broken reference whichever side of the write it reads."""
     stores, presentation, pairs = _rig()
     revisions = presentation.state.component_revisions
     revisions["cmp_a"] = [_revision(1, pairs["served"])]
@@ -809,8 +756,6 @@ def test_a_write_landing_mid_scan_cannot_pass_a_reference_broken_at_every_instan
 
 
 def test_no_line_is_written_until_the_snapshot_is_closed():
-    """The Presentation transaction waits on no judgement: every page is read and the snapshot
-    closed before the first line reaches `out`."""
     stores, presentation, pairs = _rig()
     for component_id in ("cmp_a", "cmp_b", "cmp_c"):
         presentation.state.component_revisions[component_id] = [_revision(1, pairs["served"])]
@@ -842,7 +787,6 @@ def test_no_line_is_written_until_the_snapshot_is_closed():
         page_size=1,
     )
 
-    # One transaction, closed, after the isolation statement, four card pages and one share page.
     assert snapshot_open == [True, False]
     assert at_first_line == [(False, len(presentation.statement_log))]
     assert len(presentation.statement_log) == 6
@@ -852,8 +796,7 @@ def test_no_line_is_written_until_the_snapshot_is_closed():
 def test_each_distinct_object_is_read_once_with_at_most_object_checks_reads_at_a_time(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Six pairs over three objects: three reads, two of them in flight together, never
-    three. A bound of one would leave the barrier's second party missing."""
+    """A bound of one would leave the barrier's second party missing."""
     presentation = FakePresentationStore()
     for n in range(6):
         presentation.state.component_revisions[f"cmp_{n}"] = [
@@ -917,9 +860,7 @@ _FROZEN = FrameReferenceDisposition.RECIPE_FROZEN
         ({}, ["unmigrated", "missing", "absent"]),
         ({"unmigrated": _UNMIGRATED}, ["missing", "absent"]),
         ({"unmigrated": _UNMIGRATED, "missing": _MISSING, "absent": _MISSING}, []),
-        # The pair broke in another way than the owner accepted.
         ({"unmigrated": _FROZEN, "missing": _MISSING, "absent": _MISSING}, ["unmigrated"]),
-        # A pair newly broken in a disposition another pair was accepted in.
         ({"unmigrated": _UNMIGRATED, "missing": _MISSING}, ["absent"]),
     ],
     ids=["none", "one-pair", "every-pair", "other-disposition", "new-pair-same-disposition"],
@@ -932,7 +873,6 @@ def test_the_run_passes_only_when_every_reference_is_served_or_its_pair_accepted
     stores, presentation, pairs = _rig()
     unmigrated = pairs["served"]
     _at_version_1(stores, unmigrated)
-    # A derived pair over a held version with no recipe row.
     missing = ("ops_held", "ocv_held")
     _store_version(stores, *missing, _roles_coverage([]))
     _copy_links(stores, unmigrated, missing)
@@ -999,32 +939,21 @@ def _accept(pair: tuple[str, str], disposition: str) -> str:
 def _wired(
     monkeypatch: pytest.MonkeyPatch, stores: Stores, presentation: FakePresentationStore
 ) -> None:
-    """Point the task's pools at the doubles."""
-    monkeypatch.setattr(descriptions, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(restore, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(references, "shared_pool", lambda: "datasets")
-    monkeypatch.setattr(render_ahead, "shared_pool", lambda: "datasets")
     monkeypatch.setattr(upkeep, "shared_pool", lambda: "datasets")
-    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
     monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
     monkeypatch.setattr(references, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(presentation_provider, "shared_pool", lambda: "presentation")
     monkeypatch.setattr(presentation_provider, "close_shared_pool", lambda: None)
     monkeypatch.setattr(references, "artifact_objects", lambda: gcs_object_held(stores.gcs))
     stores_by_pool = {"datasets": stores.store, "presentation": presentation}
     monkeypatch.setattr(
-        descriptions, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
-    )
-    monkeypatch.setattr(
         restore, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
     )
     monkeypatch.setattr(
         references, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
-    )
-    monkeypatch.setattr(
-        render_ahead, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
     )
     monkeypatch.setattr(
         upkeep, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
@@ -1147,8 +1076,7 @@ def test_a_gs_out_never_overwrites_an_earlier_list(monkeypatch: pytest.MonkeyPat
 def test_a_gs_object_holding_the_same_list_stands_as_the_write(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """An upload retried after its first attempt landed finds that attempt's object, whose
-    checksum is the list's, so the run succeeds without overwriting it."""
+    """An upload retried after its first attempt landed finds that object with the list's checksum."""
     stores, presentation, pairs = _rig(current=True)
     presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
     _wired(monkeypatch, stores, presentation)
@@ -1201,8 +1129,6 @@ def test_a_store_failure_writes_no_gs_object(monkeypatch: pytest.MonkeyPatch):
 
 
 def _failure(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
-    """The one `datasets_maintenance_failed` line a run wrote to stderr, having written nothing
-    to stdout."""
     captured = capsys.readouterr()
     assert captured.out == ""
     *_, failure = [json.loads(line) for line in captured.err.splitlines()]
@@ -1220,7 +1146,6 @@ def _failure(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
         ["--out", "gs://working-bucket"],
         ["--out", "gs://working-bucket/dir/"],
         ["--accept", "ops_0000aa@ocv_0000aa=served_later"],
-        # A disposition with no pair.
         ["--accept", "recipe_unmigrated"],
         ["--accept", "@ocv_0000aa=recipe_frozen"],
         ["--accept", "ops_0000aa@ocv_0000aa=served"],
@@ -1329,8 +1254,6 @@ def test_a_missing_database_setting_exits_2(
 
 
 class _UnreachableStore:
-    """A store whose every transaction fails as the driver does on a lost connection."""
-
     @contextlib.contextmanager
     def transaction(self, *, deadline: float | None = None) -> Iterator[None]:
         raise pg8000.exceptions.InterfaceError("network error")
@@ -1350,8 +1273,8 @@ def test_a_store_failure_exits_2_and_writes_no_lines(
     assert json.loads(captured.err)["event"] == "datasets_maintenance_failed"
 
 
-# The exceptions of the reference gate job, as its definition in dfo-infra sets them: the
-# `--accept` form, one entry per pair, separated by any whitespace.
+# The exceptions of the reference gate job, in the `--accept` form its definition in dfo-infra sets:
+# one entry per pair, separated by any whitespace.
 _GATE_ACCEPTS = (
     "ops_3f9a1c2e@ocv_77d0b2a1=recipe_frozen\n"
     "  ops_5b21e9f0@ocv_0c4e8d13=artifact_missing ops_9d4c7a6b@ocv_e2f1a5c8=recipe_unmigrated"
@@ -1445,7 +1368,6 @@ def test_the_gate_refuses_an_unswept_row_no_card_draws(
 ):
     stores, presentation, pairs = _rig(current=True)
     presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
-    # A version 1 row a writer stored after the last sweep, drawn by no card or share.
     _store_recipe(
         stores,
         "ops_00001e",
@@ -1470,8 +1392,6 @@ def test_the_gate_refuses_an_unswept_row_no_card_draws(
 def test_the_gate_refuses_a_version_1_row_the_recipe_store_wrote_as_sent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    """A write the sweep's rewrite cannot bring to version 2 (a scoped root it cannot prove) is
-    stored at version 1 and logged, and that row is one the gate fails on."""
     stores, presentation, pairs = _rig(current=True)
     pair = pairs["served"]
     presentation.state.component_revisions["cmp_a"] = [_revision(1, pair)]
@@ -1483,17 +1403,13 @@ def test_the_gate_refuses_a_version_1_row_the_recipe_store_wrote_as_sent(
     normal_form_hash, replay_key = recipe_hashes(body)
     _drop_recipe(stores, pair)
 
-    written = stores.recipe_store.write_recipe(
-        RecipeRecord(
-            spec_id=pair[0],
-            content_version=pair[1],
-            normal_form_hash=normal_form_hash,
-            replay_key=replay_key,
-            body={**body, "normal_form_hash": normal_form_hash, "replay_key": replay_key},
-        )
+    store_recipe(
+        stores.store,
+        {**body, "normal_form_hash": normal_form_hash, "replay_key": replay_key},
+        spec_id=pair[0],
+        content_version=pair[1],
     )
 
-    assert written.created
     assert _recipe(stores, pair)["schema_version"] == 1
     assert _gate(monkeypatch, stores, presentation, None) == 1
     *_, gate = _gate_lines(capsys)[1]
@@ -1548,8 +1464,6 @@ _ACCEPTS_UNPINNED = f"gs://pinned-bucket/{_ACCEPTS_OBJECT}"
 
 
 def _held_accepts(monkeypatch: pytest.MonkeyPatch, held: bytes) -> tuple[FakeGCSClient, str]:
-    """Upload `held` as the accepts object of a fake pinned bucket the task reads, and return
-    the client and the URI pinning the object's generation."""
     gcs = FakeGCSClient()
     bucket = gcs.bucket("pinned-bucket")
     bucket.blob(_ACCEPTS_OBJECT).upload_from_string(held)
@@ -1566,8 +1480,6 @@ _LOOSE_B = _accept(_LOOSE_B_PAIR, "recipe_unmigrated")
 def _two_unswept_rows(
     stores: Stores, presentation: FakePresentationStore, pairs: dict[str, tuple[str, str]]
 ) -> None:
-    """Version 1 rows `_LOOSE_A_PAIR` and `_LOOSE_B_PAIR`, stored after the last sweep and
-    drawn by no card, beside one card on the served pair."""
     presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
     body = {**_recipe(stores, pairs["served"]), "schema_version": 1}
     for pair in (_LOOSE_A_PAIR, _LOOSE_B_PAIR):
@@ -1627,8 +1539,6 @@ def test_the_gate_accepts_the_union_of_its_environment_and_its_object(
 
 
 def _refuses_before_judging(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
-    """The one line a gate run that failed before judging anything wrote: no listing on
-    stdout and no line but its `datasets_maintenance_failed` on stderr."""
     captured = capsys.readouterr()
     assert captured.out == ""
     (failure,) = [json.loads(line) for line in captured.err.splitlines()]

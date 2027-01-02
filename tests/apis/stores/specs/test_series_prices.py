@@ -1,5 +1,3 @@
-"""Every amount of money the packaged taxonomy serves has its prices stated or declared."""
-
 from __future__ import annotations
 
 import copy
@@ -28,8 +26,8 @@ from dfo_data_tools.indexes.origin_catalogue.tables.series_prices import (
     without_constant_dollars,
 )
 
-# The ends that the World Bank gives the codes of amounts: current and constant, in dollars and in
-# local currency. The UN's copies of its series keep them.
+# The World Bank's code endings for amounts: current and constant, dollars and local currency. UN
+# copies keep them.
 _AMOUNT = re.compile(r"_(CD|KD|CN|KN|LCU|USD|PPP|XDC)(_AD)?$")
 # Indexes of arms traded, whose titles name no currency.
 _INDEXES = {"worldBank/MS_MIL_MPRT_KD", "worldBank/MS_MIL_XPRT_KD"}
@@ -66,7 +64,7 @@ def test_the_listed_series_are_served_and_are_declared_once():
     served = {
         name for family in runtime_rules().working.families for name in _names(family.five_tuple)
     }
-    # A variable of the World Health Organization with no breakdown has its population type's code.
+    # A WHO variable with no breakdown has its population type's code.
     served |= {name.replace("WHO_", "who/", 1) for name in served if name.startswith("WHO_")}
 
     assert len(every) == len(set(every))
@@ -81,7 +79,7 @@ def test_every_series_has_a_currency_that_its_source_states():
         name for name in declared if (at := declared_amount([name])) and at.currency == "not_known"
     }
 
-    # The variables of a family's five-tuple state their currencies in their units.
+    # Variables of a family's five-tuple state their currencies in their units.
     assert not {name for name in unknown if "|" not in name}
 
 
@@ -99,7 +97,7 @@ _WDI = "World Development Indicators"
         ("worldBank/NY_GDP_MKTP_CN", SeriesAmount("local", "current", _WDI)),
         ("worldBank/NY_GDP_MKTP_KN", SeriesAmount("local", "constant", _WDI)),
         ("worldBank/NY_GDP_MKTP_PP_CD", SeriesAmount("international", "current", _WDI)),
-        # A series that the World Bank's list of its indicators does not have.
+        # The World Bank's indicator list lacks this series.
         ("worldBank/EA_PRD_AGRI_KD", SeriesAmount("USD", "constant")),
         ("undata/unido/SERIES-NA_CUD", SeriesAmount("USD", "current")),
         ("undata/ilo/SERIES-EAR_EMTA_NB_LCU", SeriesAmount("local", "not_known")),
@@ -135,7 +133,7 @@ def test_places_with_no_one_base_year_are_of_constant_local_currency_alone(serie
 
     assert ({"country/JAM", "country/USA"} <= apart) is in_local
     assert ("country/AFG" in unsure) is in_local
-    # Its output equals its pair at current prices in the base year of the country.
+    # Venezuela's output equals its pair at current prices in its base year.
     assert "country/VEN" not in unsure
     assert (bool(apart), bool(unsure)) == (in_local, in_local)
     assert not apart & unsure and "country/KEN" not in apart | unsure
@@ -166,7 +164,7 @@ def test_a_misnamed_series_has_the_name_that_states_the_base_year_of_its_amounts
     for each in misnamed:
         assert publisher_name(each["series"]) == each["name"]
         if each["series"] == "undata/sdg/SI_POV_DAY1":
-            # A poverty rate has no base year of its own, and its name states that of its line.
+            # A poverty rate has no base year, and its name states that of its line.
             assert "$" in each["name"] and "$" not in each["name_in_graph"]
             continue
         amount = declared_amount([each["series"]])
@@ -181,7 +179,6 @@ def _of(rows: list[dict[str, Any]], series: str) -> dict[str, Any]:
 
 
 _EDITS: dict[str, tuple[Callable[[Any], object], set[str]]] = {
-    # An edit of each section of the file, and those of `_WATCHED` that it concerns.
     "not_money": (lambda held: held.append("worldBank/SP_POP_TOTL"), {"worldBank/SP_POP_TOTL"}),
     "exchange_rates": (
         lambda held: held.update({"worldBank/PA_NUS_FCRF": "international"}),

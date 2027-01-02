@@ -1,6 +1,3 @@
-"""The stated-words read: its prompt, its fixed schema, its answers as ratings, Gemini's call
-of it, and a part that refuses or answers on its answer."""
-
 from __future__ import annotations
 
 import asyncio
@@ -148,11 +145,6 @@ LIFE_EXPECTANCY = replace(
     ],
 )
 def test_the_prompt_states_the_series_then_numbers_the_words(shape, bindings, restricted):
-    """`StatedWord.index` indexes the WORDS list, in the order the request holds them. The
-    series lists the values its value and set bindings restrict it to, each by its graph
-    label less its property's name, so the read can answer that a series bound to Sex=Female
-    states "girls". It lists the value its measure's definition fixes on a property no
-    binding restricts or opens, which its headline series states nothing on."""
     assert build_stated_words_prompt(
         "stateless refugee population", shape, ("stateless", "refugee"), bindings=bindings
     ) == (
@@ -187,9 +179,6 @@ _AID = replace(_PERSONS, label="Official development assistance", slot_keys=(_PU
     ids=["declared-grouping", "other-set"],
 )
 def test_both_judges_name_a_declared_grouping_by_its_label(codes, named):
-    """A set the declared grouping holds is the grouping the part asked for, so the stated-word
-    judges, Gemini's prompt and Jev's restated question, quote its label; another set reads
-    each code's label joined by "or"."""
     bindings = (
         SlotBindingDraft(axis="how", property_dcid="crsPurpose", kind="set", value_dcids=codes),
     )
@@ -217,9 +206,6 @@ def test_both_judges_name_a_declared_grouping_by_its_label(codes, named):
     ids=["none", "the-label", "one-other", "several"],
 )
 def test_the_prompt_names_the_served_series_that_differ_from_the_label(served, line):
-    """The bind elected the series by its label, so the prompt names the series the answer
-    serves wherever they differ from it, one as several, and is unchanged where the answer
-    serves the label's series alone."""
     unserved = build_stated_words_prompt("refugee population", _PERSONS, ("refugee",), bindings=())
     head, words = unserved.split("\n\nWORDS")
 
@@ -232,8 +218,7 @@ def test_the_prompt_names_the_served_series_that_differ_from_the_label(served, l
 
 
 def test_the_schema_holds_no_menu_and_the_bind_schema_no_rating():
-    """The answer is a list of numbered booleans whatever the menu and the word count, so a
-    recorded answer is keyed by the prompt alone, and bind's schema keeps its own fields."""
+    """A recorded answer is keyed by the prompt alone, and bind's schema keeps its fields."""
     assert set(StatedWordsOutput.model_fields) == {"words"}
     assert set(StatedWord.model_fields) == {"index", "stated"}
     assert not set(StatedWordsOutput.model_fields) & set(_UniversalBindOutput.model_fields)
@@ -252,8 +237,6 @@ def test_the_schema_holds_no_menu_and_the_bind_schema_no_rating():
     ids=["both", "missing-index", "none", "index-out-of-range", "answered-both-ways", "repeated"],
 )
 def test_each_answer_rates_the_word_its_index_names(answers, ratings):
-    """Stated reads 1.0 and not stated 0.0. A word with no answer, or answered both ways,
-    stays unrated, and an index naming no word rates nothing."""
     output = StatedWordsOutput(words=[StatedWord(index=i, stated=s) for i, s in answers])
     assert word_ratings(output, ("stateless", "refugee")) == ratings
 
@@ -262,8 +245,6 @@ _USAGE = {"input_tokens": 3, "output_tokens": 2}
 
 
 class _StatedLLM:
-    """Answers the stated-words read with `answers`, or raises `fail`, recording each call."""
-
     def __init__(
         self, answers: list[tuple[int, bool]] | None = None, fail: Exception | None = None
     ) -> None:
@@ -325,11 +306,6 @@ def test_gemini_rates_the_words_in_one_call_of_its_own():
 def test_binding_repair_reads_gemini_s_rating(
     search_settings, answers, fail, records, ratings, usage, degraded
 ):
-    """Binding repair asks Gemini once for "refugee" on the count of all persons and keeps
-    its rating: not stated is a record, stated or unanswered is read. The read's usage
-    joins the part's. A failed read raises out of the binder, so it rates nothing, and
-    `phase_election._rate_unread_words` notes it as lost once, as it notes a read that
-    leaves the word unrated."""
     search_settings(qualifier_coverage="refuse")
     state = qualifier_state(
         variable="refugee population", shape_draft=READER_PERSONS, bindings=[], unplaced=[]
@@ -359,10 +335,6 @@ def test_binding_repair_reads_gemini_s_rating(
     ids=["not-stated", "stated", "unanswered", "off-menu"],
 )
 def test_binding_repair_reads_jev_s_rating(search_settings, rated, menu, records, degraded):
-    """Binding repair reads Jev's bind rating of "refugee" on the count of all persons,
-    sending no request while no binding restricts the shape. A bind that left the word's
-    question unanswered, or an elected shape outside the menu, leaves it unrated: it reads
-    as stated and the read is noted as lost once."""
     search_settings(qualifier_coverage="refuse")
     state = qualifier_state(
         variable="refugee population", shape_draft=READER_PERSONS, bindings=[], unplaced=[]
@@ -384,8 +356,6 @@ def test_binding_repair_reads_jev_s_rating(search_settings, rated, menu, records
 
 
 class _RecordingJev(JevBinder):
-    """Jev over `FakeAsk` answers, recording each stated-words request it is sent."""
-
     def __init__(self, ask: FakeAsk) -> None:
         super().__init__(ask=ask)
         self.rated: list[StatedWordsRequest] = []
@@ -406,13 +376,6 @@ class _RecordingJev(JevBinder):
 def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
     search_settings, seat: int, on_bind_menu: bool, requests: int
 ):
-    """The binder read a menu of one shape. A basis sibling then takes the seat after it
-    and the house rule's dataset's derived shape the seat after that, both through the
-    one seat writer (`phase_rank_bind._take_seat`), so the part holds two seats the binder
-    read no word on. An answer on either is off the binder's menu
-    (`ResolveState.bind_menu_size`, `StatedWordsRequest.on_bind_menu`), so Jev rates its
-    words in a request of its own; an answer on the menu shape reads the bind's rating and
-    sends none."""
     search_settings(qualifier_coverage="refuse")
     shapes = [replace(READER_PERSONS, shape_id=f"shape{i}") for i in range(3)]
     state = qualifier_state(
@@ -447,16 +410,11 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
 
 
 def test_a_stand_in_for_a_declined_election_is_off_the_binder_s_menu(search_settings):
-    """The binder read a menu of one shape and declined it, so the refused reading it named
-    as nearest stands in, seated after the menu (`_stand_in_declined`). The bind rated
-    none of the stand-in's words, so Jev rates "refugee" on it in a request of its own,
-    and its answer leaves no read lost."""
     search_settings(qualifier_coverage="refuse")
     state = qualifier_state(
         variable="refugee population", shape_draft=READER_PERSONS, bindings=[], unplaced=[]
     )
     state.capped_shapes = [replace(READER_PERSONS, shape_id="menu")]
-    # The bind call keeps its decision and the size of the menu it read (`_phase_bind`).
     state.bind_menu_size = 1
     state.bind_result = _UniversalBindOutput(chosen_shape_index=0)
     state.bind_decision = BindResult(output=state.bind_result, binder="jev")
@@ -471,7 +429,6 @@ def test_a_stand_in_for_a_declined_election_is_off_the_binder_s_menu(search_sett
     assert lost.reads == []
 
 
-# The bind elects "Refugee population", and the read serves the total population alone.
 _REFUGEES_SERVING_PERSONS = replace(
     READER_PERSONS,
     label="Refugee population",
@@ -483,8 +440,6 @@ _REFUGEES_SERVING_PERSONS = replace(
 
 
 def _serving_persons(binder: GeminiBinder | JevBinder, served: str = "persons") -> ResolveState:
-    """The part "refugee population" electing `_REFUGEES_SERVING_PERSONS`, whose read
-    served `served` alone, the total population unless named, rated by `binder`."""
     state = qualifier_state(
         variable="refugee population",
         shape_draft=_REFUGEES_SERVING_PERSONS,
@@ -498,8 +453,6 @@ def _serving_persons(binder: GeminiBinder | JevBinder, served: str = "persons") 
 
 
 def test_gemini_rates_the_words_on_the_one_series_the_read_served(search_settings):
-    """The read serves "Total population" behind the label "Refugee population", so the
-    prompt names it, and the rating of "refugee" on it decides the record."""
     search_settings(qualifier_coverage="refuse")
     state = _serving_persons(GeminiBinder())
     state.llm = llm = _StatedLLM([(0, False)])
@@ -511,7 +464,7 @@ def test_gemini_rates_the_words_on_the_one_series_the_read_served(search_setting
     assert [q.text for q in qualifiers if q.evidence == "uncovered"] == ["refugee"]
 
 
-# The shape holds one series, labelled by the family read and named otherwise in the graph.
+# The shape has one series, labelled by the family read and named otherwise in the graph.
 _LONE_SERIES = replace(
     READER_PERSONS,
     label="Refugee population (female)",
@@ -525,9 +478,6 @@ _LONE_SERIES = replace(
     ids=["the-labelled-series", "another-series"],
 )
 def test_a_read_serving_the_labelled_series_names_no_series(search_settings, shape, served, named):
-    """The read serves the one series the shape holds, so the label names it, and the
-    prompt rates the words on the label alone though the series' own name differs. A shape
-    that also holds the series the label names serves another, which the prompt names."""
     search_settings(qualifier_coverage="refuse")
     state = qualifier_state(
         variable="refugee population", shape_draft=shape, bindings=[], unplaced=[]
@@ -551,9 +501,6 @@ def test_a_read_serving_the_labelled_series_names_no_series(search_settings, sha
 def test_jev_rates_its_words_again_on_the_one_series_the_read_served(
     search_settings, served, quoted, rating
 ):
-    """Jev's bind rated "refugee" stated on the label "Refugee population". The read serves
-    "Total population" alone, so Jev asks again on that series, and its answer decides. A
-    served member with no name sends no served series, so the bind's rating stands."""
     search_settings(qualifier_coverage="refuse")
     ask = FakeAsk({}, stated={"refugee": 0.1})
     state = _serving_persons(JevBinder(ask=ask), served)
@@ -576,8 +523,6 @@ def test_jev_rates_its_words_again_on_the_one_series_the_read_served(
 
 
 class _RatedOutLLM(FakeLLM):
-    """The recorded bank, with every stated-words read answering each word `stated`."""
-
     def __init__(self, *, stated: bool) -> None:
         super().__init__()
         self.stated = stated
@@ -598,10 +543,7 @@ class _RatedOutLLM(FakeLLM):
     ids=["rated-not-stated", "rated-stated"],
 )
 def test_a_gemini_part_refuses_on_a_word_its_series_does_not_state(stated, status, unbound):
-    """The part "female labor force participation rate in Bangladesh" elects the percent of
-    female working-age population in the labour force, whose members' names leave
-    "participation" unread. Gemini's read rating it not stated refuses the part
-    ``qualifier_not_bound`` on it, and rating it stated answers."""
+    """The series' member names leave "participation" unread, so Gemini's rating of it decides."""
     llm = _RatedOutLLM(stated=stated)
     response = offline_resolve(
         make_request("female labor force participation rate in Bangladesh"), llm=llm

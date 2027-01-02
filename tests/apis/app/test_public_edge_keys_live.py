@@ -1,7 +1,3 @@
-"""The service with a public address (`DFO_PUBLIC_EDGE`) and API keys, composed by `create_app`
-over a migrated Postgres clone: what it refuses a stranger, what a key may use, and what its log
-keeps."""
-
 from __future__ import annotations
 
 import json
@@ -14,6 +10,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.app as service
 import dfo_apis.datasets.doors.surface as datasets
+import dfo_apis.presentation.app as presentation
 import dfo_apis.v2.limits.spend as spend
 import dfo_apis.v2.mount as mount
 from dfo_apis.datasets.admission.principals import Principals
@@ -22,6 +19,7 @@ from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatal
 from dfo_apis.v2.api_keys import ApiKeyVerifier, KeyedAccount, key_hash
 from dfo_apis.v2.component_accounts import KEY_USAGE
 from dfo_apis.v2.limits.ledger import key_count_key
+from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_surface
 from tests.apis.app import test_public_edge as public_edge
@@ -34,7 +32,7 @@ from tests.apis.v2.answer import test_question_privacy as privacy
 from tests.apis.v2.answer.recorded_questions import QuestionLLM
 from tests.apis.v2.test_api_keys import SECRET, SITE_KEY, Issuer
 from tests.apis.v2.test_components_routes import Store
-from tests.fixtures import FakeGraph, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = [
     pytest.mark.live,
@@ -67,19 +65,32 @@ def rig(store, tmp_path):
 
 
 @pytest.fixture
+def component_store() -> object:
+    return Store()
+
+
+@pytest.fixture
+def model() -> FakeLLM:
+    return QuestionLLM()
+
+
+@pytest.fixture
 def client(
-    composed, rig, issuer, serve_catalogue, monkeypatch, request, _shared_resolvekit_pack
+    composed,
+    rig,
+    issuer,
+    component_store,
+    model,
+    serve_catalogue,
+    monkeypatch,
+    request,
+    _shared_resolvekit_pack,
 ) -> Iterator[TestClient]:
-    """The composed service with its key issuer, models, graph and storage replaced. Its callers,
-    limits, counts and logs are its own."""
     versions._enable_v2_identity(monkeypatch, request)
     accounts = {"component_accounts": [public_edge.identities._ACCOUNT]}
     monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", json.dumps(accounts))
-    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    for group in ("DATASETS", "JOBS", "SEARCH", "COMPONENTS"):
-        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
-    for name in ("DFO_GRAPH_SURFACE", "DFO_V2_MOUNT_GRAPH"):
-        monkeypatch.setenv(name, "false")
+    for surface, value in (("DATASETS", "true"), ("PRESENTATION", "true"), ("GRAPH", "false")):
+        monkeypatch.setenv(f"DFO_{surface}_SURFACE", value)
 
     reader = FakeGraph()
 
@@ -88,7 +99,7 @@ def client(
             **kwargs,
             graph=reader,
             resolver=make_resolver(reader),
-            llm=QuestionLLM(),
+            llm=model,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             conversion_catalogue=ConversionCatalogueService(),
             materialise_graph=member_walk_reader(reader),
@@ -115,15 +126,23 @@ def client(
         finally:
             cell.set(None)
 
+    # Over a revision store and no share store the surface opens no live database.
+    present = presentation.presentation_surface
+    monkeypatch.setattr(
+        presentation,
+        "presentation_surface",
+        lambda **kw: present(**kw, revision_store=FakeRevisionStore()),
+    )
     build = mount.build_v2_app
     monkeypatch.setattr(service, "search_surface", search)
     monkeypatch.setattr(datasets, "open_deps", open_deps)
-    monkeypatch.setattr(datasets, "follow_stamp_moves", lambda *_: lambda: None)
     monkeypatch.setattr(mount, "open_live_runtime", open_runtime)
     monkeypatch.setattr(
-        mount, "build_v2_app", lambda *a, **kw: build(*a, **kw, component_store=Store())
+        mount, "build_v2_app", lambda *a, **kw: build(*a, **kw, component_store=component_store)
     )
     monkeypatch.setattr(mount, "api_key_verifier", lambda: ApiKeyVerifier((SECRET,), issuer))
+    # An earlier test can leave a ledger over its database, which is gone.
+    monkeypatch.setattr(spend, "_live", None)
     monkeypatch.setattr(spend, "shared_pool", lambda: rig.store.connections)
     monkeypatch.setattr(spend, "close_shared_pool", lambda: None)
     with TestClient(

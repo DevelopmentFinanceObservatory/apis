@@ -1,7 +1,5 @@
-"""Every literal `code=` and every refusal class's `code = "..."` under the Datasets and
-materialise source trees must belong to this surface's served-code catalogue union. The AST
-sweep fails on unresolved `code=` expressions. Known passthroughs use file, function, and
-expression keys.
+"""Every `code=` and refusal class `code` under the Datasets and materialise sources must be in the
+served-code catalogue union.
 """
 
 from __future__ import annotations
@@ -9,7 +7,7 @@ from __future__ import annotations
 import ast
 import pathlib
 
-from dfo_apis.contract import warning_codes
+from dfo_apis.contract import code_rules, warning_codes
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE, SHARED_PLATFORM_CODES
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
@@ -21,7 +19,6 @@ _DATASETS_SRC = _REPO_ROOT / "src" / "dfo_apis" / "datasets"
 _MAINTENANCE_SRC = _REPO_ROOT / "src" / "dfo_apis" / "maintenance"
 _DATA_TOOLS_SRC = _REPO_ROOT / "packages" / "dfo-data-tools" / "src" / "dfo_data_tools"
 _MATERIALISE_SRC = _DATA_TOOLS_SRC / "materialise"
-# The declared roles and source facts materialise reads, swept with it.
 _MATERIALISE_DEPENDENCIES = (
     _DATA_TOOLS_SRC / "platform" / "vocabulary" / "declared_roles.py",
     _DATA_TOOLS_SRC / "indexes" / "source_facts" / "held_back.py",
@@ -30,9 +27,7 @@ _MATERIALISE_DEPENDENCIES = (
     _DATA_TOOLS_SRC / "indexes" / "source_facts" / "partial_period.py",
 )
 
-# The union contains this surface's refusals, shared platform codes, warnings, materialise codes
-# that can appear in its manifests, and the warnings that the `/v2` contract declares, which the
-# findings of a calculation's build state (`analysis.builds.findings`).
+# Includes the `/v2` contract's problem codes, which a build refuses with, and its warnings.
 _SERVED_DATASETS_CODES: frozenset[str] = (
     frozenset(DATASETS_CODE_CATALOGUE)
     | SHARED_PLATFORM_CODES
@@ -41,10 +36,10 @@ _SERVED_DATASETS_CODES: frozenset[str] = (
     | frozenset(BUNDLE_CODE_CATALOGUE)
     | frozenset(RESHAPE_CODE_CATALOGUE)
     | warning_codes()
+    | frozenset(code_rules())
 )
 
 
-# Exemptions use stable file/function/expression keys. Every other unresolved `code=` fails.
 _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
     {
         (
@@ -58,15 +53,8 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
             "classify_meta_exception",
             "exc.refusal_code",
         ),
-        # `UnavailableRoot.of` names an unreadable root with the code its
-        # `FrameUnavailable` or `SnapshotRevoked` refusal already carries.
+        # `UnavailableRoot.of` names an unreadable root with the code its refusal already has.
         ("src/dfo_apis/datasets/analysis/runner/verification.py", "of", "refused.code"),
-        # `RefreshNotPermitted.code`, a class attribute the sweep collects.
-        (
-            "src/dfo_apis/datasets/admission/live_refresh.py",
-            "classify_live_refresh_exception",
-            "exc.code",
-        ),
         (
             "src/dfo_apis/datasets/wire/refusals/conversion.py",
             "classify_conversion_exception",
@@ -82,17 +70,6 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
             "as_issue",
             "exc.code",
         ),
-        # An engine refusal's `RefusalCode`, every member of which
-        # `dfo_apis.datasets.wire.codes.analysis.ANALYSIS_DOOR_CODE_CATALOGUE` holds.
-        (
-            "src/dfo_apis/datasets/analysis/runner/runtime.py",
-            "classify_analysis_exception",
-            "exc.refusal.code.value",
-        ),
-        # The code `classify_analysis_exception` gave.
-        ("src/dfo_apis/datasets/doors/computed/analysis.py", "refused_response", "spec.code"),
-        # The door's exemplars, one per `RefusalCode`.
-        ("src/dfo_apis/datasets/doors/computed/analysis_routes.py", "build_analysis_door", "code"),
         # A codes-table entry's `code` is a data cell, not an error code.
         (
             "packages/dfo-data-tools/src/dfo_data_tools/materialise/download/bundle_columns.py",
@@ -103,14 +80,13 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
         ("src/dfo_apis/maintenance/run_outcome.py", "emit_shortfalls", "code"),
         # The code a rollback is refused with (`migrate.V2_STATE`), in such a line.
         ("src/dfo_apis/maintenance/way_back.py", "_state", "_CHECK.code"),
-        # Why a legacy card stays on v1, one of `mapped_card.DeferralCode`, in such a line.
+        # Why a legacy card stays on v1, in such a line.
         ("src/dfo_apis/maintenance/upkeep.py", "map_components_command.run", "outcome.code"),
     }
 )
 
 
 def _module_string_constants(tree: ast.Module) -> dict[str, str]:
-    """Returns module-level string constants by name for resolving `code=` arguments."""
     constants: dict[str, str] = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
@@ -129,7 +105,6 @@ def _module_string_constants(tree: ast.Module) -> dict[str, str]:
 
 
 def _call_target_name(func: ast.expr) -> str | None:
-    """Returns a call's bare callee name, or `None` for other expressions."""
     if isinstance(func, ast.Name):
         return func.id
     if isinstance(func, ast.Attribute):
@@ -138,8 +113,6 @@ def _call_target_name(func: ast.expr) -> str | None:
 
 
 class _CallVisitor(ast.NodeVisitor):
-    """Collects call nodes with their enclosing function names for stable exemptions."""
-
     def __init__(self) -> None:
         self.calls: list[tuple[ast.Call, str | None]] = []
         self._stack: list[str] = []
@@ -160,8 +133,6 @@ class _CallVisitor(ast.NodeVisitor):
 def _sweep_dir(
     src_dir: pathlib.Path, extra_files: tuple[pathlib.Path, ...] = ()
 ) -> tuple[set[str], list[str]]:
-    """Returns resolved `code=` and class-attribute code literals, and failures for unresolved,
-    unlisted `code=` expressions, over `src_dir`'s modules and `extra_files`."""
     paths = sorted(src_dir.rglob("*.py")) + list(extra_files)
     trees = {path: ast.parse(path.read_text(), filename=str(path)) for path in paths}
 
@@ -172,7 +143,6 @@ def _sweep_dir(
     resolved: set[str] = set()
     failures: list[str] = []
     for path, tree in trees.items():
-        # A refusal class names its code as a class attribute.
         resolved.update(
             statement.value.value
             for node in ast.walk(tree)
@@ -209,7 +179,6 @@ def _sweep_dir(
     return resolved, failures
 
 
-# Computed at collection time from both source trees.
 _MINTED_DATASETS_CODES, _DATASETS_FAILURES = _sweep_dir(
     _DATASETS_SRC, tuple(sorted(_MAINTENANCE_SRC.rglob("*.py")))
 )
@@ -221,12 +190,11 @@ _UNRESOLVED = (*_DATASETS_FAILURES, *_MATERIALISE_FAILURES)
 
 
 def test_every_code_kwarg_resolves_statically():
-    """Every `code=` expression must resolve or appear in the passthrough allowlist."""
     assert not _UNRESOLVED, "unresolvable code= expression(s):\n" + "\n".join(_UNRESOLVED)
 
 
 def test_sweep_found_a_plausible_number_of_mint_sites():
-    """At least 40 codes must be found so a mispointed source path cannot pass vacuously."""
+    """At least 40 codes, so a mispointed source path cannot pass vacuously."""
     assert len(_MINTED_CODES) >= 40, (
         f"only found {len(_MINTED_CODES)} minted code(s) -- far fewer than expected; "
         "check that _DATASETS_SRC/_MAINTENANCE_SRC/_MATERIALISE_SRC resolve to the real source directories"

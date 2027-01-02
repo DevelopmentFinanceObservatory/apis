@@ -1,10 +1,5 @@
-"""Check that `write_component` refusal pointers name fields in the submitted request.
-
-A pointer must resolve, or its parent must resolve and its final segment must name an addable
-field. This catches pointers into normalized selectors such as `/select/0/bindings/0/...`.
-`describe_frame`'s `/dimension` pointer is outside scope because it has no submitted intent.
-A `schema_invalid` raised on a minted component points into the envelope instead
-(`/component/...`), and the last case pins that root.
+"""`build_candidate` refusal pointers must name fields of the submitted request, not normalised
+selectors. A `schema_invalid` on a minted component points into the envelope instead.
 """
 
 from __future__ import annotations
@@ -24,7 +19,6 @@ from dfo_data_tools.assembler.core.errors import (
 )
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.candidate import translate_pointer
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import (
     FakeFrameStore,
     FakeReleaseRegistry,
@@ -34,6 +28,7 @@ from dfo_data_tools.assembler.testing.frames import (
     build_resolved_frame,
     malaria_ethiopia_resolved_frame,
 )
+from tests.stored_components import create_component
 
 
 def _resolve_pointer(document: object, pointer: str) -> object:
@@ -83,7 +78,6 @@ def release_registry(release):
 
 
 def test_unknown_dimension_pointer_resolves(frame_store, revision_store, release_registry):
-    """Unknown dimensions use a pointer to their submitted select key."""
     rf = build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "a" * 32),
         role_keys=("recipient",),
@@ -110,10 +104,8 @@ def test_unknown_dimension_pointer_resolves(frame_store, revision_store, release
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -123,7 +115,6 @@ def test_unknown_dimension_pointer_resolves(frame_store, revision_store, release
 
 
 def test_unknown_value_pointer_resolves(frame_store, revision_store, release_registry):
-    """Unknown values point to their submitted select key."""
     rf = build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "b" * 32, content_version="cv_" + "b" * 32),
         role_keys=("recipient",),
@@ -150,10 +141,8 @@ def test_unknown_value_pointer_resolves(frame_store, revision_store, release_reg
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -163,8 +152,6 @@ def test_unknown_value_pointer_resolves(frame_store, revision_store, release_reg
 
 
 def test_facet_split_pointer_resolves(frame_store, revision_store, release_registry):
-    """`provenance` splits one series and is absent from `select`, so its pointer names an addable
-    key under `/select`."""
     rf = build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "c" * 32),
         role_keys=("recipient",),
@@ -200,10 +187,8 @@ def test_facet_split_pointer_resolves(frame_store, revision_store, release_regis
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -214,7 +199,6 @@ def test_facet_split_pointer_resolves(frame_store, revision_store, release_regis
 
 
 def test_empty_cross_product_pointer_resolves(frame_store, revision_store, release_registry):
-    """An empty cross-product points to the whole `select` map."""
     rf = build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "d" * 32, content_version="cv_" + "d" * 32),
         role_keys=("recipient",),
@@ -250,10 +234,8 @@ def test_empty_cross_product_pointer_resolves(frame_store, revision_store, relea
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -265,7 +247,6 @@ def test_empty_cross_product_pointer_resolves(frame_store, revision_store, relea
 def test_dimension_name_with_pointer_metacharacters_escapes_into_a_resolvable_pointer(
     frame_store, revision_store, release_registry
 ):
-    """Role keys may contain `/` and `~`; RFC 6901 escaping must preserve the intended path."""
     role_key = "foo/bar~baz"
     rf = build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "0" * 32),
@@ -293,10 +274,8 @@ def test_dimension_name_with_pointer_metacharacters_escapes_into_a_resolvable_po
     }
 
     with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -308,10 +287,7 @@ def test_dimension_name_with_pointer_metacharacters_escapes_into_a_resolvable_po
 def test_schema_invalid_catch_all_pointer_escapes_pointer_metacharacters(
     frame_store, revision_store, release_registry
 ):
-    """`stat_card.select` requires strings, so this array fails schema validation before frame load.
-
-    The role key contains `/` and `~`, which the refusal pointer must escape.
-    """
+    """An array where `stat_card.select` takes strings fails before frame load."""
     role_key = "foo/bar~baz"
     intent = {
         "type": "stat_card",
@@ -320,10 +296,8 @@ def test_schema_invalid_catch_all_pointer_escapes_pointer_metacharacters(
     }
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -335,7 +309,6 @@ def test_schema_invalid_catch_all_pointer_escapes_pointer_metacharacters(
 def test_series_limit_resource_exhausted_pointer_resolves(
     frame_store, revision_store, release_registry
 ):
-    """The series-count limit raises `ResourceExhausted` at `/select`."""
     rows = [
         {
             "stat_var": "dcid:X",
@@ -364,10 +337,8 @@ def test_series_limit_resource_exhausted_pointer_resolves(
     }
 
     with pytest.raises(ResourceExhausted) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -379,7 +350,6 @@ def test_series_limit_resource_exhausted_pointer_resolves(
 def test_missing_select_schema_invalid_pointer_resolves(
     frame_store, revision_store, release_registry
 ):
-    """A missing `select` points to the addable `/select` field."""
     frame = malaria_ethiopia_resolved_frame()
     frame_store.put(resolved_frame=frame)
     intent = {
@@ -391,10 +361,8 @@ def test_missing_select_schema_invalid_pointer_resolves(
     }
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -404,51 +372,9 @@ def test_missing_select_schema_invalid_pointer_resolves(
     assert _pointer_names_a_real_field(intent, excinfo.value.pointer)
 
 
-def test_composition_id_binding_invalid_pointer_resolves(
-    frame_store, revision_store, release_registry
-):
-    """`composition_id` is a separate argument, but the refusal pointer resolves against the full
-    request containing both it and the revise intent."""
-    frame = malaria_ethiopia_resolved_frame()
-    frame_store.put(resolved_frame=frame)
-    create_intent = {
-        "type": "line_chart",
-        "frame_ref": {
-            "spec_id": frame.frame_ref.spec_id,
-            "content_version": frame.frame_ref.content_version,
-        },
-        "select": {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"},
-        "window": {"start": "2015", "end": "2024"},
-    }
-    created = write_component(
-        intent=create_intent,
-        component_id=None,
-        composition_id=None,
-        frame_store=frame_store,
-        revision_store=revision_store,
-        release_registry=release_registry,
-    )
-
-    revise_intent = {"title": "New title"}
-    request = {**revise_intent, "composition_id": "cps_x"}
-    with pytest.raises(BindingInvalid) as excinfo:
-        write_component(
-            intent=revise_intent,
-            component_id=created.component_id,
-            write_token=created.write_token,
-            composition_id="cps_x",
-            frame_store=frame_store,
-            revision_store=revision_store,
-            release_registry=release_registry,
-        )
-    assert excinfo.value.pointer == "/composition_id"
-    assert _pointer_names_a_real_field(request, excinfo.value.pointer)
-
-
 def test_comparable_units_required_constraint_violation_pointer_resolves(
     frame_store, revision_store, release_registry
 ):
-    """Constraint pointers resolve against the submitted intent after translation."""
     rf = build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "f" * 32, content_version="cv_" + "f" * 32),
         role_keys=("recipient",),
@@ -484,10 +410,8 @@ def test_comparable_units_required_constraint_violation_pointer_resolves(
     }
 
     with pytest.raises(ConstraintViolation) as excinfo:
-        write_component(
+        create_component(
             intent=intent,
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -497,24 +421,16 @@ def test_comparable_units_required_constraint_violation_pointer_resolves(
 
 
 def test_translate_pointer_maps_bar_chart_value_axis_like_y_axis():
-    """Bar-chart `value_axis` pointers map to intent fields."""
     assert translate_pointer(component_pointer="/component/value_axis/scale") == "/scale"
     assert translate_pointer(component_pointer="/component/value_axis/range/min") == ("/range/min")
 
 
 def test_translate_pointer_maps_bar_chart_category_axis():
-    """Bar-chart `category_axis` pointers map to intent fields."""
     assert translate_pointer(component_pointer="/component/category_axis/window") == "/window"
 
 
-# -- schema_invalid on minted output points into the envelope ---------------------------------
-
-
 def test_a_minted_component_fault_points_under_component(frame_store, revision_store, release):
-    """A minted component that fails its catalogue schema is the service's fault, so the
-    pointer names the member's place in the envelope, `/component/...`. The release's
-    component schema caps the title text below what its intent schema admits, so the intent
-    passes and the minted component does not."""
+    """The release's component schema caps the title below what its intent schema admits."""
     line_chart = copy.deepcopy(dict(release.component_schemas["line_chart"]))
     title = cast("dict[str, Any]", line_chart["properties"])["title"]
     title["properties"]["text"]["maxLength"] = 5
@@ -525,7 +441,7 @@ def test_a_minted_component_fault_points_under_component(frame_store, revision_s
     frame_store.put(resolved_frame=resolved_frame)
 
     with pytest.raises(SchemaInvalid) as excinfo:
-        write_component(
+        create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {
@@ -538,8 +454,6 @@ def test_a_minted_component_fault_points_under_component(frame_store, revision_s
                 },
                 "title": "Malaria grants",
             },
-            component_id=None,
-            composition_id=None,
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=FakeReleaseRegistry(release=tightened),

@@ -21,12 +21,13 @@ The legs run in order over both stores, Datasets and Presentation:
    v2 state table the check names holds no row.
 4. head check: the head's check against the previous manifest exits 0.
 5. previous on head schema: the previous tree's smoke passes over the head-migrated stores,
-   finishing an operation the head created and reading a share the head wrote, and each of
+   finishing the v1 operation it left pending in leg 1, which a head without the v1 runner
+   received in leg 3 and left as it was, and reading a share the head wrote, and each of
    its maintenance tasks in `MAINTENANCE_TASKS` that exists there exits 0 with no error line.
    The leg names each task it skips because the previous tree lacks it.
 6. roll forward: the head's `migrate up` applies nothing, and its smoke passes over the rows
    the previous tree wrote.
-7. v2 refusal: the head seeds one row of each v2 state kind with the v2 settings on, and its
+7. v2 refusal: the head seeds one row of each v2 state kind, and its
    check against the previous manifest refuses with exactly the codes in `STATE_CODES` whose
    trigger, a migration or a stated protection, the previous image lacks, or exits 0 when it lacks none. The codes are
    written out here, so a state check missing from the head's table fails the leg. The check's
@@ -41,8 +42,9 @@ The legs run in order over both stores, Datasets and Presentation:
 
 What the rehearsal does not prove:
 
-- The worker leg delivers each operation to the tree's own run route, which claims it, but
-  the runner is a stub that finishes the row, so no v1 mint runs.
+- The worker leg delivers each v1 operation to the tree's own run route. A tree with the v1
+  runner claims it, but the runner is a stub that finishes the row, so no v1 mint runs. A tree
+  without it answers 200 and leaves the row, and no leg runs a v2 job.
 - Both trees serve one graph release, built once by the previous tree's test support, since
   that support differs between the trees; neither tree's own release builder is checked.
 - The leg 7 seeds are shaped so no approval precondition but those of a withdrawal and of a
@@ -94,19 +96,16 @@ from typing import Protocol
 
 AGENT = Path(__file__).resolve().parent / "rollback_rehearsal_data" / "agent.py"
 SHARED_FAKES = ("tests/data_tools/indexes/origin_catalogue/fake_catalogue.py",)
-"""Test doubles both trees import in the smoke, compared by hash."""
+"""Compared by hash, since both trees import them."""
 REQUIRED_PATHS = (
     "src/dfo_apis/app.py",
     "src/dfo_apis/datasets/doors/worker/app.py",
-    "src/dfo_apis/datasets/serving/operations/move_facts_sweep.py",
     "src/dfo_apis/maintenance/cli.py",
     "src/dfo_apis/stores/database/migrate.py",
     "src/dfo_apis/presentation/store/migrate.py",
     "tests/data_tools/release/support.py",
     *SHARED_FAKES,
 )
-"""The files of the previous tree the smoke, the migrations and the release build use."""
-
 DATASETS = "datasets"
 PRESENTATION = "presentation"
 DATABASES = {DATASETS: "rehearsal_datasets", PRESENTATION: "rehearsal_presentation"}
@@ -115,11 +114,10 @@ MIGRATE = {
     PRESENTATION: "dfo_apis.presentation.store.migrate",
 }
 MANIFEST_BUILDER = Path(".github/scripts/migration_manifests.py")
-"""The deploy's manifest builder, relative to the head's root."""
 JOB_MIGRATION = "1003_v2_jobs.sql"
-"""The migration whose approval refuses while a v2 job is queued or running."""
+"""Refuses approval while a v2 job is queued or running."""
 WITHDRAWAL_MIGRATION = "1003_component_withdrawal.sql"
-"""The migration whose approval refuses once an operator or owner has withdrawn a component."""
+"""Refuses approval once a component has been withdrawn."""
 BOOKKEEPING = {
     DATASETS: "datasets.dataset_store_schema_migrations",
     PRESENTATION: "presentation.presentation_store_schema_migrations",
@@ -155,17 +153,13 @@ STATE_CODES = {
         "closed_account_components_present": "closed_accounts_in_components",
     },
 }
-"""Per store, each v2 state code the head's check must refuse with and its trigger, a
-migration or a protection the image states."""
+"""The codes the head's check must refuse with, each with its trigger."""
 PRECONDITION_CODE = "precondition_rows"
-"""The code the Datasets check adds while a v2 job is queued over an image lacking
-`JOB_MIGRATION`."""
 OVERRIDABLE_CODES = frozenset({"slot_withdrawals_present"})
-"""The codes the legs can meet that an operator may override."""
 OVERRIDABLE_EXITS = range(10, 20)
-"""The check's exit statuses for a refusal an operator may override."""
+"""A refusal an operator may override."""
 NEVER_OVERRIDE_EXITS = range(20, 100)
-"""The check's exit statuses for a refusal that `deploy_compatibility.sh` never overrides."""
+"""A refusal `deploy_compatibility.sh` never overrides."""
 RUNTIME_PASSWORD = "rehearsal-runtime"
 ROLES = {
     "runtime-placeholder@ci.dev": True,
@@ -173,31 +167,14 @@ ROLES = {
     "presentation-runtime-placeholder@ci.dev": True,
     "reference_gate_reader": False,
 }
-"""The stores' roles, and whether each logs in."""
 
+MAINTENANCE_TASKS = ("age-operations", "recover")
+TASK_ERROR = re.compile(r'"severity": "(ERROR|CRITICAL)"|datasets_maintenance_failed')
 
-MAINTENANCE_TASKS = ("settle", "age-operations", "recover", "rewrite-warnings", "backfill-warnings")
-"""The maintenance tasks a rollback runs, of which leg 5 runs those the previous tree has."""
-TASK_ERROR = re.compile(
-    r'"severity": "(ERROR|CRITICAL)"|datasets_(memo_cleanup|maintenance)_failed'
-)
-
-V2_SETTINGS = {
-    "DFO_V2_IDENTITY": "true",
-    "DFO_V2_KEEPING": "true",
-    "DFO_V2_DEFINITION_ROWS": "true",
-    "DFO_V2_COMPONENT_WRITES": "true",
-    "DFO_V2_LIVE_SLOT_PASS": "true",
-    "DFO_V2_MOUNT_SERVICE": "true",
-    "DFO_V2_MOUNT_DATASETS": "true",
-    "DFO_V2_MOUNT_JOBS": "true",
-    "DFO_V2_MOUNT_SEARCH": "true",
-}
 OFFLINE_SETTINGS = {
     "DFO_DATASETS_SURFACE": "1",
     "DFO_PRESENTATION_SURFACE": "1",
     "DFO_GRAPH_SURFACE": "0",
-    "DFO_SKILLS_SURFACE": "0",
     "SEARCH_GRAPH_BASE": "https://graph.offline.invalid",
     "DATASETS_GRAPH_BASE_URL": "https://graph.offline.invalid",
     "DATASETS_SDMX_BASE_URL": "https://sdmx.offline.invalid",
@@ -209,14 +186,12 @@ OFFLINE_SETTINGS = {
     "DFO_WORKER_URL": "https://worker.rehearsal.invalid",
     "DFO_WORKER_INVOKER_SERVICE_ACCOUNT": "invoker@rehearsal.invalid",
     "DFO_CALLER_HMAC_KEY": "rehearsal-caller-key",
-    # The Search surface refuses to build under the Jev binder, the default, without a
-    # TypeSafe key. The smoke drops Search before any lifespan, so no leg sends this anywhere.
+    # The Search surface needs a TypeSafe key to build. No leg sends it.
     "TYPESAFE_API_KEY": "rollback-rehearsal-placeholder-not-a-key",
     "DFO_PUBLIC_SITE_URL": "https://site.example",
     "DFO_FREEZE_HEAP": "false",
 }
-"""Production defaults with every outside service unreachable: graph, SDMX and Cloud Tasks
-hosts that do not resolve, a storage emulator on a closed port, and placeholder keys."""
+"""Every outside service unreachable."""
 
 
 class LegFailed(Exception):
@@ -241,8 +216,6 @@ class Ran:
 
 
 class Server(Protocol):
-    """The throwaway Postgres server."""
-
     def reset(self) -> None:
         """Create the roles, and drop and create the rehearsal's databases."""
 
@@ -264,14 +237,10 @@ class Rehearsal:
     manifests: dict[str, Path] = dataclasses.field(default_factory=dict)
     say: Callable[[str], None] = print
     lacked: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
-    """Per store, the head's files the previous image lacks, from the forward check."""
     unstated: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
-    """Per store, the protections the previous image does not state, from the same check."""
     _state: dict[str, dict[str, dict[str, str]]] | None = None
 
     def state_checks(self) -> dict[str, dict[str, dict[str, str]]]:
-        """The head's state table (`migrate.V2_STATE`), read through the head's agent: per
-        store, each code's `sql` counting the rows behind it and its `trigger`."""
         if self._state is None:
             ran = self.call(self.head, [str(AGENT), "v2-state"])
             table = last_json(ran.out)
@@ -283,7 +252,6 @@ class Rehearsal:
         return self._state
 
     def state_codes(self) -> dict[str, frozenset[str]]:
-        """Per store, the `STATE_CODES` whose trigger the previous image lacks."""
         return {
             store: frozenset(
                 code
@@ -293,17 +261,16 @@ class Rehearsal:
             for store, codes in STATE_CODES.items()
         }
 
-    def env(self, *, v2: bool = False) -> dict[str, str]:
-        settings = {
+    def env(self) -> dict[str, str]:
+        return {
             **OFFLINE_SETTINGS,
             **self.store_env,
             "GRAPH_RELEASE_URI": (self.work / "release" / "releases").as_uri(),
             "RESOLVEKIT_CACHE_DIR": str(self.work / "resolvekit"),
         }
-        return {**settings, **V2_SETTINGS} if v2 else settings
 
-    def call(self, tree: Tree, args: Sequence[str], *, v2: bool = False) -> Ran:
-        return self.run(tree, args, self.env(v2=v2))
+    def call(self, tree: Tree, args: Sequence[str]) -> Ran:
+        return self.run(tree, args, self.env())
 
     def smoke(self, tree: Tree, state: Path, leg: str, *, others: bool = True) -> dict[str, int]:
         ran = self.call(tree, [str(AGENT), "smoke", str(state), tree.name])
@@ -313,7 +280,7 @@ class Rehearsal:
             raise LegFailed(leg, f"the {tree.name} smoke failed: {failures}")
         counts = {f"smoke_{name}": value for name, value in report["counts"].items()}
         if not others:
-            # The first smoke has no other tree's rows to read.
+            # The first smoke has no other tree's rows.
             counts = {name: value for name, value in counts.items() if "other_trees" not in name}
         return counts
 
@@ -334,8 +301,7 @@ class Rehearsal:
             return 0
 
     def check(self, store: str) -> tuple[int, list[dict[str, object]]]:
-        """The head's `verify-compatible` against the previous manifest of `store`, in the
-        rollback direction: the previous image is the one about to serve."""
+        """The rollback direction: the previous image is about to serve."""
         ran = self.call(
             self.head,
             [
@@ -463,8 +429,7 @@ def roll_forward(r: Rehearsal) -> dict[str, int]:
 def expect_refusals(
     r: Rehearsal, leg: str, expected: Mapping[str, frozenset[str]]
 ) -> dict[str, int]:
-    """Each store's check against the previous manifest refuses with exactly `expected`, and
-    exits 0 when that is empty."""
+    """Each store must refuse with exactly `expected`, and exit 0 when empty."""
     counts = {}
     for store, codes in expected.items():
         code, lines = r.check(store)
@@ -483,7 +448,7 @@ def expect_refusals(
 
 def v2_refusal(r: Rehearsal) -> dict[str, int]:
     leg = "v2 refusal"
-    seeded = r.call(r.head, [str(AGENT), "seed-v2"], v2=True)
+    seeded = r.call(r.head, [str(AGENT), "seed-v2"])
     if seeded.code != 0:
         raise LegFailed(leg, f"the v2 seed failed: {seeded.err[-3000:]}")
     codes = r.state_codes()
@@ -494,7 +459,7 @@ def v2_refusal(r: Rehearsal) -> dict[str, int]:
 
 def queued_job_refusal(r: Rehearsal) -> dict[str, int]:
     leg = "v2 refusal with a queued job"
-    queued = r.call(r.head, [str(AGENT), "queue-v2-job"], v2=True)
+    queued = r.call(r.head, [str(AGENT), "queue-v2-job"])
     if queued.code != 0:
         raise LegFailed(leg, f"the queued v2 job failed: {queued.err[-3000:]}")
     codes = r.state_codes()[DATASETS]
@@ -537,7 +502,6 @@ def git(root: Path, *args: str) -> bytes:
 
 
 def build_manifests(head: Path, commit: str, out: Path) -> dict[str, Path]:
-    """Both stores' manifests of `commit`, from the deploy's builder run in the head's clone."""
     built = subprocess.run(
         [sys.executable, str(head / MANIFEST_BUILDER), commit, str(out)],
         cwd=head,
@@ -552,13 +516,10 @@ def build_manifests(head: Path, commit: str, out: Path) -> dict[str, Path]:
 
 
 OLD_LAYOUT = ("src/dataset_store/migrate.py", "src/presentation_store/migrate.py")
-"""The migrate modules of the layout before `src/dfo_apis` held both stores."""
 OLD_LAYOUT_EXIT = 5
-"""The exit status of a previous tree with the old layout, which the rehearsal cannot run."""
 
 
 def has_old_layout(root: Path) -> bool:
-    """The tree holds the old layout's migrate modules and neither of the current ones."""
     current = [path for path in REQUIRED_PATHS if path.endswith("/migrate.py")]
     return all((root / path).is_file() for path in OLD_LAYOUT) and not any(
         (root / path).is_file() for path in current

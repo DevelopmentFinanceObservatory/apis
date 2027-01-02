@@ -1,7 +1,3 @@
-"""Test migrations offline with `RecordingConnection` and temporary SQL files.
-Each migration run reuses one connection.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -149,7 +145,6 @@ def test_mid_file_failure_rolls_back_and_is_retried_on_next_call(tmp_path: Path)
 
 
 def test_apply_pending_lets_a_mid_file_exception_propagate_unwrapped(tmp_path: Path):
-    """Propagate driver exceptions unwrapped. `apply_pending` owns rollback."""
     _write(tmp_path, "0001_x.sql", "CREATE TABLE x (id int);")
 
     def on_execute(sql: str, params) -> None:
@@ -172,7 +167,6 @@ def test_discover_migrations_sorts_by_filename_regardless_of_listing_order(tmp_p
 
 
 def test_apply_pending_uses_alternate_bookkeeping_identifiers_when_supplied(tmp_path: Path):
-    """Allow another store package to keep migration records in its own schema and table."""
     _write(tmp_path, "0001_x.sql", "CREATE TABLE x (id int);")
     conn = RecordingConnection()
     alt_table = "presentation.presentation_store_schema_migrations"
@@ -337,10 +331,7 @@ def test_renaming_an_already_applied_file_raises_for_the_old_name(tmp_path: Path
 
 
 def test_apply_pending_applies_every_real_migration_in_order():
-    """Apply real migrations offline to check placeholders, order, and checksums.
-
-    Postgres DDL validity is covered by the live tests.
-    """
+    """Postgres DDL validity is covered by the live tests."""
     applied_rows: list[tuple[str, str]] = []
 
     def on_execute(sql: str, params) -> None:
@@ -464,6 +455,8 @@ def test_apply_pending_applies_every_real_migration_in_order():
         "1039_v2_version_facts_form.sql",
         "1040_v2_withheld_rows.sql",
         "1041_daily_count_call.sql",
+        "1043_v2_version_rows_digest_required.sql",
+        "1044_v2_takedown_search.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
     assert any("CREATE TABLE datasets.version_record" in sql for sql in statements)
@@ -519,7 +512,6 @@ def test_apply_pending_applies_every_real_migration_in_order():
         and "jsonb_typeof(immutable_body -> 'trace' -> 'conversion') = 'object'" in sql
         for sql in statements
     )
-    # A second pass verifies checksums without reapplying migrations.
     second = apply_pending(
         connect=lambda: conn,
         migrations_dir=MIGRATIONS_DIR,
@@ -544,8 +536,6 @@ def test_missing_recorded_file_is_caught_before_a_pending_file_would_apply(tmp_p
 
 
 def _statement_kinds(name: str) -> list[str]:
-    """The first two words of each statement of `name`, comments dropped and each
-    dollar-quoted body read as `$$`."""
     code = "\n".join(
         line
         for line in (MIGRATIONS_DIR / name).read_text().splitlines()
@@ -582,9 +572,9 @@ def _statement_kinds(name: str) -> list[str]:
     ],
 )
 def test_version_record_alters_run_apart_from_the_backfill(name: str, kinds: list[str]):
-    """An ALTER holds ACCESS EXCLUSIVE until its transaction commits, so a file that alters
-    `version_record` while the previous image serves writes no row and gives up waiting for
-    the lock, and the backfill and its closing check run in their own file under row locks."""
+    """An ALTER holds ACCESS EXCLUSIVE until commit, so such a file writes no row and the backfill
+    runs in its own file.
+    """
     assert _statement_kinds(name) == kinds
     if kinds[0] == "SET LOCAL":
         assert "SET LOCAL lock_timeout = '5s'" in (MIGRATIONS_DIR / name).read_text()

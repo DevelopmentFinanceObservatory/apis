@@ -1,4 +1,4 @@
-"""The paired regression rule (C3) as a table: one row per rule line, then the edge rows."""
+"""The paired regression rule (C3) as a table."""
 
 from __future__ import annotations
 
@@ -9,16 +9,15 @@ from search.eval.gate import Observation, Outcome, exit_code, is_new_case, judge
 
 P, F, U, NA = Verdict.PASS, Verdict.FAIL, Verdict.UNVERIFIABLE, Verdict.NA
 
-# One letter per sample: P pass, F fail, U unverifiable, N n/a, I a check whose graph or
-# coverage read failed, T a run that got no answer after its retries, R a pass on a sample
-# the app refused as a malformed request, X a head run that failed, scored n/a on a check
-# other than `task_outcome`, ~ a check the expectation asserts that the sample's status
-# left unscored, on the whole answer. On a case with two expected parts: 0 and 1 a sample that failed only that
-# part, a a sample that reached and passed part 0 and never reached part 1. A base pass on
-# `disposition` or `answer` whose sample's `measure`: C passes, W fails. The same on a
-# case with two expected parts: w fails `measure` on part 1 only, v fails `measure` on part
-# 0 and `entities` on part 1. D a pass and E a failure on a sample that stayed degraded
-# after its retries.
+# One letter per sample: P pass, F fail, U unverifiable, N n/a, I graph or coverage read failed, T
+# no answer after retries, R pass on a sample refused as malformed, X failed head run scored n/a
+# outside `task_outcome`, ~ asserted check left unscored on the whole answer.
+#
+# Two expected parts: 0 or 1 failed only that part, a passed part 0 and never reached part 1.
+#
+# A base pass on `disposition` or `answer` with its `measure`: C passes, W fails, w fails `measure`
+# on part 1, v fails `measure` on part 0 and `entities` on part 1. D degraded pass, E degraded
+# failure.
 _SAMPLE = {
     "P": Observation(P),
     "F": Observation(F),
@@ -62,8 +61,7 @@ def row(
     new: bool = False,
     blocks: bool = False,
 ):
-    """``confirm`` is two letters: the head sample, then the base sample. ``task`` says
-    the case's known failures hold ``task_outcome``."""
+    """`confirm` is two letters, head then base. `task` says known failures include `task_outcome`."""
     return pytest.param(
         check,
         obs(head),
@@ -94,12 +92,9 @@ ROWS = [
     row("infra in the confirm round", Outcome.INFRA, head="FFF", base="PPP", confirm="FI"),
     row("no head pass goes to base", Outcome.NEEDS_BASE, head="FFU"),
     row("base all pass awaits confirm", Outcome.NEEDS_CONFIRM, head="FFF", base="PNP"),
-    # Edge rows.
     row("FFU at head", Outcome.PRE_EXISTING, head="FFU", base="FFF"),
     row("n/a counts as pass", Outcome.PASS, head="NFF"),
     row("n/a at base counts as pass", Outcome.NEEDS_CONFIRM, head="FFF", base="NNN"),
-    # An unreached sample is no evidence: each side votes over the samples that reached
-    # the check.
     row("unreached on every head sample", Outcome.PASS, head="~~~"),
     row("head votes over reached samples", Outcome.NEEDS_CONFIRM, head="~FF", base="PPP"),
     row(
@@ -122,7 +117,6 @@ ROWS = [
     ),
     row("unreached in the confirm base", Outcome.UNSTABLE, head="FFF", base="PPP", confirm="F~"),
     row("base passed a part a head sample failed", Outcome.NEEDS_CONFIRM, head="011", base="aaa"),
-    # A head failure on the whole answer: a base sample that missed a part is unreached.
     row(
         "whole-answer head failure, base missed a part",
         Outcome.PRE_EXISTING,
@@ -151,7 +145,6 @@ ROWS = [
         base="aaa",
         confirm="1a",
     ),
-    # A base sample that failed another part passed the part the head failed.
     row("base failed only another part", Outcome.NEEDS_CONFIRM, head="000", base="111"),
     row(
         "confirm base failed only another part",
@@ -161,8 +154,7 @@ ROWS = [
         confirm="01",
         blocks=True,
     ),
-    # A degraded base pass is no baseline to regress from; a degraded base failure still
-    # shows the base fails.
+    # A degraded base pass is no baseline, while a degraded base failure still counts.
     row("base degraded on every sample", Outcome.BASE_INCONCLUSIVE, head="FFF", base="DDD"),
     row(
         "degraded passes beside an unreached sample",
@@ -188,8 +180,6 @@ ROWS = [
     row("failed run, known task failure", Outcome.KNOWN_FAILURE, head="TTF", task=True),
     row("failed read, known task failure", Outcome.INFRA, head="TIF", task=True),
     row("base infra, known task failure", Outcome.INFRA, head="FFF", base="PIP", task=True),
-    # A failed run is infra at base. At head the paired driver scores it as a failed
-    # `task_outcome` sample, so it reaches the head rows as F.
     row("known failure, head run failed: not fixed", Outcome.KNOWN_FAILURE, head="PPX", known=True),
     row("head run failed is n/a elsewhere", Outcome.PASS, head="XXX"),
     row("base run failure", Outcome.INFRA, head="FFF", base="PTP", check="task_outcome"),
@@ -203,7 +193,6 @@ ROWS = [
         check="task_outcome",
         blocks=True,
     ),
-    # The head side decides before base and confirm samples are read.
     row("head pass, base infra", Outcome.PASS, head="PPP", base="I"),
     row("known failure, base infra", Outcome.KNOWN_FAILURE, head="FFF", base="I", known=True),
     row("head pass, confirm infra", Outcome.PASS, head="PFF", base="PPP", confirm="II"),
@@ -232,8 +221,6 @@ ROWS = [
         check="answer",
         blocks=True,
     ),
-    # A base sample that passes `disposition` or `answer` on the wrong series has no right
-    # answer for the head to regress from.
     row(
         "wrong answer at base",
         Outcome.WRONG_ANSWER_AT_BASE,
@@ -257,7 +244,6 @@ ROWS = [
         base="CWW",
         check="disposition",
     ),
-    # One right base sample is a right answer the head lost, whatever the confirm draws.
     row(
         "confirm base wrong",
         Outcome.REGRESSION,
@@ -283,8 +269,6 @@ ROWS = [
         base="W~W",
         check="disposition",
     ),
-    # `answer` leaves a known-failure `measure` out, so base passes it on a series the case
-    # knows is wrong; the sample's own `measure` verdict still counts.
     row(
         "wrong answer at base, answer",
         Outcome.WRONG_ANSWER_AT_BASE,
@@ -292,8 +276,6 @@ ROWS = [
         base="WWW",
         check="answer",
     ),
-    # A `disposition` failure concerns the whole answer, so base is wrong only when it is
-    # wrong on every expected part.
     row(
         "disposition, base wrong on one of two parts",
         Outcome.REGRESSION,
@@ -310,7 +292,6 @@ ROWS = [
         base="vvv",
         check="disposition",
     ),
-    # `answer` names the parts the head failed; base must be wrong on each of them.
     row(
         "answer, wrong only on a part the head passed",
         Outcome.NEEDS_CONFIRM,
@@ -448,17 +429,15 @@ def test_exit_code_refuses_a_verdict_still_waiting_for_a_run():
 
 
 @pytest.mark.parametrize(
-    ("head", "base", "v2", "v1"),
+    ("head", "base", "outcome"),
     [
-        ("UUU", "UUU", Outcome.UNVERIFIABLE_BOTH, Outcome.UNVERIFIABLE_AT_BASE),
-        ("UFU", "UUU", Outcome.UNVERIFIABLE_BOTH, Outcome.UNVERIFIABLE_AT_BASE),
-        ("FFF", "UUU", Outcome.UNVERIFIABLE_AT_BASE, Outcome.UNVERIFIABLE_AT_BASE),
-        ("UUU", "PUU", Outcome.UNVERIFIABLE_AT_BASE, Outcome.UNVERIFIABLE_AT_BASE),
-        ("UUU", "UFU", Outcome.PRE_EXISTING, Outcome.PRE_EXISTING),
+        ("UUU", "UUU", Outcome.UNVERIFIABLE_BOTH),
+        ("UFU", "UUU", Outcome.UNVERIFIABLE_BOTH),
+        ("FFF", "UUU", Outcome.UNVERIFIABLE_AT_BASE),
+        ("UUU", "PUU", Outcome.UNVERIFIABLE_AT_BASE),
+        ("UUU", "UFU", Outcome.PRE_EXISTING),
     ],
 )
-def test_a_check_neither_side_can_verify_is_no_v2_regression(head, base, v2, v1):
-    sides = {"check": "measure", "head": obs(head), "base": obs(base)}
-    assert judge(**sides, api_version=2).outcome == v2
-    assert judge(**sides).outcome == v1
+def test_a_check_neither_side_can_verify_is_no_regression(head, base, outcome):
+    assert judge(check="measure", head=obs(head), base=obs(base)).outcome == outcome
     assert exit_code([Outcome.UNVERIFIABLE_BOTH]) == 0

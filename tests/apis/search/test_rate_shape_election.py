@@ -1,6 +1,3 @@
-"""An explicit rate request refuses raw-count shapes on their form before ranking and the
-single bind call (`admissibility.judge_pinned_parts`)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -153,12 +150,10 @@ def _run(
 
 
 def _menu(prompt: str) -> str:
-    """The electable part of a bind prompt: everything before the NOT ELECTABLE list."""
     return prompt.partition("NOT ELECTABLE")[0]
 
 
 def _not_electable(prompt: str) -> str:
-    """The NOT ELECTABLE list of a bind prompt, empty when it has none."""
     return prompt.partition("NOT ELECTABLE")[2].partition("DENOMINATORS")[0]
 
 
@@ -248,9 +243,6 @@ def test_multiple_rate_candidates_remain_for_the_single_model_election() -> None
 def test_a_named_rate_refuses_the_raw_count_and_a_count_elects_it(
     variable: str, status: str, denominator: str | None
 ) -> None:
-    """A count question is offered the raw count and elects it. "Rate" names a rate, which
-    a raw count does not serve, so the raw count is not electable and bind elects the rate,
-    which has no data at the place."""
     raw_stat_var = "RawCount"
     rate_stat_var = "RatePerPerson"
     llm = _RecordingBindLLM()
@@ -311,10 +303,6 @@ def test_rate_filter_preserves_non_raw_count_shapes(label: str, node_kwargs: dic
 def test_a_part_with_only_refused_readings_binds_over_the_not_electable_list(
     nearest_refused_index: int | None, flagged: list[str]
 ) -> None:
-    """The one reading fails the form "%" names, so no shape is admissible. Bind runs over
-    an empty menu with the reading listed as not electable, and the part refuses on that
-    form. The reading the model names as nearest is the flagged match, with the
-    denominator asked beside the one found; a model that names none flags nothing."""
     llm = _RecordingBindLLM(
         ask="no shape is a percentage", nearest_refused_index=nearest_refused_index
     )
@@ -363,7 +351,6 @@ def test_structural_rate_filter_keeps_ordinary_normalized_menu_order() -> None:
     assert "CANDIDATE SHAPES (2 total)" in llm.prompts[0]
     assert "incidence rate" in llm.prompts[0]
     assert "immunization rate" in llm.prompts[0]
-    # Each menu shape states whether it has data at Kenya, in menu order.
     assert [
         line.removeprefix("  data at the named places: ")
         for line in llm.prompts[0].splitlines()
@@ -398,11 +385,6 @@ def test_hiv_incidence_retains_raw_menu_and_elects_pinned_sdg_shape() -> None:
 
 
 def test_recorded_measles_menu_lists_the_case_count_as_nearest_and_refuses_its_form() -> None:
-    """The case count serves no rate, so it is not electable beside the immunization
-    coverage, which measures something else. Bind declines the coverage and names the case
-    count as nearest, so the answer refuses `denominator_not_available` flagging the measles
-    case count alone, the reading the question asked for, settled on the condition it names.
-    The bind reply is that decline, held fixed."""
     llm = FixedBindReplyLLM(
         _UniversalBindOutput(
             chosen_shape_index=0, ask="no shape measures the phrase", nearest_refused_index=0
@@ -424,9 +406,9 @@ def test_recorded_measles_menu_lists_the_case_count_as_nearest_and_refuses_its_f
 
 
 def test_recorded_hiv_prevalence_menu_refuses_the_sdg_incidence_shape() -> None:
-    """Recorded "HIV prevalence" reaches SDG 3.3.1, new HIV infections per 1,000
-    uninfected, through `dc/topic/HIV` above the floor. Its population type's name names
-    incidence, so the shape leaves the menu before bind (#1020)."""
+    """Recorded "HIV prevalence" reaches SDG 3.3.1 through `dc/topic/HIV`; its population type's
+    name names incidence (#1020).
+    """
     llm = _CountingFixtureLLM()
     offline_resolve(make_request("HIV prevalence in Nigeria"), llm=llm)
 
@@ -435,11 +417,7 @@ def test_recorded_hiv_prevalence_menu_refuses_the_sdg_incidence_shape() -> None:
 
 
 def test_recorded_female_urban_menu_refuses_the_values_the_literacy_rate_lacks() -> None:
-    """The female literate population count serves no rate and is not electable. Bind
-    elects the literacy rate of people aged ten and over, which has no gender or residence
-    slot, so the answer leaves the values the phrase names unmet and refuses
-    `qualifier_not_bound` naming female and urban, flagging the rate it elected: a
-    refusal names each requirement its flagged match leaves unmet."""
+    """A refusal names each requirement its flagged match leaves unmet."""
     response = offline_resolve(make_request("female urban literacy rate"), llm=FakeLLM())
 
     assert response.status == "no_data"
@@ -507,9 +485,6 @@ def test_single_bind_output_passes_value_set_unbound_and_absent_without_transfer
 
 
 def test_rate_filter_never_transfers_a_cross_member_raw_binding_combination() -> None:
-    """The female count serves no rate, so its gender binding never joins the literate
-    rate, which binds no gender and does not state "female", as the binder rates it: the
-    part refuses on "female", flagging the rate."""
     raw_female = "RawFemale"
     raw_literate = "RawLiterate"
     rate_literate = "RateLiterate"
@@ -588,8 +563,6 @@ def test_partial_raw_set_is_not_transferred_to_a_rate_candidate() -> None:
 
 
 def test_replays_female_literacy_fixture_electing_the_normalized_rate() -> None:
-    """The female literate count serves no rate and is not electable, so bind elects the
-    literacy rate, which has no gender slot, and the part refuses on "female"."""
     llm = _CountingFixtureLLM()
     response = offline_resolve(make_request("female literacy rate in Bangladesh"), llm=llm)
 
@@ -605,8 +578,6 @@ def test_replays_female_literacy_fixture_electing_the_normalized_rate() -> None:
 
 
 class _UnplacedOverridingLLM(FakeLLM):
-    """The recorded bank, with each bind answer's `unplaced` replaced by `unplaced`."""
-
     def __init__(self, unplaced: list[str]) -> None:
         super().__init__()
         self.unplaced = unplaced
@@ -624,9 +595,6 @@ class _UnplacedOverridingLLM(FakeLLM):
 def test_female_literacy_refuses_on_female_whatever_the_bind_model_leaves_unplaced(
     unplaced: list[str],
 ) -> None:
-    """The recorded female literacy answer elects a literacy rate with no gender slot. The
-    request names Female, a value a shape on the bind menu holds, so the part refuses on
-    "female" once, whether or not the bind model lists it as unplaced."""
     llm = _UnplacedOverridingLLM(unplaced)
     response = offline_resolve(make_request("female literacy rate in Bangladesh"), llm=llm)
 
@@ -637,8 +605,6 @@ def test_female_literacy_refuses_on_female_whatever_the_bind_model_leaves_unplac
 
 
 class _FemaleUrbanBindLLM:
-    """Binds the literacy rate's gender to Female and its residence to Urban."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -657,9 +623,6 @@ class _FemaleUrbanBindLLM:
 
 
 def test_a_joint_slice_no_member_holds_does_not_answer_with_one_qualifier_dropped() -> None:
-    """ "female urban literacy rate" binds Female and Urban. The rate family holds a female
-    rate, an urban rate and a male rural rate, each with data, and no female urban one. The
-    answer never serves the female or the urban rate as though it were the slice asked."""
     rates = {
         "FemaleLiteracyRate": {"gender": "Female"},
         "UrbanLiteracyRate": {"residence": "Urban"},

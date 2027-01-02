@@ -1,18 +1,9 @@
-"""A same-shape merge reads the graph for its facet options only when the response is not
-streamed.
-
-Under SSE every leg's facet options arrive in trailing events, so a leg's spec carries none
-and the merge has nothing to judge: the merged region's trailing task streams its options
-over the merged probe after the response. A non-streaming response carries options inline,
-so the merge judges them over the merged probe there, one read after the legs.
-
-The labels, currency and price basis of its facets come from its parts, and a read of one no
-part holds that is lost marks the answer degraded.
+"""A same-shape merge reads the graph once for facet options, over the merged probe. A lost read of
+a label no part has marks the answer degraded.
 """
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 
 import pytest
@@ -26,11 +17,10 @@ from dfo_apis.search.models.request import (
 )
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine import same_shape
-from search.engine.core import resolve_events
-from search.engine.events import DoneEvent, FacetOptionsEvent, ResponseEvent
+from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import option_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import member_walk_reader, offline_events
+from tests.apis.search.support._harness import member_walk_reader, offline_events, offline_resolve
 from tests.fixtures import FakeGraph, FakeLLM
 
 pytestmark = pytest.mark.usefixtures(
@@ -54,10 +44,7 @@ def _request() -> ResolveRequest:
     )
 
 
-@pytest.mark.parametrize(("stream", "merge_reads"), [(True, 0), (False, 1)])
-def test_the_merge_reads_facet_options_only_for_a_non_streaming_response(
-    monkeypatch, stream: bool, merge_reads: int
-):
+def test_the_merge_reads_facet_options_once(monkeypatch):
     reads: list[object] = []
     build = option_coverage._maybe_build_facet_options
 
@@ -67,43 +54,19 @@ def test_the_merge_reads_facet_options_only_for_a_non_streaming_response(
 
     monkeypatch.setattr("search.engine.entry.multi._maybe_build_facet_options", _counted)
 
-    async def _events():
-        return [
-            event
-            async for event in resolve_events(
-                _request(),
-                identity_version="spec1",
-                graph=FakeGraph(),
-                llm=FakeLLM(),
-                sdmx=FakeSdmxClient(),
-                stream_slot_options=stream,
-            )
-        ]
+    response = offline_resolve(_request(), graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
 
-    events = asyncio.run(_events())
-
-    (response,) = [event.response for event in events if isinstance(event, ResponseEvent)]
     first, second = response.parts
     assert first.spec.spec_id == second.spec.spec_id
-    assert len(reads) == merge_reads
-    if stream:
-        # The merged spec's options stream after the response, under its own spec id.
-        assert first.spec.resolved.facet_options == []
-        assert {event.spec_id for event in events if isinstance(event, FacetOptionsEvent)} == {
-            first.spec.spec_id
-        }
-    else:
-        assert first.spec.resolved.facet_options
+    assert len(reads) == 1
+    assert first.spec.resolved.facet_options
 
 
 _UNIT = "dc/u/GraphOnlyCurrency"
-"""A unit only the graph's currency units type as money."""
 
 
 @pytest.mark.parametrize("held", [True, False], ids=["parts-hold-them", "no-part-holds-them"])
 def test_a_merge_reads_only_the_facet_labels_no_part_holds(monkeypatch, held):
-    """The graph fails from the merge on. The parts' labels, currency and price basis stand
-    where they hold them. Where none does, the answer is degraded and no cache stores it."""
     graph = FakeGraph(currency_units={_UNIT: "EUR"})
     for key, facets in graph._obs.items():
         if key.startswith("FertilityRate"):

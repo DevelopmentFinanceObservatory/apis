@@ -1,6 +1,4 @@
-"""The optional Search engine package. Install with `uv sync --extra engine` or
-`pip install 'search[engine]'`. Importing `search` alone does not load it.
-"""
+"""The optional Search engine package. Importing `search` alone does not load it."""
 
 # Fail at import when the optional engine dependencies are missing.
 try:

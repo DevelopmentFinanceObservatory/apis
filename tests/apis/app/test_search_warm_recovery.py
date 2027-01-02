@@ -1,5 +1,3 @@
-"""A failed warm attempt leaves the same background builder serving Search."""
-
 import asyncio
 import threading
 
@@ -19,7 +17,6 @@ from tests.fixtures import FakeGraph, FakeLLM
 def recovery(skills, monkeypatch):
     monkeypatch.setenv("DFO_WARM_BEFORE_READY", "true")
     monkeypatch.setenv("DFO_WARM_COLD_FALLBACK", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
 
 
 def test_failed_build_retries_after_readiness(monkeypatch, caplog):

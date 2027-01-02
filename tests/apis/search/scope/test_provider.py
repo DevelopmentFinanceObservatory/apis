@@ -1,13 +1,5 @@
-"""The provider axis: a named donor's total of a CRS sector counts its bilateral flows plus
-its imputed share of multilateral spending when both tables cover the years asked for; a
-window the imputed table covers in part offers the inclusive scope over the years it covers,
-which a switch or a stated scope applies; a typed "bilateral" applies; a latest window elects
-the latest year both tables cover; and a resubmit of a composite with its own entries keeps its spec_id.
-
-The parts resolve through the parsed door over the fixture graph of `test_basis`: CRS health
-members under CRS 120 and 130 from the United States to Kenya. The imputed multilateral table
-holds two health members of its own, which only the code index and the coverage snapshot
-read, as the deployed service reads them.
+"""The provider axis: whether a total counts bilateral flows alone or adds the imputed share of
+multilateral spending, and what a switch or resubmit of each keeps.
 """
 
 from __future__ import annotations
@@ -25,13 +17,10 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.models.request import (
     MAX_EXCLUDED_SOURCES,
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    PartOrigin,
     ResolveRequest,
-    ResubmitIdentityEntry,
     SourceMention,
 )
 from dfo_apis.search.models.response import (
@@ -103,11 +92,13 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from search.engine import core as search_core
 from search.engine.asked import excluded_datasets_of
 from search.engine.assemble import ScopeNotServedError, with_scope_choices
-from search.engine.entry import dataset_resubmit
+from search.engine.entry import described_dataset
 from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import pipeline
+from search.engine.region.definition_request import served_posted_identity
 from search.engine.region.result import RegionResult
 from search.engine.region.scope_decision import (
     ScopeDecision,
@@ -118,6 +109,7 @@ from search.engine.region.scope_decision import (
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope._axes import carried, explicit, switch
 from tests.apis.search.scope.test_basis import _crs_member, _graph, _PickingLLM
+from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
@@ -126,6 +118,7 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_events, offline_resolve
+from tests.apis.search.support._merged import answered_together
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeGraph
 
@@ -158,9 +151,6 @@ _FLOW = RoleNames(donor="financingProvider", recipient="financingRecipient")
 
 
 def _coverage_rows(imputed_years: Sequence[int]) -> tuple[list, dict]:
-    """CRS health series from the United States to Kenya in every year from 2005 to 2024,
-    and imputed multilateral health series in `imputed_years`, with their role names and
-    facets."""
     rows = [
         *((dcid, "crs", _USA, _KEN, list(_BILATERAL_YEARS)) for dcid in _CRS_MEMBERS),
         *((dcid, "imputed", _USA, _KEN, list(imputed_years)) for dcid in _IMPUTED_MEMBERS),
@@ -214,23 +204,10 @@ def _ask(message: str, *, time: str | None, identity_version: IdentityVersion = 
     )
 
 
-def _resubmit(
-    identity: BaseIdentity, entries: list[Entry] | None, *, excluded_sources: Sequence[str] = ()
-) -> Spec:
-    return _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="health aid",
-                        identity=identity,
-                        scope_entries=entries,
-                        excluded_sources=list(excluded_sources),
-                    )
-                ]
-            )
-        )
-    )
+def _described_edit(identity: BaseIdentity, entries: Sequence[Entry] = ()) -> Spec:
+    edited = edited_scope(identity, entries)
+    assert isinstance(edited, PartScope), edited
+    return _resolve(describe_request(edited.compiled.identity))
 
 
 def _scope(spec: Spec) -> PartScope:
@@ -259,8 +236,6 @@ def _switch(option_id: str, choice: ScopeChoice) -> Entry:
 
 
 def _answer_warnings(decision: ScopeDecision) -> tuple[Warning, ...]:
-    """The warnings a definite answer attaching `decision` carries: the decision's own, then
-    the `stated_choice_not_applied` warnings of its scope (`pipeline._with_decided_scope`)."""
     stated = stated_scope_warnings(
         decision.spec_id,
         decision.scope,
@@ -271,8 +246,6 @@ def _answer_warnings(decision: ScopeDecision) -> tuple[Warning, ...]:
 
 
 def _served_window_texts(spec: Spec) -> dict[str, object]:
-    """The years an answer states it serves: its served date range, its when slot's window,
-    and the period its sentence names."""
     served = spec.resolved.stat_vars.data_date_range
     (when,) = (s for s in spec.resolved.slots if s.key.axis == "when")
     window = when.binding.value.time_window
@@ -285,15 +258,11 @@ def _served_window_texts(spec: Spec) -> dict[str, object]:
 
 
 _SCOPE_RULE = {f"provider:{row.scope}": row.rule for row in PROVIDER_SCOPE_RULES}
-"""The rule each provider option names on a part the CRS serves where no convention settles
-it."""
 _RULE_SCOPES = {
     **{row.rule: row.scope for row in PROVIDER_SCOPE_RULES},
     **{row.rule: row.scope for row in PROVIDER_CONVENTIONS},
     **{row.rule: row.scope for row in PUBLISHED_PROVIDER_SCOPES},
 }
-"""The provider scope each declared provider rule describes."""
-
 _ALL_YEARS = tuple(range(2005, 2025))
 _FROM_2011 = tuple(range(2011, 2025))
 
@@ -341,8 +310,6 @@ _FROM_2011 = tuple(range(2011, 2025))
             "available",
             id="bilateral-typed",
         ),
-        # The request asks for no total, so the convention does not match and the stated
-        # scope names its own rule.
         pytest.param(
             "health aid from the United States to Kenya including multilateral, 2015 to 2020",
             "2015-2020",
@@ -384,12 +351,11 @@ def test_the_provider_default_rule(
         assert entry.option_id == active
     else:
         assert entry is None
-    # A resubmit matches no convention: it holds the option the search settled, posted as
-    # the identity or chosen by a switch, under the option's own rule.
+    # A describe matches no convention, so the option is under the rule for that option.
     own = _SCOPE_RULE[active]
-    again = _provider(_resubmit(spec.definition.identity, []))
+    again = _provider(_described_edit(spec.definition.identity))
     assert (again.active, again.rule) == (active, own)
-    chosen = _provider(_resubmit(_scope(spec).base.identity, [_switch(active, choice)]))
+    chosen = _provider(_described_edit(_scope(spec).base.identity, [_switch(active, choice)]))
     assert (chosen.active, chosen.rule) == (active, own)
 
 
@@ -406,8 +372,6 @@ def test_a_covered_total_answers_the_composite_with_its_components(monkeypatch):
         ("bilateral", _CRS, [(2015, 2020)]),
         ("imputed", _IMPUTED, [(2015, 2020)]),
     ]
-    # A mint serves every member of each component's family; two CRS and two imputed of
-    # them hold a series from the US to Kenya.
     counts = [c.stat_vars for c in scope.compiled.components]
     assert all(isinstance(count, int) and count >= 2 for count in counts)
     assert spec.resolved.stat_vars.member_count == len(_CRS_MEMBERS) + len(_IMPUTED_MEMBERS)
@@ -443,7 +407,6 @@ def test_a_composite_answer_cites_both_tables_and_names_its_measure_by_the_decla
     sentence = spec.resolved.rendered_sentence or ""
     assert declaration.measure_noun in sentence
     assert all(source.label.split(" (")[0] in sentence for source in sources)
-    # The tables are named with no provider scope, and the concept is the bilateral part's.
     assert spec.resolved.published_tables == " and ".join(source.label for source in sources)
     assert spec.resolved.concept_label == bilateral.resolved.concept_label == "health"
 
@@ -451,9 +414,6 @@ def test_a_composite_answer_cites_both_tables_and_names_its_measure_by_the_decla
 def test_a_window_the_imputed_table_covers_in_part_is_offered_shortened_and_switched_back(
     monkeypatch,
 ):
-    """2005 to 2024 with imputed series from 2011: the inclusive scope is offered over 2011 to
-    2024 and the part stays bilateral over 2005 to 2024. A switch compiles a 2011 to 2024
-    composite, and the switch back returns the base spec_id."""
     _cover(monkeypatch, _FROM_2011)
     first = _ask("total health aid from the United States to Kenya, 2005 to 2024", time="2005-2024")
     scope = _scope(first)
@@ -474,15 +434,17 @@ def test_a_window_the_imputed_table_covers_in_part_is_offered_shortened_and_swit
         start_year=2005, end_year=2024
     )
 
-    switched = _resubmit(scope.base.identity, [_switch("provider:inclusive", choice)])
+    switched = _described_edit(scope.base.identity, [_switch("provider:inclusive", choice)])
     assert _source(switched) == _INCLUSIVE_SOURCE
     assert switched.definition.identity.requested_window == IdentityWindowRange(
         start_year=2011, end_year=2024
     )
     assert _provider(switched).active == "provider:inclusive"
-    assert _scope(switched).base.spec_id == first.spec_id
+    edited = edited_scope(scope.base.identity, [_switch("provider:inclusive", choice)])
+    assert isinstance(edited, PartScope), edited
+    assert edited.base.spec_id == first.spec_id
 
-    back = _resubmit(scope.base.identity, [_switch("provider:bilateral", choice)])
+    back = _described_edit(scope.base.identity, [_switch("provider:bilateral", choice)])
     assert back.spec_id == first.spec_id
 
 
@@ -527,8 +489,6 @@ _DROPPED = "query_qualifier_dropped"
 def _excluding(
     excluded: str, message: str = "total health aid from the United States to Kenya in 2015"
 ) -> DefinitePart:
-    """The part asking `message` for 2015 that excludes the source `excluded` names, posted
-    as a mention, as the raw-text door blanks its words from the question."""
     with bound_catalogue(listing(_NAMES)):
         return _ask_part(
             message, time="2015", sources=[SourceMention(text=excluded, polarity="exclude")]
@@ -547,12 +507,9 @@ def _excluding(
 def test_a_composite_reading_an_excluded_table_is_not_offered(
     monkeypatch, excluded, source, inclusive, echoed, dropped
 ):
-    """Each component of a composite reads with no source scope but its own pin, so a part
-    excluding the imputed table is not offered the inclusive composite, which would read it
-    back: its named donor's covered total reads the CRS alone, and the exclusion, which
-    withheld the composite, is applied, so it raises no `query_qualifier_dropped`. Excluding
-    DAC2a, whose composites the CRS part reaches none of, leaves the composite and raises
-    it. The part echoes the composite tables it excludes."""
+    """A component reads with no source scope but its pin, so a composite would read back a table
+    the part excludes.
+    """
     _cover(monkeypatch, _ALL_YEARS)
 
     part = _excluding(excluded)
@@ -565,8 +522,6 @@ def test_a_composite_reading_an_excluded_table_is_not_offered(
 
 
 def test_a_stated_inclusive_scope_beside_the_exclusion_is_dropped(monkeypatch):
-    """A question asking for the inclusive scope while excluding the imputed table reads the
-    CRS alone and reports the stated entry dropped for the exclusion."""
     _cover(monkeypatch, _ALL_YEARS)
 
     part = _excluding(
@@ -582,29 +537,27 @@ def test_a_stated_inclusive_scope_beside_the_exclusion_is_dropped(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("echo", [True, False], ids=["echoed", "not-echoed"])
-def test_a_resubmit_echoing_the_exclusion_offers_what_the_search_offered(monkeypatch, echo):
-    """A switch posted over the part's base with its `excluded_sources` echoed withholds the
-    composite as the search did, and an echoed identity binding the composite is served the
-    CRS line it stacks on. Without the echo the switch offers it, as for any posted identity."""
+@pytest.mark.parametrize("excluding", [True, False], ids=["excluded", "not-excluded"])
+def test_a_scope_with_the_searchs_exclusion_offers_what_the_search_offered(
+    monkeypatch, excluding: bool
+):
     _cover(monkeypatch, _ALL_YEARS)
     part = _excluding(_IMPUTED_NAME)
-    composite = _ask("total health aid from the United States to Kenya, 2015", time="2015")
-    assert _source(composite) == _INCLUSIVE_SOURCE
-    excluded = part.excluded_sources if echo else []
 
-    switched = _resubmit(_scope(part.spec).base.identity, [], excluded_sources=excluded)
-    posted = _resubmit(composite.definition.identity, None, excluded_sources=excluded)
+    scope = edited_scope(
+        _scope(part.spec).base.identity, excluded=part.excluded_sources if excluding else ()
+    )
 
-    assert _provider_options(switched)["provider:inclusive"] == (_WITHHELD if echo else _OFFERED)
-    # Served the bilateral line it stacks on, the CRS family with no pin.
-    assert _source(posted) == (None if echo else _INCLUSIVE_SOURCE)
+    assert isinstance(scope, PartScope), scope
+    (choice,) = (c for c in scope.choices if c.axis == "provider")
+    options = {o.option_id: o.availability for o in choice.options}
+    inclusive = options["provider:inclusive"]
+    assert (inclusive.status, inclusive.code, inclusive.detail) == (
+        _WITHHELD if excluding else _OFFERED
+    )
 
 
 def test_two_parts_excluding_different_tables_read_their_own_provider_tables():
-    """The scope rules read a part's exclusions from its facts (`PartFacts.excluded`), and
-    the memo of one part's tables keys on them, so the same identity under two parts'
-    facts offers the composite to the part that keeps the imputed table alone."""
     base = _facts()
     excluding = dataclasses.replace(base, part=PartFacts(excluded=frozenset({_IMPUTED})))
     keeping = dataclasses.replace(base, part=PartFacts(excluded=frozenset({_DAC2A})))
@@ -641,10 +594,6 @@ def test_two_parts_excluding_different_tables_read_their_own_provider_tables():
 def test_a_stated_inclusive_scope_the_imputed_table_covers_in_part_serves_its_years(
     monkeypatch, message, time, base_window, text
 ):
-    """Bilateral series from 2005 and imputed ones from 2011: a stated inclusive scope is
-    served over 2011 to 2024, as a switch to it is, and the answer states the years it
-    leaves out. The base keeps the years asked for, so a switch back serves the bilateral
-    answer over them."""
     _cover(monkeypatch, _FROM_2011)
     bilateral = _ask("health aid from the United States to Kenya", time=time)
 
@@ -665,9 +614,9 @@ def test_a_stated_inclusive_scope_the_imputed_table_covers_in_part_serves_its_ye
         ("year_unavailable", "when:", text)
     ]
 
-    again = _resubmit(scope.base.identity, list(scope.entries))
+    again = _described_edit(scope.base.identity, list(scope.entries))
     assert again.spec_id == spec.spec_id
-    back = _resubmit(scope.base.identity, [_switch("provider:bilateral", choice)])
+    back = _described_edit(scope.base.identity, [_switch("provider:bilateral", choice)])
     assert back.spec_id == bilateral.spec_id
 
 
@@ -675,7 +624,6 @@ def test_a_stated_inclusive_scope_the_imputed_table_covers_in_part_serves_its_ye
     "words",
     [
         pytest.param("including imputed multilateral", id="including-imputed"),
-        # Bilateral plus multilateral sums to the inclusive composite on the CRS.
         pytest.param("bilateral plus multilateral", id="bilateral-plus-multilateral"),
     ],
 )
@@ -697,16 +645,12 @@ def test_a_stated_inclusive_scope_both_tables_cover_departs_nothing(monkeypatch,
 @pytest.mark.parametrize(
     "message",
     [
-        # Corpus dq-mls-021's question; the parsed part names the fixture's donor.
+        # Corpus dq-mls-021's question.
         pytest.param("Multilateral ODA from Norway to Kenya", id="dq-mls-021"),
         pytest.param("multilateral ODA received by Kenya in 2022", id="received-by"),
     ],
 )
 def test_multilateral_oda_words_on_a_crs_part_are_reported_not_offered(monkeypatch, message):
-    """Words naming "multilateral ODA" name DAC1's multilateral row, which the CRS does not
-    publish, and the CRS part binds no multilateral party, so the axis takes its default and
-    the stated entry is reported as not applied with `provider_not_offered`, beside a part
-    warning naming both options."""
     _cover(monkeypatch, _FROM_2011)
 
     part = _ask_part(message, time=None)
@@ -749,13 +693,9 @@ _MERGED_TEXT = "health aid to multilaterals"
 def test_multilateral_oda_words_on_crs_parts_a_merge_folds_warn_from_the_merged_scope(
     monkeypatch, senegal_text: str, senegal_states: bool
 ):
-    """Two CRS parts, Kenya's naming multilateral ODA ("to multilaterals", DAC1's row; the
-    words "multilateral ODA" in a part's own text refuse as a qualifier the CRS does not
-    bind), fold into one Spec. The merged scope reads each stated entry its members left
-    out and reports it as a single part does, and each part, the folded one included,
-    carries the `dropped_entries` row and the `stated_choice_not_applied` warning of the
-    entries its own words state, offsets into its own text, keyed to the merged spec_id.
-    Senegal's "health aid" states none, so it carries neither."""
+    """The words "multilateral ODA" in a part's text refuse as a qualifier the CRS does not bind, so
+    the text says "to multilaterals".
+    """
     rows, extra = _coverage_rows(_FROM_2011)
     senegal = [(dcid, source, donor, _SEN, years) for dcid, source, donor, _, years in rows]
     patch_coverage(monkeypatch, [*rows, *senegal], **extra)
@@ -826,18 +766,9 @@ def test_multilateral_oda_words_on_crs_parts_a_merge_folds_warn_from_the_merged_
         assert [
             (w.spec_id, w.params) for w in part.warnings if w.code == "stated_choice_not_applied"
         ] == ([stated_warning] if states else [])
-        # Its question record holds the entries its own words stated, which a resubmit of
-        # its entry judges again.
-        assert part.asked is not None and part.asked.question is not None
-        assert [
-            (e.option_id, (e.origin.text, e.origin.start, e.origin.end))
-            for e in part.asked.question.stated_scope or ()
-            if isinstance(e.origin, TextOrigin)
-        ] == ([(stated_row[0], stated_row[3])] if states else [])
 
 
 def _health_part(request: ResolveRequest) -> DefinitePart:
-    """The one definite part the US-to-Kenya health aid world answers for `request`."""
     response = offline_resolve(
         request,
         graph=_graph("health aid", _CRS_MEMBERS),
@@ -850,42 +781,6 @@ def _health_part(request: ResolveRequest) -> DefinitePart:
     return part
 
 
-def _health_entries(*entries: ResubmitIdentityEntry) -> list[DefinitePart]:
-    """The definite parts the dataset_resubmit door answers for `entries`."""
-    response = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=list(entries))),
-        graph=_graph("health aid", _CRS_MEMBERS),
-        llm=_PickingLLM(),
-        sdmx=FakeSdmxClient(observations={}, availability={}),
-    )
-    assert isinstance(response, Resolution), response
-    assert all(isinstance(part, DefinitePart) for part in response.parts), response.parts
-    return cast(list[DefinitePart], list(response.parts))
-
-
-def _health_entry(message: str, time: str) -> ResubmitIdentityEntry:
-    """The entry of the first answer to `message`, US health aid to Kenya over `time`."""
-    part = _health_part(
-        ResolveRequest(
-            input=ParsedInput(
-                parts=[
-                    ParsedPart(
-                        variable_text="health aid",
-                        entities=[
-                            ParsedEntity(text="United States", role_text="from"),
-                            ParsedEntity(text="Kenya", role_text="to"),
-                        ],
-                        time_text=time,
-                    )
-                ],
-                user_message=message,
-            )
-        )
-    )
-    assert isinstance(part.entry, ResubmitIdentityEntry)
-    return part.entry
-
-
 # The imputed table covers 2011 on, so "including multilateral" over 2005 to 2010 is left out.
 _INCLUSIVE_BEFORE_2011 = (
     "health aid from the United States to Kenya including multilateral, 2005 to 2010"
@@ -893,12 +788,10 @@ _INCLUSIVE_BEFORE_2011 = (
 
 
 def _stated(part: DefinitePart) -> list[tuple[str | None, dict[str, object] | None]]:
-    """The `stated_choice_not_applied` warnings `part` states, with their spec_id."""
     return [(w.spec_id, w.params) for w in part.warnings if w.code == "stated_choice_not_applied"]
 
 
 def _stated_rows(part: DefinitePart) -> list[tuple[str, str]]:
-    """The option and cause of each stated row the scope `part` attaches leaves out."""
     scope = part.spec.resolved.scope_choices
     return [
         (d.entry.option_id, d.cause)
@@ -907,17 +800,7 @@ def _stated_rows(part: DefinitePart) -> list[tuple[str, str]]:
     ]
 
 
-def _with_window(entry: ResubmitIdentityEntry, start: int, end: int) -> ResubmitIdentityEntry:
-    window = IdentityWindowRange(start_year=start, end_year=end)
-    return entry.model_copy(
-        update={"identity": entry.identity.model_copy(update={"requested_window": window})}
-    )
-
-
-def test_a_shared_entry_states_the_stated_choice_its_first_answer_left_out(monkeypatch):
-    """The first answer records the stated entry it left out in its question record, and its
-    entry, posted verbatim as a share replays it, answers the same Spec, carries the record
-    back and states the same warning, with its row."""
+def test_an_answer_states_the_stated_choice_it_left_out(monkeypatch):
     _cover(monkeypatch, _FROM_2011)
     first = _health_part(
         ResolveRequest(
@@ -936,111 +819,12 @@ def test_a_shared_entry_states_the_stated_choice_its_first_answer_left_out(monke
             )
         )
     )
-    assert first.asked is not None and first.asked.question is not None
-    assert [
-        (e.option_id, e.origin.text if isinstance(e.origin, TextOrigin) else None)
-        for e in first.asked.question.stated_scope or ()
-    ] == [("provider:inclusive", "including multilateral")]
     assert _stated_rows(first) == [("provider:inclusive", "imputed_coverage")]
-    assert isinstance(first.entry, ResubmitIdentityEntry)
-
-    (replayed,) = _health_entries(first.entry)
-
-    assert replayed.spec.spec_id == first.spec.spec_id
-    assert _stated(replayed) == _stated(first) != []
-    assert _stated_rows(replayed) == _stated_rows(first)
-    assert replayed.asked is not None and replayed.asked.question is not None
-    assert replayed.asked.question.stated_scope == first.asked.question.stated_scope
-
-
-def test_a_date_edit_judges_a_stated_choice_again_and_a_switch_to_it_clears_it(monkeypatch):
-    """A date edit into years the imputed table covers makes the stated inclusive scope
-    available while the part holds the bilateral one, so the part warns again with
-    `not_served`. A switch to the stated option serves it, so it has no row and no warning,
-    and the record still holds it, so a switch back warns again."""
-    _cover(monkeypatch, _FROM_2011)
-    dated = _with_window(_health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010"), 2015, 2020)
-
-    (edited,) = _health_entries(dated)
-
-    assert _stated_rows(edited) == [("provider:inclusive", "not_served")]
-    assert [params["cause"] for _, params in _stated(edited) if params] == ["not_served"]
-    scope = edited.spec.resolved.scope_choices
-    assert scope is not None
-    to_inclusive = switch("provider:inclusive")
-
-    (switched,) = _health_entries(
-        dated.model_copy(update={"scope_entries": [*scope.entries, to_inclusive]})
-    )
-
-    assert _provider(switched.spec).active == "provider:inclusive"
-    assert _stated_rows(switched) == []
-    assert _stated(switched) == []
-    assert switched.asked is not None and switched.asked.question is not None
-    assert [e.option_id for e in switched.asked.question.stated_scope or ()] == [
-        "provider:inclusive"
-    ]
-
-
-def test_a_sibling_edit_keeps_a_parts_stated_choice_warning(monkeypatch):
-    """A request editing one part posts every other part's entry verbatim, so the part
-    whose words stated an option its answer left out still says so."""
-    _cover(monkeypatch, _FROM_2011)
-    stated = _health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010")
-    sibling = _health_entry("health aid from the United States to Kenya, 2015 to 2020", "2015-2020")
-    (alone,) = _health_entries(stated)
-
-    kept, edited = _health_entries(stated, _with_window(sibling, 2016, 2018))
-
-    assert _stated(kept) == _stated(alone) != []
-    assert _stated(edited) == []
-
-
-def test_an_entry_whose_record_holds_no_stated_scope_states_none(monkeypatch):
-    """An entry whose question record holds no stated entry, as one stored before the
-    record held them, states no warning and, posting no scope entry, no scope."""
-    _cover(monkeypatch, _FROM_2011)
-    entry = _health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010")
-    assert entry.asked is not None and entry.asked.question is not None
-    question = entry.asked.question.model_copy(update={"stated_scope": None})
-    bare = entry.model_copy(update={"asked": entry.asked.model_copy(update={"question": question})})
-
-    (part,) = _health_entries(bare)
-
-    assert _stated(part) == []
-    assert part.spec.resolved.scope_choices is None
-
-
-@pytest.mark.parametrize("record", ["origin", "entry"])
-def test_a_kept_origins_record_alone_decides_the_stated_choice(monkeypatch, record):
-    """A part that keeps its origin returns the origin's question record, so it states
-    `stated_choice_not_applied` only where that record holds the stated entry, whatever
-    the entry's own `asked` holds."""
-    _cover(monkeypatch, _FROM_2011)
-    entry = _health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010")
-    assert entry.asked is not None and entry.asked.question is not None
-    question = entry.asked.question.model_copy(update={"stated_scope": None})
-    bare = entry.asked.model_copy(update={"question": question})
-    holding, empty = (entry.asked, bare) if record == "origin" else (bare, entry.asked)
-    origin = PartOrigin(identity=entry.identity, entity_groups=entry.entity_groups, asked=holding)
-
-    (part,) = _health_entries(entry.model_copy(update={"asked": empty, "origin": origin}))
-
-    assert part.origin is not None
-    assert part.asked is not None and part.asked.question is not None
-    assert part.asked.question.stated_scope == holding.question.stated_scope
-    assert [params["cause"] for _, params in _stated(part) if params] == (
-        ["imputed_coverage"] if record == "origin" else []
-    )
-    assert _stated_rows(part) == (
-        [("provider:inclusive", "imputed_coverage")] if record == "origin" else []
-    )
+    assert [(params or {}).get("cause") for _, params in _stated(first)] == ["imputed_coverage"]
 
 
 def test_a_carried_inclusive_scope_the_imputed_table_covers_in_part_is_dropped(monkeypatch):
-    """Only the user's own words or a switch accept fewer years than asked for, so an
-    inclusive scope carried from an earlier part is reported with the option's reason and
-    the part stays bilateral."""
+    """Only the user's words or a switch accept fewer years than asked for."""
     _cover(monkeypatch, _FROM_2011)
     entry = Entry(
         axis="provider",
@@ -1076,9 +860,6 @@ def test_a_carried_inclusive_scope_the_imputed_table_covers_in_part_is_dropped(m
 def test_a_latest_window_elects_the_latest_year_both_tables_cover_and_switches_back(
     monkeypatch,
 ):
-    """CRS series through 2024 and imputed ones through 2023: the inclusive answer reads 2023,
-    the base keeps the `latest` window, a switch to bilateral answers the bilateral search's
-    own latest year, and the switch back returns the inclusive spec_id."""
     _cover(monkeypatch, tuple(range(2011, 2024)))
     bilateral = _ask("health aid from the United States to Kenya, latest year", time="latest")
     latest_year = IdentityWindowRange(start_year=2023, end_year=2023)
@@ -1097,8 +878,7 @@ def test_a_latest_window_elects_the_latest_year_both_tables_cover_and_switches_b
         "when_slot": (2023, 2023),
         "sentence_when": "in 2023",
     }
-    # The snapshot holds two of the bilateral component's members, so the file's rows may be
-    # more than the count can see and the facts state none, as a single table's do.
+    # The snapshot has two bilateral members, so the count may miss rows and states none.
     crs, _imputed = scope.compiled.components
     assert isinstance(crs.stat_vars, int)
     assert crs.stat_vars > len(_CRS_MEMBERS)
@@ -1106,25 +886,15 @@ def test_a_latest_window_elects_the_latest_year_both_tables_cover_and_switches_b
     assert download is not None
     assert (download.rows, download.series, download.window) == (None, None, None)
 
-    to_bilateral = _resubmit(scope.base.identity, [_switch("provider:bilateral", choice)])
+    to_bilateral = _described_edit(scope.base.identity, [_switch("provider:bilateral", choice)])
     assert _source(to_bilateral) is None
     assert to_bilateral.spec_id == bilateral.spec_id
 
-    back = _resubmit(scope.base.identity, [_switch("provider:inclusive", choice)])
+    back = _described_edit(scope.base.identity, [_switch("provider:inclusive", choice)])
     assert back.spec_id == spec.spec_id
-    assert _resubmit(scope.base.identity, []).spec_id == spec.spec_id
-    # Posted with no scope entries, the composite still reads the year both tables cover.
-    posted = _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(variable_text="health aid", identity=scope.base.identity)
-                ]
-            )
-        )
-    )
-    assert posted.definition.identity.requested_window == latest_year
-    assert posted.spec_id == spec.spec_id
+    unedited = _described_edit(scope.base.identity)
+    assert unedited.definition.identity.requested_window == latest_year
+    assert unedited.spec_id == spec.spec_id
 
 
 def test_a_resubmit_of_a_composite_with_its_own_entries_returns_its_spec_id(monkeypatch):
@@ -1132,7 +902,7 @@ def test_a_resubmit_of_a_composite_with_its_own_entries_returns_its_spec_id(monk
     first = _ask("total health aid from the United States to Kenya, 2015 to 2020", time="2015-2020")
     scope = _scope(first)
 
-    again = _resubmit(scope.base.identity, list(scope.entries))
+    again = _described_edit(scope.base.identity, list(scope.entries))
 
     assert again.spec_id == first.spec_id
     assert _scope(again).compiled.spec_id == first.spec_id
@@ -1140,45 +910,21 @@ def test_a_resubmit_of_a_composite_with_its_own_entries_returns_its_spec_id(monk
 
 
 def test_a_resubmit_of_a_composite_identity_answers_the_composite(monkeypatch):
-    """A composite identity posted with no scope entries resolves the identity its option
-    was set on and answers as the composite, under the composite's spec_id."""
     _cover(monkeypatch, _ALL_YEARS)
     first = _ask("total health aid from the United States to Kenya, 2015 to 2020", time="2015-2020")
 
-    again = _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="health aid", identity=first.definition.identity
-                    )
-                ]
-            )
-        )
-    )
+    again = _resolve(describe_request(first.definition.identity))
 
     assert again.spec_id == first.spec_id
     assert again.resolved.facets["provenance"].ref == _INCLUSIVE_SOURCE
 
 
-def test_a_resubmit_of_a_composite_times_its_scope_compile_and_composite_answer(monkeypatch):
-    """The part books `_served_entry` and `_as_composite`, which run outside
-    `resolve_spec_resubmit`, as steps of its own."""
+def test_a_describe_of_a_composite_times_its_scope_compile_and_composite_answer(monkeypatch):
+    """The compile and `_as_composite` run outside `resolve_definition`."""
     _cover(monkeypatch, _ALL_YEARS)
     first = _ask("total health aid from the United States to Kenya, 2015 to 2020", time="2015-2020")
-    scope = _scope(first)
     response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="health aid",
-                        identity=scope.base.identity,
-                        scope_entries=list(scope.entries),
-                    )
-                ]
-            )
-        ),
+        describe_request(first.definition.identity),
         graph=_graph("health aid", _CRS_MEMBERS),
         llm=_PickingLLM(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1240,8 +986,6 @@ def _bilateral_identity(
 
 
 def _facts(rows: Sequence[tuple] | None = None) -> ScopeFacts:
-    """The fixture code index and a coverage snapshot of `rows`, by default
-    `_coverage_rows(_ALL_YEARS)`'s."""
     default, extra = _coverage_rows(_ALL_YEARS)
     index = build_coverage_index(list(rows) if rows is not None else default, **extra)
     return ScopeFacts(
@@ -1324,8 +1068,6 @@ def test_the_bilateral_and_inclusive_edits_are_inverses():
 
 
 def test_an_option_window_keeps_the_windows_opt_in():
-    """An option that sets its own window keeps the opt-in the part's window carries, so its
-    identity serves the held-back years its label names."""
     base = _bilateral_identity().model_copy(
         update={
             "requested_window": IdentityWindowRange(
@@ -1354,8 +1096,6 @@ _JPN = "country/JPN"
 
 
 def _rows_for(donors: Sequence[str], *, imputed: Sequence[str]) -> list[tuple]:
-    """CRS health series to Kenya from each of `donors` in every year from 2005 to 2024, and
-    imputed ones from each of `imputed`, the providers the imputed table carries rows for."""
     return [
         *(
             (dcid, "crs", donor, _KEN, list(_ALL_YEARS))
@@ -1374,14 +1114,12 @@ def _rows_for(donors: Sequence[str], *, imputed: Sequence[str]) -> list[tuple]:
     ("origin", "carried", "active", "inclusive", "why"),
     [
         pytest.param((_USA,), (_USA,), "provider:inclusive", "available", None, id="us-alone"),
-        # The imputed table attributes each multilateral's spending to each bilateral
-        # provider by that provider's own share of its core resources, so two providers'
-        # imputed shares are disjoint and add.
+        # The imputed table attributes multilateral spending to each provider by its share of core
+        # resources, so two providers' imputed shares are disjoint and add.
         pytest.param(
             (_USA, _GBR), (_USA, _GBR), "provider:inclusive", "available", None, id="two-donors"
         ),
-        # IDA's own outflows are what the imputed rows attribute to the US, so the pool
-        # would count them twice. The imputed table carries no rows for IDA.
+        # The imputed rows attribute IDA's outflows to the US, so the pool would count them twice.
         pytest.param(
             (_USA, _IDA),
             (_USA,),
@@ -1390,8 +1128,6 @@ def _rows_for(donors: Sequence[str], *, imputed: Sequence[str]) -> list[tuple]:
             "pooled_providers",
             id="us-and-ida",
         ),
-        # EU institutions are a provider the imputed table carries, and a multilateral
-        # whose own outflows its rows attribute to the EU members.
         pytest.param(
             (_FRA, _EU),
             (_FRA, _EU),
@@ -1400,8 +1136,6 @@ def _rows_for(donors: Sequence[str], *, imputed: Sequence[str]) -> list[tuple]:
             "pooled_providers",
             id="france-and-eu-institutions",
         ),
-        # The EU institutions pooled with a donor outside the EU still pool a multilateral
-        # whose outflows the rows attribute to its funders.
         pytest.param(
             (_JPN, _EU),
             (_JPN, _EU),
@@ -1413,7 +1147,6 @@ def _rows_for(donors: Sequence[str], *, imputed: Sequence[str]) -> list[tuple]:
         pytest.param(
             (_IDA,), (_USA,), "provider:bilateral", "unavailable", "provider", id="ida-alone"
         ),
-        # An organisation the imputed table carries rows for counts its own share.
         pytest.param((_IDA,), (_IDA,), "provider:inclusive", "available", None, id="ida-carried"),
         pytest.param(
             (), (_USA,), "provider:bilateral", "unavailable", "all_providers", id="all-providers"
@@ -1423,12 +1156,6 @@ def _rows_for(donors: Sequence[str], *, imputed: Sequence[str]) -> list[tuple]:
 def test_the_inclusive_scope_is_offered_only_for_providers_the_imputed_table_allocates_to(
     origin, carried, active, inclusive, why
 ):
-    """The inclusive scope adds each named provider's imputed share of multilateral
-    spending. It is offered when the imputed table carries rows for every named provider
-    and none of them is a multilateral whose outflows its rows redistribute; otherwise it is
-    unavailable, `provider_not_offered`, with the reason, and neither the default, a typed
-    "including multilateral" nor a switch applies it. A resubmit posting the inclusive
-    composite over the same providers keeps it exactly where it is offered."""
     facts = _facts(_rows_for((_USA, _GBR, _IDA, _FRA, _EU, _JPN), imputed=carried))
     identity = _bilateral_identity(origin=origin)
     composite = apply_binding(
@@ -1472,8 +1199,6 @@ def test_the_inclusive_scope_is_offered_only_for_providers_the_imputed_table_all
 
 
 def test_a_latest_window_elects_the_latest_year_both_tables_hold():
-    """Bilateral series in 2022 and 2024 and imputed ones in 2022 and 2023: the only year
-    both hold is 2022, so the inclusive scope reads 2022."""
     rows = [
         *((dcid, "crs", _USA, _KEN, [2022, 2024]) for dcid in _CRS_MEMBERS),
         *((dcid, "imputed", _USA, _KEN, [2022, 2023]) for dcid in _IMPUTED_MEMBERS),
@@ -1491,9 +1216,9 @@ def test_a_latest_window_elects_the_latest_year_both_tables_hold():
 
 
 def test_the_inclusive_scope_serves_the_years_the_imputed_table_covers_not_those_the_part_holds():
-    """The imputed table carries no row to Kenya before 2018 but covers every year (it holds
-    Ghana's), so the mint writes zero imputed rows for Kenya there: the inclusive scope
-    serves every year the bilateral answer holds, as the mint does."""
+    """The imputed table has no row to Kenya before 2018 but covers every year, so the mint writes
+    zero imputed rows there.
+    """
     rows = [
         *((dcid, "crs", _USA, _KEN, list(_BILATERAL_YEARS)) for dcid in _CRS_MEMBERS),
         *((dcid, "imputed", _USA, _KEN, list(range(2018, 2025))) for dcid in _IMPUTED_MEMBERS),
@@ -1517,9 +1242,9 @@ def test_the_inclusive_scope_serves_the_years_the_imputed_table_covers_not_those
 
 
 def test_the_inclusive_reach_reads_the_bilateral_years_asked_under_the_part_s_scope():
-    """A part read under the imputed table's source scope holds no bilateral CRS series, so
-    the years its bilateral answer asks for are none, while the composite's components read
-    under their own pins and cover the years both tables hold."""
+    """Under the imputed table's source scope the part has no bilateral series, while the
+    composite's components read under their pins.
+    """
     rows = [
         *((dcid, "crs", _USA, _KEN, list(_BILATERAL_YEARS)) for dcid in _CRS_MEMBERS),
         *((dcid, "imputed", _USA, _KEN, list(_BILATERAL_YEARS)) for dcid in _IMPUTED_MEMBERS),
@@ -1536,9 +1261,6 @@ def test_the_inclusive_reach_reads_the_bilateral_years_asked_under_the_part_s_sc
     assert scoped.covered == unscoped.covered == frozenset(range(2015, 2021))
 
 
-# DAC1's published totals: a donor's total ODA counts its core contributions to
-# multilaterals, and its bilateral ODA its bilateral flows alone. The parts resolve over
-# `test_basis`'s fixture graph, where DAC1's total ODA members sit beside the CRS's.
 _DAC1 = basis._DAC1
 _HEADLINE = basis._HEADLINE
 _DAC1_TOTAL_ODA = "DAC1AidType1010"
@@ -1568,11 +1290,9 @@ _DAC1_PAIRS = [
     for sibling in _DAC1_ROWS
     if sibling is not row
 ]
-"""Each DAC1 total and each other DAC1 total it offers as an option binding its aid type."""
 
 
 def _provider_options(spec: Spec) -> dict[str, tuple[str, str | None, dict[str, str]]]:
-    """The spec's provider options, by id: each one's status, reason code and detail."""
     return {
         o.option_id: (o.availability.status, o.availability.code, o.availability.detail)
         for o in _provider(spec).options
@@ -1580,15 +1300,12 @@ def _provider_options(spec: Spec) -> dict[str, tuple[str, str | None, dict[str, 
 
 
 def _ask_dac1(monkeypatch: pytest.MonkeyPatch, cell: str, *, message: str | None = None) -> Spec:
-    """`basis._CELLS[cell]` asked with `message`, over US series of DAC1's total, bilateral
-    and multilateral ODA."""
     basis._cover(monkeypatch, tuple(m for ms in _DAC1_MEMBERS_BY_CODE.values() for m in ms))
     row = basis._CELLS[cell]
     return basis._ask(row.variable, time=row.time, recipient=row.recipient, message=message)
 
 
 def _slot_ref(identity: BaseIdentity, prop: str) -> str | None:
-    """The code `identity` binds on `prop` as a value, None when it binds none."""
     binding = next((s.binding for s in identity.slots if s.property == prop), None)
     return binding.ref if isinstance(binding, IdentityBindingValue) else None
 
@@ -1597,7 +1314,6 @@ def _slot_ref(identity: BaseIdentity, prop: str) -> str | None:
 def test_an_answer_counts_an_open_side_in_the_years_beside_its_own_where_its_profile_asks(
     monkeypatch, named: bool
 ):
-    """`/api` counts none, and neither does an answer that names its one side."""
     basis._cover(monkeypatch, tuple(m for ms in _DAC1_MEMBERS_BY_CODE.values() for m in ms))
     entities = [ParsedEntity(text="United States", role_text="from")] if named else []
     request = ResolveRequest(
@@ -1620,11 +1336,6 @@ def test_an_answer_counts_an_open_side_in_the_years_beside_its_own_where_its_pro
 def test_a_dac1_total_holds_the_contributions_it_counts_and_offers_bilateral_and_multilateral_oda(
     monkeypatch, cell: str
 ):
-    """DAC1's total ODA counts core contributions to multilaterals, on every basis and on
-    the OECD headline composite. It holds the contributions scope, offers bilateral flows as
-    DAC1's bilateral ODA and core contributions alone as its multilateral ODA, and the
-    inclusive scope as unavailable since it counts the contributions in place of an imputed
-    share."""
     spec = _ask_dac1(monkeypatch, cell)
 
     choice = _provider(spec)
@@ -1648,16 +1359,12 @@ def test_a_dac1_total_holds_the_contributions_it_counts_and_offers_bilateral_and
         slot="dac1AidType", state="value", refs=[_DAC1_MULTILATERAL_ODA]
     )
     assert multilateral.label == OPTION_LABELS.provider_multilateral
-    # On every basis, the OECD headline included, the series count ODA from DAC1's table.
     assert spec.resolved.concept_label == "official development assistance"
     assert spec.resolved.published_tables == get_index().datasets[_DAC1].label
 
 
 @pytest.mark.parametrize("cell", ["donor-only-2019", "donor-only-2010-2024"])
 def test_the_contributions_scope_leaves_a_dac1_totals_spec_id_as_it_is(monkeypatch, cell: str):
-    """The provider record edits nothing. A DAC1 total compiles to the spec_id its scope
-    compiles to with no provider rule, and a switch to the contributions scope it holds
-    resubmits to the same spec_id."""
     spec = _ask_dac1(monkeypatch, cell)
     scope = _scope(spec)
     choice = _provider(spec)
@@ -1670,34 +1377,18 @@ def test_the_contributions_scope_leaves_a_dac1_totals_spec_id_as_it_is(monkeypat
     without_rule = build_part_scope(
         base=scope.base.identity, entries=[], records={}, facts=facts, rules=without_provider
     )
-    row = basis._CELLS[cell]
-    switched = basis._resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=row.variable,
-                        identity=scope.base.identity,
-                        scope_entries=[_switch("provider:contributions", choice)],
-                    )
-                ]
-            )
-        ),
-        row.variable,
-    )
+    switched = edited_scope(scope.base.identity, [_switch("provider:contributions", choice)])
 
     assert isinstance(with_rule, PartScope) and isinstance(without_rule, PartScope)
     assert any(c.axis == "provider" for c in with_rule.choices)
     assert with_rule.compiled.spec_id == without_rule.compiled.spec_id == spec.spec_id
-    assert switched.spec_id == spec.spec_id
+    assert isinstance(switched, PartScope)
+    assert switched.compiled.spec_id == spec.spec_id
 
 
 def test_a_switch_to_bilateral_on_a_dac1_total_reads_bilateral_oda_and_switches_back(
     monkeypatch,
 ):
-    """A switch to bilateral flows on DAC1's total ODA compiles the part's identity onto
-    bilateral ODA. That identity holds the bilateral scope under its own rule, and a switch
-    back to core contributions compiles to the total's spec_id."""
     spec = _ask_dac1(monkeypatch, "donor-only-2019")
     base = _scope(spec).base.identity
     facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
@@ -1751,10 +1442,6 @@ def test_a_switch_to_bilateral_on_a_dac1_total_reads_bilateral_oda_and_switches_
 def test_a_stated_provider_scope_on_a_dac1_total_is_reported_and_left_to_a_switch(
     monkeypatch, message: str, option_id: str, cause: str, switched: str | None
 ):
-    """A fresh search answers the total it resolved. A typed "bilateral" on a donor's DAC1
-    total is reported as not served, and a switch to it reads bilateral ODA. A typed
-    "including multilateral" is reported as the total counting core contributions in place
-    of an imputed share, and a switch to it refuses with that cause."""
     spec = _ask_dac1(monkeypatch, "donor-only-2019", message=message)
     scope = _scope(spec)
 
@@ -1781,9 +1468,6 @@ def test_a_stated_provider_scope_on_a_dac1_total_is_reported_and_left_to_a_switc
 
 
 def test_bilateral_plus_multilateral_on_a_dac1_total_states_the_total_it_sums(monkeypatch):
-    """DAC1's total ODA counts bilateral flows plus core contributions to multilaterals, so
-    words summing the two lines with no imputed share name it: the answer holds the
-    contributions scope as the user's choice, and nothing is reported as not applied."""
     spec = _ask_dac1(
         monkeypatch, "donor-only-2019", message="US bilateral plus multilateral ODA in 2019"
     )
@@ -1809,10 +1493,9 @@ def test_bilateral_plus_multilateral_on_a_dac1_total_states_the_total_it_sums(mo
 def test_a_dac1_multilateral_oda_answer_the_words_pick_is_stated(
     monkeypatch, message: str, stated: bool
 ):
-    """Words asking for what the US pays the multilaterals pick DAC1's multilateral ODA, so
-    the answer holding it reports the provider row as the user's, an explicit choice no
-    entry from a choice holds, as the harness reads a choice made in words. The
-    multilaterals named as donors pick no row, and the row stays the default."""
+    """An answer the words pick reports the provider row as the user's explicit choice. Naming the
+    multilaterals as donors picks no row.
+    """
     members = tuple(m for ms in _DAC1_MEMBERS_BY_CODE.values() for m in ms)
     basis._cover(monkeypatch, members)
     spec = basis._ask(
@@ -1842,8 +1525,6 @@ _DAC1_ALL_MEMBERS = tuple(m for ms in _DAC1_MEMBERS_BY_CODE.values() for m in ms
 
 
 def _dac1_lines_graph(texts: Sequence[str]) -> FakeGraph:
-    """The United States and every DAC1 member, each of `texts` recalling the members of the
-    line its first word names (`_DAC1_LINES`)."""
     return FakeGraph(
         nodes={
             _USA: {"label": "United States", "type": "Country"},
@@ -1859,7 +1540,6 @@ def _dac1_lines_graph(texts: Sequence[str]) -> FakeGraph:
 
 
 def _dac1_lines_request(texts: Sequence[str], *, message: str | None = None) -> ResolveRequest:
-    """The US parts `texts` over 2010 to 2023, with `message`."""
     return ResolveRequest(
         input=ParsedInput(
             parts=[
@@ -1884,8 +1564,6 @@ def _definite_parts(response: object) -> list[DefinitePart]:
 def _ask_dac1_parts(
     monkeypatch: pytest.MonkeyPatch, texts: Sequence[str], *, message: str | None = None
 ) -> list[DefinitePart]:
-    """The US parts `texts`, each asked over 2010 to 2023 with `message`, the bilateral,
-    multilateral or total ODA a part names its only recall, over US series of all three."""
     basis._cover(monkeypatch, _DAC1_ALL_MEMBERS)
     response = offline_resolve(
         _dac1_lines_request(texts, message=message),
@@ -1897,7 +1575,6 @@ def _ask_dac1_parts(
 
 
 def _aid_type(part: DefinitePart) -> str | list[str] | None:
-    """The DAC1 aid type the part's identity binds: a value, the refs of a set, or None."""
     (binding,) = (
         s.binding for s in part.spec.definition.identity.slots if s.property == "dac1AidType"
     )
@@ -1936,9 +1613,7 @@ _SHARE_MESSAGE = "What share of US ODA was bilateral each year from 2010 to 2023
 def test_a_dac1_provider_line_beside_its_total_answers_apart_with_its_own_choice(
     monkeypatch, texts: tuple[str, str], line: str, option: str, message: str | None
 ):
-    """A part on DAC1's bilateral or multilateral ODA shares its total's five-tuple, and the
-    total's aid type holds the line's. The two parts answer apart, each its own Spec, the
-    line's with the provider choice its words state."""
+    """The two parts share a five-tuple, and the total's aid type includes the line's."""
     line_part, total_part = _ask_dac1_parts(monkeypatch, texts, message=message)
 
     assert line_part.spec.spec_id != total_part.spec.spec_id
@@ -1953,41 +1628,25 @@ def test_a_dac1_provider_line_beside_its_total_answers_apart_with_its_own_choice
         assert "binding_folded" not in {w.code for w in part.warnings}
 
 
-@pytest.mark.parametrize("with_entries", [False, True], ids=["no-scope-entries", "scope-entries"])
-def test_a_resubmit_of_a_dac1_line_and_its_total_answers_two_specs(monkeypatch, with_entries: bool):
-    """A dataset_resubmit of the bilateral ODA and total ODA identities answers each its own
-    Spec, with or without the scope entries the fresh answers applied: a posted Spec answers
-    the figure its identity names, so total ODA, which holds bilateral ODA, absorbs nothing."""
+def test_a_dac1_line_and_its_total_answered_as_defined_stay_two_specs(monkeypatch):
     texts = ("bilateral ODA net disbursements", "total ODA net disbursements")
     fresh = _ask_dac1_parts(monkeypatch, texts)
-    entries = [
-        ResubmitIdentityEntry(
-            variable_text=text,
-            identity=part.spec.definition.identity,
-            scope_entries=list(_scope(part.spec).entries) if with_entries else None,
-        )
-        for text, part in zip(texts, fresh, strict=True)
-    ]
 
-    resubmitted = _definite_parts(
-        offline_resolve(
-            ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+    answered = _definite_parts(
+        answered_together(
+            [part.spec.definition.identity for part in fresh],
             graph=_dac1_lines_graph(()),
             llm=_PickingLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
     )
 
-    assert [part.spec.spec_id for part in resubmitted] == [part.spec.spec_id for part in fresh]
-    assert [_aid_type(part) for part in resubmitted] == [_DAC1_BILATERAL_ODA, _DAC1_TOTAL_ODA]
-    assert not any("binding_folded" in {w.code for w in part.warnings} for part in resubmitted)
+    assert [part.spec.spec_id for part in answered] == [part.spec.spec_id for part in fresh]
+    assert [_aid_type(part) for part in answered] == [_DAC1_BILATERAL_ODA, _DAC1_TOTAL_ODA]
+    assert not any("binding_folded" in {w.code for w in part.warnings} for part in answered)
 
 
 def test_bilateral_and_multilateral_dac1_parts_fold_into_their_set(monkeypatch):
-    """A guard on the fold: DAC1's bilateral and multilateral ODA do not nest, so
-    the two parts fold into one answer binding both aid types, which states no provider
-    choice. The set serves each line a part's words state, so neither part reports its
-    entry as not applied."""
     first, second = _ask_dac1_parts(
         monkeypatch, ("bilateral ODA net disbursements", "multilateral ODA net disbursements")
     )
@@ -2003,7 +1662,6 @@ def test_bilateral_and_multilateral_dac1_parts_fold_into_their_set(monkeypatch):
 
 
 def test_a_scope_compiling_another_identity_is_refused_by_with_scope_choices(monkeypatch):
-    """Attaching a scope whose compiled identity is not the Spec raises, naming both."""
     bilateral, total = _ask_dac1_parts(
         monkeypatch, ("bilateral ODA net disbursements", "total ODA net disbursements")
     )
@@ -2018,15 +1676,11 @@ def test_a_scope_compiling_another_identity_is_refused_by_with_scope_choices(mon
 
 
 @pytest.mark.parametrize("mismatched", [True, False], ids=["mismatched", "control"])
-@pytest.mark.parametrize("door", ["fresh", "resubmit"])
+@pytest.mark.parametrize("door", ["fresh", "describe"])
 def test_a_part_whose_scope_compiles_another_identity_fails_closed(
     monkeypatch, caplog, door: str, mismatched: bool
 ):
-    """A definite answer whose scope compiles to an identity other than its Spec answers
-    no_data `facet_not_available`, logs both spec_ids, reports a degraded leg and streams
-    no event under its spec_id, its trailing tasks cancelled; a fresh search stores no
-    response. Each door's producer refuses it: a fresh search's terminal and a resubmit's
-    entry. The control states its own scope."""
+    """Each door's producer refuses the mismatch."""
     texts = ("total ODA net disbursements",)
     (bilateral,) = _ask_dac1_parts(monkeypatch, ("bilateral ODA net disbursements",))
     (total,) = _ask_dac1_parts(monkeypatch, texts)
@@ -2037,26 +1691,16 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
             return dataclasses.replace(stated(result), scope_choices=_scope(bilateral.spec))
 
         monkeypatch.setattr(pipeline, "_with_scope_choices", other_scope)
-    if mismatched and door == "resubmit":
+    if mismatched and door == "describe":
         monkeypatch.setattr(
-            dataset_resubmit,
-            "_served_scope",
-            lambda _served, _region, stated=None: _scope(bilateral.spec),
+            described_dataset,
+            "_described_scope",
+            lambda _identity, **_facts: _scope(bilateral.spec),
         )
     request = (
         _dac1_lines_request(texts)
         if door == "fresh"
-        else ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=texts[0],
-                        identity=total.spec.definition.identity,
-                        scope_entries=list(_scope(total.spec).entries),
-                    )
-                ]
-            )
-        )
+        else describe_request(total.spec.definition.identity)
     )
     cache = ResponseCache()
 
@@ -2066,7 +1710,6 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
             graph=_dac1_lines_graph(texts if door == "fresh" else ()),
             llm=_PickingLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            stream_slot_options=True,
             response_cache=cache,
         )
 
@@ -2088,10 +1731,9 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
     else:
         assert isinstance(part, DefinitePart) and part.spec.spec_id == total.spec.spec_id
         assert not done.degraded_leg
-        assert len(carrying) > 1
+        assert carrying == ["response"]
         assert logged == []
     if door == "fresh":
-        # The resubmit door stores no response, whatever its answer.
         assert (cache.stats().entries > 0) is not mismatched
     if door == "fresh" and mismatched:
         assert part.entity_refs == total.entity_refs
@@ -2105,9 +1747,6 @@ def _dac1_identity(
     window: tuple[int, int] | None = (2019, 2019),
     headline: bool = False,
 ) -> BaseIdentity:
-    """A DAC1 grant-equivalent total of `aid_type` from `origin` over `window`, by default
-    2019, its latest year when `window` is None, or with `headline` its OECD headline
-    composite: net flows to 2017 and grant equivalents from 2018."""
     netting = [{"property": "nettingBasis", "binding": {"state": "value", "ref": "Net"}}]
     return BaseIdentity.model_validate(
         {
@@ -2157,9 +1796,6 @@ _DAC1_DONORS = (
 
 
 def _dac1_facts(*codes: str, extra: Sequence[tuple] = ()) -> ScopeFacts:
-    """The fixture code index and a coverage snapshot holding series of every member of
-    DAC1's aid types `codes` from every donor the DAC1 tests name, in every year from 2005 to
-    2024, and the DAC1 series `extra`, each a member, a donor and its years."""
     rows = [
         *(
             (dcid, "dac1", donor, ABSENT_ENTITY, list(_ALL_YEARS))
@@ -2225,9 +1861,8 @@ _EVERY_DAC1_SCOPE = ["bilateral", "contributions", "multilateral"]
             ("contributions", "contribution_total", _EVERY_DAC1_SCOPE),
             id="eu-institutions",
         ),
-        # A pool of an EU member and the EU institutions counts the member's core
-        # contributions to the institutions twice in total ODA, which a switch from
-        # bilateral ODA would reach. A total of a group holding an EU member pools one.
+        # Pooling an EU member with the EU institutions counts the member's contributions to them
+        # twice in total ODA.
         pytest.param(
             _DAC1_TOTAL_ODA, (_DEU, _EU_INSTITUTIONS), None, id="pool-with-eu-institutions"
         ),
@@ -2237,7 +1872,6 @@ _EVERY_DAC1_SCOPE = ["bilateral", "contributions", "multilateral"]
             None,
             id="pool-of-a-group-with-an-eu-member-and-eu-institutions",
         ),
-        # The EU institutions' aid holds no core contribution of a donor outside the EU.
         pytest.param(
             _DAC1_TOTAL_ODA,
             (_USA, _EU_INSTITUTIONS),
@@ -2261,11 +1895,6 @@ def test_each_dac1_aid_type_holds_its_declared_provider_scope_for_donors(
     origin: tuple[str, ...],
     expected: tuple[ProviderScope, str, list[ProviderScope]] | None,
 ):
-    """Total ODA holds the contributions scope, bilateral ODA the bilateral one and
-    multilateral ODA the multilateral one, each under its row's rule, for a part naming
-    countries, the EU institutions or totals of a group of countries alone. A part naming the multilaterals' total, a total of no
-    declared group, a pool of the EU institutions and a member, or no provider, has no
-    provider record."""
     facts = _dac1_facts(*_DAC1_MEMBERS_BY_CODE)
     identity = _dac1_identity(aid_type, origin)
 
@@ -2288,7 +1917,6 @@ def test_each_dac1_aid_type_holds_its_declared_provider_scope_for_donors(
 
 
 def _members_on(code: str, prefix: str) -> tuple[str, ...]:
-    """The fixture's members of DAC1 aid type `code` whose dcid starts with `prefix`."""
     return tuple(m for m in _DAC1_MEMBERS_BY_CODE[code] if m.startswith(prefix))
 
 
@@ -2306,10 +1934,6 @@ def _members_on(code: str, prefix: str) -> tuple[str, ...]:
 def test_a_dac1_total_offers_its_sibling_total_only_where_a_series_covers_the_part(
     row, sibling, donor: str | None, prefix: str, years: tuple[int, ...], available: bool
 ):
-    """An option binding the other DAC1 aid type is available where that aid type holds a
-    series from the part's donor, on its basis, in its window, and unavailable with
-    `option_not_covered` otherwise. The part keeps the total it holds either way. The part
-    is a 2019 grant-equivalent total from the United States."""
     extra = [] if donor is None else [(m, donor, years) for m in _members_on(sibling.code, prefix)]
     facts = _dac1_facts(row.code, extra=extra)
     identity = _dac1_identity(row.code, (_USA,))
@@ -2366,10 +1990,6 @@ def _partial(*years: tuple[int, int]) -> tuple[str, str, list[tuple[int, int]]]:
 def test_a_dac1_sibling_option_serves_the_years_every_donor_holds(
     row, sibling, origin: tuple[str, ...], covered: dict[str, tuple[int, int]], expected
 ):
-    """A 2015 to 2020 grant-equivalent total offers the other DAC1 aid type over the years
-    each donor it names holds a series of it: available where they hold every year the
-    total holds, partial over the years they hold where those are fewer, and unavailable
-    where a donor of the pool holds none."""
     extra = [
         (member, donor, range(first, last + 1))
         for donor, (first, last) in covered.items()
@@ -2401,8 +2021,7 @@ def test_a_dac1_sibling_option_serves_the_years_every_donor_holds(
         pytest.param(
             (_USA,), {_USA: (2018, 2020)}, _partial((2020, 2020)), 2020, id="earlier-year"
         ),
-        # The pool's read of the other total elects 2023, which Germany does not hold, so
-        # the option serves the newest year both hold.
+        # The pool's read elects 2023, which Germany lacks, so the newest shared year is served.
         pytest.param(
             (_USA, _DEU),
             {_USA: (2005, 2023), _DEU: (2005, 2015)},
@@ -2428,11 +2047,6 @@ def test_a_dac1_sibling_option_on_a_latest_window_serves_the_year_its_pool_share
     expected,
     window: int | None,
 ):
-    """A total each donor holds from 2005 to 2023, asking for the latest year, elects 2023.
-    The other DAC1 aid type serves the newest year every donor holds it in, as its read
-    elects among those years: available where that year is 2023, partial over that one
-    year otherwise, stated in its label, and unavailable where the donors share no year. A
-    switch reads that year."""
     extra = [
         *(
             (member, donor, range(2005, 2024))
@@ -2482,8 +2096,6 @@ def test_a_dac1_sibling_option_on_a_latest_window_serves_the_year_its_pool_share
 def test_a_dac1_sibling_option_on_the_headline_reads_each_basis_it_splices(
     row, sibling, prefixes: tuple[str, ...], expected
 ):
-    """On the OECD headline over 2016 to 2019, the other DAC1 aid type serves the years its
-    net series hold before 2018 and its grant-equivalent series hold from 2018."""
     extra = [
         (member, _USA, _ALL_YEARS)
         for prefix in prefixes
@@ -2502,11 +2114,6 @@ def test_a_dac1_sibling_option_on_the_headline_reads_each_basis_it_splices(
 
 
 def test_a_switch_of_basis_and_provider_together_judges_the_sibling_on_the_switched_basis():
-    """The United States' total ODA holds grant-equivalent and gross series and its bilateral
-    ODA gross series alone, over 2015 to 2020. On the grant-equivalent total, bilateral ODA
-    is not covered. Switching to gross and to bilateral flows in one resubmit judges
-    bilateral ODA on gross, so it compiles to the identity and choices the two switches
-    compile to one after the other."""
     extra = [
         *(
             (member, _USA, range(2015, 2021))
@@ -2542,10 +2149,6 @@ def test_a_switch_of_basis_and_provider_together_judges_the_sibling_on_the_switc
 
 
 def test_two_switches_whose_options_conflict_refuse_the_conflict_whatever_each_edits():
-    """The imputed table holds gross disbursements alone, so a switch to the inclusive scope
-    and one to net flows, each available on the gross part, refuse as conflicting, naming
-    the switch to inclusive as the blocker, and neither is judged on the identity the other
-    would produce."""
     net = tuple(
         _crs_member(
             code,
@@ -2579,9 +2182,6 @@ def test_two_switches_whose_options_conflict_refuse_the_conflict_whatever_each_e
 
 @pytest.mark.parametrize(("row", "sibling"), _DAC1_PAIRS)
 def test_a_partial_dac1_sibling_option_serves_the_years_the_part_holds_over_their_run(row, sibling):
-    """A 2015 to 2020 total the United States holds from 2015 to 2017, whose other DAC1 aid
-    type it holds from 2016 to 2020: the option serves 2016 and 2017, the years both hold,
-    and a switch reads that run."""
     extra = [
         *((member, _USA, range(2015, 2018)) for member in _members_on(row.code, _GE)),
         *((member, _USA, range(2016, 2021)) for member in _members_on(sibling.code, _GE)),
@@ -2611,14 +2211,12 @@ def test_a_partial_dac1_sibling_option_serves_the_years_the_part_holds_over_thei
 @pytest.mark.parametrize(
     ("own", "sibling_years", "expected"),
     [
-        # A donor holding no year of the part's own total places no demand on the other.
         pytest.param(
             {_USA: (2015, 2020)},
             {_USA: (2015, 2020), _DEU: (2019, 2019)},
             _COVERED,
             id="a-donor-holding-no-year",
         ),
-        # Each donor holds the other total over its own run of the part's years.
         pytest.param(
             {_USA: (2015, 2017), _DEU: (2018, 2020)},
             {_USA: (2015, 2017), _DEU: (2018, 2020)},
@@ -2631,8 +2229,6 @@ def test_a_partial_dac1_sibling_option_serves_the_years_the_part_holds_over_thei
             _partial((2018, 2020)),
             id="a-donor-holding-part-of-its-run",
         ),
-        # With no year of the part's own total held, the other total is available only
-        # where every donor holds it in the window.
         pytest.param(
             {},
             {_USA: (2015, 2020), _DEU: (2019, 2019)},
@@ -2650,11 +2246,6 @@ def test_a_dac1_sibling_option_is_measured_against_the_years_any_donor_of_the_po
     sibling_years: dict[str, tuple[int, int]],
     expected,
 ):
-    """A pool's answer holds the years any of its donors holds the part's own total in. A
-    year is covered when every donor holding the part's total in it holds the other total
-    in it, so a donor holding neither places no demand, and a donor holding the other total
-    over part of its own run leaves the option partial over the years covered. A partial
-    option states its years in its label."""
     extra = [
         *(
             (member, donor, range(first, last + 1))
@@ -2688,9 +2279,6 @@ def test_a_dac1_sibling_option_is_measured_against_the_years_any_donor_of_the_po
 
 @pytest.mark.parametrize(("row", "sibling"), _DAC1_PAIRS)
 def test_a_latest_dac1_sibling_option_no_donor_demands_is_unavailable(monkeypatch, row, sibling):
-    """Where the series count elects a year for the part's latest read and the donor scan
-    finds no donor holding its own total in it, no donor demands the year, and the other
-    DAC1 aid type is unavailable with `option_not_covered`."""
     facts = _dac1_facts(row.code, sibling.code)
     monkeypatch.setattr(provider_options, "donor_years", lambda table, *, facts: {})
 
@@ -2717,10 +2305,7 @@ _GBR = "country/GBR"
 def test_a_pool_of_the_eu_institutions_reads_eu_membership_over_its_window(
     window: tuple[int, int], kept: bool
 ):
-    """The United Kingdom funded the EU institutions until it left the EU in 2020, so a
-    pool of the two counts its core contributions twice in total ODA over any window
-    holding a year of its membership, and has no provider record there. A window after it
-    left keeps the record."""
+    """The United Kingdom left the EU in 2020, so only a window after it keeps the record."""
     extra = [
         (member, _GBR, _ALL_YEARS)
         for code in (_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
@@ -2735,9 +2320,6 @@ def test_a_pool_of_the_eu_institutions_reads_eu_membership_over_its_window(
 
 
 def test_a_convention_the_pass_cannot_serve_leaves_the_part_on_the_option_it_holds():
-    """Where a matched convention's option is not served, the record holds the part's own
-    option before the bilateral one, so it names only a total the answer reads. DAC1's total
-    ODA keeps the contributions scope though bilateral ODA is available."""
     facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
     table = provider_rule(_dac1_identity(_DAC1_TOTAL_ODA, (_USA,)), None, facts)
     (convention,) = (row for row in PROVIDER_CONVENTIONS if row.scope == "inclusive")
@@ -2751,8 +2333,6 @@ def test_a_convention_the_pass_cannot_serve_leaves_the_part_on_the_option_it_hol
 
 
 def test_only_a_published_total_offers_a_provider_option_binding_another_code():
-    """A provider option binding a slot reads another published total, so a table of a part
-    the CRS serves refuses one, and a published total's table holds one only as published."""
     crs = provider_rule(_bilateral_identity(), None, _facts())
     dac1 = provider_rule(
         _dac1_identity(_DAC1_TOTAL_ODA, (_USA,)),
@@ -2772,9 +2352,6 @@ def test_only_a_published_total_offers_a_provider_option_binding_another_code():
 def test_a_stated_provider_scope_on_the_multilaterals_dac1_total_is_reported_not_offered(
     monkeypatch,
 ):
-    """The multilaterals' DAC1 total is an aid part with no provider axis, so a typed
-    "bilateral" on it is reported as not applied with `provider_not_offered`, and the part
-    warns that it cannot count the scope."""
     members = (*_DAC1_TOTAL_MEMBERS, *_DAC1_BILATERAL_MEMBERS)
     patch_coverage(
         monkeypatch,
@@ -2836,11 +2413,6 @@ def test_a_stated_provider_scope_on_the_multilaterals_dac1_total_is_reported_not
 def test_a_stated_provider_scope_on_a_dac1_total_with_no_provider_axis_is_not_offered(
     origin: tuple[str, ...],
 ):
-    """A DAC1 total naming no donor, or the multilaterals' total, is an aid part with no
-    provider axis, so the scope reports a stated "bilateral" read for it as not applied with
-    `provider_not_offered`, which tells it from a part, as GNI, that counts no provider. A
-    part with no choice keeps that scope where it compiles the answer's own Spec, so the
-    warning it raises has its row, and attaches none, raising nothing, where it does not."""
     facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
     identity = _dac1_identity(_DAC1_TOTAL_ODA, origin)
     entry = explicit("provider:bilateral")
@@ -2858,8 +2430,6 @@ def test_a_stated_provider_scope_on_a_dac1_total_with_no_provider_axis_is_not_of
         "stated_choice_not_applied",
         "provider_not_offered",
     )
-    # A record on an axis the part lacks attaches the entry; with no donor it settles no
-    # choice, and the part still states a scope, so the warning has its row.
     sector = AxisRecord(axis="sector", rule="test", active="sector:120", provenance="default")
     selection = ScopeState(entries=(entry,), records={"sector": sector})
     answer = identity_spec_id(identity)
@@ -2868,16 +2438,12 @@ def test_a_stated_provider_scope_on_a_dac1_total_with_no_provider_axis_is_not_of
     assert [d.cause for d in decision.scope.dropped_entries] == ["provider_not_offered"]
     assert [w.params["cause"] for w in _answer_warnings(decision)] == ["provider_not_offered"]
     if not origin:
-        # With no donor the scope has no choice and compiles the answer's identity, so it
-        # attaches as built: hashing its identities gives its ids, as the checks that a
-        # scope states its answer's Spec read (`result.unserved_scope_refusal`,
-        # `same_shape._collapse_group`).
+        # With no donor the scope compiles the answer's identity, so hashing its identities gives
+        # its ids, which `result.unserved_scope_refusal` and `same_shape._collapse_group` check.
         scope = decision.scope
         assert scope.choices == []
         assert scope.compiled.spec_id == identity_spec_id(scope.compiled.identity) == answer
         assert scope.id == scope.base.spec_id == identity_spec_id(scope.base.identity)
-        # An answer whose Spec that scope does not compile attaches none, so it carries
-        # neither the row nor the warning.
         other = decide_scope("spec_other", identity, selection=selection, facts=facts)
         assert other.scope is None
         assert _answer_warnings(other) == ()
@@ -2894,10 +2460,6 @@ def test_a_stated_provider_scope_on_a_dac1_total_with_no_provider_axis_is_not_of
 def test_a_stated_provider_scope_the_dac1_total_counts_is_served_with_no_provider_axis(
     aid_type: str, option: str, path: str
 ):
-    """ "Bilateral ODA in 2022" names no donor, so DAC1's bilateral ODA has no provider axis,
-    yet the answer is bilateral ODA: the stated entry is served, with no dropped row and no
-    warning, whether the fresh scope reads it or a merge posts it and compile refuses it.
-    So for "multilateral ODA in 2022" on DAC1's multilateral ODA."""
     facts = _dac1_facts(_DAC1_TOTAL_ODA, aid_type)
     identity = _dac1_identity(aid_type, ())
     entry = explicit(option)
@@ -2933,10 +2495,6 @@ def test_a_stated_provider_scope_the_dac1_total_counts_is_served_with_no_provide
 def test_only_a_stated_provider_entry_the_part_cannot_offer_is_provider_not_offered(
     make, listed: str, unlisted: str
 ):
-    """A multilateral entry on a CRS part, whose table lists no such option, and a bilateral
-    one on a DAC1 total naming no donor, which has no provider table, are
-    `provider_not_offered` only where the request's words stated them. A carried or
-    switched entry keeps `option_unknown` or `axis_absent`."""
     crs_facts, crs = _facts(), _bilateral_identity()
     multilateral = make("provider:multilateral")
     record = settle_provider(crs, ScopeState(entries=(multilateral,)), crs_facts)
@@ -2968,10 +2526,6 @@ def test_only_a_stated_provider_entry_the_part_cannot_offer_is_provider_not_offe
 
 
 def test_a_stated_provider_scope_on_an_eu_pool_over_the_headline_is_not_offered_and_warns():
-    """A pool of a member state and the EU institutions has no provider record, and over a
-    window spanning 2018 it reads the OECD headline, which splices DAC1's total. The part
-    still counts a provider scope, so a stated "bilateral" is reported as
-    `provider_not_offered` and warns, as it does over one grant-equivalent year."""
     facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
     identity = _dac1_identity(
         _DAC1_TOTAL_ODA, (_DEU, _EU_INSTITUTIONS), window=(2015, 2020), headline=True
@@ -3014,11 +2568,6 @@ def test_a_stated_provider_scope_on_an_eu_pool_over_the_headline_is_not_offered_
 def test_a_stated_provider_entry_on_an_eu_pool_is_judged_alike_posted_or_read(
     aid_type: str, causes: list[str], path: str
 ):
-    """A pool of a member state and the EU institutions has no provider record. A stated
-    "bilateral" a same-shape merge posts from its members ("bilateral ODA from Germany" and
-    "bilateral ODA from EU Institutions") compiles nowhere, and is reported as the same
-    entry read by a fresh part asking for the pool: served on the pool's bilateral ODA, and
-    `provider_not_offered` on its total ODA."""
     facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
     identity = _dac1_identity(aid_type, (_DEU, _EU_INSTITUTIONS))
     entry = explicit("provider:bilateral")
@@ -3037,10 +2586,7 @@ def test_a_stated_provider_entry_on_an_eu_pool_is_judged_alike_posted_or_read(
 
 
 def test_a_merged_stated_entry_is_judged_after_compile_drops_the_posted_one():
-    """A merge posts one member's stated "bilateral" and reads another member's stated
-    "including multilateral" it left out. Compile drops the posted entry on the EU pool,
-    which has no provider record, so the read entry is judged on a part no entry settles:
-    both are `provider_not_offered`, and neither is lost to `entry_on_axis`."""
+    """Compile drops the posted entry first, so the read one must not be lost to `entry_on_axis`."""
     facts = _dac1_facts(_DAC1_TOTAL_ODA, _DAC1_BILATERAL_ODA)
     identity = _dac1_identity(_DAC1_TOTAL_ODA, (_DEU, _EU_INSTITUTIONS))
     posted, read = explicit("provider:bilateral"), explicit("provider:inclusive")
@@ -3057,9 +2603,6 @@ def test_a_merged_stated_entry_is_judged_after_compile_drops_the_posted_one():
 
 
 def test_a_carried_inclusive_scope_on_dac1_bilateral_oda_is_dropped_with_the_reason():
-    """DAC1's bilateral ODA is a total of another table than the CRS, so a carried
-    inclusive scope is not offered there. The part keeps bilateral ODA under its own rule and
-    reports the entry with the reason."""
     facts = ScopeFacts(
         identity_version="spec1", index=get_index(), coverage=empty_coverage_snapshot()
     )
@@ -3093,12 +2636,10 @@ def test_a_carried_inclusive_scope_on_dac1_bilateral_oda_is_dropped_with_the_rea
 
 
 def _scope_of(option_id: str) -> str:
-    """The provider scope option `option_id` holds."""
     return option_id.removeprefix("provider:")
 
 
 def _held_choice(identity: BaseIdentity, facts: ScopeFacts) -> str:
-    """The provider option a resubmit of `identity` with no entries answers."""
     built = build_part_scope(base=identity, entries=[], records={}, facts=facts)
     assert isinstance(built, PartScope)
     (choice,) = (c for c in built.choices if c.axis == "provider")
@@ -3106,9 +2647,6 @@ def _held_choice(identity: BaseIdentity, facts: ScopeFacts) -> str:
 
 
 def _assert_holds_available(identity: BaseIdentity, facts: ScopeFacts) -> None:
-    """A fresh search's record of `identity` and a resubmit of it each hold an option the
-    table marks available, where the axis applies. Each record's rule, and the rule each
-    option names by default, describes that option's own scope."""
     table = provider_rule(identity, None, facts)
     record = settle_provider(identity, ScopeState(), facts)
     total = settle_provider(identity, _total(), facts)
@@ -3126,8 +2664,6 @@ def _assert_holds_available(identity: BaseIdentity, facts: ScopeFacts) -> None:
 
 
 def test_every_declared_provider_rule_names_one_scope():
-    """Each provider rule a table or record can name belongs to one declared row, so the
-    scope it describes is defined, and each scope has its own default rule."""
     rules = [
         *(row.rule for row in PROVIDER_SCOPE_RULES),
         *(row.rule for row in PROVIDER_CONVENTIONS),
@@ -3154,9 +2690,6 @@ def test_every_declared_provider_rule_names_one_scope():
     ids=lambda origin: "+".join(origin),
 )
 def test_a_dac1_record_never_holds_an_option_it_marks_unavailable(row, covered, origin):
-    """For every declared DAC1 row and every kind of provider set, with the other aid type's
-    series or without them, the record's active option, fresh or carried to a resubmit, is
-    available on the table it reads."""
     codes = tuple(_DAC1_MEMBERS_BY_CODE) if covered else (row.code,)
     _assert_holds_available(_dac1_identity(row.code, origin), _dac1_facts(*codes))
 
@@ -3167,7 +2700,6 @@ def test_a_dac1_record_never_holds_an_option_it_marks_unavailable(row, covered, 
         pytest.param(False, False, None, id="bilateral-covered"),
         pytest.param(True, False, None, id="inclusive-covered"),
         pytest.param(True, True, None, id="inclusive-latest-covered"),
-        # The tables cover no common year, so a latest read elects none.
         pytest.param(
             True,
             True,
@@ -3183,9 +2715,6 @@ def test_a_dac1_record_never_holds_an_option_it_marks_unavailable(row, covered, 
     ],
 )
 def test_a_crs_record_never_holds_an_option_it_marks_unavailable(inclusive, latest, rows):
-    """On a part the CRS serves, bilateral or bound to the inclusive composite, the record's
-    active option, fresh or carried to a resubmit, is available on the table it reads, even
-    where the composite the part holds is not."""
     identity = _bilateral_identity(latest=latest)
     if inclusive:
         identity = apply_binding(
@@ -3198,8 +2727,6 @@ def test_a_crs_record_never_holds_an_option_it_marks_unavailable(inclusive, late
 
 
 def test_a_crs_record_the_answer_cannot_serve_names_the_rule_of_the_option_it_holds():
-    """A record holding the inclusive scope where its option is partial leaves the part on
-    the bilateral scope it holds, under the bilateral scope's own rule."""
     facts = _facts(_coverage_rows(_FROM_2011)[0])
     identity = _bilateral_identity(origin=(_USA,)).model_copy(
         update={"requested_window": IdentityWindowRange(start_year=2005, end_year=2024)}
@@ -3217,9 +2744,6 @@ def test_a_crs_record_the_answer_cannot_serve_names_the_rule_of_the_option_it_ho
 
 
 def test_a_record_of_the_bilateral_scope_strips_the_composite_the_part_holds():
-    """A part bound to the inclusive composite over the latest year, whose tables hold no
-    common year, is recorded on the bilateral scope, and its answer reads the bilateral
-    flows alone over their own latest year."""
     rows = [
         *((dcid, "crs", _USA, _KEN, [2024]) for dcid in _CRS_MEMBERS),
         *((dcid, "imputed", _USA, _KEN, [2010]) for dcid in _IMPUTED_MEMBERS),
@@ -3245,10 +2769,6 @@ def test_a_record_of_the_bilateral_scope_strips_the_composite_the_part_holds():
     assert built.base.identity == bilateral
 
 
-# DAC2a's total ODA to a recipient counts a donor's bilateral flows, and stacks on DAC2a's own
-# imputed multilateral ODA (aid type 106, published gross alone) for the inclusive scope, on
-# gross and net flows. DAC2a reads a missing row as unknown, so the inclusive scope serves the
-# years both lines hold for the part.
 _DAC2A_INCLUSIVE = "provenance/ONEDAC2aBilateralAndImputedMultilateral"
 _DAC2A_BILATERAL = "provenance/ONEDAC2aBilateral"
 _EC = "EuropeanCommission"
@@ -3270,8 +2790,6 @@ def _dac2a_identity(
     donor: str | None = _USA,
     destination: str | None = _KEN,
 ) -> BaseIdentity:
-    """DAC2a ODA from `donor`, every donor where it is None, to `destination`, an open
-    destination where it is None, on the `netting` basis over `window`."""
     entities = {
         role: [dcid]
         for role, dcid in (("origin", donor), ("destination", destination))
@@ -3308,9 +2826,6 @@ def _dac2a_identity(
 def _dac2a_facts(
     imputed_years: Sequence[int], *, donor: str = _USA, destinations: Sequence[str] = (_KEN,)
 ) -> ScopeFacts:
-    """The fixture code index and a coverage snapshot holding DAC2a's gross and net ODA from
-    `donor` to each of `destinations` in every year from 2005 to 2024, and its imputed
-    multilateral ODA in `imputed_years`."""
     members = (*_DAC2A_ODA.values(), _DAC2A_IMPUTED)
     rows = [
         *(
@@ -3344,16 +2859,7 @@ def _dac2a_facts(
 def test_a_dac2a_total_offers_bilateral_plus_its_own_imputed_line_on_gross_and_net(
     netting: str, label: str
 ):
-    """A donor's DAC2a ODA bound to no composite holds total ODA, the contributions scope,
-    and offers the inclusive scope from DAC2a's own imputed line on gross and on net flows, a
-    net part adding the gross imputed line as published under a label that says so. A switch
-    binds the DAC2a composite and keeps the part's basis. A switch back to the bilateral
-    scope reads the bilateral destinations, and one to total ODA compiles to the part's
-    spec_id."""
     facts = _dac2a_facts(_ALL_YEARS)
-    # An open destination: over Kenya alone total ODA reads the bilateral figures, so the
-    # composite offers no switch to it (`test_a_dac2a_composite_over_bilateral_destinations_
-    # offers_no_total_oda`).
     identity = _dac2a_identity(netting, destination=None)
 
     table = provider_rule(identity, None, facts)
@@ -3400,9 +2906,6 @@ def _pinned(identity: BaseIdentity, pin: dict) -> BaseIdentity:
 
 
 def test_a_dac2a_part_pinned_to_its_own_table_still_offers_the_inclusive_scope():
-    """A provenance pin to the table the composite's bilateral line reads (a question saying
-    "from the OECD DAC2a") leaves the inclusive scope offered, and a switch to it replaces
-    the pin with the composite."""
     facts = _dac2a_facts(_ALL_YEARS)
     identity = _pinned(_dac2a_identity("Gross"), {"state": "value", "ref": _DAC2A})
 
@@ -3448,9 +2951,6 @@ def test_a_provenance_pin_refuses_the_inclusive_scope_only_when_it_admits_anothe
 def test_a_dac2a_inclusive_option_serves_the_years_both_lines_hold(
     imputed_years: Sequence[int], expected: tuple[str, list[tuple[int, int]] | None]
 ):
-    """DAC2a reads a missing row as unknown, so a 2015 to 2020 part whose imputed line starts
-    in 2018 is offered the inclusive scope over 2018 to 2020 alone, and one with no imputed
-    line is not offered it."""
     table = provider_rule(_dac2a_identity("Net"), None, _dac2a_facts(imputed_years))
 
     assert table is not None
@@ -3466,20 +2966,15 @@ def test_a_dac2a_inclusive_option_serves_the_years_both_lines_hold(
 @pytest.mark.parametrize(
     ("donor", "offered"),
     [
-        # The DAC countries, whose members the membership policy lists, hold no multilateral.
         pytest.param("DACCountriesTotal", True, id="dac-countries"),
-        # DAC2a's official donors hold the multilaterals, whose outflows its total ODA counts
-        # and its imputed line would add a second time.
+        # DAC2a's official donors include the multilaterals, which the imputed line would count a
+        # second time.
         pytest.param("DACOfficialDonors", False, id="official-donors"),
     ],
 )
 def test_the_dac2a_inclusive_scope_serves_no_donor_total_holding_a_multilateral(
     donor: str, offered: bool
 ):
-    """A DAC2a donor total whose population holds a multilateral already counts the
-    multilaterals' outflows, so the part has no provider table and a stated or switched
-    inclusive scope stacks no imputed line on it. A total of countries alone is offered the
-    scope as a single donor is."""
     facts = _dac2a_facts(_ALL_YEARS, donor=donor)
     identity = _dac2a_identity("Gross", donor=donor)
 
@@ -3525,9 +3020,6 @@ _RULE_OF = {
 def test_a_dac2a_recipient_answer_serves_its_own_inclusive_composite_when_asked(
     monkeypatch, message: str | None, active: str, source: str | None
 ):
-    """A donor's aid to a recipient, which DAC2a serves on net flows, reads its bilateral
-    destinations by default. Asked to include imputed multilateral aid, the fresh search
-    answers DAC2a's own composite on the same net basis, not ONE's imputed table."""
     members = (*basis._DAC2A_MEMBERS, _DAC2A_IMPUTED)
     patch_coverage(
         monkeypatch,
@@ -3550,8 +3042,6 @@ _OFFICIAL_DONORS = "DACOfficialDonors"
 
 
 def _dac2a_inclusive_answer(monkeypatch) -> Spec:
-    """US aid to Kenya, asked to include imputed multilateral aid, over DAC2a series from the
-    United States and from every official donor to Kenya: DAC2a's inclusive composite."""
     members = (*basis._DAC2A_MEMBERS, _DAC2A_IMPUTED)
     patch_coverage(
         monkeypatch,
@@ -3577,9 +3067,6 @@ def _dac2a_inclusive_answer(monkeypatch) -> Spec:
 def test_the_dac2a_inclusive_answer_states_its_components_sum_and_leaves_no_slot_open(
     monkeypatch,
 ):
-    """DAC2a's inclusive answer binds every slot its members declare to one value with no
-    expansion, so no slot carries the two aid-type lines apart. It serves its two members and
-    states that a groupby sum adds them (`sums_components`)."""
     spec = _dac2a_inclusive_answer(monkeypatch)
 
     resolved = spec.resolved
@@ -3614,13 +3101,7 @@ def test_a_crs_answer_states_its_components_sum_only_on_the_composite(
     assert spec.resolved.stat_vars.sums_components is sums
 
 
-def _resubmitted(identity: BaseIdentity, scope_entries: list[Entry] | None) -> Spec:
-    """`identity` posted on a dataset resubmit with `scope_entries`."""
-    return _resubmitted_part(identity, scope_entries).spec
-
-
-def _resubmitted_part(identity: BaseIdentity, scope_entries: list[Entry] | None) -> DefinitePart:
-    """The part answering `identity` posted on a dataset resubmit with `scope_entries`."""
+def _described_part(identity: BaseIdentity) -> DefinitePart:
     row = basis._CELLS["recipient-all-sectors"]
     members = basis._ALL_MEMBERS
     graph = FakeGraph(
@@ -3642,15 +3123,7 @@ def _resubmitted_part(identity: BaseIdentity, scope_entries: list[Entry] | None)
         resolve={"United States": _USA, "Kenya": _KEN},
     )
     response = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=row.variable, identity=identity, scope_entries=scope_entries
-                    )
-                ]
-            )
-        ),
+        describe_request(identity),
         graph=graph,
         llm=_PickingLLM(0),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -3662,8 +3135,6 @@ def _resubmitted_part(identity: BaseIdentity, scope_entries: list[Entry] | None)
 
 
 def _posted_dac2a(monkeypatch: pytest.MonkeyPatch, source: str, destination: str) -> DefinitePart:
-    """The part answering DAC2a ODA from the United States to `destination`, bound to the
-    composite `source` and posted on a dataset resubmit with no scope entries."""
     members = (*basis._DAC2A_MEMBERS, _DAC2A_IMPUTED)
     patch_coverage(
         monkeypatch,
@@ -3678,29 +3149,21 @@ def _posted_dac2a(monkeypatch: pytest.MonkeyPatch, source: str, destination: str
     identity = _pinned(
         _dac2a_identity("Gross", destination=destination), {"state": "value", "ref": source}
     )
-    return _resubmitted_part(identity, None)
+    return _described_part(identity)
 
 
 @pytest.mark.parametrize(
     ("origin", "entries"),
     [
-        # A client posting the inclusive answer with its donor edited to the official donors'
-        # total, which already counts the multilaterals' outflows.
+        # The official donors' total already counts the multilaterals' outflows.
         pytest.param([_OFFICIAL_DONORS], None, id="official-donors"),
         pytest.param([_OFFICIAL_DONORS], [], id="official-donors-no-entries"),
-        # The harness's donor whole of the part: the base identity with origin dropped, the
-        # part's provider scope as a carried entry and its basis as a switch.
         pytest.param(None, "harness", id="donor-whole"),
     ],
 )
 def test_an_inclusive_composite_over_providers_it_counts_twice_serves_the_bilateral_line(
     monkeypatch, origin: list[str] | None, entries: str | list[Entry] | None
 ):
-    """DAC2a's inclusive composite adds the named donors' imputed share of multilateral
-    spending. Posted over a total that holds the multilaterals, or over every donor, it would
-    count their outflows twice, so the resubmit serves the bilateral line, DAC2a's bilateral
-    destinations as a fresh search reads them, and reports the inclusive scope dropped as a
-    carried entry the part cannot take."""
     spec = _dac2a_inclusive_answer(monkeypatch)
     base = _scope(spec).base.identity
     others = {role: refs for role, refs in base.entities.items() if role != "origin"}
@@ -3729,22 +3192,28 @@ def test_an_inclusive_composite_over_providers_it_counts_twice_serves_the_bilate
             update={"origin": ChoiceOrigin(choice_id=f"{identity_spec_id(posted)}:provider")}
         )
 
-    served = _resubmitted(posted, entries)
+    served, kept = served_posted_identity(
+        posted,
+        entries,
+        identity_version="spec1",
+        excluded=frozenset(),
+        coverage=search_core.get_coverage_service().snapshot(),
+    )
+    scope = edited_scope(served, kept or ())
 
-    assert _source(served) == _DAC2A_BILATERAL
-    assert served.definition.identity.entities.get("origin") == origin
-    scope = served.resolved.scope_choices
-    assert scope is not None
+    assert isinstance(scope, PartScope), scope
+    compiled = scope.compiled.identity
+    assert (compiled.facets or {})["provenance"].ref == _DAC2A_BILATERAL
+    assert compiled.entities.get("origin") == origin
     assert [(d.entry, d.code, d.cause) for d in scope.dropped_entries] == [
         (expected, "carried_choice_not_applied", "axis_absent")
     ]
 
 
 def test_an_inclusive_composite_over_a_donor_keeps_it_on_resubmit(monkeypatch):
-    """The posted inclusive answer of a named donor answers the composite as it reads."""
     spec = _dac2a_inclusive_answer(monkeypatch)
 
-    served = _resubmitted(spec.definition.identity, None)
+    served = _described_part(spec.definition.identity).spec
 
     assert _source(served) == _DAC2A_INCLUSIVE
     assert served.spec_id == spec.spec_id
@@ -3752,10 +3221,6 @@ def test_an_inclusive_composite_over_a_donor_keeps_it_on_resubmit(monkeypatch):
 
 
 def test_a_switch_to_the_dac2a_inclusive_scope_states_its_components_sum(monkeypatch):
-    """A plan switch posts the bilateral answer's scope base with the inclusive option as an
-    explicit entry. The fresh answer reads DAC2a's bilateral destinations, a stacked
-    composite of one line, which a groupby sum serves as that line. The resubmit answers
-    DAC2a's inclusive composite and states that a groupby sum adds its two lines."""
     _dac2a_inclusive_answer(monkeypatch)
     row = basis._CELLS["recipient-all-sectors"]
     bilateral = basis._ask(row.variable, time=row.time, recipient=row.recipient)
@@ -3763,11 +3228,12 @@ def test_a_switch_to_the_dac2a_inclusive_scope_states_its_components_sum(monkeyp
     assert bilateral.resolved.stat_vars.sums_components is True
     assert _sums_one(bilateral)
     scope = _scope(bilateral)
-    # The default bilateral scope holds no entry, so the switch adds the provider's.
     assert all(entry.axis != "provider" for entry in scope.entries)
     entries = [*scope.entries, _switch("provider:inclusive", _provider(bilateral))]
 
-    served = _resubmitted(scope.base.identity, entries)
+    edited = edited_scope(scope.base.identity, entries)
+    assert isinstance(edited, PartScope), edited
+    served = _described_part(edited.compiled.identity).spec
 
     assert _source(served) == _DAC2A_INCLUSIVE
     assert served.resolved.stat_vars.served_count == 2
@@ -3776,22 +3242,18 @@ def test_a_switch_to_the_dac2a_inclusive_scope_states_its_components_sum(monkeyp
 
 
 def _sums_one(spec: Spec) -> bool:
-    """Whether a dump for `/v2` says that `spec` sums one component, which `/api`'s leaves out."""
     stat_vars = spec.resolved.stat_vars
     assert "sums_one_component" not in stat_vars.model_dump(mode="json")
     dumped = stat_vars.model_dump(mode="json", context=ROW_IDENTITY_CONTEXT)
     return dumped.get("sums_one_component", False)
 
 
-# DAC2a's total ODA (aid type 206) counts a donor's bilateral flows to countries and regions and
-# its core contributions to the multilateral agencies DAC2a lists as recipients. A fresh part
-# reads the bilateral destinations alone (`provenance/ONEDAC2aBilateral`) where it names no
-# destination or only bilateral ones; a part naming an agency or all recipients reads total ODA.
+# DAC2a's total ODA (aid type 206) counts bilateral flows and core contributions to multilateral
+# agencies. A fresh part naming no destination, or only bilateral ones, reads the bilateral
+# destinations alone.
 
 
 def _fresh_scope(identity: BaseIdentity, facts: ScopeFacts, *entries: Entry) -> PartScope | None:
-    """The scope a fresh search states for an answer of `identity` whose request stated
-    `entries` and asked for a total."""
     return decide_scope(
         identity_spec_id(identity),
         identity,
@@ -3806,10 +3268,7 @@ def _provenance(identity: BaseIdentity) -> str | None:
 
 
 def test_a_fresh_dac2a_part_switched_to_gross_from_its_base_keeps_its_bilateral_reading():
-    """A fresh part of France's DAC2a ODA over every recipient settles on the bilateral
-    destinations by default. A switch from net to gross posted over the scope's base with
-    its entries still reads the composite, so the agencies stay out: the default is not an
-    entry, so the base must carry the composite."""
+    """The default is not an entry, so the scope's base must carry the composite."""
     facts = _dac2a_facts(_ALL_YEARS, donor=_FRA)
     identity = _dac2a_identity("Net", donor=_FRA, destination=None)
 
@@ -3831,8 +3290,6 @@ def test_a_fresh_dac2a_part_switched_to_gross_from_its_base_keeps_its_bilateral_
 
 
 def test_a_fresh_dac2a_part_at_a_country_offers_no_switch_to_total_oda():
-    """Over a country DAC2a's total ODA holds no core contribution, so a fresh part settled
-    on its bilateral destinations offers no switch to it."""
     facts = _dac2a_facts(_ALL_YEARS)
     identity = _dac2a_identity("Net")
 
@@ -3852,11 +3309,6 @@ def test_a_fresh_dac2a_part_at_a_country_offers_no_switch_to_total_oda():
 def test_bilateral_plus_multilateral_on_dac2a_reads_the_inclusive_composite(
     destination: str | None,
 ):
-    """Words summing the bilateral and multilateral lines read DAC2a's inclusive composite,
-    its bilateral destinations plus its imputed multilateral line, at a country and over
-    every recipient alike. DAC2a's total ODA holds the contributions scope too, but its
-    core contributions are recipients' rows, so the words do not name it, as they name
-    DAC1's total ODA."""
     facts = _dac2a_facts(_ALL_YEARS)
     identity = _dac2a_identity("Net", destination=destination)
 
@@ -3896,7 +3348,6 @@ def test_bilateral_plus_multilateral_on_dac2a_reads_the_inclusive_composite(
             id="senegal",
         ),
         pytest.param(None, None, (), _DAC2A_BILATERAL, None, id="all-donors"),
-        # With no provider axis no table settles a stated entry, so the default serves it.
         pytest.param(
             None,
             None,
@@ -3962,16 +3413,8 @@ def test_a_fresh_dac2a_total_reads_its_bilateral_destinations_unless_it_names_an
     source: str | None,
     choice: tuple[str, str] | None,
 ):
-    """A fresh DAC2a ODA part naming no recipient, or a country, reads the composite that
-    keeps the bilateral destinations alone, with or without a provider axis, as for a
-    ranking over every donor; a stated inclusive scope still reads DAC2a's own imputed line.
-    A part naming a multilateral agency, or all recipients, holds total ODA, and so does a
-    part whose stated or carried entry asks for it. On a part with no provider axis such an
-    entry, and a stated bilateral one the default serves, is not reported as dropped."""
     facts = _dac2a_facts(_ALL_YEARS, destinations=(destination or _KEN,))
     identity = _dac2a_identity("Net", donor=donor, destination=destination)
-    # A binder settled the basis, so an explicit entry on an axis the part lacks is the
-    # part's own, and is reported where it is not applied (`ScopeState.attached`).
     measure_basis = AxisRecord(
         axis="measure_basis",
         rule=BASIS_RULE,
@@ -3986,7 +3429,6 @@ def test_a_fresh_dac2a_total_reads_its_bilateral_destinations_unless_it_names_an
         facts=facts,
     ).scope
 
-    # A part that reads total ODA with no axis to state a choice on states no scope.
     assert scope is not None or (source, choice) == (None, None)
     compiled = identity if scope is None else scope.compiled.identity
     assert _provenance(compiled) == source
@@ -4008,9 +3450,6 @@ def test_a_fresh_dac2a_total_reads_its_bilateral_destinations_unless_it_names_an
 def test_a_stated_inclusive_scope_is_served_at_converted_constant_prices(
     donor: str, destination: str | None
 ):
-    """DAC2a ODA converted to constant 2024 dollars and stating "including imputed
-    multilateral" compiles the inclusive composite, as at current prices: from one donor to
-    every recipient, and from the G7's total to Africa's."""
     facts = _dac2a_facts(_ALL_YEARS, donor=donor, destinations=(destination or _KEN,))
     identity = _dac2a_identity("Net", donor=donor, destination=destination)
     document = identity.model_dump(mode="json", exclude_none=True)
@@ -4032,8 +3471,6 @@ def test_a_stated_inclusive_scope_is_served_at_converted_constant_prices(
 
 
 def test_a_series_published_at_constant_prices_has_no_inclusive_scope():
-    """No imputed line is published at constant prices, so a constant-price series refuses the
-    inclusive scope, where the same series at current prices does not."""
     (source,) = [row for row in INCLUSIVE_SOURCES if row.composite == _DAC2A_INCLUSIVE]
     identity = _dac2a_identity("Net")
     published = identity.model_copy(
@@ -4054,10 +3491,6 @@ def test_a_series_published_at_constant_prices_has_no_inclusive_scope():
 def test_multilateral_words_on_a_dac2a_total_of_all_donors_are_reported_not_offered(
     entries: tuple[Entry, ...], warned: bool
 ):
-    """DAC2a ODA from every donor has no provider axis and binds no multilateral party, so
-    a stated "multilateral ODA" entry stays, applies nowhere, and is reported as
-    `provider_not_offered` with a warning that names no served option. A stated total ODA
-    entry the part's default serves is neither reported nor warned."""
     facts = _dac2a_facts(_ALL_YEARS)
     identity = _dac2a_identity("Net", donor=None, destination=None)
     measure_basis = AxisRecord(
@@ -4107,11 +3540,6 @@ def test_multilateral_words_on_a_dac2a_total_of_all_donors_are_reported_not_offe
 def test_multilateral_words_leave_only_a_part_reading_the_declared_party_rows(
     identity: BaseIdentity, kept: bool
 ):
-    """DAC2a declares that "multilateral" names `DACMultilaterals` on its amounts to a
-    country. Stated "multilateral ODA" leaves a part binding that party only where it reads
-    those rows: DAC2a's flows from the multilaterals to Kenya serve the words as the party,
-    while their flows to Africa's total and DAC1's grant-equivalent total of the
-    multilaterals do not, so the entry stays for the scope to report."""
     entry = explicit("provider:multilateral")
     state = ScopeState(entries=(entry,))
 
@@ -4122,9 +3550,6 @@ def test_multilateral_words_leave_only_a_part_reading_the_declared_party_rows(
 
 
 def test_multilateral_words_stay_on_a_table_that_declares_no_party_for_them():
-    """DAC2a declares "multilateral" for its amounts to a country, so a part of another
-    table measuring `amount` and binding `DACMultilaterals` to Kenya keeps the stated entry
-    for the scope to report, as the table the part reads declares no such party."""
     document = _dac1_identity(_DAC1_TOTAL_ODA, (_DAC_MULTILATERALS,)).model_dump(
         mode="json", exclude_none=True
     )
@@ -4173,13 +3598,9 @@ def test_a_stated_bilateral_scope_the_default_cannot_serve_states_why_once(
     rows: list[str],
     warned: list[tuple[str, dict[str, str]]],
 ):
-    """DAC2a ODA from every donor has no provider axis. Where its bilateral default is
-    withheld, here for a destination on no side, the scope reports a stated "bilateral"
-    entry with the reason its bilateral option states (`provider_not_offered`, why
-    `destination_unclassified`), and the `bilateral_reading_unavailable` warning alone says
-    why, so it raises no second warning. Where the part's source mentions exclude the
-    table the default reads ("bilateral ODA to Kenya" leaving DAC2a out), the default is not
-    withheld, and the entry is reported and warned as `source_excluded`."""
+    """Where the exclusion drops the table the default reads, the default is not withheld, so the
+    reason is `source_excluded`.
+    """
     base = _dac2a_facts(_ALL_YEARS, destinations=(_KEN, _UNCLASSIFIED))
     facts = dataclasses.replace(base, part=PartFacts(excluded=excluded))
     identity = _dac2a_identity("Net", donor=None, destination=destination)
@@ -4203,9 +3624,6 @@ def test_a_stated_bilateral_scope_the_default_cannot_serve_states_why_once(
 
 @pytest.mark.parametrize("netting", ["Gross", "Net"])
 def test_a_dac2a_total_to_an_agency_offers_no_bilateral_reading_and_says_why(netting: str):
-    """DAC2a ODA to the European Commission is the donor's core contribution to it: the
-    part holds total ODA, and the bilateral and inclusive scopes are unavailable under a
-    code naming the agency, so a stated bilateral scope settles on total ODA."""
     facts = _dac2a_facts(_ALL_YEARS, destinations=(_EC,))
     identity = _dac2a_identity(netting, destination=_EC)
 
@@ -4228,9 +3646,6 @@ def test_a_dac2a_total_to_an_agency_offers_no_bilateral_reading_and_says_why(net
 
 
 def test_a_dac2a_total_to_all_recipients_reads_developing_countries_when_cut():
-    """DAC2a ODA to all recipients holds total ODA. Its bilateral and inclusive scopes read
-    the DAC's total of developing countries in its place, the bilateral side of all
-    recipients, as their labels say, and a switch back reads all recipients again."""
     facts = _dac2a_facts(_ALL_YEARS, destinations=(_ALL_RECIPIENTS, _DEVELOPING))
     identity = _dac2a_identity("Gross", destination=_ALL_RECIPIENTS)
 
@@ -4265,9 +3680,6 @@ def test_a_dac2a_total_to_all_recipients_reads_developing_countries_when_cut():
 
 @pytest.mark.parametrize("destination", [None, _KEN])
 def test_a_resubmitted_bare_dac2a_total_reads_as_total_oda(destination: str | None):
-    """A stored DAC2a ODA identity binding no composite reads back as total ODA, the
-    contributions scope, under its own spec_id, and offers the bilateral destinations and
-    the inclusive scope as switches."""
     facts = _dac2a_facts(_ALL_YEARS)
     identity = _dac2a_identity("Net", destination=destination)
 
@@ -4298,9 +3710,6 @@ def test_a_resubmitted_bare_dac2a_total_reads_as_total_oda(destination: str | No
 def test_a_dac2a_answer_to_an_agency_says_its_figures_are_core_contributions(
     monkeypatch, destination: str, recipient: str
 ):
-    """US aid to a multilateral recipient reads total ODA, and the answer says the figures are
-    core contributions, worded by what the recipient is: an agency, the DAC's total over the
-    agencies, or its line for the agencies it does not name."""
     patch_coverage(
         monkeypatch,
         [(dcid, "dac2a", _USA, destination, list(_ALL_YEARS)) for dcid in basis._DAC2A_MEMBERS],
@@ -4308,7 +3717,7 @@ def test_a_dac2a_answer_to_an_agency_says_its_figures_are_core_contributions(
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
 
-    part = _resubmitted_part(_dac2a_identity("Net", destination=destination), [])
+    part = _described_part(_dac2a_identity("Net", destination=destination))
 
     assert _source(part.spec) is None
     shown = get_index().parties[destination].label
@@ -4334,9 +3743,6 @@ def test_a_dac2a_answer_to_an_agency_says_its_figures_are_core_contributions(
 def test_every_donor_s_dac2a_aid_to_an_agency_says_its_figures_are_core_contributions(
     monkeypatch, destination: str, recipient: str
 ):
-    """DAC2a ODA from every donor to a multilateral recipient, as in "top donors to UNICEF",
-    has no provider axis, since it names no donor, and still says its figures are core
-    contributions: the departure reads the destination's side, not a provider option."""
     patch_coverage(
         monkeypatch,
         [(dcid, "dac2a", _USA, destination, list(_ALL_YEARS)) for dcid in basis._DAC2A_MEMBERS],
@@ -4344,7 +3750,7 @@ def test_every_donor_s_dac2a_aid_to_an_agency_says_its_figures_are_core_contribu
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
 
-    part = _resubmitted_part(_dac2a_identity("Net", donor=None, destination=destination), [])
+    part = _described_part(_dac2a_identity("Net", donor=None, destination=destination))
 
     assert _source(part.spec) is None
     assert part.spec.resolved.scope_choices is None or not any(
@@ -4369,8 +3775,7 @@ _SAU = "country/SAU"
 @pytest.mark.parametrize(
     ("countries", "status", "active", "source"),
     [
-        # Saudi Arabia reports its total ODA with no breakdown by recipient: its rows sit at
-        # the DAC's totals alone, so its recipients cannot be ranked without the agencies.
+        # Saudi Arabia reports total ODA with no breakdown by recipient.
         pytest.param((), "unavailable", "provider:contributions", None, id="no-breakdown"),
         pytest.param(
             (2015, 2016, 2017, 2018, 2019, 2020),
@@ -4384,10 +3789,6 @@ _SAU = "country/SAU"
 def test_a_donor_with_no_breakdown_by_recipient_keeps_total_oda(
     countries: tuple[int, ...], status: str, active: str, source: str | None
 ):
-    """A donor's top recipients read the bilateral destinations only in years where a
-    country, region or unallocated line holds the donor's rows. A donor whose rows sit at the
-    DAC's totals alone keeps total ODA, and the bilateral option is unavailable for want of
-    coverage."""
     members = (*_DAC2A_ODA.values(), _DAC2A_IMPUTED)
     rows = [
         *(
@@ -4425,8 +3826,8 @@ def test_a_donor_with_no_breakdown_by_recipient_keeps_total_oda(
 @pytest.mark.parametrize(
     ("country_years", "status", "year"),
     [
-        # 2023 is held by the DAC's total of developing countries alone, which an open read of
-        # the composite leaves out, so the composite's latest year is 2022.
+        # 2023 is reported by the DAC's total of developing countries alone, which an open read of
+        # the composite leaves out.
         pytest.param(range(2015, 2023), "partial", 2022, id="totals-alone-newest"),
         pytest.param(range(2015, 2024), "available", 2023, id="country-newest"),
     ],
@@ -4434,10 +3835,6 @@ def test_a_donor_with_no_breakdown_by_recipient_keeps_total_oda(
 def test_the_latest_bilateral_reading_elects_the_year_its_composite_reads(
     country_years: range, status: str, year: int
 ):
-    """The bilateral option of a part asking for the latest year elects its year over the
-    rows the composite's population holds, as a `latest` read of the composite does
-    (`provider.elect_latest_window`), so the two name one year. A year the DAC's totals
-    alone hold is no year of the composite, so the option is partial over the year before."""
     members = (*_DAC2A_ODA.values(), _DAC2A_IMPUTED)
     rows = [
         *(
@@ -4469,7 +3866,6 @@ def test_the_latest_bilateral_reading_elects_the_year_its_composite_reads(
     assert option.binding == ProviderBinding(
         scope="bilateral", provenance=_DAC2A_BILATERAL, window=(year, year)
     )
-    # On `/v2` the pick keeps the latest year, which each build elects.
     for version, window in (("spec1", elected), (2, IdentityWindowLatest())):
         with admitting(version):
             picked = elect_latest_window(
@@ -4480,14 +3876,12 @@ def test_the_latest_bilateral_reading_elects_the_year_its_composite_reads(
 
 
 _UNCLASSIFIED = "DACRecipientOnNoSide"
-"""A DAC2a destination the code index holds no row for, so no side holds it."""
 
 
 def test_a_dac2a_total_naming_a_destination_on_no_side_keeps_total_oda():
-    """A donor's DAC2a rows at a destination `destination_side` cannot place leave the bilateral
-    population unavailable (`dfo_data_tools.indexes.code_index.model.composites.population_check`): its members would
-    leave the destination out without a word, and the mint refuses the composite. A fresh
-    part keeps total ODA, and its bilateral option is not offered for that reason."""
+    """A destination `destination_side` cannot place would be left out of the bilateral composite
+    silently, so the part keeps total ODA.
+    """
     facts = _dac2a_facts(_ALL_YEARS, destinations=(_KEN, _UNCLASSIFIED))
     identity = _dac2a_identity("Net", destination=None)
 
@@ -4505,9 +3899,8 @@ def test_a_dac2a_total_naming_a_destination_on_no_side_keeps_total_oda():
     ) == ("unavailable", "provider_not_offered", {"why": "destination_unclassified"})
 
 
-# The shape of France's 2023 DAC2a answer: total ODA at two countries and an unallocated line
-# (bilateral), at an agency and the DAC's unnamed multilateral recipient (multilateral), and
-# at the DAC's totals of all recipients and of all multilateral recipients.
+# The shape of France's 2023 DAC2a answer: two countries and an unallocated line (bilateral), an
+# agency and the unnamed multilateral recipient (multilateral), and the two totals.
 _FRANCE_SHAPED_DESTINATIONS = (
     _SEN,
     _KEN,
@@ -4522,12 +3915,9 @@ _FRANCE_SHAPED_DESTINATIONS = (
 @pytest.mark.parametrize(
     ("source", "recipients", "words", "rows", "series"),
     [
-        # Total ODA counts every destination but the two totals. The sentence names the
-        # parties apart from the unallocated amounts.
         pytest.param(
             None, 5, "to 3 recipients and 2 unallocated amounts", 42, 7, id="contributions"
         ),
-        # The bilateral destinations alone: the two countries and the unallocated line.
         pytest.param(
             _DAC2A_BILATERAL,
             3,
@@ -4541,9 +3931,6 @@ _FRANCE_SHAPED_DESTINATIONS = (
 def test_a_dac2a_bilateral_answer_counts_the_recipients_its_file_holds(
     monkeypatch, source: str | None, recipients: int, words: str, rows: int, series: int
 ):
-    """An open-destination DAC2a answer read to its bilateral destinations counts, in its
-    sentence, its destination fact and its download estimate, the recipients and rows the
-    mint keeps, leaving out the agencies and totals that total ODA still counts."""
     patch_coverage(
         monkeypatch,
         [
@@ -4562,7 +3949,7 @@ def test_a_dac2a_bilateral_answer_counts_the_recipients_its_file_holds(
 
     # The deployed catalogue lists DAC2a as "OECD DAC2A"; a sentence names its declared label.
     with bound_catalogue(listing({_DAC2A: "OECD DAC2A"})):
-        spec = _resubmitted(identity, [])
+        spec = _described_part(identity).spec
     resolved = spec.resolved
 
     assert _source(spec) == source
@@ -4572,14 +3959,10 @@ def test_a_dac2a_bilateral_answer_counts_the_recipients_its_file_holds(
     assert words in (resolved.rendered_sentence or "")
     assert resolved.download is not None
     assert (resolved.download.rows, resolved.download.series) == (rows, series)
-    # The bilateral reading cites DAC2a as total ODA does, by its declared label.
     assert (resolved.rendered_sentence or "").endswith("OECD DAC2a.")
 
 
 def test_each_table_names_its_provider_options_by_what_they_count():
-    """The CRS and DAC1 name the bilateral and contributions scopes in their general words.
-    DAC2a's bilateral option names the destinations it keeps and the core contributions it
-    leaves out, and its own total reads as total ODA, since it counts every destination."""
     crs = provider_rule(_bilateral_identity(), None, _facts())
     dac1 = provider_rule(
         _dac1_identity(_DAC1_TOTAL_ODA, (_USA,)), None, _dac1_facts(*_DAC1_MEMBERS_BY_CODE)
@@ -4606,23 +3989,16 @@ def test_each_table_names_its_provider_options_by_what_they_count():
 @pytest.mark.parametrize(
     ("destination", "held", "status"),
     [
-        # Over Kenya alone total ODA holds no core contribution: it reads the bilateral
-        # figures, so a composite reading offers no switch to it.
         pytest.param(_KEN, _DAC2A_BILATERAL, "unavailable", id="country-bilateral"),
         pytest.param(_KEN, _DAC2A_INCLUSIVE, "unavailable", id="country-inclusive"),
-        # An open destination still holds the agencies' rows.
         pytest.param(None, _DAC2A_BILATERAL, "available", id="open"),
         pytest.param(None, _DAC2A_INCLUSIVE, "available", id="open-inclusive"),
-        # A bare total holds the option itself.
         pytest.param(_KEN, None, "available", id="country-total-held"),
     ],
 )
 def test_a_dac2a_composite_over_bilateral_destinations_offers_no_total_oda(
     destination: str | None, held: str | None, status: str
 ):
-    """The total ODA switch from a DAC2a composite is not offered where every destination the
-    part names is on the bilateral side, since its figures equal the bilateral ones; a part
-    holding total ODA keeps it, and an open destination offers it."""
     facts = _dac2a_facts(_ALL_YEARS)
     identity = _dac2a_identity("Net", destination=destination)
     if held is not None:
@@ -4642,8 +4018,6 @@ def test_a_dac2a_composite_over_bilateral_destinations_offers_no_total_oda(
 
 
 def test_a_dac2a_total_naming_a_destination_on_no_side_offers_neither_cut_reading():
-    """The inclusive composite's bilateral line is cut as the bilateral composite is, so a
-    destination on no side withholds both readings for the same reason."""
     facts = _dac2a_facts(_ALL_YEARS, destinations=(_KEN, _UNCLASSIFIED))
 
     table = provider_rule(_dac2a_identity("Gross", destination=None), None, facts)
@@ -4662,10 +4036,6 @@ def test_a_dac2a_total_naming_a_destination_on_no_side_offers_neither_cut_readin
 def test_a_bilateral_composite_that_refuses_its_part_is_not_offered_for_that_reason(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A bilateral composite whose components cannot serve what the part binds is not
-    offered, naming the slot at fault, as the inclusive option names it; it does not read as
-    a composite serving no year (`option_not_covered`). A stated bilateral scope warns with
-    that reason, whose words name the slot and not the imputed multilateral line."""
     served_components = provider_options.served_components
 
     def refusing(document, *, facts):
@@ -4711,9 +4081,6 @@ def test_a_bilateral_composite_that_refuses_its_part_is_not_offered_for_that_rea
 def test_a_composite_refusal_at_a_member_naming_no_slot_marks_only_its_option(
     monkeypatch: pytest.MonkeyPatch, failing: str, pointer: str
 ):
-    """An option whose composite refuses the part at an entity, provenance or shape member is
-    not offered (`composite_not_servable`, naming the pointer); the scope builds and the
-    other option is read as before."""
     refused = _DAC2A_BILATERAL if failing == "bilateral" else _INCLUSIVE_SOURCE
     served_components, component_identities_ = (
         provider_options.served_components,
@@ -4757,8 +4124,6 @@ def test_a_composite_refusal_at_a_member_naming_no_slot_marks_only_its_option(
 
 
 def test_a_bilateral_option_with_no_registered_reason_is_withheld_as_scope_undecided(caplog):
-    """`composite_not_servable` has no reason in the spec-kit registry: the warning states
-    `scope_undecided` and logs the state instead of raising."""
     availability = provider_options.unavailable(
         "provider_not_offered", {"why": "composite_not_servable", "pointer": "/shape"}
     )
@@ -4770,8 +4135,6 @@ def test_a_bilateral_option_with_no_registered_reason_is_withheld_as_scope_undec
 
 
 def test_a_fresh_dac2a_scope_reads_its_bilateral_option_once(monkeypatch: pytest.MonkeyPatch):
-    """The default and the provider table of one fresh part read the same bilateral option
-    and destination rule, once per scope build."""
     reads: list[str] = []
     read_option, read_rule = (
         provider_options.read_bilateral_option,
@@ -4798,16 +4161,13 @@ def test_a_fresh_dac2a_scope_reads_its_bilateral_option_once(monkeypatch: pytest
 def test_a_dac2a_answer_whose_provenance_set_names_a_composite_states_no_core_contribution(
     monkeypatch,
 ):
-    """A definition naming a composite in a provenance set cannot be read as a published
-    total (`dfo_data_tools.indexes.code_index.model.composites.composite_ref` refuses it), so the core-contribution
-    departure reads none rather than raising while the answer's departures are stated."""
     patch_coverage(
         monkeypatch,
         [(dcid, "dac2a", _USA, _EC, list(_ALL_YEARS)) for dcid in basis._DAC2A_MEMBERS],
         role_names=dict.fromkeys(basis._DAC2A_MEMBERS, _FLOW),
         facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
     )
-    spec = _resubmitted_part(_dac2a_identity("Net", destination=_EC), []).spec
+    spec = _described_part(_dac2a_identity("Net", destination=_EC)).spec
     pinned = spec.definition.identity.model_copy(
         update={"facets": {"provenance": IdentityBindingSet(refs=[_DAC2A, _DAC2A_BILATERAL])}}
     )
@@ -4819,9 +4179,6 @@ def test_a_dac2a_answer_whose_provenance_set_names_a_composite_states_no_core_co
 
 
 def test_every_composite_table_member_fits_an_echoed_exclusion_list():
-    """A part excluding every source echoes each member of every composite's component
-    tables (`composite.composite_exclusions`), which `ResubmitIdentityEntry.excluded_sources`
-    must hold."""
     index = get_index()
     every = frozenset(
         member
@@ -4838,8 +4195,6 @@ def test_every_composite_table_member_fits_an_echoed_exclusion_list():
 
 
 def test_every_declared_dataset_fits_an_asked_exclusion_list():
-    """A part excluding every source records every declared dataset
-    (`asked.excluded_datasets_of`), which `PartAsked.excluded_datasets` must hold."""
     index = get_index()
     every = frozenset(m for dataset in index.datasets for m in index.provenances_of(dataset))
 
@@ -4850,6 +4205,4 @@ def test_every_declared_dataset_fits_an_asked_exclusion_list():
 
 
 def test_every_measure_axis_fits_an_asked_measure_list():
-    """An identity holds one value on each measure axis of the code index at most, which
-    `PartAsked.measure` must hold."""
     assert len(get_measure_index().axes) <= MAX_MEASURE_AXES

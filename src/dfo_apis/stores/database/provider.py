@@ -1,9 +1,4 @@
-"""One process-wide pool for every dataset-store consumer.
-
-Calls to `shared_pool()` register borrows. The pool and Connector close
-when matching `close_shared_pool()` calls release them all. Independent
-FastAPI lifespans can therefore share the pool safely.
-"""
+"""One process-wide pool, reference counted so independent FastAPI lifespans can share it."""
 
 from __future__ import annotations
 
@@ -26,10 +21,7 @@ borrowers = 0
 
 
 def shared_pool() -> ConnectionPool:
-    """Return the process pool, building it from runtime settings on first use.
-
-    Each successful call registers one borrow. Failed construction registers none.
-    """
+    """The process pool. Each successful call registers one borrow."""
     global pool, connector, borrowers
     with _lock:
         if pool is None:
@@ -49,12 +41,7 @@ def shared_pool() -> ConnectionPool:
 
 
 def close_shared_pool() -> None:
-    """Release one borrow. Close idle connections and Connector at zero.
-
-    The final release clears shared state for the next `shared_pool()` call.
-    Connections in use remain with their callers. A release without an
-    outstanding borrow logs a warning.
-    """
+    """Release one borrow, closing the pool and Connector at zero."""
     global pool, connector, borrowers
     with _lock:
         if borrowers > 0:

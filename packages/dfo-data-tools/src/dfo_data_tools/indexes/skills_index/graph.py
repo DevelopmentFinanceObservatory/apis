@@ -25,37 +25,23 @@ class SubjectsCoverage(StrEnum):
     """
 
     complete = "complete"
-    """The lead's distinct subject set is fully collected: either it was
-    read to exhaustion under `max_results`, or the batch's page budget
-    ran out with this lead's own set already known-exhausted. `dcids` is
-    the real subject set."""
+    """The distinct subject set is complete."""
 
     capped = "capped"
-    """A `(max_results + 1)`th distinct subject was confirmed for this
-    dcid: `dcids` holds only the first `max_results` of them, a
-    known-partial prefix of a subject set confirmed to hold more than
-    the cap."""
+    """More than `max_results` subjects exist; `dcids` has the first `max_results`."""
 
     budget_exhausted = "budget_exhausted"
-    """The batch's page budget ran out before this dcid either capped or
-    had its subject set confirmed exhausted. `dcids` holds whatever was
-    collected so far, a lower bound on the true set rather than the set
-    itself; an empty `dcids` in this state proves nothing, unlike an
-    empty `dcids` under `complete`."""
+    """The page budget ran out, so `dcids` is a lower bound and an empty one proves nothing."""
 
 
 @dataclass(frozen=True, slots=True)
 class SubjectsPage:
-    """Distinct subject dcids in first-occurrence order and their coverage state."""
-
     dcids: tuple[str, ...]
     coverage: SubjectsCoverage
 
 
 @runtime_checkable
 class SkillsGraph(Protocol):
-    """The two graph methods this package reads through."""
-
     def node_arcs_many(
         self,
         dcids: Sequence[str],
@@ -63,16 +49,15 @@ class SkillsGraph(Protocol):
         properties: Sequence[str],
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """Fetch named out-arcs. Missing nodes map to `None`. Returned nodes include every
-        requested property, with `()` for absent arcs."""
+        """Missing nodes map to `None`. Returned nodes include every requested property, `()` if
+        absent.
+        """
         ...
 
     def node_subjects_many(
         self, dcids: Sequence[str], *, property: str, max_results: int
     ) -> dict[str, SubjectsPage]:
-        """Fetch each dcid's incoming subjects separately. Every requested dcid appears
-        in the result. Absent nodes or arcs have an empty, complete page. Results
-        retain first-occurrence order up to `max_results`. `capped` confirms an
-        additional subject exists. `budget_exhausted` leaves only a lower bound,
-        even when `dcids` is empty."""
+        """Each dcid's incoming subjects. Every requested dcid appears, an absent one with an empty
+        complete page.
+        """
         ...

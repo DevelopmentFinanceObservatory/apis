@@ -1,5 +1,3 @@
-"""The sentences a reader gets where a figure may count the same amounts twice."""
-
 from __future__ import annotations
 
 import dataclasses

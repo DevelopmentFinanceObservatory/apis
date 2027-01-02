@@ -1,12 +1,9 @@
-"""Checks ULID shape, ordering, uniqueness, ID prefixes, and share ids."""
-
 from __future__ import annotations
 
 from dfo_apis.presentation.store.ids import (
     SHARE_ID_PATTERN,
-    mint_component_id,
-    mint_composition_id,
     mint_share_id,
+    mint_v2_component_id,
     new_ulid,
 )
 
@@ -31,16 +28,10 @@ def test_the_same_millisecond_still_mints_distinct_ids():
     assert first != second
 
 
-def test_mint_component_id_carries_the_cmp_prefix():
-    component_id = mint_component_id()
-    assert component_id.startswith("cmp_")
-    assert len(component_id) == len("cmp_") + 26
-
-
-def test_mint_composition_id_carries_the_cps_prefix():
-    composition_id = mint_composition_id()
-    assert composition_id.startswith("cps_")
-    assert len(composition_id) == len("cps_") + 26
+def test_mint_v2_component_id_carries_the_comp_prefix():
+    component_id = mint_v2_component_id()
+    assert component_id.startswith("comp_")
+    assert len(component_id) == len("comp_") + 26
 
 
 def test_mint_share_id_is_eight_letters_and_digits_of_both_cases():

@@ -1,5 +1,3 @@
-"""Test dcid, system-scoped code, label, and synonym lookups across 398 captured CRS codes."""
-
 from __future__ import annotations
 
 import json
@@ -59,7 +57,7 @@ def test_short_name_is_set_for_flow_types_and_null_for_other_codes(
 
 
 def test_code_lookup_is_scoped_to_its_code_system(code_index: CodeIndex):
-    # Code "110" occurs in both systems, so lookups must include the code system.
+    # Code "110" occurs in both systems.
     purpose = code_index.code_by_code("crsPurpose", "110")
     finance = code_index.code_by_code("crsTypeOfFinance", "110")
     assert purpose is not None
@@ -77,7 +75,7 @@ def test_an_unknown_code_returns_none(code_index: CodeIndex):
 def test_a_label_shared_across_code_systems_resolves_to_every_row_that_carries_it(
     code_index: CodeIndex,
 ):
-    # Both rows carry "budget support" as a label in the captured data.
+    # Both rows have "budget support" as a label in the captured data.
     matches = code_index.codes_by_text("budget support")
     dcids = {row.dcid for row in matches}
     assert dcids == {"CRSPurposeCode510", "CRSCooperationModalityA"}
@@ -86,8 +84,6 @@ def test_a_label_shared_across_code_systems_resolves_to_every_row_that_carries_i
 def test_unmatched_text_returns_no_rows(code_index: CodeIndex):
     assert code_index.codes_by_text("no code carries this text") == ()
 
-
-# --- Variables by dcid and by provenance, codes by system and children, in code order ---
 
 _STAMP = IndexStamp(
     graph_endpoint="test",
@@ -116,8 +112,7 @@ def _statvar(dcid: str, *provenances: str) -> StatVarRow:
 
 
 def _ordering_index() -> CodeIndex:
-    # Index order runs against code order, two siblings differ in code length, and one root
-    # carries no code.
+    # Index order runs against code order, siblings differ in code length, and one root has no code.
     return CodeIndex(
         stamp=_STAMP,
         declarations=[
@@ -157,7 +152,7 @@ def test_a_system_lists_its_codes_and_a_code_its_children_in_code_order():
         False,
         False,
     ]
-    # Descendants keep their breadth-first index order.
+    # Breadth-first index order.
     assert index.descendants("Sys2") == ("Sys2", "Sys1020", "Sys200")
 
 

@@ -1,6 +1,3 @@
-"""The catalogue job summarises each five-tuple family and role class of the variables a
-build holds once, and serving reads the summary of a family as one row."""
-
 from __future__ import annotations
 
 from dfo_data_tools.indexes.origin_catalogue.tables.families import (
@@ -24,7 +21,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import un_mirror
 
 
 def _un_mirror(variables: dict[str, tuple[UnArc, ...]]) -> UnMirror:
-    """UN tables holding `variables`, each of series `Debt`."""
     return un_mirror(
         {dcid: UnVariable(series="Debt", arcs=arcs) for dcid, arcs in variables.items()}
     )
@@ -42,8 +38,6 @@ def _variable(
     roles: tuple[str, ...] = (),
     measured: str | None = "amount",
 ) -> tuple[UnArc, ...]:
-    """A variable of population `Debt`, stat type `measuredValue`, measuring `measured`,
-    with the arcs given."""
     arcs = [
         UnArc(property="populationType", dcid="Debt", types=("Class",)),
         UnArc(property="statType", dcid="measuredValue", types=("StatType",)),
@@ -61,12 +55,9 @@ def _variable(
 
 
 def test_a_family_summary_reads_each_member_as_search_reads_its_arcs() -> None:
-    """Members group by five-tuple and role class as search groups them: a qualifier typed
-    only ProvisionalNode reads as none, a denominator with no value or one typed only
-    ProvisionalNode is unresolved, a missing measured property reads empty, and a variable
-    declaring a role is apart. Members and values keep table order, a property every member
-    asserts at one value is shared, the total is the first named member declaring no
-    constraint, resolved or not, and a variable held empty is in no family."""
+    """A qualifier typed only ProvisionalNode reads as none and such a denominator as unresolved, as
+    search reads them. The total is the first named member declaring no constraint.
+    """
     provisional = UnArc(
         property="measurementQualifier", dcid="dangling", types=("ProvisionalNode",)
     )
@@ -173,10 +164,9 @@ def test_a_property_every_member_asserts_at_one_value_is_shared() -> None:
 def test_a_family_held_by_both_tables_reads_the_arc_tables_first_and_the_un_ones_with_the_origin_on() -> (
     None
 ):
-    """The release's arc-table members come first, DFO then base, each in dcid order: their
-    values lead, their total wins, and a property is shared only when both tables share it at
-    one value. With the UN origin off the family is the arc-table part alone, the build's own
-    join of its DFO and base tables."""
+    """The release's arc-table members come first, DFO then base, so their values lead and their
+    total wins.
+    """
     un = _un_mirror(
         {
             "undata/x/DEBT": _variable(name="UN debt", constraints={"debtor": "Government"}),
@@ -225,10 +215,6 @@ def test_a_family_only_the_un_tables_hold_is_theirs_and_absent_with_the_origin_o
 
 
 def _merge_summaries_oracle(first: FamilySummary, second: FamilySummary) -> FamilySummary:
-    """`first` and `second` merged by scanning lists: members concatenated, each property's
-    values in first-seen order without repeats, the shared values both agree on, the first
-    total found, and `un_only` when both are. `merge_summaries` must return the same
-    summary, in the same property order."""
     values = {prop: list(found) for prop, found in first.values.items()}
     for prop, found in second.values.items():
         seen = values.setdefault(prop, [])
@@ -267,8 +253,7 @@ def test_merge_summaries_matches_the_scanning_merge_over_hundreds_of_values() ->
 
 
 def test_a_family_whose_variables_are_all_withheld_is_left_out():
-    """A release can list as DFO's a base variable the registry withholds: the build's arc table
-    has the variable, and its base summaries do not."""
+    """A release can list as DFO's a base variable the registry withholds."""
     arcs = {"Debt_Total": _variable(name="Debt")}
 
     assert base_without(arcs, {}, dropped=["Debt_Total"]) == {}

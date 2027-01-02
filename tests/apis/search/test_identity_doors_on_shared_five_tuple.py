@@ -1,12 +1,5 @@
-"""The identity doors elect one dataset for a posted identity on a five-tuple several
-datasets publish, and read that dataset's pins as implied.
-
-The Datasets mint (`resolve_definition_members`), the options door (`options_population`)
-and the Search resubmit (`canonicalise_identity`, `refuse_source_outside_family`) each read
-the identity through `dfo_data_tools.indexes.code_index.views.members`. On a synthetic index where two default datasets
-share a five-tuple and one row, and an opt-in dataset alone publishes another, every door
-serves the same dataset and the same members whether the identity binds that dataset's pins
-or leaves them unbound, and both forms canonicalise to one identity.
+"""The identity doors (mint, options, resubmit) elect one dataset for a posted identity on a
+five-tuple several datasets publish, and read that dataset's pins as implied.
 """
 
 from __future__ import annotations
@@ -112,10 +105,10 @@ def _code_system(code_system: str) -> CodeSystemDeclaration:
 
 
 def _index() -> CodeIndex:
-    """`_FIRST` (rank 0) and `_SECOND` (rank 1) publish the shared five-tuple and both
-    record `shared_a`. `_FIRST`'s rows all hold `basis` G and `flow` F1, `_SECOND`'s
-    `basis` G and `line` L1, and each declares its own as invariants. The opt-in `_OPT_IN`
-    alone publishes its five-tuple, and declares `basis` G, which its rows all hold."""
+    """`_FIRST` (rank 0) and `_SECOND` (rank 1) share a five-tuple and the row `shared_a`; each
+    declares its rows' constant properties as invariants. The opt-in `_OPT_IN` alone publishes
+    its five-tuple.
+    """
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
@@ -145,13 +138,11 @@ def _index() -> CodeIndex:
     )
 
 
-# The resubmit door's path to the posted identity's provenance facet.
 _RESUBMIT_POINTER = "/input/identity/facets/provenance"
 
 
 @pytest.fixture
 def index(monkeypatch) -> CodeIndex:
-    """`_index` wherever the options door and the resubmit read the fixture index."""
     index = _index()
     for module in (
         bound_values_module,
@@ -165,8 +156,6 @@ def index(monkeypatch) -> CodeIndex:
 
 
 def _document(five_tuple: tuple[str, str], source: str | None = None, **bound: str | None) -> dict:
-    """An identity on `five_tuple` declaring each property in `bound`, bound to its value or
-    unbound for `None`, with the provenance facet bound to `source` when given."""
     population_type, measured_property = five_tuple
     document: dict = {
         "identity_version": "spec1",
@@ -194,7 +183,6 @@ def _document(five_tuple: tuple[str, str], source: str | None = None, **bound: s
 
 
 def _mint(document: dict, index: CodeIndex) -> dict[str, ElectedDataset | None]:
-    """Each member the mint resolves for `document`, mapped to the dataset it carries."""
     graph = FakeMintGraphReader(arcs={})
     resolved = resolve_definition_members(
         MemberQuery(document),
@@ -209,7 +197,6 @@ def _mint(document: dict, index: CodeIndex) -> dict[str, ElectedDataset | None]:
 
 
 def _options(document: dict) -> dict[str, ElectedDataset]:
-    """Each member of the options door's population for `document`, mapped to its dataset."""
     _, identity = mint_identity(document)
     population = options_population(identity, FakeMemberArcReader(arcs={}))
     assert population.source == "index"
@@ -218,7 +205,6 @@ def _options(document: dict) -> dict[str, ElectedDataset]:
 
 
 def _bound_by_canonical(document: dict) -> set[str]:
-    """The slots `document` leaves unbound that its canonical form binds."""
     _, posted = mint_identity(document)
     canonical = canonicalise_identity(posted)
     before = {slot.property: slot.binding for slot in posted.slots}
@@ -295,11 +281,6 @@ _BOTH = (_FIRST, _SECOND)
     ids=["unnamed-elects-first", "named-first", "named-second", "opt-in-alone-unnamed"],
 )
 def test_the_mint_and_the_options_door_serve_one_elected_dataset(index, document, members, bound):
-    """A row both datasets record joins the family of the one serving the identity and
-    carries both. An unnamed identity on a five-tuple only an opt-in dataset publishes
-    elects that dataset. A named identity's canonical form binds each invariant of that
-    dataset it leaves unbound; an unnamed identity keeps the bindings it was posted with.
-    Either form serves the same members."""
     _, identity = mint_identity(document)
     canonical = canonicalise_identity(identity).model_dump(mode="json", exclude_none=True)
 
@@ -335,10 +316,6 @@ def test_the_mint_and_the_options_door_serve_one_elected_dataset(index, document
 def test_an_identity_posted_with_or_without_a_pin_reaches_one_family_and_spec_id(
     index, unbound, bound, members
 ):
-    """The mint and the options door serve an identity naming its dataset that leaves an
-    invariant of it unbound the family they serve with it bound, and the two canonicalise
-    to one spec_id. `_SECOND` leaves `flow` open, so naming it implies only `line` and
-    `basis`."""
     assert set(_mint(unbound, index)) == set(_mint(bound, index)) == members
     assert _options(unbound) == _options(bound)
     assert _canonical_spec_id(unbound) == _canonical_spec_id(bound)
@@ -350,11 +327,6 @@ def test_an_identity_posted_with_or_without_a_pin_reaches_one_family_and_spec_id
     ids=["slot-keys-cover-a-row", "slot-keys-cover-no-row"],
 )
 def test_a_named_dataset_that_does_not_publish_the_five_tuple_refuses_at_every_door(index, slots):
-    """`_FIRST` does not publish the opt-in five-tuple. The mint, the resubmit and the
-    options door refuse it `facet_not_available`, naming `_OPT_IN`, whether or not the
-    identity's slot keys cover an index row. An identity that omits `sector` is refused
-    before the graph walk. Nothing is elected, so the `basis` it binds to `_OPT_IN`'s pin
-    stays bound in its canonical form."""
     document = _document(_OPT_IN_ONLY, _FIRST, **slots)
     _, identity = mint_identity(document)
 

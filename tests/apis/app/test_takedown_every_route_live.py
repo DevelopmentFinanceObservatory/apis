@@ -1,5 +1,4 @@
-"""Take a version down and call every route of the contract, which must refuse it or answer without
-its figures."""
+"""A version taken down must be refused, or answered without its figures, on every route."""
 
 from __future__ import annotations
 
@@ -24,13 +23,13 @@ from dfo_apis.stores.database import withdrawn_datasets
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.core.write_token import write_token_digest
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.platform.wire.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER
 from tests.apis.app.test_v2_without_v1_doors import (
     _BOTH_STORES,
     _RECORDS,
     _REFRESH,
     _question_to_chart,
+    _test_tokens,  # noqa: F401 (fixture)
     component_database,  # noqa: F401 (fixture)
     store,  # noqa: F401 (fixture)
 )
@@ -42,8 +41,10 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
     live_params,
 )
-from tests.apis.v2.answer.test_route import _pinned_date
 from tests.apis.v2.support import contract
+from tests.fixtures import PinnedDatetime
+from tests.service_accounts import service_headers
+from tests.stored_components import create_component
 
 _VERIFY = "verify-secret"
 _WRITE_TOKEN = "shw_" + "a" * 22
@@ -51,9 +52,6 @@ _NEW_TOKEN = "shw_" + "b" * 22
 
 
 class _Call(NamedTuple):
-    """A request for the version taken down, and the status it gets then. `reads` says that the
-    same request answered before the takedown."""
-
     status: int
     reads: bool = True
     query: Mapping[str, str] = MappingProxyType({})
@@ -121,7 +119,9 @@ _CALLS = {
     "POST /internal/presentation/shares/{id}/snapshot": _Call(410, reads=False),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/reference": _Call(410),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing": _Call(410),
-    # The version has no v1 recipe, stored file of a digest, or calculation to read.
+    # No v1 recipe, digest file or calculation exists to read; its export is in
+    # `test_stored_files_live.py`.
+    "GET /internal/presentation/exports/{id}": _Call(404, reads=False),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/recipe": _Call(404, reads=False),
     "GET /internal/presentation/datasets/{id}/versions/{cv}/files/{digest}": _Call(
         410, reads=False
@@ -130,7 +130,6 @@ _CALLS = {
     "GET /internal/datasets/records/{id}/versions/{cv}/inputs": _Call(410, reads=False),
     "POST /internal/datasets/records/{id}/versions/{cv}/verify": _Call(410, reads=False),
     "GET /internal/datasets/records/{id}/members": _Call(200),
-    # Last, since each ends what the calls above read.
     "DELETE /v2/components/{id}": _Call(410, reads=False),
     "DELETE /internal/presentation/shares/{id}": _Call(204, reads=False),
 }
@@ -140,7 +139,6 @@ _READ_NO_VERSION = {
     "GET /v2/graph/node",
     "GET /v2/graph/node/detail",
     "GET /v2/graph/node/members",
-    "POST /v2/mcp",
     "GET /internal/search/catalogue",
     "POST /internal/search/stated-scope",
     "POST /internal/datasets/imports",
@@ -158,10 +156,7 @@ _READ_NO_VERSION = {
     "GET /internal/graph/names",
     "GET /internal/graph/codes",
 }
-"""The routes that serve the graph, the code lists, the contract or a definition alone."""
-
 _FIGURES = {"value", "preview", "points", "rows", "series", "files", "sha256"}
-"""The members that hold a version's figures, or its files."""
 
 
 def test_every_route_says_what_it_does_after_a_takedown():
@@ -176,7 +171,6 @@ def test_every_route_says_what_it_does_after_a_takedown():
 
 
 def _figures(answer: object, at: str = "") -> Iterator[str]:
-    """Where in `answer` a member of `_FIGURES` holds something."""
     if isinstance(answer, dict):
         for name, held in answer.items():
             if name in _FIGURES and held not in (None, [], {}):
@@ -198,19 +192,19 @@ def _filled(value: Any, names: dict[str, str]) -> Any:
 
 @pytest.mark.live
 @_BOTH_STORES
-@pytest.mark.usefixtures("live_database")
+@pytest.mark.usefixtures("live_database", "_test_tokens")
 def test_no_route_serves_a_version_that_was_taken_down(
     tmp_path, serve_catalogue, monkeypatch, request
 ):
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    # The recorded readings state the pinned year.
+    monkeypatch.setattr("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime)
     for name, value in live_params().items():
         monkeypatch.setenv(name.replace("MIGRATOR", "RUNTIME"), value)
-    # Search reads the withdrawn datasets again for each answer.
     monkeypatch.setattr(withdrawn_datasets, "KEPT_S", 0)
     presentation: dict[str, Any] = {}
 
     def share_stores(rig, components):
-        # Withdrawn versions are refused before the check runs.
         rig.runtime = replace(rig.runtime, verify_record=pytest.fail)
         built = rig.runtime.build_services
         no_v1 = NoV1Artifacts()
@@ -231,10 +225,10 @@ def test_no_route_serves_a_version_that_was_taken_down(
         return presentation
 
     with _question_to_chart(
-        tmp_path, serve_catalogue, monkeypatch, request, share_stores, ((_VERIFY, Grant.verify),)
+        tmp_path, serve_catalogue, monkeypatch, request, share_stores, {_VERIFY: Grant.verify}
     ) as made:
         frame = FrameRef(spec_id=made.dataset, content_version=made.version)
-        card = write_component(
+        card = create_component(
             intent={
                 "type": "line_chart",
                 "frame_ref": {"spec_id": made.dataset, "content_version": made.version},
@@ -279,7 +273,7 @@ def test_no_route_serves_a_version_that_was_taken_down(
                 if "/records/" in path:
                     secret = _VERIFY if path.endswith("/verify") else _RECORDS
                 headers = {
-                    "x-dfo-principal": secret,
+                    **service_headers(secret),
                     "x-dfo-write-token": _WRITE_TOKEN,
                     CALLER_PRINCIPAL_HEADER: "caller-secret",
                     CALLER_HEADER: "user:" + "0" * 32,
@@ -288,14 +282,13 @@ def test_no_route_serves_a_version_that_was_taken_down(
                 headers = dict(made.owner)
             if method in ("PATCH", "DELETE") or path.endswith("/fix"):
                 headers["If-Match"] = etag
-            with _pinned_date():
-                return made.client.request(
-                    method,
-                    url,
-                    params=call.query,
-                    json=_filled(call.body, names),
-                    headers={**headers, **call.headers},
-                )
+            return made.client.request(
+                method,
+                url,
+                params=call.query,
+                json=_filled(call.body, names),
+                headers={**headers, **call.headers},
+            )
 
         etag = made.client.get(f"/v2/components/{made.chart}", headers=made.owner).headers["etag"]
         before = {route: ask(route, call) for route, call in _CALLS.items() if call.reads}

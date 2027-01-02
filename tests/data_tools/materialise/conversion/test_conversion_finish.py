@@ -1,5 +1,3 @@
-"""Public materialisation calls test conversion traces and projected-rate warnings."""
-
 from __future__ import annotations
 
 import re
@@ -60,7 +58,7 @@ _REFRESH_DATE = "2026-01-01T00:00:00Z"
 
 
 class _Sha256Hex:
-    """Equal to any SHA-256 hex digest: each table's version is a digest of its rows."""
+    """Each table's version is a digest of its rows."""
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, str) and re.fullmatch(r"[0-9a-f]{64}", other) is not None
@@ -92,9 +90,6 @@ def coverage_for(
     unit: str = "CurrencyUSD",
     year: int = 2022,
 ) -> CoverageIndex:
-    """Build coverage for each StatVar/recipient pair with matching facet
-    metadata and `CurrencyUSD` as the native unit.
-    """
     bare_stat_vars = {bare for bare, _ in entries}
     role_names = {
         bare: RoleNames(donor="financingProvider", recipient="financingRecipient")
@@ -169,9 +164,8 @@ def base_arcs(
         _TABLE_PROVENANCE: {"lastDataRefreshDate": (_REFRESH_DATE,)},
         "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
         "CurrencyEUR": {"typeOf": ("CurrencyUnit",)},
-        # A second native currency, so a test can hold the exchange rate (and
-        # therefore the converted value) fixed while moving only which
-        # native unit dcid the member's own facet resolved to.
+        # A second native currency, so only the facet's native unit can differ while the rate is
+        # fixed.
         "CurrencyGBP": {"typeOf": ("CurrencyUnit",)},
     }
     for bare_stat_var in bare_stat_vars:
@@ -225,11 +219,6 @@ def _eur_exchange_rate_body(
     )
 
 
-# ---------------------------------------------------------------------------
-# Member: trace conversion shape, and content_version tracks the native unit
-# ---------------------------------------------------------------------------
-
-
 def test_member_converted_trace_and_content_version_shape():
     request = conversion_request(
         unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
@@ -267,8 +256,6 @@ def test_member_converted_trace_and_content_version_shape():
 
 
 def test_content_version_stays_when_only_the_native_unit_dcid_changes():
-    """Two runs whose converted rows are identical are one frame and one version. The trace's
-    conversion entry names each run's own native unit."""
     request_usd = conversion_request(
         unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
     )
@@ -290,14 +277,10 @@ def test_content_version_stays_when_only_the_native_unit_dcid_changes():
         coverage=coverage_usd,
     )
 
-    # `CurrencyGBP` carries the identical 1.0 exchange rate `CurrencyUSD`
-    # does, so the converted value below is byte-identical to the USD run's
-    # -- only the native unit dcid the member's own facet resolved to moves.
+    # `CurrencyGBP` has the same 1.0 rate as `CurrencyUSD`, so converted values match the USD run's.
     gbp_body = (
         SUBJECT_HEADER
-        # `_validate_table` requires a `CurrencyUSD` anchor row on every
-        # exchange-rate table, whether or not USD is this member's own
-        # native or target currency.
+        # `_validate_table` requires a `CurrencyUSD` anchor row on every exchange-rate table.
         + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyUSD", year="2022", value="1.0")
         + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyGBP", year="2022", value="1.0")
         + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyEUR", year="2022", value="0.9")
@@ -358,14 +341,7 @@ def test_ref_form_spec_carries_no_conversion():
     assert result.member_conversion_records == {STAT_VAR: None}
 
 
-# ---------------------------------------------------------------------------
-# Member: constant prices, deflator table version and a fallback marker
-# ---------------------------------------------------------------------------
-
-
 def _constant_price_member() -> MaterialisationResult:
-    """A USD constant-2024 member whose deflator role entity falls back to the recipe's
-    fallback entity."""
     request = conversion_request(
         unit=FacetBinding(state="request", request=UnitRequest("USD", "constant", base_year=2024))
     )
@@ -376,10 +352,7 @@ def _constant_price_member() -> MaterialisationResult:
                 SUBJECT_HEADER
                 + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyUSD", year="2024", value="1.0")
             ),
-            # `country/FRA` (the deflator role's own entity, the request's
-            # own `financingProvider` binding) carries no row here, only
-            # the recipe's own fallback entity does, so this member falls
-            # back for it.
+            # Only the fallback entity has a row, not `country/FRA`, so this member falls back.
             _DEFLATOR_VAR: (
                 SUBJECT_HEADER
                 + rate_row(
@@ -412,11 +385,6 @@ def test_constant_price_trace_carries_deflator_version_and_fallback_marker():
         "examples": [["country/FRA", "DACCountriesTotal"]],
         "truncated": False,
     }
-
-
-# ---------------------------------------------------------------------------
-# Group: one conversion, one entry per converted member
-# ---------------------------------------------------------------------------
 
 
 def test_group_with_two_converted_members_carries_one_conversion_entry_naming_both():
@@ -468,10 +436,7 @@ def test_group_with_two_converted_members_carries_one_conversion_entry_naming_bo
 
 
 def test_us_dollar_group_members_trace_their_facet_unit_like_the_member_path():
-    """`USDollar` facets convert on `CurrencyUSD` rates. The group trace names `USDollar` per
-    member, as each member's own `materialise_spec` result does.
-
-    A one-request group takes the member path, so the group here has two members."""
+    """A one-request group takes the member path, so the group has two members."""
     bare_stat_vars = (BARE_STAT_VAR, BARE_STAT_VAR_B)
     arcs = base_arcs(bare_stat_vars=bare_stat_vars)
     arcs["USDollar"] = {"typeOf": ("CurrencyUnit",)}
@@ -562,15 +527,7 @@ def test_finish_group_raises_when_converted_members_disagree_on_recipe():
         sorted_converted_members(records)
 
 
-# ---------------------------------------------------------------------------
-# deflator_missing_omitted: a constant-price conversion leaves out the rows whose deflator
-# the table lacks, and refuses only when no row is left
-# ---------------------------------------------------------------------------
-
-
 def _deflator_gap_member(deflator_years: tuple[str, ...]) -> MaterialisationResult:
-    """France gives to Kenya in 2023 and 2024, read in constant 2024 US dollars. France's
-    deflator holds `deflator_years` alone."""
     request = conversion_request(
         unit=FacetBinding(state="request", request=UnitRequest("USD", "constant", base_year=2024))
     )
@@ -627,7 +584,6 @@ def test_a_year_missing_its_deflator_is_left_out_and_named_in_the_manifest():
         "warn",
         {"count": 1, "entities": [{"ref": "dcid:country/FRA", "years": ["2023"]}]},
     )
-    # The trace counts what the conversion left out, which the description's step states.
     (conversion,) = result.trace.conversion or ()
     assert conversion["left_out"] == [
         {"reason": "deflator_missing", "count": 1, "of": "entities"},
@@ -640,12 +596,6 @@ def test_a_base_year_missing_its_deflator_refuses_when_no_row_is_left():
         _deflator_gap_member(("2023",))
     assert exc_info.value.cause == "deflator_missing"
     assert exc_info.value.entities == ("country/FRA@2023", "country/FRA@2024")
-
-
-# ---------------------------------------------------------------------------
-# projected terms: counted in the trace, never a materialisation warning, on member, group,
-# and preview
-# ---------------------------------------------------------------------------
 
 
 def test_projected_terms_are_counted_in_the_trace_and_raise_no_warning_on_member():
@@ -710,7 +660,7 @@ def test_projected_terms_are_counted_in_the_trace_and_raise_no_warning_on_group(
     )
 
     assert "deflator_projected" not in [w["code"] for w in result.warnings]
-    # Both members project `CurrencyEUR@2022`, so one example represents 2 rows, untruncated.
+    # Both members project `CurrencyEUR@2022`, so one example represents 2 rows.
     (conversion,) = result.trace.conversion
     assert conversion["projected"] == {
         "count": 2,
@@ -745,16 +695,9 @@ def test_projected_terms_raise_no_warning_on_preview():
     assert "deflator_projected" not in [w["code"] for w in result.warnings]
 
 
-# ---------------------------------------------------------------------------
-# currency_unmapped_omitted: a conversion into each recipient's own currency omits the
-# recipients no currency names, and refuses only when no row is left
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class _DestinationCurrencyInputs:
-    """One 2022 row per bound recipient for each StatVar, read in each recipient's currency.
-    Only Kenya is named by a currency (`CurrencyKES`)."""
+    """Only Kenya is named by a currency."""
 
     sdmx: SdmxClient
     arcs: dict[str, dict[str, tuple[str, ...]]]
@@ -768,8 +711,7 @@ def _destination_currency_inputs(
     unrated: dict[str, str] | None = None,
     unrated_type: str = "CurrencyUnit",
 ) -> _DestinationCurrencyInputs:
-    """`unrated` names each further recipient's national currency, typed `unrated_type`,
-    which the rate table holds no rate for."""
+    """`unrated` names further recipients' currencies, which the rate table has no rate for."""
     stat_vars = tuple(recipients_by_stat_var)
     arcs = base_arcs(bare_stat_vars=stat_vars)
     arcs["CurrencyKES"] = {"typeOf": ("CurrencyUnit",), "nationalCurrencyOf": ("country/KEN",)}
@@ -817,8 +759,6 @@ def _destination_currency_result(
     unrated: dict[str, str] | None = None,
     unrated_type: str = "CurrencyUnit",
 ) -> MaterialisationResult | PreviewResult:
-    """Materialise `_destination_currency_inputs` through `entry`, binding every recipient.
-    A group has a second StatVar binding `second`, by default `recipients`."""
     by_stat_var = {BARE_STAT_VAR: recipients}
     if entry == "group":
         by_stat_var[BARE_STAT_VAR_B] = second if second is not None else recipients
@@ -878,9 +818,6 @@ _MINT_ENTRIES = ("member", "group")
 def test_destination_currency_omits_the_recipients_no_currency_names(
     entry: str, regions: list[str], counted: dict[str, object]
 ):
-    """Kenya converts; the regions' rows are left out and one warning counts them and carries
-    the first five by ref, sorted. Bound explicitly, they raise no second
-    `coverage_below_scope` warning."""
     result = _destination_currency_result(entry, ["country/KEN", *regions])
 
     assert _served_recipients(result) == {"country/KEN"}
@@ -914,9 +851,9 @@ def test_destination_currency_refuses_when_no_recipient_is_named_by_a_currency(e
 def test_an_over_ceiling_request_refuses_over_ceiling_before_a_conversion_refusal(
     entry: str, unrated_type: str
 ):
-    """Kenya converts, and Senegal's franc has no rate or is not typed a currency. Two rows
-    are read against a ceiling of one, so the request refuses `over_ceiling` before
-    conversion meets the gap or the currency read meets the untyped unit."""
+    """Two rows against a ceiling of one: `over_ceiling` comes before the rate gap or the untyped
+    unit.
+    """
     with pytest.raises(OverCeilingError):
         _destination_currency_result(
             entry,
@@ -930,9 +867,6 @@ def test_an_over_ceiling_request_refuses_over_ceiling_before_a_conversion_refusa
 
 @dataclass(frozen=True)
 class _LatestMint:
-    """A destination-currency `latest` read through one entry, its requests and index, and
-    the `(recipient, period)` of every row it serves."""
-
     result: MaterialisationResult | PreviewResult
     requests: list[MaterialisationRequest]
     coverage: CoverageIndex
@@ -948,10 +882,7 @@ def _destination_latest(
     rate_years: tuple[int, ...] = (2022,),
     unindexed: frozenset[str] = frozenset(),
 ) -> _LatestMint:
-    """Read each recipient of `held` from France over the years it holds, valued but at
-    `blank`, converted into each recipient's own currency. `currencies` names the ones a
-    currency names. The rate table holds `rate_years` alone, so a row of another year
-    refuses. The coverage index holds every recipient's series but those of `unindexed`."""
+    """The rate table has `rate_years` alone, so a row of another year refuses."""
     stat_vars = (BARE_STAT_VAR, BARE_STAT_VAR_B) if entry == "group" else (BARE_STAT_VAR,)
     arcs = base_arcs(bare_stat_vars=stat_vars)
     for entity, code in currencies.items():
@@ -1056,11 +987,9 @@ def _destination_latest(
 def test_destination_currency_latest_elects_its_year_without_the_omitted_recipients(
     entry: str, kenya_2023: str
 ):
-    """Kenya and a region no currency names hold 2021 to 2023, and Uganda and Tanzania 2021
-    and 2022. The three converted series elect 2022, since one of three reaches 2023. With
-    the region counted two of four would, and 2023 would stand. The read serves the three
-    at 2022, reading it again for Kenya, and leaves the region's 2022 row out. Kenya's 2022
-    row converts whether or not its 2023 value parses."""
+    """One of three converted series reaches 2023, so 2022 is elected; counting the omitted region
+    two of four would, and 2023 would stand.
+    """
     currencies = {"country/KEN": "KES", "country/UGA": "UGX", "country/TZA": "TZS"}
     mint = _destination_latest(
         entry,
@@ -1084,7 +1013,6 @@ def test_destination_currency_latest_elects_its_year_without_the_omitted_recipie
                 served_period="2022",
             )
         }
-        # The recorded facets and omissions elect the same year again from the same index.
         assert {
             elected_latest_year(
                 request, latest.omitted, coverage=mint.coverage, facet_ids=latest.facet_ids
@@ -1120,10 +1048,7 @@ _NAMED_BY_A_CURRENCY = {"country/KEN": "KES", "country/UGA": "UGX", "country/TZA
 def test_a_recipient_no_currency_names_and_holding_no_value_is_reported_as_not_served(
     entry: str, held: dict[str, tuple[int, ...]], served: list[tuple[str, str]], warned: set[str]
 ):
-    """The region's one row holds no value, so it serves nothing and is reported as not
-    served, not as left out for its currency. The year is elected without its series, which
-    no conversion could serve, and the run records it as omitted. Beside three recipients
-    holding 2022, 2022 stands."""
+    """The year is elected without the region's series, which no conversion could serve."""
     mint = _destination_latest(
         entry, held, currencies=_NAMED_BY_A_CURRENCY, blank=frozenset({("africaRegion", 2023)})
     )
@@ -1138,10 +1063,9 @@ def test_a_recipient_no_currency_names_and_holding_no_value_is_reported_as_not_s
 
 @pytest.mark.parametrize("entry", _ENTRIES)
 def test_a_recipient_no_currency_names_is_left_out_before_the_year_is_elected(entry: str):
-    """Kenya and Uganda hold 2023, three more recipients hold 2022 alone, and a region no
-    currency names holds 2023 in the index with no value in it. Without the region two of
-    five series reach 2023, under half, so 2022 is elected and all five serve it, as
-    Search plans; counting the region, three of six would elect 2023."""
+    """Without the region two of five series reach 2023, under half, so 2022 is elected; with it,
+    three of six would elect 2023.
+    """
     currencies = {
         "country/KEN": "KES",
         "country/UGA": "UGX",
@@ -1174,8 +1098,7 @@ def test_a_recipient_no_currency_names_is_left_out_before_the_year_is_elected(en
 
 
 def test_an_omitted_recipient_the_index_holds_no_series_of_is_logged(caplog):
-    """The region holds a 2022 value the index holds no series of. The election counts the
-    index's series, so it stands, and the region's row is left out and recorded."""
+    """The election counts the index's series, so the 2022 value it has no series of is only logged."""
     with caplog.at_level("WARNING", logger="dfo_data_tools.materialise.run.generation"):
         mint = _destination_latest(
             "member",
@@ -1196,9 +1119,7 @@ def test_an_omitted_recipient_the_index_holds_no_series_of_is_logged(caplog):
     ] == [1]
 
 
-# ---------------------------------------------------------------------------
-# `count` records affected rows. `truncated` tracks distinct examples against the cap.
-# ---------------------------------------------------------------------------
+# `truncated` tracks distinct examples against the cap.
 
 
 def _record(
@@ -1251,27 +1172,17 @@ def test_eleven_distinct_projected_entities_are_truncated_at_ten():
     assert conversion["projected"]["truncated"] is True
 
 
-# ---------------------------------------------------------------------------
-# Preview (#662): a converted preview mints the mint's own version
-# ---------------------------------------------------------------------------
-
-
 def _converted_preview_and_mint(*, native_unit: str = "CurrencyUSD"):
     request = conversion_request(
         unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
     )
-    # `CurrencyGBP`'s rate entity needs its own row in the exchange-rate
-    # table, and carries the same 1.0 rate `CurrencyUSD`'s does, so the
-    # converted value stays byte-identical while only the native unit dcid
-    # the member's facet resolved to moves.
+    # `CurrencyGBP` needs a rate row, with the same 1.0 as `CurrencyUSD`'s.
     if native_unit == "CurrencyUSD":
         rate_body = _eur_exchange_rate_body()
     else:
         rate_body = (
             SUBJECT_HEADER
-            # `_validate_table` requires a `CurrencyUSD` anchor row on every
-            # exchange-rate table, whether or not USD is this member's own
-            # native or target currency.
+            # `_validate_table` requires a `CurrencyUSD` anchor row on every exchange-rate table.
             + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyUSD", year="2022", value="1.0")
             + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyGBP", year="2022", value="1.0")
             + rate_row(
@@ -1324,9 +1235,6 @@ def test_converted_preview_content_version_equals_the_mint_version():
 
 
 def test_conversion_trace_groups_members_by_recipe_and_table_versions():
-    """Members sharing a recipe and both table versions share an entry; a different deflator
-    version under the same recipe gets its own. Entries sort by recipe then table versions,
-    members by StatVar, and counts sum within an entry only."""
     trace = conversion_trace(
         [
             ("dcid:Z", _record(recipe_id=_IDS_RECIPE, projected_count=3)),
@@ -1359,8 +1267,7 @@ def test_conversion_trace_is_absent_when_no_member_converted():
 
 
 def test_conversion_trace_lists_a_shared_stat_var_once_and_counts_every_record():
-    """Records over one StatVar and native unit name that member once. Each record counts its
-    own rows, so the counts sum over every record."""
+    """Each record counts its rows, so counts sum over every record."""
     (entry,) = conversion_trace(
         [
             (STAT_VAR, _record(fallback_count=1, fallback_examples=(("KEN", "2020"),))),
@@ -1391,13 +1298,7 @@ def test_conversion_trace_members_do_not_depend_on_arrival_order():
     assert conversion_trace(records) == conversion_trace(list(reversed(records)))
 
 
-# ---------------------------------------------------------------------------
-# Canonical frame bytes alone reproduce a converted frame's content version
-# ---------------------------------------------------------------------------
-
-
 def _recompute_from_frame_bytes(result: MaterialisationResult) -> str:
-    """Recomputes the token as a client does, from the canonical frame bytes alone."""
     return recompute_version(canonical_frame_bytes(only_chunk(result)))
 
 

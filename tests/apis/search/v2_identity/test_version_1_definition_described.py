@@ -1,13 +1,3 @@
-"""A definition stored at identity version 1 describes under its own id where version 2 mints.
-
-Version 2 states the family of the dataset an answer reads, so it leaves out a slot the family
-lacks and states the value of a slot whose value the named dataset fixes. A version 1
-definition may hold either slot open. Both read the same rows.
-
-The datasets are DAC1, which has no type of finance, and the imputed multilateral table, every
-row of which is DAC2a aid type 106 and type of flow 10.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -18,8 +8,8 @@ import pytest
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import MintedQueryMismatch
 from dfo_apis.stores.specs.runtime import import_search_query
-from search.engine.region import promote_validate
-from search.engine.region.promote_ground import minted_answer
+from search.engine.region import definition_validate
+from search.engine.region.definition_ground import minted_answer
 from search.engine.spec_build import AnswerIdentity
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_described_scope as described
@@ -60,7 +50,6 @@ _GRANT_EQUIVALENTS: dict[str, Any] = {
 
 
 def _dac1(monkeypatch: pytest.MonkeyPatch) -> FakeGraph:
-    """DAC1's total ODA and bilateral ODA of the United States."""
     members = (*basis._DAC1_MEMBERS, *basis._DAC1_BILATERAL)
     basis._cover(monkeypatch, members)
     return basis._graph("aid", members)
@@ -112,15 +101,13 @@ def test_an_answer_that_reads_other_rows_than_a_version_1_definition_is_an_error
     document: dict[str, Any],
     read_as: dict[str, dict[str, str]],
 ) -> None:
-    """The slot version 2 settles is no cover for one that changes the rows."""
-
     def read_elsewhere(identity: BaseIdentity) -> BaseIdentity:
         read = identity.model_dump(mode="json", exclude_none=True)
         return BaseIdentity.model_validate(with_slots(read, **read_as))
 
     graph = world(monkeypatch)
     with (
-        patch.object(promote_validate, "canonicalise_identity", side_effect=read_elsewhere),
+        patch.object(definition_validate, "canonicalise_identity", side_effect=read_elsewhere),
         pytest.raises(MintedQueryMismatch) as mismatch,
     ):
         described._described(stored_version_1(document), graph)
@@ -136,8 +123,6 @@ def _named(document: dict[str, Any], source: str) -> dict[str, Any]:
 
 
 def _answer(document: dict[str, Any], source: str) -> AnswerIdentity:
-    """An answer to `document` read from `source`, none of which its elected dataset
-    serves, so it names no source (`spec_build.elected_sources`)."""
     identity = import_search_query(document, sources=[source])
     return AnswerIdentity(
         spec_id="",
@@ -157,8 +142,6 @@ _EITHER = _GRANT_EQUIVALENTS | {"slots": _GRANT_EQUIVALENTS["slots"][1:]}
 
 
 def test_a_definition_naming_no_source_is_read_under_the_family_of_its_answer() -> None:
-    """Nothing in the definition or in the answer's sources tells the two datasets apart, and
-    the answer's identity states which one it read."""
     stored = BaseIdentity.model_validate(_EITHER)
     minted = minted_answer(_answer(_EITHER, _DAC1_SOURCE), stored)
     assert minted.identity == stored

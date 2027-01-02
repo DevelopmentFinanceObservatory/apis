@@ -1,5 +1,3 @@
-"""Tests graph confirmation specificity, slot labels, and unresolved bound values."""
-
 from __future__ import annotations
 
 import pytest
@@ -22,7 +20,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_constraint_property_label_misses_humanize_only_at_fresh_wire_slots() -> None:
-    """A label miss leaves binder bytes intact and humanizes the response Slots."""
     from dfo_apis.search.binding.bind import _build_universal_bind_prompt
     from dfo_apis.search.families.shape import shape_draft_from
     from search.engine.region.grounding import _ground_answer
@@ -55,7 +52,7 @@ def test_constraint_property_label_misses_humanize_only_at_fresh_wire_slots() ->
         meas_qual_dcid=None,
         meas_denom_dcid=None,
         constraint_props=properties,
-        # derive_shapes produces this exact map on a graph name lookup miss.
+        # `derive_shapes` produces this map when a name lookup misses.
         prop_labels=prop_labels,
         prop_observed_values={property_dcid: [] for property_dcid in properties},
         recalled=False,
@@ -78,41 +75,7 @@ def test_constraint_property_label_misses_humanize_only_at_fresh_wire_slots() ->
     assert [slot_key.label for slot_key in slot_keys[: len(properties)]] == expected_labels
 
 
-def test_shape_event_humanizes_only_dcid_echo_slot_labels() -> None:
-    """The direct pre-bind SlotKey construction follows the wire-label rule."""
-    import asyncio
-
-    from dfo_apis.search.families.shape import shape_draft_from
-    from search.engine.region.sentence_events import _build_shape_event
-
-    raw_property = "placeOfResidenceClassification"
-    shape = shape_draft_from(
-        shape_id="test_shape",
-        label="Test",
-        pop_type_dcid="",
-        meas_prop_dcid="",
-        stat_type_dcid="",
-        meas_qual_dcid=None,
-        meas_denom_dcid=None,
-        constraint_props=[raw_property, "residenceType"],
-        prop_labels={raw_property: raw_property, "residenceType": "Residence type"},
-        prop_observed_values={raw_property: [], "residenceType": []},
-        recalled=False,
-    )
-
-    assert [slot.label for slot in shape.slot_keys[:2]] == [raw_property, "Residence type"]
-
-    event = asyncio.run(_build_shape_event(shape, variable_index=0, graph=FakeGraph(nodes={})))
-
-    assert [slot_key.label for slot_key in event.slot_keys[:2]] == [
-        "place of residence classification",
-        "Residence type",
-    ]
-
-
 def test_graph_confirm_resolve_specificity_sort() -> None:
-    """The StatVar matching both bound constraints sorts before its sibling, on a debtor
-    flow confirmed against coverage."""
     from dfo_apis.search.families.shape import shape_draft_from
     from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 
@@ -122,7 +85,6 @@ def test_graph_confirm_resolve_specificity_sort() -> None:
     SV_GENERAL = "sv/General"
     RECIPIENT = "country/KEN"
 
-    # The specific StatVar matches both bindings. The general one matches only A.
     arcs_specific = {
         "observationProperties": {"nodes": [{"dcid": "debtor"}]},
         "populationType": {"nodes": [{"dcid": "Pop"}]},
@@ -168,7 +130,6 @@ def test_graph_confirm_resolve_specificity_sort() -> None:
         declared_roles=("debtor",),
     )
 
-    # Bind A to A1 and B to B1.
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
     bindings = [
@@ -201,7 +162,6 @@ def test_graph_confirm_resolve_specificity_sort() -> None:
         within=None,
     )
     assert isinstance(result, Materialised), f"Expected Materialised but got {result!r}"
-    # sv/Specific must appear before sv/General (more specific first)
     assert result.sv_dcids[0] == SV_SPECIFIC, (
         f"Most-specific SV must be first; got {result.sv_dcids}"
     )

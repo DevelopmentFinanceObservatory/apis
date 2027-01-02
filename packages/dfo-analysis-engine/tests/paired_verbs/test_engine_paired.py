@@ -1,7 +1,3 @@
-"""`run_paired_compare` and `run_paired_sum_of`: members paired by `on`, the
-dropped-member accounting, the output keyed as `data` names it, and each
-refusal."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -34,7 +30,7 @@ _ON = {"destination": "observationAbout"}
 
 
 def _crs(*cells: tuple[str, str, float], unit: object = _USD) -> Frame:
-    """ODA by recipient, the `data` side: `(destination, year, value)` cells."""
+    """The `data` side: `(destination, year, value)` cells."""
     return Frame.build(
         role_keys=["destination"],
         rows=[
@@ -51,7 +47,7 @@ def _crs(*cells: tuple[str, str, float], unit: object = _USD) -> Frame:
 
 
 def _wdi(*cells: tuple[str, str, float], unit: object = _USD) -> Frame:
-    """Net ODA by country, the `other` side: `(observationAbout, year, value)` cells."""
+    """The `other` side: `(observationAbout, year, value)` cells."""
     return Frame.build(
         role_keys=["observationAbout"],
         rows=[
@@ -68,8 +64,7 @@ def _wdi(*cells: tuple[str, str, float], unit: object = _USD) -> Frame:
 
 
 def _iati(*cells: tuple[str, str | None, str, float]) -> Frame:
-    """Disbursements by recipient as IATI states them: `(destination, reporting organisation,
-    year, value)` cells, a `None` organisation where a row names none."""
+    """Cells are `(destination, reporting organisation, year, value)`."""
     return Frame.build(
         role_keys=["destination"],
         rows=[
@@ -91,14 +86,12 @@ def _sum(data: Frame, other: Frame, on: dict[str, str] = _ON) -> PairedResult:
 
 
 def _compare(data: Frame, other: Frame, on: dict[str, str] = _ON) -> PairedResult:
-    """`data` minus `other`: `data` fills compare's right side."""
     return run_paired_compare(
         other, data, stat_var=_OWN_REF, on=on, left_entity={}, right_entity={}
     )
 
 
 def _rows(result: PairedResult) -> list[tuple[str, str, float]]:
-    """Each output row's member, period and value; every row includes `result.unit`."""
     assert result.unit == _USD
     columns = result.frame.table.to_pydict()
     return sorted(
@@ -120,8 +113,7 @@ _OTHER = _wdi(("country/KEN", "2022", 280.0), ("country/KEN", "2023", 265.5))
 def test_paired_members_give_one_row_per_member_and_period_keyed_as_data_names_it(
     run: Callable[[Frame, Frame], PairedResult], values: tuple[float, float]
 ) -> None:
-    """The spec-kit `operation-outputs` vectors `sum-of-paired` and
-    `compare-data-minus-other`."""
+    """The spec-kit `operation-outputs` vectors `sum-of-paired` and `compare-data-minus-other`."""
     result = run(_DATA, _OTHER)
 
     assert _rows(result) == [
@@ -142,9 +134,7 @@ def test_paired_members_give_one_row_per_member_and_period_keyed_as_data_names_i
 def test_a_paired_result_names_every_field_the_single_series_result_does(
     single: type, per_period: set[str]
 ) -> None:
-    """A summary renders from these fields, so a paired call reads as its verb
-    does but for the fields kept per period, which a paired result keeps per
-    member (`cells`, `left_only_periods` and `right_only_periods`)."""
+    """A summary renders from these fields. A paired result keeps the per-period ones per member."""
     paired = {field.name for field in dataclasses.fields(PairedResult)}
 
     assert {field.name for field in dataclasses.fields(single)} - per_period <= paired
@@ -221,8 +211,6 @@ def test_a_column_both_sides_name_alike_pairs_with_itself() -> None:
 
 
 def _measured(stat_vars: dict[str, str], value: float, *, provenance: str | None = None) -> Frame:
-    """Each recipient of `stat_vars` reporting its `StatVar` in 2022 and 2023,
-    under `provenance` when one is given."""
     sourced = {"provenance": provenance} if provenance else {}
     return Frame.build(
         role_keys=["destination"],
@@ -253,8 +241,7 @@ def _measured(stat_vars: dict[str, str], value: float, *, provenance: str | None
 def test_the_same_stat_var_count_counts_the_cells_both_sides_measure_alike(
     run: Callable[..., PairedResult], other: dict[str, str], same: int
 ) -> None:
-    """Crossed members have equal `StatVar` sets on both sides and pair no cell with
-    itself, so the count reads each cell's two rows."""
+    """Crossed members have equal `StatVar` sets on both sides and pair no cell with itself."""
     data = _measured({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 10.0)
 
     result = run(data, _measured(other, 1.0), on={"destination": "destination"})
@@ -264,9 +251,9 @@ def test_the_same_stat_var_count_counts_the_cells_both_sides_measure_alike(
 
 
 def test_a_compare_refuses_a_facet_clash_only_in_a_cell_holding_one_stat_var() -> None:
-    """Crossed members, KEN:A and TZA:B under P1 against KEN:B and TZA:A under P2,
-    pair two statistical variables in every cell, so the difference runs with provenance left
-    unbound; a member with one `StatVar` on both sides refuses, naming it."""
+    """Crossed members pair two statistical variables in every cell, so the difference runs with
+    `provenance` unbound.
+    """
     data = _measured({"country/KEN": "dcid:A", "country/TZA": "dcid:B"}, 10.0, provenance="dcid:P1")
     crossed = _measured(
         {"country/KEN": "dcid:B", "country/TZA": "dcid:A"}, 1.0, provenance="dcid:P2"
@@ -318,7 +305,7 @@ _PER_HEAD = {"numerator": _USD, "denominator": {"stat_var": "dcid:Count_Person"}
             id="on-names-a-column-data-lacks",
         ),
         # `reporting_organisation` sits outside the grain and is no role, so it cannot key the
-        # output, whether its cells are partly null or all named.
+        # output.
         pytest.param(
             _sum,
             _iati(("country/KEN", "org/A", "2022", 1.0), ("country/NGA", None, "2022", 2.0)),

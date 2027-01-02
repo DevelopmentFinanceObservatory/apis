@@ -1,14 +1,3 @@
-"""The sector axis: a sector concept the request names binds its declared grouping and states a
-sector choice, a code the request names stays a code binding and is recorded as explicit, and
-a switch through dataset_resubmit moves the binding and back.
-
-The parts resolve through the parsed door over a fixture graph holding one CRS gross
-disbursements member under education (110), health (120), population and reproductive
-health (130), basic health (122) and emergency response (720), each with a series from France
-to Kenya. Reconstruction relief (730) and disaster prevention (740) hold none, so the
-humanitarian options binding them alone are unavailable.
-"""
-
 from __future__ import annotations
 
 from typing import NamedTuple
@@ -20,13 +9,11 @@ from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveRequest,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -50,9 +37,9 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.runtime.answer_profile import AnswerProfile, answering
 from dfo_apis.search.runtime.clients.parser_contract import Target
-from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope
+from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import ScopeFacts
@@ -64,6 +51,7 @@ from search.engine.entry.parsed_fields import purpose_qualifier
 from search.engine.fanout import _served_qualifiers
 from search.engine.withheld_previews import can_have_one
 from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
@@ -85,8 +73,6 @@ _HUMANITARIAN = ("CRSPurposeCode720", "CRSPurposeCode730", "CRSPurposeCode740")
 
 
 def _member_under(code: str) -> str:
-    """A member on the education member's five-tuple, flow, flow type and netting basis whose
-    purpose is `code` or a code below it."""
     index = get_index()
     template = index.statvar_by_dcid(_EDUCATION_MEMBER)
     assert template is not None
@@ -109,7 +95,6 @@ def _member_under(code: str) -> str:
 
 
 def _net_twin(dcid: str) -> str:
-    """The member on `dcid`'s five-tuple and constraints whose netting basis is Net."""
     index = get_index()
     row = index.statvar_by_dcid(dcid)
     assert row is not None
@@ -123,8 +108,8 @@ def _net_twin(dcid: str) -> str:
     )
 
 
-# The education member's net twin serves a part that binds no sector, which a recipient's
-# measure basis convention counts net.
+# The education member's net twin serves a part that binds no sector, which a recipient's measure
+# basis convention counts net.
 _MEMBERS = (
     _EDUCATION_MEMBER,
     _net_twin(_EDUCATION_MEMBER),
@@ -153,8 +138,6 @@ def _arcs(dcid: str) -> dict:
 
 
 def _graph(variable: str) -> FakeGraph:
-    """Kenya and France, the CRS, and every member, which recall returns for `variable`
-    with the education member first."""
     return FakeGraph(
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
@@ -172,9 +155,6 @@ def _graph(variable: str) -> FakeGraph:
 
 
 class _ElectingLLM:
-    """Elects the first shape with no bindings of its own and rates no word, so every sector
-    binding is the text's."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -183,8 +163,6 @@ class _ElectingLLM:
 
 
 class _SetLLM:
-    """Elects the first shape with health and education bound together."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -243,7 +221,6 @@ def _ask(variable: str, *, carried: list[Entry] | None = None) -> Spec:
 
 
 def _purpose(spec: Spec) -> tuple[list[str], str]:
-    """The refs the spec's purpose slot binds and their provenance."""
     (purpose,) = (
         f
         for f in spec.resolved.trace.slot_filters
@@ -253,11 +230,11 @@ def _purpose(spec: Spec) -> tuple[list[str], str]:
 
 
 def _choice(spec: Spec) -> tuple | None:
-    """The spec's sector choice: its rule, provenance, active option and every option with
-    its status; None when the spec states no sector choice."""
     scope = spec.resolved.scope_choices
-    if scope is None:
-        return None
+    return None if scope is None else _scope_choice(scope)
+
+
+def _scope_choice(scope: PartScope) -> tuple | None:
     choice = next((c for c in scope.choices if c.axis == "sector"), None)
     if choice is None:
         return None
@@ -366,15 +343,14 @@ _BARE_CODE = pytest.mark.xfail(
 def test_a_sector_phrase_binds_and_states_its_sector_choice(variable: str, search_settings):
     row = _MATRIX[variable]
     if variable == "purpose code 120":
-        # The parsed door leaves "purpose code", the words naming the code system, uncovered,
-        # so the part refuses on them unless uncovered words are only logged.
+        # The parsed door leaves "purpose code" uncovered, so the part refuses unless uncovered
+        # words are only logged.
         search_settings(qualifier_coverage="log")
 
     spec = _ask(variable)
 
     assert _purpose(spec) == (row.refs, row.provenance)
     assert _choice(spec) == row.choice
-    # What the series count, with no codes, and the table it is published in.
     assert spec.resolved.concept_label == row.concept
     assert spec.resolved.published_tables == get_index().datasets[CRS_PROVENANCE].label
     scope = spec.resolved.scope_choices
@@ -385,16 +361,12 @@ def test_a_sector_phrase_binds_and_states_its_sector_choice(variable: str, searc
     )
     assert texts == ([] if row.entry_text is None else [row.entry_text])
     if scope is not None:
-        # The choices state what the answer serves: its identity posted back with the
-        # scope's entries compiles to itself.
-        again = _resubmit(spec.definition.identity, scope.entries)
-        assert again.spec_id == spec.spec_id
-        assert _choice(again) == row.choice
+        again = _edited(spec.definition.identity, scope.entries)
+        assert again.compiled.spec_id == spec.spec_id == _describe(again).spec_id
+        assert _scope_choice(again) == row.choice
 
 
 def _purpose_part(codes: list[str], *, recalled: str, message: str | None = None) -> DefinitePart:
-    """The answer to "aid to Kenya" posted with the purpose codes `codes` and the question
-    `message`, where recall reads `recalled`: the measure, then the label of each code read."""
     response = offline_resolve(
         ResolveRequest(
             input=ParsedInput(
@@ -422,8 +394,6 @@ def _purpose_part(codes: list[str], *, recalled: str, message: str | None = None
     ("code", "label"), [("120", "health"), ("122", "basic health")], ids=["sector", "purpose"]
 )
 def test_a_posted_purpose_code_binds_its_crs_purpose_without_a_warning(code, label):
-    """A posted purpose code reads as the crsPurpose code with that number, binds as the
-    text's code, and leaves no qualifier unapplied."""
     part = _purpose_part([code], recalled=f"aid {label}")
 
     assert _purpose(part.spec) == ([f"CRSPurposeCode{code}"], "text_recognized")
@@ -436,8 +406,6 @@ def test_a_posted_purpose_code_binds_its_crs_purpose_without_a_warning(code, lab
     ids=["alone", "beside-one-with-rows"],
 )
 def test_a_code_the_house_datasets_have_no_rows_for_changes_nothing(codes, recalled, bound):
-    """The CRS has no rows for purpose 15120, so recall and the election read the part
-    without it, and the warning names it."""
     part = _purpose_part(codes, recalled=recalled)
 
     refs = [
@@ -455,7 +423,6 @@ def test_a_code_the_house_datasets_have_no_rows_for_changes_nothing(codes, recal
 @pytest.mark.parametrize(
     ("allowed", "named", "code", "kept"),
     [
-        # Without the CRS the imputed multilateral ODA by sector still has energy.
         ({"provenance/ONEImputedMultilateralSectors", "provenance/OECDDAC1"}, False, "230", True),
         ({"provenance/OECDDAC1", "provenance/OECDDAC2A"}, False, "230", False),
         ({"provenance/OECDDAC1"}, True, "230", False),
@@ -498,8 +465,6 @@ def test_codes_the_question_compares_are_not_one_figure(question, status) -> Non
 
 
 class _ReadingLLM(_ElectingLLM):
-    """Reads the question's measure as `measure`, for Kenya."""
-
     def __init__(self, measure: str) -> None:
         self.measure = measure
 
@@ -526,7 +491,6 @@ class _ReadingLLM(_ElectingLLM):
             "aid for basic health care upper secondary education lower secondary education",
             {"113", "11260", "12220"},
         ),
-        # The question's sector stands in place of a reader's wider word.
         ("basic health care", "aid for health", "aid for basic health care", {"12220"}),
         (
             "basic health care, primery education and basic drinking water supply",
@@ -540,8 +504,6 @@ class _ReadingLLM(_ElectingLLM):
 def test_the_words_of_the_question_add_no_sector_to_those_it_lists(
     sectors, measure, recalled, bound
 ) -> None:
-    """The question's own "education" is a word of "secondary education", whose codes the part
-    posts, and adds no 110 to them. "Primery" refuses the part."""
     response = offline_resolve(
         ResolveRequest(input=RawTextInput(query=f"Aid to Kenya for {sectors}")),
         graph=_graph(recalled),
@@ -558,7 +520,6 @@ def test_the_words_of_the_question_add_no_sector_to_those_it_lists(
 
 
 def test_an_unapplied_code_the_question_names_is_warned_by_its_name():
-    """The question writes no 15120, so the warning has the purpose's name alone."""
     message = "aid to Kenya for public sector financial management"
     part = _purpose_part(["15120"], recalled="aid", message=message)
 
@@ -568,7 +529,6 @@ def test_an_unapplied_code_the_question_names_is_warned_by_its_name():
 
 
 def test_a_posted_code_within_another_answers_the_wider_and_says_so():
-    """Basic health (122) is within health (120), so the two answer 120."""
     part = _purpose_part(["120", "122"], recalled="aid health basic health")
 
     assert _purpose(part.spec) == (["CRSPurposeCode120"], "text_recognized")
@@ -577,8 +537,6 @@ def test_a_posted_code_within_another_answers_the_wider_and_says_so():
 
 
 def test_a_purpose_code_crs_does_not_hold_warns():
-    """A posted number crsPurpose holds no code for is reported as an unapplied qualifier,
-    "purpose code <number>"."""
     part = _purpose_part(["99999"], recalled="aid")
 
     assert [w.message for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED] == [
@@ -592,9 +550,6 @@ def test_a_purpose_code_crs_does_not_hold_warns():
     ids=["plain", "extra-spaces"],
 )
 def test_a_code_entry_points_at_its_words_in_the_message(message: str):
-    """A part of a one-part request is read from the user's message with its whitespace
-    collapsed, so the entry's offsets point at its words there, whatever spacing the
-    message has."""
     spec = _resolve(
         ResolveRequest(
             input=ParsedInput(
@@ -617,8 +572,6 @@ def test_a_code_entry_points_at_its_words_in_the_message(message: str):
 
 
 def test_a_carried_entry_for_the_concept_binds_on_a_new_part():
-    """`sector:120` settled earlier for health binds CRS 120 alone on a new "health aid"
-    part, and the scope states it as carried."""
     carried = Entry(
         axis="sector",
         option_id="sector:120",
@@ -644,19 +597,14 @@ def test_an_unavailable_option_states_why():
     assert {o.availability.code for o in unavailable} == {"option_not_covered"}
 
 
-def _resubmit(identity: BaseIdentity, entries: list[Entry]) -> Spec:
-    return _resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="health aid", identity=identity, scope_entries=entries
-                    )
-                ]
-            )
-        ),
-        "health aid",
-    )
+def _edited(identity: BaseIdentity, entries: list[Entry]) -> PartScope:
+    edited = edited_scope(identity, entries)
+    assert isinstance(edited, PartScope), edited
+    return edited
+
+
+def _describe(scope: PartScope) -> Spec:
+    return _resolve(describe_request(scope.compiled.identity), "health aid")
 
 
 def _switch_entry(option_id: str, choice_id: str) -> Entry:
@@ -668,8 +616,8 @@ def _switch_entry(option_id: str, choice_id: str) -> Entry:
     )
 
 
-def _switch(identity: BaseIdentity, option_id: str, choice_id: str) -> Spec:
-    return _resubmit(identity, [_switch_entry(option_id, choice_id)])
+def _switch(identity: BaseIdentity, option_id: str, choice_id: str) -> PartScope:
+    return _edited(identity, [_switch_entry(option_id, choice_id)])
 
 
 def test_a_switch_to_one_code_and_back_returns_the_first_spec_id():
@@ -678,23 +626,29 @@ def test_a_switch_to_one_code_and_back_returns_the_first_spec_id():
     assert scope is not None
     base, choice_id = scope.base.identity, scope.choices[0].id
 
-    narrowed = _switch(base, "sector:120", choice_id)
-    restored = _switch(base, "sector:120+130", choice_id)
+    narrowed_scope = _switch(base, "sector:120", choice_id)
+    restored_scope = _switch(base, "sector:120+130", choice_id)
+    narrowed, restored = _describe(narrowed_scope), _describe(restored_scope)
 
     assert narrowed.spec_id != first.spec_id
     assert _purpose(narrowed)[0] == ["CRSPurposeCode120"]
-    assert _choice(narrowed) == ("sector_grouping", "explicit", "sector:120", _HEALTH_OPTIONS)
-    narrowed_scope = narrowed.resolved.scope_choices
-    assert narrowed_scope is not None
+    assert _scope_choice(narrowed_scope) == (
+        "sector_grouping",
+        "explicit",
+        "sector:120",
+        _HEALTH_OPTIONS,
+    )
     assert narrowed_scope.base.spec_id == first.spec_id
     assert restored.spec_id == first.spec_id
-    assert _choice(restored) == ("sector_grouping", "explicit", "sector:120+130", _HEALTH_OPTIONS)
+    assert _scope_choice(restored_scope) == (
+        "sector_grouping",
+        "explicit",
+        "sector:120+130",
+        _HEALTH_OPTIONS,
+    )
 
 
 def test_a_switch_replaces_the_entry_on_its_axis():
-    """ "reproductive health aid" binds CRS 130 on an explicit entry of its words. The client
-    posts the scope's entries with that entry replaced by the switch, and the grouping comes
-    back; posting both on the one axis refuses."""
     first = _ask("reproductive health aid")
     scope = first.resolved.scope_choices
     assert scope is not None
@@ -702,28 +656,28 @@ def test_a_switch_replaces_the_entry_on_its_axis():
     assert stated.option_id == "sector:130"
     switch = _switch_entry("sector:120+130", scope.choices[0].id)
 
-    grouped = _resubmit(
+    grouped = _edited(
         scope.base.identity, [e for e in scope.entries if e.axis != "sector"] + [switch]
     )
 
-    assert _purpose(grouped)[0] == list(_HEALTH)
-    assert _choice(grouped) == ("sector_grouping", "explicit", "sector:120+130", _HEALTH_OPTIONS)
-    with pytest.raises(EngineInputError) as refused:
-        _resubmit(scope.base.identity, [*scope.entries, switch])
-    assert refused.value.code == "conflicting_requested_options"
+    assert _purpose(_describe(grouped))[0] == list(_HEALTH)
+    assert _scope_choice(grouped) == (
+        "sector_grouping",
+        "explicit",
+        "sector:120+130",
+        _HEALTH_OPTIONS,
+    )
+    refused = edited_scope(scope.base.identity, [*scope.entries, switch])
+    assert isinstance(refused, Refusal)
+    assert refused.code == "conflicting_requested_options"
 
 
-def test_a_switch_posted_with_no_concept_takes_its_axis_concept_and_carries_only_to_it():
-    """A default "health" choice switched to CRS 120 with no concept echoes the entry with
-    concept "health", so carried on to an "education aid" part it neither applies nor is
-    reported."""
+def test_a_switch_with_no_concept_takes_its_axis_concept_and_carries_only_to_it():
     first = _ask("health aid")
     scope = first.resolved.scope_choices
     assert scope is not None
 
-    narrowed = _switch(scope.base.identity, "sector:120", scope.choices[0].id)
-    narrowed_scope = narrowed.resolved.scope_choices
-    assert narrowed_scope is not None
+    narrowed_scope = _switch(scope.base.identity, "sector:120", scope.choices[0].id)
     (entry,) = narrowed_scope.entries
     assert (entry.option_id, entry.concept) == ("sector:120", "health")
 
@@ -738,8 +692,6 @@ def test_a_switch_posted_with_no_concept_takes_its_axis_concept_and_carries_only
 
 
 def test_parts_a_same_shape_merge_folds_state_the_merged_scope():
-    """ "health aid" to Ghana and to Kenya fold into one Spec, whose scope every part states:
-    the grouping, as a resubmit of the merged identity builds it."""
     response = offline_resolve(
         ResolveRequest(
             input=ParsedInput(
@@ -766,11 +718,6 @@ def test_parts_a_same_shape_merge_folds_state_the_merged_scope():
         scope = spec.resolved.scope_choices
         assert scope is not None
         assert scope.base.spec_id == scope.compiled.spec_id == spec.spec_id
-
-
-# ---------------------------------------------------------------------------
-# The binder's reading and the rule, on their own.
-# ---------------------------------------------------------------------------
 
 
 def _health_match(phrase: str = "health", code: str = "CRSPurposeCode120") -> QualifierMatch:
@@ -878,8 +825,8 @@ def test_every_declared_grouping_is_read_from_a_word_the_matcher_reads_on_its_sy
         for word in grouping.words:
             matches = [m for m in match_qualifiers(word, get_index()) if m.phrase == word]
             if not matches:
-                # A word whose span ties across systems is read on the elected shape's own
-                # vocabulary: "humanitarian aid" names CRS 700 and a DAC2a aid type.
+                # A word whose span ties across systems is read on the elected shape's vocabulary:
+                # "humanitarian aid" names CRS 700 and a DAC2a aid type.
                 continue
             assert {m.code_system for m in matches} == {grouping.code_system}
 
@@ -959,7 +906,6 @@ def test_the_rule_reads_the_base_alone_and_prefers_what_it_holds(
     with_record, without = sector_rule(base, record, _facts()), sector_rule(base, None, _facts())
 
     assert with_record == without
-    # What the codes name with no codes, as the answer's concept label reads it.
     assert sector_concept(base, get_index()) == concept
     if rule is None:
         assert without is None
@@ -983,8 +929,6 @@ def test_the_rule_reads_the_base_alone_and_prefers_what_it_holds(
     ],
 )
 def test_a_code_the_index_holds_no_label_for_leaves_the_concept_unnamed(binding):
-    """The concept label names no code, so a sector binding holding a code the index has no
-    row for names no concept at all."""
     assert sector_concept(_base(binding), get_index()) is None
 
 
@@ -1023,10 +967,6 @@ def test_a_record_entry_joins_the_entries_only_while_the_base_holds_its_option()
 
 
 def test_a_scope_build_scans_each_family_once_however_many_options_ask(monkeypatch):
-    """The rules read the coverage index only through family scans (`ScopeFacts.family_values`),
-    one per family and property set: the sector table's three options and the basis table's
-    four ask more often than that, and the memo answers the rest, so the rows a build reads
-    do not grow with its options."""
     asks: list[tuple[int, tuple[str, ...]]] = []
     scans: list[tuple[int, tuple[str, ...]]] = []
     scan = ScopeFacts.family_values
@@ -1059,9 +999,9 @@ def test_a_scope_build_scans_each_family_once_however_many_options_ask(monkeypat
 def test_a_closed_row_that_leaves_a_part_its_figures_counts_for_no_year_beside_its_own(
     monkeypatch, donor: str, years: list[int]
 ):
-    """An operator closes the rows of a health variable that has data in 2018 alone. A part about
-    2019 cannot show one, so it keeps its figures, and it counts no provider those rows alone
-    have: 2018 is left out where they have Germany."""
+    """The part keeps its figures for a year it cannot show, so 2018 is left out of the count where
+    only the closed rows have Germany.
+    """
     closed = _member_under("CRSPurposeCode122")
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(

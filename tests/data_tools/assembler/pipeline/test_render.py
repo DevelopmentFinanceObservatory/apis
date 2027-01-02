@@ -1,5 +1,6 @@
-"""Checks that `render_component` draws a stored revision's intent on another frame under
-the stored revision's number, pins nothing, and leaves the revision store as it was."""
+"""`render_component` draws a stored revision's intent on another frame, pins nothing and writes
+nothing.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from dfo_data_tools.assembler.pipeline.render import (
     render_component,
 )
 from dfo_data_tools.assembler.pipeline.write import (
-    write_component,
+    write_revision,
 )
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.assembler.testing.frames import (
@@ -32,6 +33,7 @@ from tests.data_tools.assembler._pipeline_support import (
     multi_recipient_frame,
     stored_resolved_frame,
 )
+from tests.stored_components import create_component
 
 _TARGET = FrameRef(
     spec_id=malaria_ethiopia_frame_ref().spec_id,
@@ -42,8 +44,6 @@ _MOVED_BY = 1000.0
 
 
 def _moved_frame(*, recipients: tuple[str, ...] = ("country/ETH",)):
-    """The malaria frame under `_TARGET` for each of `recipients`, every value `_MOVED_BY`
-    higher."""
     return build_resolved_frame(
         frame_ref=_TARGET,
         role_keys=("recipient",),
@@ -57,16 +57,11 @@ def _moved_frame(*, recipients: tuple[str, ...] = ("country/ETH",)):
 
 
 class _AppendRefusingStore:
-    """Reads through to `inner` and fails the test on any step of the append path."""
-
     def __init__(self, *, inner):
         self._inner = inner
 
     def begin_write(self, **kwargs):
         raise AssertionError("a render opened a write")
-
-    def allocate_component_id(self):
-        raise AssertionError("a render allocated a component id")
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -75,7 +70,7 @@ class _AppendRefusingStore:
 def _create(*, frame_store, revision_store, release_registry, **overrides):
     frame, intent = malaria_intent(**overrides)
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent=intent,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -117,7 +112,6 @@ def test_render_draws_the_stored_intent_on_the_target_frame_and_appends_nothing(
         value=412.3 + _MOVED_BY, profile=release_registry.pinned().formatter_profile
     )
     assert rendered.changed == ()
-    assert (rendered.write_token, rendered.composition_write_token) == (None, None)
 
     assert len(revision_store._revisions[created.component_id]) == 1
     assert revision_store.read_current(component_id=created.component_id) == head_before
@@ -132,10 +126,9 @@ def test_render_draws_the_revision_asked_for_when_a_later_one_exists(
     _, created = _create(
         frame_store=frame_store, revision_store=revision_store, release_registry=release_registry
     )
-    revised = write_component(
+    revised = write_revision(
         intent={"title": "A later title"},
         component_id=created.component_id,
-        write_token=created.write_token,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -194,7 +187,7 @@ def test_a_target_frame_lacking_the_selected_series_refuses_as_a_write_does_and_
     stored_intent = revision_store.read_current(component_id=created.component_id).stored_intent
 
     with pytest.raises(BindingInvalid) as from_write:
-        write_component(
+        create_component(
             intent={**stored_intent, "frame_ref": _TARGET_BODY},
             frame_store=frame_store,
             revision_store=revision_store,
@@ -216,9 +209,6 @@ def test_a_target_frame_lacking_the_selected_series_refuses_as_a_write_does_and_
 
 
 class _CompositionFailingStore:
-    """Reads through to `inner` except `composition_of`, which fails as an unreachable store
-    would."""
-
     def __init__(self, *, inner):
         self._inner = inner
 
@@ -253,9 +243,9 @@ def test_a_render_whose_composition_lookup_fails_pins_nothing(
 def test_an_intent_stored_under_the_first_release_renders_under_the_current_one(
     frame_store, revision_store, release
 ):
-    """The stored revision carries an older release's label and formatter profile, an intent
-    of only the fields the first intent grammar had, and a bar chart payload with the axis
-    names that release wrote, which a read under the current release refuses."""
+    """The stored bar chart has the axis names of an older release, which a read under the current
+    one refuses.
+    """
     older = dataclasses.replace(
         release,
         catalog_version="2026.7.0",
@@ -263,7 +253,7 @@ def test_an_intent_stored_under_the_first_release_renders_under_the_current_one(
     )
     frame = multi_recipient_frame()
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "bar_chart",
             "frame_ref": {
@@ -314,8 +304,6 @@ def test_an_intent_stored_under_the_first_release_renders_under_the_current_one(
 def test_a_line_chart_stored_over_the_series_cap_renders(
     listed, frame_store, revision_store, release
 ):
-    """A line chart stored over the series cap renders every series it holds, whether its
-    select leaves the series dimension unbound or lists more values than the cap."""
     recipients = tuple(
         f"country/C{index:02d}" for index in range(release.line_chart_max_series + 1)
     )
@@ -323,7 +311,7 @@ def test_a_line_chart_stored_over_the_series_cap_renders(
         _moved_frame(recipients=recipients), frame_ref=malaria_ethiopia_frame_ref()
     )
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -378,7 +366,7 @@ def test_a_revision_minted_under_a_newer_release_refuses(frame_store, revision_s
 
 
 def test_a_note_has_no_rendering_on_a_frame(frame_store, revision_store, release_registry):
-    created = write_component(
+    created = create_component(
         intent={"type": "note_narration", "text": "A note."},
         frame_store=frame_store,
         revision_store=revision_store,
@@ -427,8 +415,7 @@ _CONSTANT_USD = {"currency": "USD", "prices": "constant", "base_year": 2024}
 
 
 def _converted_frame(frame_ref: FrameRef, *, bases: tuple[str | None, ...]):
-    """The malaria rows once per deflation basis in `bases`, at constant 2024 US dollars, a
-    `None` basis as frames minted before keys named one hold it."""
+    """A `None` basis is how frames minted before keys named one have it."""
     return stored_resolved_frame(
         frame_ref=frame_ref,
         role_keys=("recipient",),
@@ -449,11 +436,10 @@ def _converted_frame(frame_ref: FrameRef, *, bases: tuple[str | None, ...]):
 def test_a_write_binding_a_key_without_a_basis_draws_the_frame_s_one_cell(
     frame_store, revision_store, release_registry
 ):
-    """A fresh `select` binding `unit` to `USD/constant/2024` draws the frame's one cell for
-    that currency, prices and base year, `USD/constant/2024/donor`."""
+    """The frame's one cell is `USD/constant/2024/donor`."""
     frame = _converted_frame(malaria_ethiopia_frame_ref(), bases=("donor",))
     frame_store.put(resolved_frame=frame)
-    created = write_component(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -477,22 +463,19 @@ def test_a_write_binding_a_key_without_a_basis_draws_the_frame_s_one_cell(
 @pytest.mark.parametrize(
     ("bases", "refused"),
     [
-        # The one unit the rebuilt frame holds stands in for the key it no longer holds.
+        # The rebuilt frame's one unit stands in for the missing key.
         pytest.param(("donor",), False, id="one-unit"),
-        # Two units leave the binding nothing to follow.
         pytest.param(("donor", "recipient"), True, id="two-bases"),
     ],
 )
 def test_a_card_bound_to_a_key_without_a_basis_renders_on_a_rebuilt_frame_of_one_unit(
     bases, refused, frame_store, revision_store, release_registry
 ):
-    """A card whose `select` binds `unit` to `USD/constant/2024` follows the rebuilt frame's
-    one unit, `USD/constant/2024/donor` (`StoredSelect` rule 4), and refuses only on a frame
-    holding several."""
+    """`StoredSelect` rule 4."""
     stored = _converted_frame(malaria_ethiopia_frame_ref(), bases=(None,))
     frame_store.put(resolved_frame=stored)
     frame_store.put(resolved_frame=_converted_frame(_TARGET, bases=bases))
-    created = write_component(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {
@@ -536,8 +519,7 @@ _SECTOR_CODES = {
 
 
 def _sector_frame(frame_ref: FrameRef, *, cells: dict[str, str], moved_by: float = 0.0):
-    """The malaria rows once per sector, each sector's `stat_var_crsPurpose` cell as `cells`
-    maps its label, every value `moved_by` higher and basic health care's 500 higher again."""
+    """Basic health care's values are 500 higher again."""
     return build_resolved_frame(
         frame_ref=frame_ref,
         role_keys=("recipient", _SECTOR),
@@ -558,7 +540,7 @@ def _sector_frame(frame_ref: FrameRef, *, cells: dict[str, str], moved_by: float
     ("codes_by_label", "drawn"),
     [
         pytest.param({_SECTOR: _SECTOR_CODES}, True, id="label-of-one-code"),
-        # The code index leaves out a label two codes of the code system carry.
+        # The code index leaves out a label two codes of the code system share.
         pytest.param(
             {_SECTOR: {"Basic health care": _SECTOR_CODES["Basic health care"]}},
             False,
@@ -569,9 +551,7 @@ def _sector_frame(frame_ref: FrameRef, *, cells: dict[str, str], moved_by: float
 def test_a_card_selecting_a_sector_label_renders_on_a_frame_of_sector_dcids(
     codes_by_label, drawn, frame_store, revision_store, release_registry
 ):
-    """A card written on a frame whose `stat_var_crsPurpose` cells held labels binds the code
-    dcid its label names on a frame holding dcids (`ResolvedFrame.codes_by_label`), and a
-    label the code index does not map refuses as before."""
+    """The card selected labels; the target frame holds dcids (`ResolvedFrame.codes_by_label`)."""
     stored = _sector_frame(
         malaria_ethiopia_frame_ref(), cells={label: label for label in _SECTOR_CODES}
     )
@@ -582,7 +562,7 @@ def test_a_card_selecting_a_sector_label_renders_on_a_frame_of_sector_dcids(
             codes_by_label=codes_by_label,
         )
     )
-    created = write_component(
+    created = create_component(
         intent={
             "type": "line_chart",
             "frame_ref": {

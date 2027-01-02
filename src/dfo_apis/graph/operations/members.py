@@ -1,71 +1,8 @@
-"""Serve `GET /api/graph/node/{dcid}/members` and `GET /api/graph/roots`.
+"""List what belongs to a node, and where a listing starts.
 
-The members route lists what belongs to a node under one `relation`, each with one owner, read
-in process:
-
-- `codes`: a code system's codes, from the code index (`CodeIndex.codes_by_system`), ordered by
-  code. The node is the system's graph id (`CodeSystemDeclaration.enum_dcid`).
-- `children`: a code's direct children, from the code index (`CodeIndex.children`), ordered by
-  code. A leaf answers an empty list.
-- `datasets`: a source's upstream Datasets, from the origin catalogue through the source index
-  (`build_source_catalogue`), ordered by dcid. A provenance with no Dataset is its entry, as
-  the source index lists it.
-- `variables`: the variables listed under a Dataset or a Provenance, ordered by dcid. The
-  catalogue maps a Dataset to its Provenances, each Provenance is read as the dataset it is a
-  member of in the code index (`CodeIndex.dataset_of`), and the code index's map from dataset to
-  variables (`CodeIndex.variables_by_provenance`) gives the items, or, for a base provenance,
-  the origin catalogue's variable table (`Catalogue.provenance_variables`). A dataset neither
-  table lists variables under does not add any items, and the answer says `complete: false` with the gap
-  `variables_not_indexed`. A member provenance of a declared dataset has no separate list,
-  since the code index records variables by dataset, so the door refuses it 400 at `/relation`,
-  naming the dataset whose list has its variables.
-- `members`: a group's members under a projection and an `as_of` date, from the membership
-  policy, ordered by dcid.
-- `countries`: a region's countries under its policy and a projection, ordered by dcid.
-- `facets`: a variable's facets, from its facet profile as its card's availability reads them
-  (`dfo_apis.graph.reads.card_reads`), ordered by facet id, which hashes the facet's metadata. The
-  `source`, `unit` and `measurement_method` query values filter them; an empty
-  `measurement_method` selects the facets that state no method. A profile that could not be
-  read lists nothing with the gap `facets_not_read`, and names not read by the deadline leave
-  the unit and method labels null with `labels_not_read`. Both answer `no-store`. A surface
-  that reads no profiles, because it has no profile cache, lists nothing with the permanent gap `facets_not_served` and answers `public`. A profile
-  whose default scope fell back to the countries with data includes the card's permanent gap
-  `stat_var.availability.countries_only`, since each facet's `places` then counts countries
-  only. Every other relation refuses a filter at its pointer.
-
-A membership answer includes the authority's gap (`membership_incomplete`) where it has the
-projection only in part, and `projection_not_recorded` with no items where it records none. Both
-answer `complete: false`. Items include the owner's label: the code index's for codes, the
-catalogue's for Datasets, and the membership authority's canonical name for members. A
-`variables` page takes its labels from one batched graph name read on the DCP-read executor,
-under `GRAPH_NODE_TIMEOUT_SECONDS`; a read that fails, runs past it, or that the executor
-refuses leaves them `null` with the gap `labels_not_read`. A label is `null` where its owner has no name.
-
-A page has `MEMBERS_PAGE_DEFAULT` items unless `limit` asks for up to `MEMBERS_PAGE_MAX`. The
-cursor (`dfo_apis.graph.wire.cursor`) is bound to the node, relation, projection, `as_of` date and order,
-and for `facets` to the filter values, and continues after the last item's sort key, with the dcid breaking ties. `complete` is true
-when the page reaches the end of a whole list, and `total` is the list's length, `null` where
-the list is partial. `built_from` names the build of each table the list read.
-
-Refusals are 400 `request_invalid` with a pointer: `/limit` for a limit that is no whole
-number from 1 to `MEMBERS_PAGE_MAX`, `/cursor` for a cursor that does not decode or belongs to
-another walk, `/relation` for a relation a stored node lacks, `/projection` and
-`/as_of` for a parameter the relation does not take, and `/as_of` for a date asked of an
-undated membership. An absent dcid returns 404 `node_not_held` in place
-of the `/relation` refusal, as the node route does; one node read (`holds_node`) tells the two
-apart, and only a refusal makes it. The membership policy suffices to recognise a group or region
-with or without a graph node. A membership policy the surface has not published refuses 503, as does a
-`facets` request whose node's types were not read by the deadline. A failed node read refuses
-as the node route's does: 502 `upstream_error` where the graph answered 4xx, 504 `timeout` at
-the deadline, and 503 `service_unavailable` otherwise.
-
-`GET /api/graph/roots` names where to start: each code system with its code count, each group
-and region with its member count under the default projection, and each source with its Datasets.
-
-Both routes answer `public, max-age=300` with an `ETag` (`gapped_public_json`), except a page
-whose label, facet or profile read failed, which answers `no-store`. The members route must be mounted ahead of
-`GET /api/graph/node/{dcid}`, whose dcid convertor accepts slashes and would otherwise take
-`<dcid>/members` as one dcid.
+A variable list that the tables cannot give in full answers `complete: false` with a gap. The code
+index records variables by dataset, so a member provenance of a declared dataset has no list and is
+refused. The cursor is bound to the node, relation, projection, `as_of` date, order and build.
 """
 
 from __future__ import annotations
@@ -84,7 +21,6 @@ from typing import Literal, cast
 from pydantic import ConfigDict, Field
 
 from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS
-from dfo_apis.graph.nodes.availability import NO_METHOD, FacetFilter, FacetItem
 from dfo_apis.graph.nodes.node_models import BuiltFromTable
 from dfo_apis.graph.operations.node import (
     DcidTooLong,
@@ -93,7 +29,6 @@ from dfo_apis.graph.operations.node import (
 )
 from dfo_apis.graph.operations.sources import build_source_catalogue
 from dfo_apis.graph.reader import GraphNodeReader
-from dfo_apis.graph.reads.card_reads import read_facets, read_profiles
 from dfo_apis.graph.reads.deps import (
     DcpExecutorSaturated,
     DcpExecutorShutDown,
@@ -126,14 +61,8 @@ from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 logger = logging.getLogger(__name__)
 
-MEMBERS_PAGE_MAX = 1000
-MEMBERS_PAGE_DEFAULT = 200
 
-MembersRelation = Literal[
-    "codes", "children", "datasets", "variables", "members", "countries", "facets"
-]
-"""The relations the members route lists."""
-
+MembersRelation = Literal["codes", "children", "datasets", "variables", "members", "countries"]
 _MEMBERSHIP_KINDS: dict[MembersRelation, MembershipKind] = {
     "members": "group",
     "countries": "region",
@@ -141,12 +70,6 @@ _MEMBERSHIP_KINDS: dict[MembersRelation, MembershipKind] = {
 _VARIABLES_NOT_INDEXED = "variables_not_indexed"
 _PROJECTION_NOT_RECORDED = "projection_not_recorded"
 _LABELS_NOT_READ = "labels_not_read"
-_FACETS_NOT_READ = "facets_not_read"
-_FACETS_NOT_SERVED = "facets_not_served"
-_STAT_VAR_TYPE = "StatisticalVariable"
-
-_NO_FACET_FILTER = FacetFilter()
-
 type SortKey = tuple[str, str]
 
 
@@ -172,7 +95,7 @@ class CodeItem(MemberItem):
 
 
 class MembersPage(ResponseModel):
-    """One page of `GET /api/graph/node/{dcid}/members`."""
+    """One page of a node's list under one relation."""
 
     model_config = ConfigDict(title="GraphMembersPage")
 
@@ -182,7 +105,7 @@ class MembersPage(ResponseModel):
         description="the membership projection listed; null for a relation that takes none"
     )
     as_of: date | None = Field(description="the date membership was read at; null for today")
-    items: list[CodeItem | FacetItem | MemberItem]
+    items: list[CodeItem | MemberItem]
     next_cursor: str | None = Field(
         description="the cursor for the next page; null when this page ends the list"
     )
@@ -205,14 +128,13 @@ class RootEntry(ResponseModel):
     label: str | None
     count: int = Field(
         description=(
-            "codes for a code system, members under the default projection for a group or "
-            "region, Datasets for a source"
+            "codes for a code system, members under the default projection for a group or region"
         )
     )
 
 
 class Roots(ResponseModel):
-    """`GET /api/graph/roots`: where to start listing. Each list is ordered by dcid."""
+    """Where to start listing. Each list is ordered by dcid."""
 
     model_config = ConfigDict(title="GraphRoots")
 
@@ -226,7 +148,7 @@ class Roots(ResponseModel):
 
 
 class ListRequestInvalid(Exception):
-    """A list request the door refuses 400 `request_invalid` at `pointer`."""
+    """A list request refused with `request_invalid` at `pointer`."""
 
     def __init__(self, pointer: str, detail: str) -> None:
         super().__init__(detail)
@@ -234,9 +156,9 @@ class ListRequestInvalid(Exception):
 
 
 class RelationLacked(ListRequestInvalid):
-    """The node has no list of the requested relation. The door refuses it 400 at `/relation`
-    when the node exists and 404 `node_not_held` otherwise. `listed_under` names the
-    node with the requested list, if one exists."""
+    """Refused at `/relation` when the node exists, else `NodeNotHeld` replaces it. `listed_under`
+    names the node that has the list.
+    """
 
     def __init__(
         self, dcid: str, relation: MembersRelation, *, listed_under: str | None = None
@@ -247,16 +169,8 @@ class RelationLacked(ListRequestInvalid):
         super().__init__("/relation", detail)
 
 
-class NodeTypesUnread(Exception):
-    """The node's types were not read by the deadline, so the door cannot tell whether it is a
-    variable. The door refuses 503."""
-
-    def __init__(self, dcid: str) -> None:
-        super().__init__(f"the types of {dcid!r} could not be read; retry")
-
-
 class MembershipUnavailable(Exception):
-    """The surface has not published a membership policy. The door refuses 503."""
+    """The surface has not published a membership policy. The routes answer 503."""
 
     def __init__(self) -> None:
         super().__init__("the membership policy is not loaded")
@@ -264,26 +178,18 @@ class MembershipUnavailable(Exception):
 
 @dataclass(frozen=True, slots=True)
 class _Listing[R]:
-    """A whole list in its order, and what a page of it says about the list."""
-
     rows: Sequence[R]
     sort_key: Callable[[R], SortKey]
-    item: Callable[[R], MemberItem | FacetItem]
-    order: Literal["code", "dcid", "facet_id"]
+    item: Callable[[R], MemberItem]
+    order: Literal["code", "dcid"]
     built_from: dict[BuiltFromTable, str]
     gaps: tuple[str, ...] = ()
     whole: bool = True
-    # The page's items without a label take the graph's, from one name read.
     graph_labels: bool = False
-    # A gap comes from a failed read, so the page is not cached.
-    transient: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class _CatalogueLists:
-    """The origin catalogue's lists for one build: each source's label and Datasets, and each
-    Dataset's provenances."""
-
     sources: dict[str, str]
     datasets_by_source: dict[str, tuple[MemberItem, ...]]
     provenances_by_dataset: dict[str, tuple[str, ...]]
@@ -291,8 +197,7 @@ class _CatalogueLists:
 
 @functools.lru_cache(maxsize=1)
 def catalogue_lists(build_id: str) -> _CatalogueLists:
-    """The lists of the bound catalogue, built once per catalogue build from the source index,
-    to match `GET /api/graph/sources`. `build_id` keys the cache and must identify the bound catalogue."""
+    """`build_id` keys the cache and must identify the bound catalogue."""
     index = build_source_catalogue(registry=load_registry(), catalogue=current_catalogue())
     sources: dict[str, str] = {}
     datasets: dict[str, dict[str, MemberItem]] = {}
@@ -314,19 +219,15 @@ def catalogue_lists(build_id: str) -> _CatalogueLists:
 
 type _Unions = dict[str, tuple[Sequence[str], bool]]
 
-# The catalogue and code index `variable_unions` last served, each by weak reference, with
-# their unions, swapped whole so a reader never pairs one catalogue with another's unions. A
-# reload frees the pair it replaces.
+# Held by weak reference, so a reload frees the replaced pair, and swapped whole, so a reader never
+# pairs one catalogue with another's unions.
 _held_unions: tuple[weakref.ref[Catalogue], weakref.ref[CodeIndex], _Unions] | None = None
 
 
 def variable_unions(catalogue: Catalogue, index: CodeIndex) -> _Unions:
-    """Each Dataset's or Provenance's variables (`variables`) and whether every dataset
-    it reads lists its variables, filled as dcids are asked for, so each page of one
-    listing reads the union built once. The unions belong to the catalogue and code index
-    objects themselves, so another catalogue or index starts empty whatever build id or
-    stamp it includes. A process serves one loaded pair until it reloads either, and the
-    unions have neither alive."""
+    """The unions belong to the catalogue and code index objects, so another object starts empty
+    whatever build id it states.
+    """
     global _held_unions
     held = _held_unions
     if held is not None and held[0]() is catalogue and held[1]() is index:
@@ -359,12 +260,8 @@ def _labelled_by(labels: Mapping[str, str]) -> Callable[[str], MemberItem]:
     return item
 
 
-def _same[I: MemberItem | FacetItem](item: I) -> I:
+def _same[I: MemberItem](item: I) -> I:
     return item
-
-
-def _by_facet_id(item: FacetItem) -> SortKey:
-    return (item.ref, item.ref)
 
 
 def _codes(dcid: str, index: CodeIndex) -> _Listing[CodeRow]:
@@ -407,17 +304,10 @@ def _datasets(dcid: str) -> _Listing[MemberItem]:
 
 
 def variables(dcid: str, index: CodeIndex) -> _Listing[str]:
-    """A Dataset's variables are the union of the variables of the datasets its provenances
-    belong to, each provenance read as the dataset it is a member of
-    (`CodeIndex.dataset_of`), which keys the code index's variables. A dataset the code
-    index does not have takes the variables the origin catalogue's variable table lists
-    under it (`Catalogue.provenance_variables`), which covers base provenances. A dcid the
-    catalogue lists as no Dataset is read as a Provenance, if either table has it. A
-    member provenance of a declared dataset raises `RelationLacked` naming the dataset,
-    since the index records which variables the dataset has and not which of its members
-    has each. For the same reason a catalogue Dataset with some members of a declared
-    dataset and not all (`CodeIndex.provenances_of`) raises `RelationLacked` naming the
-    declared dataset."""
+    """A member provenance of a declared dataset, or a catalogue Dataset with only some of its
+    members, raises `RelationLacked` naming the declared dataset, since the index does not record
+    which member has each variable.
+    """
     if (dataset := index.dataset_of(dcid)) != dcid:
         raise RelationLacked(dcid, "variables", listed_under=dataset)
     catalogue = current_catalogue()
@@ -471,8 +361,7 @@ def _membership(
     projection: Projection | None,
     as_of: date | None,
 ) -> _Listing[str]:
-    """The members under `projection`, or with none the places a figure over the group or region
-    counts (`PLACE_PROJECTIONS`)."""
+    """With no projection, the places that a figure over the group or region counts."""
     membership = policy.get(dcid) if dcid in policy else None
     if membership is None or membership.kind != _MEMBERSHIP_KINDS[relation]:
         raise RelationLacked(dcid, relation)
@@ -500,80 +389,13 @@ def _membership(
     )
 
 
-async def _facets(deps: GraphDeps, dcid: str, where: FacetFilter) -> _Listing[FacetItem]:
-    """A variable's facets that `where` keeps, from its profile, under the node deadline. A
-    profile that could not be read lists nothing, with the transient gap `facets_not_read`. A
-    surface that reads no profiles lists nothing, with the permanent gap `facets_not_served`."""
-    deadline = time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS
-    profiles = None
-    if deps.card_reads is not None:
-        facts = await deps.card_reads.node_facts_of(dcid, deadline=deadline)
-        if facts is None:
-            raise NodeTypesUnread(dcid)
-        if _STAT_VAR_TYPE not in facts.types:
-            raise RelationLacked(dcid, "facets")
-        profiles = await read_profiles(deps, [dcid], deadline=deadline)
-    built_from: dict[BuiltFromTable, str] = {"origin_catalogue": current_catalogue().build_id}
-    facets = None
-    if profiles is not None:
-        built_from["coverage_index"] = profiles.coverage_build
-        facets = await read_facets(profiles, dcid, where=where, deadline=deadline)
-    if facets is None or facets.items is None:
-        transient = profiles is not None
-        return _Listing(
-            rows=(),
-            sort_key=_by_facet_id,
-            item=_same,
-            order="facet_id",
-            built_from=built_from,
-            gaps=(_FACETS_NOT_READ if transient else _FACETS_NOT_SERVED,),
-            whole=False,
-            transient=transient,
-        )
-    return _Listing(
-        rows=facets.items,
-        sort_key=_by_facet_id,
-        item=_same,
-        order="facet_id",
-        built_from=built_from,
-        gaps=(*facets.gaps, *((_LABELS_NOT_READ,) if facets.labels_failed else ())),
-        transient=facets.labels_failed,
-    )
-
-
-def _bound_filters(where: FacetFilter) -> tuple[tuple[str, str | None], ...]:
-    """The filter values a `facets` cursor binds: each named axis and its value, with `None`
-    for "no stated method", so an absent filter and an empty one bind apart."""
-    bound: list[tuple[str, str | None]] = []
-    if where.source is not None:
-        bound.append(("source", where.source))
-    if where.unit is not None:
-        bound.append(("unit", where.unit))
-    if (method := where.measurement_method) is not None:
-        bound.append(("measurement_method", None if method is NO_METHOD else method))
-    return tuple(bound)
-
-
-def _facet_filter(
-    source: str | None, unit: str | None, measurement_method: str | None
-) -> FacetFilter:
-    """The filter the query names. An empty `measurement_method` selects facets that state no
-    method."""
-    return FacetFilter(
-        source=source,
-        unit=unit,
-        measurement_method=NO_METHOD if measurement_method == "" else measurement_method,
-    )
-
-
-async def _listing(
+def _listing(
     runtime: GraphRuntime,
     dcid: str,
     relation: MembersRelation,
     *,
     projection: Projection | None,
     as_of: date | None,
-    where: FacetFilter,
 ) -> _Listing:
     match relation:
         case "codes":
@@ -587,14 +409,11 @@ async def _listing(
         case "members" | "countries":
             policy = membership_policy(runtime.membership)
             return _membership(dcid, relation, policy, projection=projection, as_of=as_of)
-        case "facets":
-            return await _facets(runtime.deps, dcid, where)
 
 
 def _page[R](
     listing: _Listing[R], binding: cursor.Binding, after: str | None, limit: int
-) -> tuple[list[MemberItem | FacetItem], str | None]:
-    """The page of `listing` that follows the cursor `after`, and the cursor past it."""
+) -> tuple[list[MemberItem], str | None]:
     start = 0
     if after is not None:
         try:
@@ -614,8 +433,7 @@ def _page[R](
 
 
 def _names_sync(graph: GraphNodeReader, dcids: list[str], *, deadline: float) -> dict[str, str]:
-    """Each dcid's `display_name`, read from its `name` arc alone, as the node door labels it;
-    a dcid with none is left out. An `alternateName` never becomes a label."""
+    """An `alternateName` never becomes a label."""
     arcs = graph.node_arcs_many(dcids, properties=("name",), deadline=deadline)
     return {
         dcid: label
@@ -624,16 +442,12 @@ def _names_sync(graph: GraphNodeReader, dcids: list[str], *, deadline: float) ->
     }
 
 
-async def _graph_labels(
-    deps: GraphDeps, items: list[MemberItem | FacetItem]
-) -> tuple[list[MemberItem | FacetItem], bool]:
-    """`items`, those with no label labelled from one batched name read on the DCP executor,
-    under the node deadline, and whether the read failed. A failed or refused read leaves those
-    labels null."""
-    unnamed = [item.ref for item in items if isinstance(item, MemberItem) and item.label is None]
+async def _graph_labels(deps: GraphDeps, items: list[MemberItem]) -> tuple[list[MemberItem], bool]:
+    """A failed or refused read leaves the labels null."""
+    unnamed = [item.ref for item in items if item.label is None]
     if not unnamed:
         return items, False
-    # Under the caller's `GRAPH_NODE_TIMEOUT_SECONDS`, so a slow read costs labels alone.
+    # Below the caller's `GRAPH_NODE_TIMEOUT_SECONDS`, so a slow read costs only labels.
     timeout = GRAPH_NODE_TIMEOUT_SECONDS / 2
     deadline = time.monotonic() + timeout
     try:
@@ -665,18 +479,15 @@ async def read_members_page(
     as_of: date | None,
     page_token: str | None,
     page_size: int,
-    where: FacetFilter = _NO_FACET_FILTER,
     listing_build: str | None = None,
 ) -> tuple[MembersPage, bool]:
-    """Read one ordered page and report when any of its gaps are transient."""
     try:
-        listing = await _listing(
+        listing = _listing(
             runtime,
             dcid,
             relation,
             projection=projection,
             as_of=as_of,
-            where=where,
         )
     except RelationLacked:
         if not await holds_node(runtime, dcid):
@@ -688,7 +499,6 @@ async def read_members_page(
         projection=projection.value if projection is not None else None,
         as_of=as_of,
         order=listing.order,
-        filters=_bound_filters(where) if relation == "facets" else None,
         listing=listing_build,
     )
     items, next_cursor = _page(listing, binding, page_token, page_size)
@@ -707,7 +517,7 @@ async def read_members_page(
         gaps=[*listing.gaps, *((_LABELS_NOT_READ,) if unread else ())],
         built_from=listing.built_from,
     )
-    return page, unread or listing.transient
+    return page, unread
 
 
 def membership_roots(policy: MembershipPolicy, kind: MembershipKind) -> list[RootEntry]:
@@ -722,7 +532,6 @@ def membership_roots(policy: MembershipPolicy, kind: MembershipKind) -> list[Roo
 
 
 def code_roots(index: CodeIndex) -> list[RootEntry]:
-    """The indexed code systems and their member counts."""
     return sorted(
         (
             RootEntry(
@@ -739,23 +548,10 @@ def code_roots(index: CodeIndex) -> list[RootEntry]:
 
 def members_failure(
     exc: BaseException,
-) -> (
-    ListRequestInvalid
-    | MembershipUnavailable
-    | NodeTypesUnread
-    | DcidTooLong
-    | NodeNotHeld
-    | GraphReadError
-    | None
-):
+) -> ListRequestInvalid | MembershipUnavailable | DcidTooLong | NodeNotHeld | GraphReadError | None:
     if isinstance(
         exc,
-        ListRequestInvalid
-        | MembershipUnavailable
-        | NodeTypesUnread
-        | DcidTooLong
-        | NodeNotHeld
-        | GraphReadError,
+        ListRequestInvalid | MembershipUnavailable | DcidTooLong | NodeNotHeld | GraphReadError,
     ):
         return exc
     return None

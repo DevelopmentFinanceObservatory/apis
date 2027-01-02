@@ -1,5 +1,3 @@
-"""Component mutations over both migrated stores and the real intent ledger."""
-
 import functools
 import hashlib
 import json
@@ -9,6 +7,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import copy_context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -20,7 +19,7 @@ from dfo_spec_kit.identity import IdentityError
 from fastapi import FastAPI
 
 from dfo_analysis_engine.kernel.memberships import SHARED_AMOUNTS_RULES
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.datasets.execution.deps import DepsCell
 from dfo_apis.datasets.serving.builds import build as base_build
 from dfo_apis.datasets.serving.builds import expiry
@@ -32,7 +31,7 @@ from dfo_apis.presentation.components import selection as selection_bounds
 from dfo_apis.presentation.components.saved_on import OriginalBusy
 from dfo_apis.presentation.components.selection import FrameDiffers, FrameUnread
 from dfo_apis.presentation.store import v2_components
-from dfo_apis.presentation.store.shares import ImportedShare, LiveShareStore, ShareIdTaken
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareIdTaken
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider, v2_versions
@@ -70,6 +69,7 @@ from tests.apis.v2.test_api_keys import SECRET, SITE_KEY, Issuer
 from tests.apis.v2.test_versions_live import _rig, _sql
 from tests.apis.v2.token_support import ADDRESS, GUEST, install_signer
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.service_accounts import granting, service_headers
 
 presentation = write_fixtures.presentation
 store = version_fixtures.store
@@ -84,9 +84,6 @@ pytestmark = [
 ]
 _PATH = "/v2/components"
 
-# One row a saved v1 card shows, in the Parquet's row form `component_render.LegacyFrames.rows`
-# returns (`row_projection.saved_card_rows`): the variable's `dcid:` id, the period, the value and the
-# unit's canonical struct.
 SAVED_FRAME_ROW = {
     "stat_var": "dcid:Amount_ODA",
     "time_period": "2024",
@@ -96,10 +93,6 @@ SAVED_FRAME_ROW = {
 
 
 class SavedFrames:
-    """Stands in for `component_render.LegacyFrames`: each read answers `SAVED_FRAME_ROW` with
-    the saved card revision it read as its `value` and the frame content version as its
-    `status`, so the served row proves which drawing was read. `reads` records both."""
-
     def __init__(self) -> None:
         self.reads: list[tuple[int | None, str]] = []
 
@@ -110,23 +103,19 @@ class SavedFrames:
 
 
 def saved_frame_read(rows) -> tuple[float, str]:
-    """The saved card revision and the frame content version the one row `rows` was read
-    from (`SavedFrames`)."""
     (row,) = rows
     return row["value"], row["status"]
 
 
 @pytest.fixture
 def saved_card_reader(monkeypatch):
-    """Draws every mapped card through v1's saved-card reader, whose double `SavedFrames` names
-    the revision and frame it read, for versions stored without a Parquet frame."""
     for module in (component_render, component_pass):
         monkeypatch.setattr(
             module, "draws_saved_card", lambda state: "legacy_component_id" in state
         )
 
 
-def _writer_client(store, presentation, tmp_path, *, writes=True, open_pins=2_000, api_keys=None):
+def _writer_client(store, presentation, tmp_path, *, open_pins=2_000, api_keys=None):
     rig = _rig(store, tmp_path)
     settings = rig.runtime.settings.model_copy(update={"pin_open_daily_max": open_pins})
     rig = replace(rig, runtime=replace(rig.runtime, settings=settings))
@@ -134,7 +123,6 @@ def _writer_client(store, presentation, tmp_path, *, writes=True, open_pins=2_00
         [RouteGroup.COMPONENTS],
         datasets=rig.runtime,
         component_store=presentation,
-        component_writes=writes,
         allowed_origins=["https://site.test"],
         api_keys=api_keys,
     )
@@ -144,35 +132,27 @@ def _writer_client(store, presentation, tmp_path, *, writes=True, open_pins=2_00
 
 _REFRESH = "refresh-secret"
 _PIN = "pin-secret"
-_FIRST_PARTY = {"x-dfo-principal": _REFRESH}
+_FIRST_PARTY = service_headers(_REFRESH)
 
 
-def _drawing_client(presentation, rig, *, legacy_frames=None, writes=False):
-    """A components app over `rig` that also serves the first-party component drawing and
-    legacy drawing, whose principals hold `_REFRESH` with the `refresh` grant."""
+def _drawing_client(presentation, rig, *, legacy_frames=None):
     runtime = replace(
         rig.runtime,
-        principals=Principals(header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh),)),
+        principals=granting({_REFRESH: Grant.refresh}),
     )
     app = build_v2_app(
         [RouteGroup.COMPONENTS],
         datasets=runtime,
         component_store=presentation,
         legacy_frames=legacy_frames,
-        component_writes=writes,
     )
     return ComponentClient(app)
 
 
 def _dataset_drawing_client(rig):
-    """A `/v2` app over `rig`'s runtime, admitting `_REFRESH` as the `refresh` grant and
-    `_PIN` as the `pin` grant, with the dataset drawing operation (`datasets.drawing_router`)
-    mounted."""
     runtime = replace(
         rig.runtime,
-        principals=Principals(
-            header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh), (_PIN, Grant.pin))
-        ),
+        principals=granting({_REFRESH: Grant.refresh, _PIN: Grant.pin}),
     )
     app = build_v2_app([RouteGroup.COMPONENTS], datasets=runtime)
     include_routes(app, drawing_router(RuntimeCell(runtime), principals=lambda: runtime.principals))
@@ -288,7 +268,7 @@ def test_a_current_read_states_freshness_on_what_follows_its_dataset(
     assert behind.json()["drawn_on"]["stale"] is True
     assert "stale_reason" not in behind.json()["drawn_on"]
 
-    # A walk that outlasts its limit costs the reader the member alone.
+    # A walk past its limit costs the reader the member alone.
     walk = components.dataset_stale_reasons
     with monkeypatch.context() as slow:
         slow.setattr(components, "_FRESHNESS_SECONDS", 0.3)
@@ -320,8 +300,6 @@ def test_a_current_read_states_freshness_on_what_follows_its_dataset(
     assert stated == [True, True, None, None]
     assert read_heads == [rig.dataset]
 
-    # A newer head that is fresh: the drawing is behind it until the pinned map names the drawn
-    # version as that head.
     _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", rig.dataset)
     newer = "cv_" + "6" * 32
     _publish_countries(store, rig, version, newer, ("country/KEN",))
@@ -380,9 +358,7 @@ def test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off
     again = client.post(_PATH, json=body, headers=headers | key)
     assert again.status_code == 200 and again.json()["id"] == first.json()["id"], again.text
 
-    frozen, _ = _writer_client(store, presentation, tmp_path, writes=False)
-    assert frozen.post(_PATH, json={"kind": "note"}, headers=headers).status_code == 405
-    assert frozen.get(path).json()["title"] == "Saved"
+    assert client.get(path).json()["title"] == "Saved"
 
 
 @pytest.mark.parametrize("ended", ["moved", "deleted"])
@@ -479,7 +455,11 @@ def test_concurrent_creates_under_one_key_with_different_bodies_write_one_compon
     with ThreadPoolExecutor(max_workers=2) as threads:
         requests = {
             title: threads.submit(
-                client.post, _PATH, json={"kind": "note", "title": title}, headers=headers
+                copy_context().run,
+                client.post,
+                _PATH,
+                json={"kind": "note", "title": title},
+                headers=headers,
             )
             for title in ("One", "Two")
         }
@@ -613,7 +593,7 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
         )
     )
 
-    def live_client(*, writes):
+    def live_client():
         serve_catalogue(FakeCatalogue())
         app = FastAPI()
         app.add_middleware(BufferedGzipMiddleware)
@@ -623,7 +603,6 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
                 [RouteGroup.COMPONENTS],
                 datasets_deps=deps,
                 component_store=presentation,
-                component_writes=writes,
             ),
         )
         return ComponentClient(app)
@@ -633,7 +612,7 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
         "source": {"dataset": rig.dataset, "version": version},
         "text": "Full component description. " * 35,
     }
-    with live_client(writes=True) as client:
+    with live_client() as client:
         created = client.post(_PATH, json=body, headers=owner)
         assert created.status_code == 201, created.text
         path = created.headers["location"]
@@ -653,12 +632,8 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
         assert revised.status_code == 200 and revised.json()["title"] == "Edited", revised.text
         etag = revised.headers["etag"]
 
-    with live_client(writes=False) as read_only:
-        assert _state_of(read_only.get(path, headers=owner).headers["etag"]) == etag
-        assert read_only.post(_PATH, json=body, headers=owner).status_code == 405
-        assert read_only.delete(path, headers={**owner, "If-Match": etag}).status_code == 405
-
-    with live_client(writes=True) as client:
+    with live_client() as client:
+        assert _state_of(client.get(path, headers=owner).headers["etag"]) == etag
         stale = client.delete(path, headers={**owner, "If-Match": '"stale"'})
         assert (stale.status_code, stale.json()["code"], stale.headers["etag"]) == (
             412,
@@ -680,10 +655,9 @@ def test_relayed_tokenless_create_is_published_ownerless_and_counted_by_address(
     forwarded = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
     first = client.post(_PATH, json={"kind": "note", "title": "Relay"}, headers=forwarded)
     assert first.status_code == 201, first.text
-    # A note draws no version, so it has none to keep.
     assert first.json()["published"] and "warnings" not in first.json()
-    # A public read's ETag is the digest alone, so the curator's first write meets the conflict
-    # and takes the validator from it.
+    # A public read's ETag is the digest alone, so the curator's first write conflicts and takes the
+    # validator from it.
     public = client.get(first.headers["location"]).headers["etag"]
     first_try = _patch(client, first.headers["location"], {"listed": True}, curator, etag=public)
     assert first_try.status_code == 412
@@ -742,25 +716,120 @@ def test_owner_delete_validates_then_commits_a_durable_withdrawal(
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(1,)]
 
 
-def test_notes_accept_multilingual_text_but_refuse_control_characters(
+_SCOTLAND = "\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f"
+
+
+def test_notes_accept_multilingual_text_but_refuse_characters_a_page_does_not_show(
     store, presentation, tmp_path, monkeypatch
 ):
     owner = install_signer(tmp_path, monkeypatch)()
     client, _ = _writer_client(store, presentation, tmp_path)
-    original = {"kind": "note", "title": "«Afrique\u00a0»", "text": "First.\n\nSecond. 👨‍👩‍👧‍👦"}
+    # Direction marks, joiners, a selector and the flag of Scotland.
+    original = {
+        "kind": "note",
+        "title": f"«Afrique\u00a0» \u200f\u05e9\u05dc\u05d5\u05dd\u200e \u061c {_SCOTLAND}",
+        "text": f"First.\n\nSecond. 👨‍👩‍👧‍👦 \u2764\ufe0f \u2764\ufe0f\u200d\U0001f525 \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 {_SCOTLAND}{_SCOTLAND}"
+        # Emoji before direction marks, Mongolian, Hebrew with a grapheme joiner, and old Hangul.
+        " \u2764\ufe0f\u200f\u200e\u061c \u182c\u180e\u1820 \u05d0\u05b8\u034f\u05b4 \u115f\u1160\u11a8",
+    }
     created = client.post(_PATH, json=original, headers=owner)
     assert created.status_code == 201, created.text
     assert {key: created.json()[key] for key in original} == original
     path, etag = created.headers["location"], created.headers["etag"]
-    for denied in (
-        client.post(_PATH, json={"kind": "note", "text": "Invalid\x1b"}, headers=owner),
-        _patch(client, path, {"text": "Invalid\x1b"}, owner, etag=etag),
+    for unseen, named in (
+        ("\x1b", "U+001B"),
+        ("\U000e0041", "U+E0041"),
+        (_SCOTLAND[:-1], "U+E0067"),
+        ("\U0001f3f4" + "\U000e0061" * 20 + "\U000e007f", "U+E0061"),
+        ("\U000e0100", "U+E0100"),
+        ("\U000e01ef", "U+E01EF"),
+        ("\ufe0f\ufe0e", "U+FE0E"),
+        ("\u2060", "U+2060"),
+        ("\u2062", "U+2062"),
+        ("\u3164", "U+3164"),
+        ("\uffa0", "U+FFA0"),
+        ("\U000e0fff", "U+E0FFF"),
+        ("\u200c\u200d\u200c", "U+200C"),
+        ("\u034f\u115f\u180e", "U+180E"),
+        ("\u200d\u200e\u200d\u200f\u061c", "U+061C"),
+        ("\u2028", "U+2028"),
+        ("\u2029", "U+2029"),
     ):
-        assert (denied.status_code, denied.json()["code"], denied.json()["pointer"]) == (
-            400,
-            "request_invalid",
-            "/text",
-        )
+        title, text = ({member: f"Invalid{unseen}"} for member in ("title", "text"))
+        for denied, pointer in (
+            (client.post(_PATH, json={"kind": "note", **title}, headers=owner), "/title"),
+            (_patch(client, path, text, owner, etag=etag), "/text"),
+        ):
+            problem = denied.json()
+            assert (denied.status_code, problem["code"]) == (400, "request_invalid"), problem
+            assert problem["pointer"] == pointer
+            assert named in problem["detail"]
+
+
+def test_a_component_is_stored_without_characters_that_reorder_or_pad_its_text(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    dropped = "\u00ad\u200b\ufeff\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u206a\u206f"
+    marked = {"title": "A" + "\u202e".join("id"), "text": "Net" + dropped + " aid"}
+
+    created = client.post(_PATH, json={"kind": "note", **marked}, headers=owner)
+
+    assert created.status_code == 201, created.text
+    assert (created.json()["title"], created.json()["text"]) == ("Aid", "Net aid")
+    path, etag = created.headers["location"], created.headers["etag"]
+    edited = _patch(client, path, {"text": f"{dropped}Gross aid"}, owner, etag=etag)
+    assert (edited.status_code, edited.json()["text"]) == (200, "Gross aid"), edited.text
+    for member in ("title", "text"):
+        for unseen in (dropped, " \u200f", "\ufe0f"):
+            blank = client.post(_PATH, json={"kind": "note", member: unseen}, headers=owner)
+            assert (blank.status_code, blank.json()["pointer"]) == (400, f"/{member}")
+    page = {"kind": "page", "items": [{"kind": "note", "text": f"{dropped}New"}]}
+    made = client.post(_PATH, json=page, headers=owner)
+    assert made.status_code == 201, made.text
+    (item,) = client.get(made.headers["location"] + "?expand=items").json()["items"]
+    assert item["text"] == "New"
+    shown = {"from": path.rsplit("/", 1)[-1], "revision": 2, "title": "A\u200bid"}
+    same = client.post(_PATH, json={"kind": "page", "items": [shown]}, headers=owner)
+    assert same.status_code == 201, same.text
+    (item,) = client.get(same.headers["location"] + "?expand=items").json()["items"]
+    assert item["id"] == shown["from"]
+
+
+def test_a_page_notes_a_component_whose_stored_text_a_request_could_not_state(
+    store, presentation, tmp_path, monkeypatch
+):
+    from tests.apis.presentation.store.test_v2_component_map import _connect_as_migrator
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    (note,) = _notes(client, owner, 1)
+    stored = "Old\u2060 text\u202e"
+    connection = _connect_as_migrator(presentation)
+    connection.cursor().execute(
+        "UPDATE presentation.v2_component_revision SET editing_state = "
+        "jsonb_set(editing_state, '{text}', to_jsonb(%s::text)) WHERE component_id = %s",
+        (stored, note.json()["id"]),
+    )
+    connection.commit()
+
+    def page(**changes):
+        body = {"kind": "page", "items": [{"from": note.json()["id"], "revision": 1, **changes}]}
+        return client.post(_PATH, json=body, headers=owner)
+
+    noted = page(note="Mine\u200b.")
+    assert noted.status_code == 201, noted.text
+    (item,) = client.get(noted.headers["location"] + "?expand=items").json()["items"]
+    assert item["text"] == f"{stored}\n\nMine."
+    assert page(text=stored, title="Named").status_code == 201
+    for changes, pointer in (
+        ({"note": "A\u2060"}, "/note"),
+        ({"note": "\u200e"}, "/note"),
+        ({"text": "A\u2060"}, "/text"),
+    ):
+        refused = page(**changes)
+        assert (refused.status_code, refused.json()["pointer"]) == (400, f"/items/0{pointer}")
 
 
 def test_recreating_a_withdrawn_component_starts_one_new_component_even_with_two_requests(
@@ -790,7 +859,8 @@ def test_recreating_a_withdrawn_component_starts_one_new_component_even_with_two
     monkeypatch.setattr(component_retention, "reserve", paired_reserve)
     with ThreadPoolExecutor(max_workers=2) as threads:
         requests = [
-            threads.submit(client.post, _PATH, json=payload, headers=owner) for _ in range(2)
+            threads.submit(copy_context().run, client.post, _PATH, json=payload, headers=owner)
+            for _ in range(2)
         ]
         responses = [request.result(10) for request in requests]
     assert sorted(response.status_code for response in responses) == [200, 201]
@@ -855,8 +925,6 @@ def test_an_owner_can_withdraw_an_expired_drawing_with_a_fresh_validator(
 def test_a_published_component_without_an_account_is_read_past_thirty_days(
     store, presentation, tmp_path, monkeypatch, tier
 ):
-    """A live and a fixed one hold their version, whose one pinned copy spends one unit of each
-    pin limit. An unpublish lets the guest's hold go."""
     caller = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
     if tier == "guest":
         mint = install_signer(tmp_path, monkeypatch)
@@ -924,7 +992,6 @@ def test_an_owner_revises_an_unavailable_drawing_with_its_withdrawal_validator(
 
     # The validator names the stored state, which the failed drawing left as it was.
     assert etag == _state_of(old_etag)
-    # A title edit stores, since a write draws nothing it did not change.
     retitled = _patch(client, path, {"title": "Renamed"}, owner, etag=old_etag)
     assert retitled.status_code == 200
     assert retitled.headers["etag"] != etag
@@ -962,7 +1029,6 @@ def test_a_write_refuses_a_selection_whose_projected_rows_its_read_would_refuse(
         SimpleNamespace(lookup=lambda refs, **_: {ref: {"label": "K" * 2_200_000} for ref in refs}),
     )
     created = client.post(_PATH, json={**table, "select": {"limit": 2}}, headers=owner)
-    # The read of the kept card now refuses too, and offers the owner its current validator.
     current = client.get(path, headers=owner)
     assert current.json()["code"] == "select_limit_exceeded"
     revised = _patch(client, path, {"select": {"limit": 2}}, owner, etag=current.headers["etag"])
@@ -979,8 +1045,6 @@ def test_a_write_refuses_a_selection_whose_projected_rows_its_read_would_refuse(
 
 
 class _GraphDown:
-    """A label reader every read of which fails with `error`, and that counts its reads."""
-
     def __init__(self, error: Exception) -> None:
         self.error = error
         self.reads = 0
@@ -998,11 +1062,6 @@ class _GraphDown:
 def test_an_owner_takes_a_component_down_while_its_label_read_fails(
     store, presentation, tmp_path, monkeypatch, error
 ):
-    """With the label read failing, a DELETE or an unpublish sent the ETag of an earlier
-    good read commits without projecting or reading a label, and a replay of either answers
-    the same. The owner's read answers its 503 with the withdrawal validator, which a
-    takedown also takes; a change of state the owner did not make conflicts with `current`,
-    and a retry with it commits. Anyone else's read answers the 503 without a validator."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = rig.post().json()["id"]
@@ -1067,7 +1126,7 @@ def test_an_owner_takes_a_component_down_while_its_label_read_fails(
     assert "etag" not in public.headers and "current" not in public.json()
     assert drawless(delete, read_first, read.headers["etag"]).status_code == 200
 
-    # The component pass switching a drawing raises the stored state_seq.
+    # The component pass raises the stored `state_seq` when it switches a drawing.
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.v2_component SET state_seq = state_seq + 1 WHERE id = %s",
@@ -1087,9 +1146,6 @@ def test_an_owner_takes_a_component_down_while_its_label_read_fails(
 def test_a_new_selection_whose_labels_cannot_be_read_stores_nothing(
     store, presentation, tmp_path, monkeypatch, error
 ):
-    """A patch that changes `select` projects the new rows before it stores them, so with the
-    label read failing it answers an uncached 503 without a validator, and the owner's next
-    read serves the component unchanged under its old ETag."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = rig.post().json()["id"]
@@ -1112,8 +1168,6 @@ def test_a_new_selection_whose_labels_cannot_be_read_stores_nothing(
 def test_a_hidden_change_of_state_leaves_a_public_etag_alone(
     store, presentation, tmp_path, monkeypatch
 ):
-    """A public read's ETag is the body's digest alone, so a change of the stored state the
-    body does not show leaves it alone, while the owner's ETag leads with the new state."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, _ = _writer_client(store, presentation, tmp_path)
     created = client.post(_PATH, json={"kind": "note", "title": "Kept"}, headers=owner)
@@ -1132,9 +1186,6 @@ def test_a_hidden_change_of_state_leaves_a_public_etag_alone(
 
 
 class _HangingGraph:
-    """A label reader that sleeps to the deadline bound where it is called, then `late` seconds
-    more, before it fails."""
-
     def __init__(self, late: float = 0.0) -> None:
         self.late = late
 
@@ -1144,8 +1195,6 @@ class _HangingGraph:
 
 
 def test_a_stored_change_reads_no_label(store, presentation, tmp_path, monkeypatch):
-    """A title edit answers what it stored, whatever the state of the label read."""
-
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = rig.post().json()["id"]
@@ -1169,9 +1218,6 @@ def test_a_stored_change_reads_no_label(store, presentation, tmp_path, monkeypat
 def test_an_owners_read_that_times_out_has_the_validator_a_takedown_needs(
     store, presentation, tmp_path, monkeypatch, late
 ):
-    """Every form of an owner's read whose label read hangs answers 503 with the withdrawal
-    validator, whichever of the read and the request gives up first."""
-
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = rig.post().json()["id"]
@@ -1194,8 +1240,6 @@ def test_an_owners_read_that_times_out_has_the_validator_a_takedown_needs(
 def test_no_failure_after_the_commit_turns_a_stored_write_into_an_error(
     store, presentation, tmp_path, monkeypatch, caplog
 ):
-    """When the settlement fails once a write has committed, each write answers the state it
-    stored, and the log names the component by its digest."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, _ = _writer_client(store, presentation, tmp_path)
     created = client.post(_PATH, json={"kind": "note", "title": "First"}, headers=owner)
@@ -1252,8 +1296,6 @@ def test_a_replayed_edit_is_confirmed_only_while_its_state_stands(
 def test_a_retry_of_an_unsettled_write_answers_from_the_stored_state(
     store, presentation, tmp_path, monkeypatch
 ):
-    """A retry of a write that committed and has yet to settle answers 200 with the same tag
-    when the settlement fails again, and 412 once another write has changed the state."""
     from dfo_apis.datasets.serving.builds import component_retention
 
     owner = install_signer(tmp_path, monkeypatch)()
@@ -1387,9 +1429,6 @@ def test_a_write_takes_one_strong_tag_with_an_exact_state_part(
 def test_only_a_bare_takedown_of_a_published_component_is_not_counted(
     store, presentation, tmp_path, monkeypatch, kind, published, change, counted
 ):
-    """`{"published": false}` alone on a published component is not in the daily count. The
-    same patch on a private one counts, and so do an unpublish with any other member and a
-    fix."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     body = {"kind": "note", "text": "First"}
@@ -1415,9 +1454,6 @@ def test_only_a_bare_takedown_of_a_published_component_is_not_counted(
 
 
 def test_an_account_at_its_daily_calls_can_still_withdraw(store, presentation, tmp_path):
-    """A DELETE and a takedown patch are neither counted as daily calls nor refused by the
-    account's limit or the key's cap. Every other write is, one with a refused body and a
-    repeat that takes nothing down included."""
     account = KeyedAccount(key_id="k", account="website-user", daily_limit=5, key_daily_limit=4)
     client, _ = _writer_client(
         store,
@@ -1453,7 +1489,6 @@ def test_an_account_at_its_daily_calls_can_still_withdraw(store, presentation, t
     refused(_patch(client, first, {"text": "Again"}, owner, etag=edited.headers["etag"]))
     hidden = _patch(client, first, {"published": False}, owner, etag=edited.headers["etag"])
     assert hidden.status_code == 200 and hidden.json()["published"] is False, hidden.text
-    # The same request sent again confirms the takedown, and a new one takes nothing down.
     again = _patch(client, first, {"published": False}, owner, etag=edited.headers["etag"])
     assert again.status_code == 200, again.text
     refused(_patch(client, first, {"published": False}, owner, etag=hidden.headers["etag"]))
@@ -1465,8 +1500,6 @@ def test_an_account_at_its_daily_calls_can_still_withdraw(store, presentation, t
 def test_the_listed_scope_alone_curates_a_public_component(
     store, presentation, tmp_path, monkeypatch
 ):
-    """A token with `listed` and without `components` gets the two-part tag on a read, and its
-    patch of `listed` alone takes that tag. Any other write of it answers 403."""
     mint = install_signer(tmp_path, monkeypatch)
     owner = mint()
     curator = mint(tier="first-party", sub="curator", scope="listed")
@@ -1502,9 +1535,6 @@ def test_the_listed_scope_alone_curates_a_public_component(
 def test_a_fix_is_refused_only_for_what_it_fixes(
     store, presentation, tmp_path, monkeypatch, shape, status
 ):
-    """On an expired version, a fix of a private component is refused when it fixes a live
-    component or a live item. An item that already names its version, or that the page has
-    pinned, leaves nothing to fix, so the fix stores."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = rig.post().json()["id"]
@@ -1539,9 +1569,6 @@ def test_a_fix_is_refused_only_for_what_it_fixes(
 def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
     store, presentation, tmp_path, monkeypatch, shape
 ):
-    """No component takes an empty title, which a chart built from an intent could not draw.
-    The refusal comes before the source is read, so one naming an unknown dataset answers the
-    same, and it stores nothing."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     body = {"kind": "note"}
@@ -1576,9 +1603,6 @@ def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
 def test_a_card_and_its_drawings_have_one_description(
     store, presentation, tmp_path, monkeypatch, window
 ):
-    """The public read, the drawing and the drawing of a saved revision each state it once, beside
-    the payload. Neither has it once the version is withdrawn. A card over relative years states
-    the years it draws."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = version_fixtures._built(rig)["id"]
@@ -1630,9 +1654,6 @@ def test_a_card_and_its_drawings_have_one_description(
 def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
     store, presentation, tmp_path, monkeypatch
 ):
-    """A stored description is on every card, however long the drawings take. Where none is stored
-    and the graph does not answer the reads that make one, the page waits for it once and draws
-    every card, those after the wait without a description."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     source = {"dataset": rig.dataset, "version": version_fixtures._built(rig)["id"]}
@@ -1662,7 +1683,6 @@ def test_the_cards_of_a_page_share_one_wait_for_their_descriptions(
     assert answer.status_code == 200, answer.text
     assert all("description" in item for item in answer.json()["items"])
 
-    # A version built before descriptions were stored.
     _sql("UPDATE datasets.v2_version SET description = NULL")
     # It counts from the start of the request, so it leaves a slow machine time to reach the read.
     budget = 4.0
@@ -1710,8 +1730,6 @@ def test_the_image_of_an_untitled_chart_has_the_title_of_its_dataset(
 
 
 def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, monkeypatch):
-    """The view is part of the editing state alone. The rows, the drawing, the CSV and the image
-    stay those of the kind, and a component without a view reads as if none existed."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     drawing = _drawing_client(presentation, rig)
@@ -1762,10 +1780,9 @@ def test_a_chart_keeps_the_view_it_is_shown_by(store, presentation, tmp_path, mo
         k: v for k, v in before.items() if k not in changing
     }
 
-    # A copy made of what the read gives, live on a page, then fixed there.
     copy = client.post(_PATH, json={**line, "view": "table"}, headers=owner)
     assert copy.status_code == 201 and copy.json()["view"] == "table", copy.text
-    # No patch changes the kind, so a component of another kind never holds a view.
+    # No patch changes the kind, so another kind never has a view.
     path, stored = copy.headers["location"], _current_state(presentation, copy.json()["id"])
     for patch in ({"kind": "key_number"}, {"kind": "key_number", "view": None}):
         refused = _patch(client, path, patch, owner, etag=copy.headers["etag"])
@@ -1815,7 +1832,7 @@ def test_a_view_a_component_cannot_have_is_refused(
     created = client.post(_PATH, json=body, headers=owner)
     assert created.status_code == 201, created.text
     refused = [client.post(_PATH, json={**body, "view": view}, headers=owner)]
-    # A null view is a removal, which only a patch has.
+    # Only a patch has a null view, which removes it.
     if view is not None:
         path, etag = created.headers["location"], created.headers["etag"]
         refused.append(_patch(client, path, {"view": view}, owner, etag=etag))
@@ -1833,7 +1850,6 @@ _LAYOUT = [
     {"place": "beside", "width": 14, "height": 6, "spare_height": 2},
     {"place": "below", "width": 16, "height": 31, "rows_shown": 20, "bar_pitch": 1.25},
 ]
-"""A line of a chart beside a stack of two cards, each entry of another size."""
 
 
 def _notes(client, owner, count):
@@ -1870,7 +1886,6 @@ def test_a_page_has_a_code_that_its_reads_state_and_its_old_address_form_answers
         assert made.status_code == 201, made.text
         return made
 
-    # A code passes over the id of a v1 share and the code of another page.
     made, other = page(first), page(second)
     assert [made.json()["share_code"], other.json()["share_code"]] == ["zY9xW7vU", "k3Qx8vTa"]
     assert not schema_errors("Component", made.json()) and "share_code" not in first.json()
@@ -1883,7 +1898,6 @@ def test_a_page_has_a_code_that_its_reads_state_and_its_old_address_form_answers
         assert (moved.status_code, moved.headers["location"]) == (308, path + query)
     assert client.get(f"{_PATH}/{code.swapcase()}").status_code == 404
 
-    # A v1 share passes over the code of a page.
     minted = iter([code, "Qq1Ww2Ee"])
     shares = LiveShareStore(store=presentation, mint_id=lambda: next(minted))
     assert (
@@ -1898,19 +1912,14 @@ def test_a_page_has_a_code_that_its_reads_state_and_its_old_address_form_answers
         == "Qq1Ww2Ee"
     )
     with pytest.raises(ShareIdTaken):
-        shares.import_share(
-            ImportedShare(
-                id=code,
-                kind="search",
-                mode="snapshot",
-                title=None,
-                owner=None,
-                payload=None,
-                created_at=datetime(2026, 9, 1, tzinfo=UTC),
-                write_token_sha256=None,
-                cards=(),
-                renderings={},
-            )
+        shares.create_share(
+            kind="search",
+            mode="snapshot",
+            title=None,
+            write_token_sha256=None,
+            cards=[],
+            renderings={},
+            share_id=code,
         )
 
     gone = client.delete(path, headers=owner | {"If-Match": edited.headers["etag"]})
@@ -2007,7 +2016,6 @@ def test_a_page_inside_a_page_keeps_a_layout_of_its_own(store, presentation, tmp
     assert layouts() == (_LAYOUT[1:], _LAYOUT)
     fixed = _fix(client, path, owner, etag=outer.headers["etag"])
     assert fixed.status_code == 200, fixed.text
-    # The fixed page holds the inner page at the revision it was fixed on.
     current = client.get(inner.headers["location"], headers=owner)
     turned = _patch(
         client,
@@ -2023,8 +2031,9 @@ def test_a_page_inside_a_page_keeps_a_layout_of_its_own(store, presentation, tmp
 def test_a_layout_carried_over_changed_items_by_a_writer_that_does_not_know_it_is_not_served(
     store, presentation, tmp_path, monkeypatch
 ):
-    """Such a writer copies the members of the revision before, so the stored layout names the
-    items it was made for beside another order."""
+    """Such a writer copies the previous revision's members, so the stored layout names items in
+    another order.
+    """
     from dfo_apis.v2 import component_edits
 
     owner = install_signer(tmp_path, monkeypatch)()
@@ -2079,7 +2088,6 @@ def test_a_layout_that_does_not_fit_its_page_is_refused(
 
 
 def _written(presentation) -> tuple[int, ...]:
-    """The number of components, revisions, page items and write intents stored."""
     with presentation.transaction() as tx:
         return tuple(
             tx.fetch_one(f"SELECT count(*) AS n FROM presentation.{table}")["n"]
@@ -2127,8 +2135,6 @@ def test_a_repeated_page_create_makes_one_page_with_one_set_of_items(
     first, _, note = client.get(made.headers["location"] + "?expand=items").json()["items"]
     assert first["payload"]["rows"] and first["revision"] == 1 and note["text"] == "Words"
 
-    # Another key asks for another page with items of its own, and so does the same key once its
-    # page is withdrawn.
     path, etag = made.headers["location"], made.headers["etag"]
     assert client.delete(path, headers=owner | {"If-Match": etag}).status_code == 200
     chart, itself, words_made = made.json()["items"]
@@ -2148,9 +2154,6 @@ def test_a_repeated_page_create_makes_one_page_with_one_set_of_items(
 def test_a_guests_page_of_new_cards_keeps_the_versions_the_day_still_pays_for(
     store, presentation, tmp_path, monkeypatch, open_pins
 ):
-    """Each version that the cards draw spends one unit, however many cards draw it. A card on a
-    version that is not paid for says `not_kept`, and the page is made. Neither a repeat of the
-    request nor a fix keeps or spends more."""
     guest = install_signer(tmp_path, monkeypatch)(
         tier="guest", sub=GUEST, scope="components", adr=ADDRESS
     )
@@ -2201,8 +2204,6 @@ def test_a_guests_page_of_new_cards_keeps_the_versions_the_day_still_pays_for(
 def test_a_guests_page_keeps_its_paid_version_when_the_allowance_is_spent(
     store, presentation, tmp_path, monkeypatch
 ):
-    """The page takes a card on a new version after the day's one unit is spent, and is fixed. It
-    still holds the version it paid for, and the new card says `not_kept`."""
     guest = install_signer(tmp_path, monkeypatch)(
         tier="guest", sub=GUEST, scope="components", adr=ADDRESS
     )
@@ -2237,8 +2238,6 @@ def test_a_guests_page_keeps_its_paid_version_when_the_allowance_is_spent(
 
 @pytest.mark.parametrize("fails", ["item", "reserve", "commit"])
 def test_a_page_create_that_fails_leaves_no_item(store, presentation, tmp_path, monkeypatch, fails):
-    """A refused item, a refused count and a commit that fails after its first insert each leave
-    no component and no count, and the same request sent again makes the page."""
     from dfo_apis.presentation.components import write
 
     owner = install_signer(tmp_path, monkeypatch)()
@@ -2385,8 +2384,6 @@ def test_an_unpublish_stores_whatever_the_state_of_its_version(
 def test_a_title_edit_of_an_intent_chart_stores_with_the_graph_up_or_down(
     store, presentation, tmp_path, monkeypatch, error, published
 ):
-    """A title edit leaves a chart's rows as they are, so it stores whether or not the label
-    read answers, and reads no label."""
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     version = version_fixtures._built(rig)["id"]
@@ -2413,10 +2410,6 @@ def test_a_title_edit_of_an_intent_chart_stores_with_the_graph_up_or_down(
 def test_an_unpublish_on_an_expired_version_leaves_its_retention_alone(
     store, presentation, tmp_path, monkeypatch
 ):
-    """A guest's unpublish on an expired version, kept once and held by nothing since the open pin
-    budget was spent, writes no
-    `hold` row and leaves the version's row as it was, so the retention sweep marks the
-    version as it would without the component."""
     mint = install_signer(tmp_path, monkeypatch)
     account = mint()
     guest = {
@@ -2578,7 +2571,6 @@ def test_a_key_number_never_shows_one_of_several_series(store, presentation, tmp
         client.post(_PATH, json=figure, headers=owner),
         _patch(client, path, {"source": source}, owner, etag=live.headers["etag"]),
     ]
-    # A figure stored on such a version before a write refused it.
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.v2_component SET drawn_on = %s WHERE id = %s",
@@ -2592,12 +2584,10 @@ def test_a_key_number_never_shows_one_of_several_series(store, presentation, tmp
 
 
 def _state_of(etag: str) -> str:
-    """The withdrawal validator an owner's `ETag` leads with (`component_access.state_part`)."""
     return f'"{etag[1 : 1 + STATE_HEX]}"'
 
 
 def _body_of(etag: str) -> str:
-    """The body digest an owner's `ETag` ends with, as a strong tag."""
     return f'"{etag[1 + STATE_HEX :]}'
 
 
@@ -2614,9 +2604,6 @@ def _fix(client, url, headers, *, etag=None, **body):
 
 
 def _fail_frames(patch, rig, *, fault):
-    """Make every read of a frame drop its connection, find the object gone, or give a byte the
-    version did not record."""
-
     class Stream(BytesIO):
         def read(self, size=-1):
             if fault == "gone":
@@ -2642,9 +2629,6 @@ def _fail_frames(patch, rig, *, fault):
 def test_a_chart_without_a_selection_is_titled_where_one_fits_and_follows_its_data(
     store, presentation, tmp_path, monkeypatch
 ):
-    """The bars of four countries over one year have a titled chart. Over two years they have none,
-    so the chart shows its plain rows there: on a refresh, a read, an edit of its source and a
-    copy."""
     from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 
     owner = install_signer(tmp_path, monkeypatch)()
@@ -2662,7 +2646,6 @@ def test_a_chart_without_a_selection_is_titled_where_one_fits_and_follows_its_da
         return made.json()["id"]
 
     def shown(component_id):
-        """The version, whether a chart is drawn, and the rows."""
         body = client.get(f"{_PATH}/{component_id}").json()
         drawn = website.get(DRAWING_PATH.format(component_id=component_id), headers=_FIRST_PARTY)
         payload = drawn.json()["payload"]
@@ -2688,8 +2671,8 @@ def test_a_chart_without_a_selection_is_titled_where_one_fits_and_follows_its_da
             deps=deps, component_id=component_id, dataset_id=rig.dataset, target=two
         )
 
-    # A read that fails says nothing of the version: no reader gets plain rows for it, and no
-    # refresh keeps the earlier drawing for good.
+    # A failed read says nothing of the version: no reader gets plain rows for it, and no refresh
+    # keeps the earlier drawing for good.
     for fault, status, error in (
         ("dropped", 503, FrameUnread),
         ("changed", 503, FrameDiffers),
@@ -2766,8 +2749,6 @@ def test_editing_a_fallen_back_selection_queues_another_pass_to_the_head(
     from tests.apis.datasets import test_component_retention_live as dataset
     from tests.apis.presentation.components import test_component_pass_live as publications
 
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     owner = install_signer(tmp_path, monkeypatch)()
     dataset.copies.__wrapped__(store, tmp_path)
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -2993,7 +2974,7 @@ def test_strict_page_fix_rejects_live_items_and_stale_replays(
     assert "require_snapshot" not in saved["editing_state"]
     again = _fix(client, path, owner, require_snapshot=True, etag=etag)
     assert (again.status_code, again.json()) == (200, fixed.json())
-    # A fix with another body is another request, whose If-Match names a state that has gone.
+    # A different body is another request, whose `If-Match` names a state that has gone.
     assert _fix(client, path, owner, etag=etag).status_code == 412
 
     updated = _patch(client, path, {"items": [outside_id]}, owner, etag=fixed.headers["etag"])
@@ -3193,7 +3174,6 @@ def test_a_fix_of_a_page_snapshotted_in_v1_conflicts_until_the_map_records_its_f
     assert (mapped.json()["revision"], mapped.json()["live"]) == (2, False)
     fixed = _fix(client, path, owner, require_snapshot=True, etag=mapped.headers["etag"])
     assert fixed.status_code == 200 and fixed.json()["live"] is False, fixed.text
-    # The outer page holds revision 1, recorded with a live item, and both bodies say so.
     expanded = client.get(holder, params={"expand": "items"}).json()
     assert (expanded["live"], expanded["items"][0]["live"]) == (True, True)
     refused = _fix(
@@ -3235,7 +3215,6 @@ def test_curating_an_ownerless_mapped_card_keeps_its_drawing(
             [RouteGroup.COMPONENTS],
             datasets=runtime,
             component_store=presentation,
-            component_writes=True,
             legacy_frames=SavedFrames(),
         )
     )
@@ -3251,8 +3230,6 @@ def test_curating_an_ownerless_mapped_card_keeps_its_drawing(
 def test_a_write_another_edit_follows_before_its_response_answers_the_state_it_stored(
     store, presentation, tmp_path, monkeypatch, change
 ):
-    """When another edit lands between a write's commit and its response, the answer is the state
-    the write stored and its validator, which the later edit has made stale."""
     from dfo_apis.v2 import component_writes
 
     owner = install_signer(tmp_path, monkeypatch)()
@@ -3361,7 +3338,6 @@ def test_a_snapshot_page_saves_notes_and_nested_pages_by_revision_alone(
     saved = client.post(_PATH, json={"kind": "page", "items": items}, headers=owner)
     assert saved.status_code == 201, saved.text
     assert saved.json()["live"] is False
-    # A note without `saved` follows its component, as every other kind does.
     items[1].pop("saved")
     follows = client.post(_PATH, json={"kind": "page", "items": items}, headers=owner)
     assert (follows.status_code, follows.json()["live"]) == (201, True), follows.text
@@ -3390,7 +3366,6 @@ def test_a_page_shows_a_card_itself_or_a_copy_with_the_change_an_item_states(
         "select": {"intent": {}},
     }
     card = client.post(_PATH, json=line, headers=owner).json()["id"]
-    # A card mapped from v1 can hold a longer text than a create takes.
     long = "Words " * 300
     connection = _connect_as_migrator(presentation)
     connection.cursor().execute(
@@ -3429,7 +3404,6 @@ def test_a_page_shows_a_card_itself_or_a_copy_with_the_change_an_item_states(
     assert live["select"] == saved["select"] == line["select"]
     assert not {live["id"], saved["id"]} & {card}
 
-    # Another caller shows the published card itself, and saves it as a copy of their own.
     other = mint(sub="other")
     theirs = page(other, {}, {"saved": True})
     assert theirs.status_code == 201, theirs.text
@@ -3594,7 +3568,6 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
         ("/items/2", "request_invalid", "item_changed"),
         ("/items/4", "not_found", None),
     ]
-    # A fault found while a new item is drawn is named beside those found before it.
     undrawable = {"kind": "table", "source": {"dataset": "spec_" + "0" * 32}}
     assert refuse(owner, undrawable, changed, undrawable) == [
         ("/items/1", "dataset_unknown", None),
@@ -3602,8 +3575,7 @@ def test_a_refused_item_of_a_page_is_named_and_leaves_nothing(
         ("/items/3", "dataset_unknown", None),
     ]
     assert (_written(presentation), _component_count()) == (written, counted)
-    # A card saved as it is on a version that has gone is found at the commit, whose write intent
-    # stays, and is named there.
+    # A card saved on a version that has gone is found at the commit, whose write intent stays.
     _sql(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
         version,
@@ -3657,13 +3629,11 @@ def test_a_published_page_takes_only_published_items(store, presentation, tmp_pa
         ("/items/0", None),
         ("/items/1", "item_unpublished"),
     ]
-    # An unpublished page holds its owner's private items, and is published once they are.
     private = create(kind="page", items=ids, published=False)
     refused(patch(private, {"published": True}), "/items/1")
     assert patch(private, {"title": "Mine"}).status_code == 200
     assert patch(second, {"published": True}).status_code == 200
     assert patch(private, {"published": True}).status_code == 200
-    # An item that is hidden or withdrawn later keeps its place on a page its readers have.
     assert patch(second, {"published": False}).status_code == 200
     assert patch(private, {"title": "Ours", "items": ids[::-1]}).status_code == 200
     gone = owner | {"If-Match": client.get(f"{_PATH}/{ids[1]}", headers=owner).headers["etag"]}
@@ -3744,7 +3714,6 @@ def test_one_read_of_a_page_draws_each_chart_once_and_says_what_it_leaves_out(
     assert not schema_errors("Component", expanded)
     assert (expanded["items"][3:], expanded["problems"]) == (ids[3:], page["problems"])
 
-    # A chart past the bound of the page is left out, and what follows it is shown.
     room = len(json.dumps(page["items"][0], separators=(",", ":"))) * 3 // 2
     monkeypatch.setattr(component_page, "PAGE_DRAWING_BYTES", room)
     bounded = drawing.get(path + "?expand=items", headers=_FIRST_PARTY).json()
@@ -3768,10 +3737,9 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     url = f"/v2/datasets/{rig.dataset}/versions/{version}"
     assert rig.client.get(url, params={"view": "presentation"}).json()["parameter"] == "view"
     assert rig.client.get(url, params={"q": "x"}).status_code == 400
-    # The dataset drawing operation serves the frame view route 10 no longer takes.
     drawing = _dataset_drawing_client(rig)
     drawing_url = f"/internal/presentation/datasets/{rig.dataset}/versions/{version}/drawing"
-    drawn = drawing.get(drawing_url, headers={"x-dfo-principal": _REFRESH})
+    drawn = drawing.get(drawing_url, headers=service_headers(_REFRESH))
     assert drawn.status_code == 200, drawn.text
     assert drawn.headers["cache-control"] == "no-store"
     view = drawn.json()["presentation"]
@@ -3781,17 +3749,17 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
         "VersionDrawing", drawn.json()
     )
     missing = drawing.get(
-        drawing_url, params={"dimension": "missing"}, headers={"x-dfo-principal": _REFRESH}
+        drawing_url, params={"dimension": "missing"}, headers=service_headers(_REFRESH)
     )
     assert (missing.status_code, missing.json()["code"]) == (400, "request_invalid")
     for principal, status, code in (
         ({}, 401, "unauthenticated"),
-        ({"x-dfo-principal": "not-a-secret"}, 401, "unauthenticated"),
-        ({"x-dfo-principal": _PIN}, 403, "forbidden"),
+        ({"x-dfo-service-token": "wrong"}, 401, "unauthenticated"),
+        (service_headers(_PIN), 403, "forbidden"),
     ):
         refused = drawing.get(drawing_url, headers=principal)
         assert (refused.status_code, refused.json()["code"]) == (status, code), principal
-    # Admission comes before the query is read, so an over-long query with no proof is 401.
+    # Admission precedes reading the query, so an over-long unproved query is 401.
     unproved = drawing.get(drawing_url, params={"dimension": "d" * 201})
     assert (unproved.status_code, unproved.json()["code"]) == (401, "unauthenticated")
     body = {
@@ -3852,8 +3820,6 @@ def test_publishing_a_private_drawing_starts_public_history_at_publication(
     from tests.apis.datasets import test_component_retention_live as dataset
     from tests.apis.presentation.components import test_component_pass_live as publications
 
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     dataset.copies.__wrapped__(store, tmp_path)
     owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
@@ -4004,8 +3970,6 @@ _MEMBERS = {"line": "line_chart", "bar": "bar_chart", "table": "table", "key_num
 
 
 def _publish_countries(store, rig, base, version, countries, *, warnings=None, periods=("2024",)):
-    """Make `version` the dataset's latest: the facts of version `base`, with `warnings` when
-    given, over one value for each of `countries` in each of `periods`."""
     from tests.apis.presentation.components.test_chart import source
 
     stream, _ = source(
@@ -4039,10 +4003,6 @@ def _publish_countries(store, rig, base, version, countries, *, warnings=None, p
 
 
 def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, countries=None):
-    """A native component of `kind`, and a v1 card of the same intent and drawing on the same
-    Parquet, whose units v1 names without their prices, in a live share (`livePage`) and a snapshot (`snapPage`), with the mapper's check
-    over that Parquet. The Parquet has `countries` when given (`_publish_countries`). V1 renders
-    on the frames put in `frames`."""
     from dfo_apis.presentation.components.mapped_card import LiveCardCheck, _Live
     from dfo_data_tools.materialise.reads.enrichment import NamesByServer
     from tests.apis.datasets import test_component_retention_live as dataset
@@ -4076,7 +4036,7 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
 
     shown = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
     with monkeypatch.context() as patch:
-        patch.setattr(component_render, "version_price_basis", lambda _version: None)
+        patch.setattr(component_render, "version_units", lambda _version: None)
         patch.setattr(component_render, "priced_unit", lambda *_, **__: None)
         payload = drawing(native.json()["id"])["payload"]["chart"]["resolved_payload"]
     frame = {"version": version, "dataset": rig.dataset}
@@ -4085,7 +4045,7 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
     legacy._share(presentation, "livePage", mode="live", **frame)
     legacy._share(presentation, "snapPage", **frame)
 
-    # The website's read of this rig has no label reader, so its drawings show bare ids.
+    # The website's read has no label reader, so its drawings show bare ids.
     unnamed = SimpleNamespace(lookup=lambda refs, **_: {}, unread=list)
 
     class RigCheck(LiveCardCheck):
@@ -4097,7 +4057,6 @@ def _drawn_card(store, presentation, tmp_path, monkeypatch, kind, intent, *, cou
     copies = dataset.copies.__wrapped__(store, tmp_path)
 
     def mapped(payload, **options):
-        """Map the card with `payload` as v1's stored drawing."""
         with presentation.transaction() as tx:
             tx.execute(
                 "UPDATE presentation.component_revision "
@@ -4144,7 +4103,6 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
         amount = SeriesAmount(currency, "current")
         known = NativePrices(prices=frozenset({"current"}), amounts=frozenset({amount}))
         monkeypatch.setattr(base_build, "native_prices", lambda *_, **__: known)
-        # A version stored before keeps what its own build stored.
         with store.transaction() as tx:
             tx.execute(
                 "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{build,amounts}', %s)",
@@ -4165,7 +4123,6 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
     refused = case.mapped({**payload, "component": changed})
     assert [outcome.code for outcome in refused.outcomes] == ["labels_differ"] * 3
     with monkeypatch.context() as patch:
-        # The rows with their label columns pass the bound of the read.
         patch.setattr(selection_bounds, "ROW_ENVELOPE_BYTES", 10)
         bounded = case.mapped(payload)
     named = [outcome.detail for outcome in (*refused.outcomes, *bounded.outcomes)]
@@ -4204,7 +4161,7 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
         assert item["select"] == {"intent": intent}
         assert item["payload"]["rows"] == rows
 
-    # A live refresh draws the slot from its intent too: the pass has no saved-card reader here.
+    # The pass has no saved-card reader, so a live refresh draws the slot from its intent.
     with store.transaction() as tx:
         target = get_version(tx, case.version)
     assert component_pass._check_draw(
@@ -4223,10 +4180,6 @@ def test_a_mapped_card_reads_with_the_selection_and_drawing_of_a_native_one(
 def test_a_component_states_the_warnings_of_the_version_it_draws(
     store, presentation, tmp_path, monkeypatch
 ):
-    """On both routes, on a live component before and after its version changes, and on an item
-    of a page. A warning about how DFO prepared the version is on the version alone. With the open
-    pin budget spent a guest's component is made and says `not_kept`, and its live one is kept from
-    the first switch the budget pays for."""
     from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 
     mint = install_signer(tmp_path, monkeypatch)
@@ -4257,7 +4210,6 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
         assert drawn.json().get("warnings") == public.json().get("warnings")
         return public.json().get("warnings")
 
-    # As a version kept from a v1 record has it.
     projected = {"code": "deflator_projected", "severity": "info", "detail": "A projected rate."}
     publish(first, [stale, overlap, unlisted, projected])
     projected = projected | {"severity": "warn"}
@@ -4313,7 +4265,7 @@ def test_a_component_states_the_warnings_of_the_version_it_draws(
     assert [one["code"] for one in warnings(live)] == ["reporters_summed"]
     assert _component_holds(third) == {live}
 
-    # The budget of one is spent, and a switch of a drawing that holds its version spends none.
+    # The budget of one is spent, and switching a drawing that keeps its version spends none.
     fourth = "cv_" + "9" * 32
     publish(fourth, [summed])
     component_pass.switch_component(
@@ -4367,7 +4319,6 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
     assert [(one["kind"], ken in one["detail"]) for one in warnings] == [("coverage_gap", True)]
     public = case.client.get(f"{_PATH}/{slot}").json()
     assert public["payload"]["rows"] == shown["payload"]["rows"]
-    # A share of the card on that version draws as v1 renders it there.
     where = {"version": second, "dataset": case.rig.dataset}
     legacy._share(presentation, "nextPage", **where)
     (outcome,) = case.mapped(case.payload).outcomes
@@ -4377,8 +4328,6 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
     original = f"{case.version}/job_1.1/frame.parquet"
 
     class Busy:
-        """The bucket, whose connection drops on the card's own version."""
-
         def __init__(self, objects):
             self.objects = objects
 
@@ -4504,13 +4453,13 @@ def test_a_takedown_closes_each_drawing_of_a_mapped_card_on_the_version_and_no_o
 def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     store, presentation, tmp_path, monkeypatch
 ):
-    from dfo_apis.presentation.components.mapping import mapped_component_id
+    from dfo_apis.presentation.components.mapping import card_answers, mapped_component_id
     from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_apis.v2.component_render import LegacyFrames
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
     from dfo_data_tools.assembler.core.ports import FrameRef
-    from dfo_data_tools.assembler.pipeline.write import write_component
+    from dfo_data_tools.assembler.pipeline.write import write_revision
     from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
     from tests.apis.datasets import test_component_retention_live as dataset_fixtures
     from tests.apis.presentation.store.test_v2_component_map import _map
@@ -4554,6 +4503,8 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
         )
     assert _map(presentation, store, fixture_copies).deferred == 0
     assert mapped_component_id(presentation, first.component_id) is not None
+    assert card_answers(presentation, first.component_id, 1)
+    assert not card_answers(presentation, first.component_id, 2)
     old_page = mapped_component_id(presentation, old_share)
     assert old_page is not None
 
@@ -4568,7 +4519,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
         return project(*args)
 
     monkeypatch.setattr(components, "legacy_card_projection", without_presentation_borrow)
-    client = _drawing_client(presentation, rig, legacy_frames=legacy, writes=True)
+    client = _drawing_client(presentation, rig, legacy_frames=legacy)
     initial = client.get(f"{_PATH}/{old_page}?expand=items")
     assert initial.status_code == 200 and initial.json()["items"][0]["revision"] == 1, initial.text
     first_rows = initial.json()["items"][0]["payload"]["rows"]
@@ -4585,16 +4536,16 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     second_intent.pop("type")
     second_intent.pop("frame_ref")
     second_intent["select"] = {**second_intent["select"], "recipient": ["country/KEN"]}
-    revised = write_component(
+    revised = write_revision(
         intent=second_intent,
         component_id=first.component_id,
-        write_token=first.write_token,
         frame_store=frames,
         revision_store=revisions,
         release_registry=registry,
     )
     assert revised.revision == 2
     assert client.get(f"{_PATH}/{first.component_id}", follow_redirects=False).status_code == 404
+    assert not card_answers(presentation, first.component_id, 1)
     path = _legacy(first.component_id, 1)
     # The mapping is behind the card's last revision, and each exact one is read from v1.
     for written in (first, revised):
@@ -4633,7 +4584,6 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert (item["revision"], item["drawn_on"]["version"]) == (2, second_ref.content_version)
     assert item["payload"]["rows"] != first_rows
 
-    # The old id answers its card's original drawing directly, with no redirect.
     saved_read = client.get(path, headers=_FIRST_PARTY, follow_redirects=False)
     assert saved_read.status_code == 200, saved_read.text
     assert saved_read.headers["cache-control"] == "no-store"
@@ -4761,7 +4711,6 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
                 f"DELETE FROM datasets.{table} WHERE (subject_id, content_version) = (%s, %s)", pair
             )
     assert client.get(legacy_path, headers=_FIRST_PARTY).content == matching.content
-    # A view other than the kind changes the card, as a new title does.
     for view, status in (("table", 404), ("bar", 200), ("line", 404), (None, 200)):
         etag = client.get(f"{_PATH}/{slot_id}", headers=owner).headers["etag"]
         viewed = _patch(client, f"{_PATH}/{slot_id}", {"view": view}, owner, etag=etag)
@@ -4817,7 +4766,6 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
         tx.execute(
             "UPDATE presentation.v2_component SET published = false WHERE id = %s", (item["id"],)
         )
-    # A non-public drawing is refused on the tokenless website path, owner or not.
     assert client.get(_legacy(item["id"]), headers=_FIRST_PARTY).status_code == 404
     assert client.get(_legacy(item["id"]), headers=_FIRST_PARTY | owner).status_code == 404
 
@@ -4957,7 +4905,6 @@ def test_fixing_a_mapped_live_slot_on_its_own_drawing_keeps_the_legacy_drawing(
             [RouteGroup.COMPONENTS],
             datasets=_rig(store, tmp_path).runtime,
             component_store=presentation,
-            component_writes=True,
             legacy_frames=SavedFrames(),
         )
     )
@@ -5002,7 +4949,7 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
             "x-dfo-caller-principal": "caller-secret",
         }
     )
-    # A held version cannot expire, so the guest's pages are made with the open pin budget spent.
+    # A held version cannot expire, so the open pin budget is spent first.
     client, rig = _writer_client(store, presentation, tmp_path, open_pins=2_000 if withdrawn else 0)
     copies = rig.runtime.build_services.copies
     assert copies is not None
@@ -5052,7 +4999,6 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
                 (original,),
             )
     if outcome != "rebuilt":
-        # A fix of a page whose cards already have a fixed version pins them as they are.
         live_path = live.headers["location"]
         pinned = _fix(
             client,
@@ -5107,7 +5053,6 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
     )
 
     if outcome == "rebuilt":
-        # A rebuild with the same version id restores the saved drawing.
         with store.transaction() as tx:
             expired = v2_versions.get_version(tx, original)
             assert expired is not None
@@ -5137,8 +5082,6 @@ _COPIED = ("GHA", "ETH", "UGA", "RWA", "MLI", "NER", "TZA", "ZMB", "MWI", "MOZ",
 def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
     store, presentation, tmp_path, monkeypatch, request
 ):
-    """Cards of base datasets and of calculations, no two on one version, some fixed and some
-    live."""
     from tests.apis.v2 import test_derived_build_live as derived
 
     owner = install_signer(tmp_path, monkeypatch)()
@@ -5153,7 +5096,6 @@ def test_a_page_of_many_cards_runs_the_statements_of_a_page_of_few(
     )
 
     def stored(dataset, version, *, of, inputs=None):
-        """The rows of version `of` as the latest `version` of `dataset`, read from `inputs`."""
         objects, name = rig.runtime.build_services.objects, f"{version}/job_1.1/frame.parquet"
         with store.transaction() as tx:
             original = get_version(tx, of)
@@ -5393,9 +5335,7 @@ def share_service(store, presentation, tmp_path):
     _, rig = _writer_client(store, presentation, tmp_path)
     runtime = replace(
         rig.runtime,
-        principals=Principals(
-            header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh), (_PIN, Grant.pin))
-        ),
+        principals=granting({_REFRESH: Grant.refresh, _PIN: Grant.pin}),
     )
     records = LiveShareStore(store=presentation)
     frames = FakeFrameStore()
@@ -5409,7 +5349,6 @@ def share_service(store, presentation, tmp_path):
     app = FastAPI(
         lifespan=build_shares_lifespan(
             share_store=records,
-            answer_shares=True,
             revision_store=revisions,
             frame_store=frames,
             dataset_store=store,
@@ -5440,7 +5379,7 @@ def test_share_operations_require_service_and_owner_proof(share_service):
     path = "/internal/presentation/shares"
     for headers, status, code in [
         ({}, 401, "unauthenticated"),
-        ({"x-dfo-principal": _PIN}, 403, "forbidden"),
+        (service_headers(_PIN), 403, "forbidden"),
     ]:
         refused = client.post(path, headers=headers, content=b"{")
         assert (refused.status_code, refused.json()["code"]) == (status, code)
@@ -5488,8 +5427,83 @@ def test_share_operations_require_service_and_owner_proof(share_service):
     assert client.get(url, headers=_FIRST_PARTY).status_code == 404
 
 
-def test_share_slot_and_exact_card_download(share_service, monkeypatch):
+def test_a_write_token_takes_down_its_share_and_page_alone(
+    share_service, store, presentation, tmp_path, monkeypatch
+):
+    from dfo_apis.presentation.components.accounts import delete_account
+    from dfo_apis.presentation.components.mapping import reconcile_owners
     from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
+    from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+    from tests.apis.presentation.store.test_v2_component_map import _map
+
+    client, card = share_service.client, share_service.card
+    path, tokens = "/internal/presentation/shares", {}
+    for _ in range(4):
+        token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+        made = client.post(
+            path,
+            headers=_FIRST_PARTY,
+            json={
+                "kind": "card",
+                "latest": False,
+                "cards": [{"component_id": card.component_id, "revision": card.revision}],
+                "write_token": token,
+            },
+        )
+        assert made.status_code == 201, made.text
+        tokens[made.json()["id"]] = token
+    by_share, by_page, owned, kept = tokens
+    frame = client.get(f"{path}/{kept}/slots/1", headers=_FIRST_PARTY).json()["frame"]
+    monkeypatch.setattr(dataset_fixtures, "_DATASET", frame["spec_id"])
+    monkeypatch.setattr(dataset_fixtures, "_DERIVED", frame["content_version"])
+    copies = dataset_fixtures.copies.__wrapped__(store, tmp_path)
+    assert reconcile_owners(presentation, {owned: "account"})["named"] == 1
+    assert _map(presentation, store, copies).deferred == 0
+    with presentation.transaction() as tx:
+        pages = {
+            row["old_id"]: row["comp_id"]
+            for row in tx.fetch_all(
+                "SELECT old_id, comp_id FROM presentation.v2_component_map WHERE kind = 'share'"
+            )
+        }
+
+    def data(share):
+        query = {"format": "csv", "bundle": "false"}
+        return client.get(
+            f"{path}/{share}/slots/1/data", params=query, headers=_FIRST_PARTY
+        ).status_code
+
+    def deleted(named, token):
+        return client.delete(f"/v2/components/{named}", headers={"x-dfo-write-token": token})
+
+    wrong = deleted(by_share, tokens[by_page])
+    assert (wrong.status_code, wrong.json()["code"]) == (403, "forbidden")
+    unknown = deleted("Zz9Zz9Zz", tokens[by_page])
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "not_found")
+    for named in (owned, pages[owned]):
+        refused = deleted(named, tokens[owned])
+        assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+    no_share = deleted("comp_" + "0" * 26, tokens[by_page])
+    assert (no_share.status_code, no_share.json()["code"]) == (404, "not_found")
+    assert [data(share) for share in tokens] == [200] * 4
+    for share, named in [(by_share, by_share), (by_page, pages[by_page])]:
+        for _ in range(2):
+            gone = deleted(named, tokens[share])
+            assert gone.status_code == 204, gone.text
+            assert gone.headers["cache-tag"] == f"{share},{pages[share]}"
+        page = client.get(f"/v2/components/{pages[share]}")
+        assert (page.status_code, page.json()["code"]) == (410, "component_withdrawn")
+    delete_account(presentation=presentation, datasets=store, user="account")
+    assert [data(share) for share in tokens] == [404, 404, 404, 200]
+    assert client.get(f"/v2/components/{pages[kept]}").status_code == 200
+
+
+def test_share_slot_and_exact_card_download(
+    share_service, store, presentation, tmp_path, monkeypatch
+):
+    from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
+    from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+    from tests.apis.presentation.store.test_v2_component_map import _map
     from tests.data_tools.assembler.pipeline import test_export_component as exports
 
     client, card = share_service.client, share_service.card
@@ -5545,6 +5559,34 @@ def test_share_slot_and_exact_card_download(share_service, monkeypatch):
         client.get(export.replace("revision=1", "revision=2"), headers=_FIRST_PARTY).status_code
         == 404
     )
+
+    bundles = ((f"{slot}/data", pin | {"format": "csv"}), (export.split("?")[0], {"revision": 1}))
+    etags = {}
+
+    def bundled(url, query):
+        held = {"if-none-match": etags[url]} if etags.get(url) else {}
+        reply = client.get(url, params=query | {"bundle": "true"}, headers=_FIRST_PARTY | held)
+        assert reply.status_code == 200, reply.text
+        etags[url] = reply.headers.get("etag")
+        files = exports._unzip(reply.content)
+        assert "datapackage.json" in files
+        return any(b"/v2/components/" in text for text in files.values())
+
+    assert [bundled(*each) for each in bundles] == [False, False]
+    assert etags[f"{slot}/data"]
+
+    # Mapping the card changes the bundle, so the ETag of the unlinked one is stale.
+    monkeypatch.setattr(dataset_fixtures, "_DATASET", pin["spec_id"])
+    monkeypatch.setattr(dataset_fixtures, "_DERIVED", pin["content_version"])
+    copies = dataset_fixtures.copies.__wrapped__(store, tmp_path)
+    assert _map(presentation, store, copies).deferred == 0
+    assert [bundled(*each) for each in bundles] == [True, True]
+    again = client.get(
+        f"{slot}/data",
+        params=pin | {"format": "csv", "bundle": "true"},
+        headers=_FIRST_PARTY | {"if-none-match": etags[f"{slot}/data"]},
+    )
+    assert again.status_code == 304
 
     with share_service.rig.runtime.store.transaction() as tx:
         tx.execute(
@@ -5644,6 +5686,8 @@ def test_saved_derived_card_refuses_a_quarantined_input(store, presentation, tmp
 
 
 def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(share_service):
+    from dfo_apis.presentation.shares.models import SearchAnswerBody
+    from dfo_apis.presentation.shares.search_parts import read_answer
     from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
 
     client, rig = share_service.client, share_service.rig
@@ -5669,3 +5713,138 @@ def test_private_search_share_follows_its_dataset_and_keeps_a_rollback_payload(s
     assert saved.payload["parts"][0]["content_version"] == version
     assert saved.payload["version_parts"][0]["spec_id"] == rig.dataset
     assert saved.payload["version_parts"][0].get("content_version") is None
+
+    with rig.runtime.store.transaction() as tx:
+        assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
+    [part] = body["answer"]["parts"]
+    answers = [
+        client.post(
+            path,
+            headers=_FIRST_PARTY,
+            json=body
+            | {
+                "answer": {"query": "Aid", "parts": [part | version_of]},
+                "write_token": mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX),
+            },
+        )
+        for version_of in ({}, {"version": version})
+    ]
+    assert [(answer.status_code, answer.json().get("code")) for answer in answers] == [
+        (410, "dataset_not_carried_over")
+    ] * 2
+    answer = SearchAnswerBody.model_validate(
+        {"query": "Aid", "parts": [part | {"version": version}]}
+    )
+    kept = read_answer(rig.runtime.store, answer, live=False)
+    assert kept.versions[0].version_id == version
+    assert client.get(f"{path}/{key}", headers=_FIRST_PARTY).json() == opened.json()
+
+
+def test_a_chart_draws_a_dataset_that_was_not_carried_over_only_at_a_stored_version(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    live = client.post(
+        _PATH, json={"kind": "table", "source": {"dataset": rig.dataset}}, headers=headers
+    ).json()["id"]
+    with store.transaction() as tx:
+        assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
+
+    following, fixed = (
+        client.post(_PATH, json={"kind": "table", "source": source}, headers=headers)
+        for source in ({"dataset": rig.dataset}, {"dataset": rig.dataset, "version": version})
+    )
+
+    assert (following.status_code, following.json()["code"]) == (410, "dataset_not_carried_over")
+    assert fixed.status_code == 201, fixed.text
+    stored = {
+        "id": rig.dataset,
+        "href": f"/v2/datasets/{rig.dataset}/versions/{version}",
+    }
+    assert fixed.json()["source"]["dataset"] == stored
+    for address in (fixed.headers["location"], f"{_PATH}/{live}"):
+        assert client.get(address).json()["source"]["dataset"] == stored
+
+    shown = client.get(f"{_PATH}/{live}", headers=headers)
+    titled = client.patch(
+        f"{_PATH}/{live}",
+        json={"title": "Aid"},
+        headers=headers
+        | {"If-Match": shown.headers["etag"], "Content-Type": "application/merge-patch+json"},
+    )
+    assert titled.status_code == 200, titled.text
+    older = client.get(f"{_PATH}/{live}?revision=1").json()
+    assert "drawn_on" not in older
+    listed = client.get(f"{_PATH}?owner=me", headers=headers).json()["items"]
+    assert len(listed) == 2
+    for answer in (titled.json(), older, *listed):
+        assert answer["source"]["dataset"] == stored
+
+    item = {"from": live, "revision": 2, "title": "Aid to Kenya"}
+    page = client.post(_PATH, json={"kind": "page", "items": [item]}, headers=headers)
+    assert page.status_code == 201, page.text
+    [copy] = client.get(page.headers["location"] + "?expand=items").json()["items"]
+    assert copy["id"] != live
+    assert (copy["title"], copy["source"]) == ("Aid to Kenya", {"dataset": stored})
+
+    removal = headers | {"If-Match": titled.headers["etag"]}
+    for _ in range(2):
+        removed = client.delete(f"{_PATH}/{live}", headers=removal)
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["source"]["dataset"] == stored
+
+
+@pytest.mark.parametrize("unread", ["retry", "replay"])
+@pytest.mark.parametrize("operation", ["create", "edit"])
+def test_a_retried_write_links_a_dataset_that_was_not_carried_over_at_its_version(
+    store, presentation, tmp_path, monkeypatch, operation, unread
+):
+    from dfo_apis.datasets.serving.builds import component_retention
+    from dfo_apis.stores.database.errors import PoolTimeoutError
+    from dfo_apis.v2 import component_writes
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    keyed = owner | {"Idempotency-Key": "a" * 16}
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+    created = client.post(_PATH, json=table, headers=owner)
+    with store.transaction() as tx:
+        assert v2_versions.put_held_id(tx, rig.dataset, v2_versions.HeldId("no_family", "0" * 64))
+
+    def send():
+        if operation == "create":
+            return client.post(_PATH, json=table | {"title": "Aid"}, headers=keyed)
+        path, etag = created.headers["location"], created.headers["etag"]
+        return _patch(client, path, {"title": "Aid"}, owner, etag=etag)
+
+    def fails(*_args, **_kwargs):
+        raise PoolTimeoutError("no connection")
+
+    with monkeypatch.context() as pending:
+        pending.setattr(component_retention, "reserve", fails)
+        assert send().status_code == 503
+
+    def send_where(failing):
+        with monkeypatch.context() as datasets:
+            if failing:
+                datasets.setattr(component_writes, "set_aside_datasets", fails)
+            return send()
+
+    committed = send_where(unread == "retry")
+    with presentation.transaction() as tx:
+        states = tx.fetch_all("SELECT DISTINCT state FROM presentation.component_write")
+    replayed = send_where(unread == "replay")
+
+    assert [row["state"] for row in states] == ["settled"]
+    assert (committed.status_code, replayed.status_code) == (
+        201 if operation == "create" else 200,
+        200,
+    )
+    dataset = f"/v2/datasets/{rig.dataset}"
+    links = [each.json()["source"]["dataset"]["href"] for each in (committed, replayed)]
+    linked = f"{dataset}/versions/{version}"
+    assert links == ([dataset, linked] if unread == "retry" else [linked, dataset])
+    assert replayed.headers["etag"] == committed.headers["etag"]

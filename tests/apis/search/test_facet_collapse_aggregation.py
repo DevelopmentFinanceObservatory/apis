@@ -1,5 +1,3 @@
-"""Checks that a single surviving candidate aggregates `resolved.facets` without a bound unit."""
-
 from __future__ import annotations
 
 import asyncio
@@ -59,8 +57,7 @@ _DETECT = {
         "cosine_scores": [0.9, 0.88],
     },
 }
-# SV_SURVIVOR has one in-window USD observation. SV_DROPPED has none.
-# The surviving StatVar reaches the collapse-to-definite branch.
+# SV_DROPPED has no observation, so the survivor collapses to definite.
 _OBS = {
     f"{_SV_SURVIVOR}|country/KEN": [
         {
@@ -77,9 +74,7 @@ _OBS = {
 
 
 class _CollapseBindLLM:
-    """Elects SV_SURVIVOR (index 0) with no constraint bindings and flags
-    SV_DROPPED (index 1) as also_plausible -- the ambiguity signal that
-    drives region/pipeline.py's candidates fan-out."""
+    """Flagging SV_DROPPED as plausible drives the candidates fan-out."""
 
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
@@ -87,7 +82,6 @@ class _CollapseBindLLM:
 
 
 def test_collapse_to_definite_aggregates_resolved_facets_with_no_bound_unit():
-    """A single surviving candidate aggregates facets without a bound unit."""
     graph = FakeGraph(
         nodes=_NODES,
         detect=_DETECT,

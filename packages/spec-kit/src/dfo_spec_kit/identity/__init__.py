@@ -1,7 +1,4 @@
-"""Identity: role-slot projection, JCS canonicalisation, SHA-256 spec_id minting.
-
-Implements the spec1 identity scheme.
-"""
+"""The spec1 identity scheme: role-slot projection, JCS and SHA-256 `spec_id` minting."""
 
 from dfo_spec_kit.identity.core import (
     IDENTITY_VERSION,

@@ -1,5 +1,3 @@
-"""Composite planning keeps component bounds, rows, and refusal rules."""
-
 from __future__ import annotations
 
 import pytest
@@ -48,7 +46,6 @@ def test_the_mint_resolves_each_component_from_its_own_table():
 
 
 def _same_purpose_pair() -> tuple[str, str]:
-    """A CRS member and an imputed member of one purpose code."""
     index = get_index()
     rows = {row.dcid: row for row in index.statvars}
     members = _members()
@@ -96,8 +93,9 @@ def test_a_composite_binding_a_slot_the_imputed_rows_do_not_declare_is_refused()
 
 
 def test_each_component_run_is_charged_only_the_rows_the_composite_keeps(monkeypatch):
-    """The imputed table covers 2020 and 2021, so the bilateral run's 2019 rows are dropped
-    from the composite and leave the ceiling to the imputed run."""
+    """The imputed table covers 2020 and 2021, so the bilateral run's 2019 rows are dropped and do
+    not count against the ceiling.
+    """
     populated = _populated()
     crs_rows = [
         (f"dcid:{dcid}", _RECIPIENT, year, float(value))
@@ -129,7 +127,7 @@ def test_each_component_run_is_charged_only_the_rows_the_composite_keeps(monkeyp
     }
     ceilings: dict[str, int] = {}
 
-    def _materialise(part, *, ceiling, precomputed_probe):
+    def _materialise(part, *, ceiling):
         role = part[0].component
         ceilings[role] = ceiling
         return results[role].result, None

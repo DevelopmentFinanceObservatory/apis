@@ -1,11 +1,8 @@
 """The word "headline" in a question's variable, read on what the answer counts.
 
-"Headline ODA" is the OECD's name for one figure per year of a donor's total ODA
-(`scope.axes.headline.is_headline`). Which figure an answer counts is settled only with its
-scope, so on a measure of aid the coverage rule leaves the word to `unread_headline`, which both
-producers of a definite answer read once the scope is decided, and record (`requirements.record_headline`). On any other measure ("headline
-inflation") the word is an ordinary one, and the binder rates it. Where the reader posts the word
-as a phrase beside the variable, `stated_headline_phrases` judges it by the same rule.
+On a measure of aid it is the OECD's name for one figure per year of a donor's total ODA, judged
+only once the scope is decided (`unread_headline`). On any other measure the binder rates it as an
+ordinary word.
 """
 
 from __future__ import annotations
@@ -30,8 +27,7 @@ if TYPE_CHECKING:
 
 
 def headline_positions(tokens: Sequence[Token]) -> tuple[int, ...]:
-    """The positions in `tokens` of each word that names the headline, with the noun after
-    it where it has one ("headline figure")."""
+    """Positions of each word naming the headline, with the noun after it ("headline figure")."""
     words = [token.text.casefold() for token in tokens]
     return tuple(
         position
@@ -46,20 +42,17 @@ def headline_positions(tokens: Sequence[Token]) -> tuple[int, ...]:
 
 
 def waits_for_the_scope(shape: ShapeDraft) -> bool:
-    """Whether "headline" on an answer of `shape`, a measure of aid, is judged once the
-    answer's scope is decided (`unread_headline`)."""
     return names_a_basis(shape.pop_type_dcid, shape.meas_prop_dcid)
 
 
 def unread_headline(
     state: ResolveState, shape: ShapeDraft, identity: BaseIdentity, decision: ScopeDecision
 ) -> tuple[ResolvedQualifier, ...]:
-    """The record of each "headline" in the question's variable that the answer of `shape`
-    leaves unread (`requirements.record_headline`): the answer read for `identity`, stated as `decision`
-    compiles it, is another figure of aid. Empty where it is the headline or the measure is
-    none of aid. A multilateral without data does not make it another figure, and has its own
-    departure, unless the question needs every party it names (`_needs_every_party`). Scans
-    coverage, so an async caller runs it in a thread."""
+    """Record each "headline" the answer of `shape` leaves unread, being another figure of aid.
+
+    A multilateral without data does not make it another figure and has a separate departure, unless
+    the question needs every party it names. Scans coverage, so an async caller runs it in a thread.
+    """
     tokens = tokenize(state.variable)
     positions = headline_positions(tokens)
     if not positions or not waits_for_the_scope(shape):
@@ -90,10 +83,11 @@ def unread_headline(
 def stated_headline_phrases(
     state: ResolveState, shape: ShapeDraft, identity: BaseIdentity, decision: ScopeDecision
 ) -> frozenset[str]:
-    """The phrases beside the variable that say only "headline", normalised, where the figures
-    the answer of `shape` shows are the headline, so no warning says that it leaves the word
-    out. A provider named without data shows none, and has its own departure. Scans coverage,
-    so an async caller runs it in a thread."""
+    """The normalised phrases that say only "headline" where the answer shows that figure.
+
+    No warning then says the word is left out. Scans coverage, so an async caller runs it in a
+    thread.
+    """
     phrases = frozenset(
         normalize(phrase)
         for phrase in state.dropped_qualifier_phrases
@@ -111,9 +105,10 @@ def stated_headline_phrases(
 
 
 def providers_with_the_headline(identity: BaseIdentity, decision: ScopeDecision) -> tuple[str, ...]:
-    """The providers whose headline answers in place of the one `unread_headline` found unread
-    (`scope.axes.headline.headline_providers`), judged on the same answer. Scans coverage, so
-    an async caller runs it in a thread."""
+    """The providers whose headline answers in place of the unread one.
+
+    Scans coverage, so an async caller runs it in a thread.
+    """
     return headline_providers(
         _stated(identity, decision),
         facts=decision.facts,
@@ -122,8 +117,9 @@ def providers_with_the_headline(identity: BaseIdentity, decision: ScopeDecision)
 
 
 def _needs_every_party(state: ResolveState, stated: BaseIdentity, decision: ScopeDecision) -> bool:
-    """Whether the answer means something else once a party named is missing: a share, a total
-    or an average that may run over the parties, or a ranking left with fewer than two donors."""
+    """Whether a missing party changes the answer's meaning (a share, total, average or short
+    ranking).
+    """
     donors = [
         party
         for party in stated.entities.get("origin") or ()
@@ -138,5 +134,4 @@ def _needs_every_party(state: ResolveState, stated: BaseIdentity, decision: Scop
 
 
 def _stated(identity: BaseIdentity, decision: ScopeDecision) -> BaseIdentity:
-    """The identity the answer read for `identity` states, as `decision` compiles it."""
     return identity if decision.scope is None else decision.scope.compiled.identity

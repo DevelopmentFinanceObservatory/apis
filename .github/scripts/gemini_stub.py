@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 """Answer the Gemini key check the apis service makes at startup, for ci.yml's `docker` job.
 
-`dfo_apis.search.runtime.clients.llm.warm` sends `GET /v1beta/models/<model>` before the service
-serves. The job points the container's `GOOGLE_GEMINI_BASE_URL` here, so the image boots
-with a fake key and no route to Google. Every model read answers 200 with the model's name;
-any other request answers 404. Each request is printed, so the job can confirm the check ran.
-Standard library only.
+The job points the container's `GOOGLE_GEMINI_BASE_URL` here, so the image boots with a fake key and
+no route to Google. Each request is printed, so the job can confirm the check ran.
 
 Usage: gemini_stub.py PORT
 """

@@ -1,12 +1,9 @@
-"""Tests described-arm member enumeration and how its errors map to the datasets API."""
-
 from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping, Sequence
 
 import pytest
-from pydantic import ValidationError
 
 from dfo_apis.datasets.identities.adapter import (
     MemberReadBounds,
@@ -19,7 +16,6 @@ from dfo_apis.datasets.wire.codes.materialise import (
     RoleSignatureIncompatible,
     SpecNotExportable,
 )
-from dfo_apis.datasets.wire.models.mint import StatVarSetInput
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -96,7 +92,6 @@ def _resolve(
     graph: FakeMintGraphReader,
     bounds: MemberReadBounds | None = None,
 ):
-    """Resolve `identity` under `bounds`, a mint's own when `None`."""
     return resolve_definition_members(
         MemberQuery(identity),
         spec_id=_SPEC_ID,
@@ -108,12 +103,10 @@ def _resolve(
 
 
 def _bounds(*, subject_ceiling: int = 20_000) -> MemberReadBounds:
-    """Bounds whose deadline no test reaches, built at collection time for parametrize."""
     return MemberReadBounds(subject_ceiling=subject_ceiling, deadline=time.monotonic() + 3_600)
 
 
 def test_two_members_sharing_no_dominating_series_both_survive():
-    """Both members survive because neither size-1 constraint set dominates the other."""
     shapes = _resolve(_two_member_identity(), graph=_two_member_graph())
 
     assert sorted(shape.stat_var for shape in shapes) == [
@@ -123,7 +116,6 @@ def test_two_members_sharing_no_dominating_series_both_survive():
 
 
 def test_empty_group_refuses_spec_not_exportable():
-    # The graph has no member with this measured property, so the reverse query is empty.
     identity = {
         "identity_version": "spec1",
         "shape": {"kind": "statvar_schema", "measured_property": "nobody_asserts_this"},
@@ -142,8 +134,8 @@ def test_empty_group_refuses_spec_not_exportable():
 
 
 def test_member_enumeration_too_large_refuses_over_ceiling():
-    # 701 candidates exceed the 700-member cap before antichain reduction, but stay under
-    # the 4,000-candidate page cap.
+    # 701 candidates exceed the 700-member cap before antichain reduction, but stay under the
+    # 4,000-candidate page cap.
     schemes = [f"Scheme{i}" for i in range(701)]
     graph = FakeMintGraphReader(
         arcs={f"Amount{i}": _member_arcs(scheme=scheme) for i, scheme in enumerate(schemes)}
@@ -160,16 +152,15 @@ def test_member_enumeration_too_large_refuses_over_ceiling():
     assert "701" in detail
     assert "member_cap=700" in detail
     assert "slot binding" in detail
-    assert "GET /api/datasets/{spec_id}" in detail
-    assert "definition.identity" in detail
+    assert "GET /v2/datasets/{spec_id}" in detail
+    assert "definition field" in detail
     assert "statvar_set" not in detail
     assert "unknown" not in detail
 
 
 def test_truncated_reverse_query_refuses_over_ceiling_not_zero_members():
-    # The 4,001 raw candidates exceed the 4,000 page cap. Each scheme also has 2,001
-    # `vintage` variants outside the identity, leaving 2 confirmed members under the 700 cap.
-    # The set-bound slot prevents the truncated page from proving completeness.
+    # 4,001 raw candidates exceed the 4,000 page cap, with 2 confirmed members under the 700 cap.
+    # The set-bound slot stops the truncated page from proving completeness.
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         "ODAGrantsAmount": _member_arcs(scheme="ODAGrants"),
         "ODALoansAmount": _member_arcs(scheme="ODALoans"),
@@ -195,25 +186,21 @@ def test_truncated_reverse_query_refuses_over_ceiling_not_zero_members():
     assert exc_info.value.count == CANDIDATE_CAP
     assert exc_info.value.cap == CANDIDATE_CAP
     detail = str(exc_info.value)
-    # The remedy narrows the identity or names `statvar_set`, in the `dcid:` form `statvars`
-    # requires. No request field adds a member.
+    # No request field adds a member.
     assert "resolved_stat_var_dcids" not in detail
-    assert 'kind "statvar_set"' in detail
-    assert "written dcid:<ref>" in detail
-    assert "a different, pinned spec" in detail
+    assert "POST /v2/datasets a definition whose shape is one variable" in detail
+    assert "stores a different dataset" in detail
     assert "one request per StatVar" in detail
     assert "member_cap=" not in detail
     assert str(CANDIDATE_CAP) in detail
 
 
-# A ceiling equal to the first page's window: the full read reads no further than the page,
-# so a family broader than the window refuses `candidate_window` at the window's size.
+# A ceiling equal to the first page's window, so a broader family refuses `candidate_window` at the
+# window's size.
 _PAGE_WINDOW = _bounds(subject_ceiling=CANDIDATE_CAP)
 
 
 def _value_bound_broad_family() -> tuple[dict, dict[str, dict[str, tuple[str, ...]]]]:
-    """An identity binding `gender` to one code, over a family whose root sits past the
-    candidate window behind more `vintage` variants than the window holds."""
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         f"Count_Female_Vintage{i:04d}": {
             "typeOf": ("StatisticalVariable",),
@@ -242,9 +229,6 @@ def _value_bound_broad_family() -> tuple[dict, dict[str, dict[str, tuple[str, ..
 
 
 def test_the_full_read_settles_a_root_past_the_first_page():
-    """The root sorts after more `vintage` variants than the first page holds, none of them
-    in the identity's family. The full read reaches the root, so it alone is served and the
-    family it settles is stated."""
     identity, arcs = _value_bound_broad_family()
 
     shapes = _resolve(identity, graph=FakeMintGraphReader(arcs=arcs), bounds=_bounds())
@@ -256,8 +240,6 @@ def test_the_full_read_settles_a_root_past_the_first_page():
 
 
 def test_a_root_the_walk_does_not_reach_refuses_candidate_window():
-    """Under a ceiling below the whole set, the full read stops at the ceiling. The remedy
-    narrows the identity or mints the StatVars directly."""
     identity, arcs = _value_bound_broad_family()
     cap = CANDIDATE_CAP + 1
 
@@ -273,13 +255,11 @@ def test_a_root_the_walk_does_not_reach_refuses_candidate_window():
     detail = str(exc_info.value)
     assert "resolved_stat_var_dcids" not in detail
     assert "another slot binding" in detail
-    assert 'kind "statvar_set"' in detail
-    assert "written dcid:<ref>" in detail
+    assert "POST /v2/datasets a definition whose shape is one variable" in detail
 
 
 def test_a_walk_past_its_deadline_raises_the_transient_deadline():
-    """Running out of time is no ceiling: the walk's own `MemberReadDeadline` reaches the
-    door, which answers a retryable timeout."""
+    """Running out of time is no ceiling, and the door answers a retryable timeout."""
     identity, arcs = _value_bound_broad_family()
     expired = MemberReadBounds(subject_ceiling=20_000, deadline=time.monotonic() - 1)
 
@@ -292,29 +272,8 @@ def test_a_walk_past_its_deadline_raises_the_transient_deadline():
     )
 
 
-@pytest.mark.parametrize(
-    ("ref", "accepted"),
-    [("dcid:Count_Person_Female", True), ("Count_Person_Female", False)],
-)
-def test_statvar_set_takes_the_dcid_form_the_candidate_window_remedy_names(
-    ref: str, accepted: bool
-):
-    body = {"statvars": [ref]}
-
-    if accepted:
-        assert StatVarSetInput.model_validate(body).statvars == [ref]
-    else:
-        with pytest.raises(ValidationError):
-            StatVarSetInput.model_validate(body)
-
-
 def test_truncated_unproven_page_with_one_confirmed_member_still_refuses_over_ceiling():
-    """A truncated one-member result can cover only part of the identity population, so it
-    reports `candidate_window`.
-
-    The `vintage` siblings leave one confirmed member under the cap while the window exceeds
-    4,000 candidates.
-    """
+    """A truncated one-member result can cover only part of the identity population."""
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         "AmountODAGrants": _member_arcs(scheme="ODAGrants")
     }
@@ -342,15 +301,10 @@ def test_truncated_unproven_page_with_one_confirmed_member_still_refuses_over_ce
     assert exc_info.value.ceiling_kind == "candidate_window"
     assert exc_info.value.count == CANDIDATE_CAP
     assert exc_info.value.cap == CANDIDATE_CAP
-    # The refusal detail reports the candidate window only.
     assert "AmountODAGrants" not in str(exc_info.value)
 
 
 class _FewCandidateTruncatedWalkGraphReader(FakeMintGraphReader):
-    """Returns all held dcids while marking `node_subjects` truncated, modelling a short page
-    with a continuation token. `node_arcs_many` reads from the same arc map.
-    """
-
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
         page = super().node_subjects(
             dcid, property=property, filters=filters, max_results=max_results
@@ -359,10 +313,6 @@ class _FewCandidateTruncatedWalkGraphReader(FakeMintGraphReader):
 
 
 def test_truncated_page_holding_fewer_candidates_than_the_cap_reports_the_count_it_read():
-    """A truncated 37-candidate page reports the read count separately from the 4,000-candidate cap.
-
-    The `gender` set binding prevents the page from proving completeness.
-    """
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         f"Count_Person_Detail{i:02d}": {
             "typeOf": ("StatisticalVariable",),
@@ -386,18 +336,13 @@ def test_truncated_page_holding_fewer_candidates_than_the_cap_reports_the_count_
     assert exc_info.value.ceiling_kind == "candidate_window"
     assert exc_info.value.count == 37
     assert exc_info.value.cap == CANDIDATE_CAP
-    # The refusal reports the 37 candidates read and the 4,000-candidate cap.
     detail = str(exc_info.value)
     assert "37" in detail
     assert str(CANDIDATE_CAP) in detail
 
 
 def test_hierarchical_parent_value_binding_on_a_broad_family_refuses_over_ceiling_not_spec_not_exportable():
-    """`CRSTypeOfFinance100` is a hollow parent with 13,620 descendant rows.
-
-    Widening its value binding to a set leaves the query broad, so a truncated page returns
-    `over_ceiling`.
-    """
+    """`CRSTypeOfFinance100` is a hollow parent with 13,620 descendant rows."""
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         "OdaGrantsToKenya": {
             "typeOf": ("StatisticalVariable",),
@@ -449,14 +394,11 @@ def test_hierarchical_parent_value_binding_on_a_broad_family_refuses_over_ceilin
     assert exc_info.value.ceiling_kind == "candidate_window"
     assert exc_info.value.count == CANDIDATE_CAP
     assert exc_info.value.cap == CANDIDATE_CAP
-    assert "statvar_set" in str(exc_info.value)
+    assert "shape is one variable" in str(exc_info.value)
 
 
 def test_hierarchical_parent_set_binding_on_a_broad_family_refuses_over_ceiling_not_spec_not_exportable():
-    """A parent in a set binding must widen to the same descendants as a value binding.
-
-    This covers identities posted directly through `SpecIdInput`.
-    """
+    """Covers identities posted directly through `SpecIdInput`."""
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         "OdaGrantsToKenya": {
             "typeOf": ("StatisticalVariable",),
@@ -508,15 +450,12 @@ def test_hierarchical_parent_set_binding_on_a_broad_family_refuses_over_ceiling_
     assert exc_info.value.ceiling_kind == "candidate_window"
     assert exc_info.value.count == CANDIDATE_CAP
     assert exc_info.value.cap == CANDIDATE_CAP
-    assert "statvar_set" in str(exc_info.value)
+    assert "shape is one variable" in str(exc_info.value)
 
 
 def test_hollow_parent_widening_is_not_safe_by_itself_only_a_second_bound_slot_makes_it_so():
-    """The finance parent has 13,620 descendants, above the 4,000-candidate cap.
-
-    Binding `recipientCountry` lets `_safe_slot_filters` narrow the query while the widened
-    finance set is checked client-side. Three Kenya members resolve. An out-of-set finance
-    value and the Uganda member are excluded.
+    """13,620 descendants are above the 4,000-candidate cap. Only binding `recipientCountry` lets
+    `_safe_slot_filters` narrow the query.
     """
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         "OdaGrantsToKenya": {
@@ -546,8 +485,7 @@ def test_hollow_parent_widening_is_not_safe_by_itself_only_a_second_bound_slot_m
             "crsTypeOfFinance": ("CRSTypeOfFinance310",),
             "recipientCountry": ("Kenya",),
         },
-        # This Kenya member has a finance value outside the widened set, so client-side
-        # membership filtering excludes it.
+        # A finance value outside the widened set, so client-side filtering excludes it.
         "OtherAmountToKenya": {
             "typeOf": ("StatisticalVariable",),
             "populationType": (_POPULATION_TYPE,),
@@ -600,9 +538,8 @@ def test_hollow_parent_widening_is_not_safe_by_itself_only_a_second_bound_slot_m
 
 
 def test_truncated_reverse_query_that_proves_itself_complete_resolves_members():
-    # The 4,001 `vintage` variants exceed the 4,000-candidate cap. The unconstrained `Amount`
-    # row sorts inside the page and proves completeness because `vintage` is outside the identity
-    # and `Amount` declares only the recipient the identity binds.
+    # 4,001 `vintage` variants exceed the cap. The unconstrained `Amount` row sorts inside the page
+    # and proves completeness.
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         "Amount": {
             "typeOf": ("StatisticalVariable",),
@@ -640,10 +577,6 @@ def test_truncated_reverse_query_that_proves_itself_complete_resolves_members():
 
 
 class _InconsistentReadGraphReader:
-    """Returns contradictory `populationType` arcs for selected dcids to model inconsistent
-    reverse-index and forward reads. Other graph methods delegate to the fake reader.
-    """
-
     def __init__(self, delegate: FakeMintGraphReader, *, stale_dcids: Sequence[str]) -> None:
         self._delegate = delegate
         self._stale_dcids = frozenset(stale_dcids)
@@ -680,7 +613,6 @@ def test_inconsistent_candidate_refuses_member_not_resolvable():
 
 def test_inconsistent_candidates_over_the_naming_cap_refuse_truncated():
     # Twelve corrupted candidates exceed the naming cap of 10.
-    # The refusal marks the remainder as truncated.
     schemes = [f"Scheme{i}" for i in range(12)]
     stat_vars = [f"Amount{i}" for i in range(12)]
     pairs = zip(stat_vars, schemes, strict=True)
@@ -699,9 +631,6 @@ def test_inconsistent_candidates_over_the_naming_cap_refuse_truncated():
 
 
 class _BatchDropsTypeOfGraphReader(FakeMintGraphReader):
-    """Drops `typeOf` from every multi-dcid read, so each antichain winner needs a
-    single-dcid fallback and the re-verify budget runs out."""
-
     def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
         result = super().node_arcs_many(
             dcids, properties=properties, individual_probe_budget=individual_probe_budget
@@ -714,8 +643,6 @@ class _BatchDropsTypeOfGraphReader(FakeMintGraphReader):
 
 
 class _EmptyReadGraphReader(FakeMintGraphReader):
-    """Returns no arcs for the dcids in `empty`, which the reverse-arc walk still lists."""
-
     def __init__(self, *, arcs, empty: Sequence[str]) -> None:
         super().__init__(arcs=arcs)
         self._empty = frozenset(empty)
@@ -728,8 +655,6 @@ class _EmptyReadGraphReader(FakeMintGraphReader):
 
 
 class _DropsArcGraphReader(FakeMintGraphReader):
-    """Returns an empty arc for the property `drop` names, on every read of that dcid."""
-
     def __init__(self, *, arcs, drop: Mapping[str, str]) -> None:
         super().__init__(arcs=arcs)
         self._drop = drop
@@ -747,7 +672,6 @@ class _DropsArcGraphReader(FakeMintGraphReader):
 
 
 _DESTINATION = {"destination": ["country/KEN"]}
-"""Entities binding the destination, which `recipient` and `target` each place."""
 
 
 def _root_arcs(role: str) -> dict[str, tuple[str, ...]]:
@@ -761,9 +685,8 @@ def _root_arcs(role: str) -> dict[str, tuple[str, ...]]:
 
 
 def test_a_root_twin_left_unverified_by_the_budget_is_read_alone():
-    # Forty unconstrained roots that each place the destination; the last in antichain order
-    # declares `target`. The 32-fallback budget leaves it unverified, and the root-twin read
-    # finds its roles.
+    # Forty roots place the destination; the last declares `target`. The 32-fallback budget leaves
+    # it unverified, and the root-twin read finds its roles.
     arcs = {f"Amount{i:02d}": _root_arcs("recipient") for i in range(39)}
     arcs["AmountZ"] = _root_arcs("target")
     identity = {**_two_member_identity(), "slots": [], "entities": _DESTINATION}
@@ -785,8 +708,7 @@ def test_a_root_twin_whose_reads_stay_empty_refuses_member_not_resolvable():
 
 
 def test_a_root_twin_whose_reads_contradict_the_reverse_index_refuses_member_not_resolvable():
-    # Every read of AmountZ drops `populationType`, which the reverse query filtered on.
-    # A stable read of the same arcs refuses on AmountZ's `provider` role.
+    # Every read of `AmountZ` drops `populationType`, which the reverse query filtered on.
     arcs = {
         "AmountA": _root_arcs("recipient"),
         "AmountB": _root_arcs("recipient"),
@@ -805,8 +727,7 @@ def test_a_root_twin_whose_reads_contradict_the_reverse_index_refuses_member_not
 
 
 def test_confirmed_roots_that_disagree_outrank_an_unreadable_twin():
-    # AmountA and AmountB are confirmed and each places the destination with the one role it
-    # declares, so they disagree whatever AmountZ declares.
+    # `AmountA` and `AmountB` disagree whatever `AmountZ` declares.
     arcs = {
         "AmountA": _root_arcs("recipient"),
         "AmountB": _root_arcs("target"),
@@ -831,11 +752,8 @@ def test_confirmed_roots_that_disagree_outrank_an_unreadable_twin():
 def test_multi_valued_constraint_refuses_member_not_resolvable(
     schemes: tuple[str, ...], retryable: bool
 ):
-    # `ODAGrantsAmount` asserts two bound values for its own `slots`-covered
-    # constraint property -- `Member.constraints` can only ever carry one,
-    # so `dfo_data_tools.indexes.statvar_members.member_groups.MultiValuedConstraint` fires inside enumeration
-    # itself, before this candidate could ever become a `Member`. A value the graph could
-    # not resolve is graph content a read under the same generation returns again, so that
+    # `ODAGrantsAmount` asserts two values for one constraint property, so enumeration raises before
+    # it becomes a `Member`. A value the graph could not resolve reads the same again, so that
     # refusal is final too.
     graph = FakeMintGraphReader(
         arcs={
@@ -855,7 +773,6 @@ def test_multi_valued_constraint_refuses_member_not_resolvable(
 def _conflicted_gender_family_graph(
     reader: type[FakeMintGraphReader] = FakeMintGraphReader,
 ) -> FakeMintGraphReader:
-    """`_root_and_gendered_arcs` with the female member asserting a second gender."""
     arcs = _root_and_gendered_arcs()
     arcs["Count_Person_Female"]["gender"] = ("Female", "Male")
     return reader(arcs=arcs)
@@ -908,13 +825,11 @@ def test_a_multi_valued_member_beside_a_root_a_read_missed_refuses_by_what_a_ret
     members: tuple[str, ...],
     retryable: bool,
 ):
-    """Every forward read of the total misses it, so nothing dominates the two-gender
-    member. Past the re-probe budget a read that drops the total's `populationType` arc,
-    which the reverse read filtered on, leaves the total undismissed, and a later read can
-    confirm it and set the member aside, so the refusal names the total and is retryable. A
-    read alone that drops the arc too contradicts the reverse index, and a read that finds
-    no node for the total is as final, so the walk refuses the conflicted member, which is
-    not retryable."""
+    """Past the re-probe budget, a read that drops the total's `populationType` arc leaves it
+    undismissed and a later read can confirm it, so the refusal is retryable. A total
+    that a read alone also shows without it, or that no read finds, is settled, so the conflicted
+    member is refused for good.
+    """
     if reprobe_budget is not None:
         monkeypatch.setattr(
             "dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", reprobe_budget
@@ -929,8 +844,7 @@ def test_a_multi_valued_member_beside_a_root_a_read_missed_refuses_by_what_a_ret
 
 
 def test_a_truncated_walk_names_no_multi_valued_member_beside_its_unstated_family():
-    """The root proves the truncated page, which states no family, so the page's conflicts
-    are a sample of unknown cover and the shapes name none."""
+    """The page's conflicts are a sample of unknown cover."""
     shapes = _resolve(
         _gender_identity({"state": "unbound"}),
         graph=_conflicted_gender_family_graph(_FewCandidateTruncatedWalkGraphReader),
@@ -950,9 +864,7 @@ def test_a_multi_valued_member_minted_as_its_own_identity_refuses_member_not_res
 
 
 def test_degenerate_observation_properties_refuses_member_not_resolvable():
-    # `ODAGrantsAmount`'s own `observationProperties` arc non-emptily names
-    # `observationAbout` -- the same shape write-time validation
-    # `shape.resolve_shape` itself refuses on the pinned path.
+    # The shape `shape.resolve_shape` refuses on the pinned path.
     graph = FakeMintGraphReader(
         arcs={
             _ODA_GRANTS: _member_arcs(scheme="ODAGrants", roles=("observationAbout", "recipient")),
@@ -967,11 +879,8 @@ def test_degenerate_observation_properties_refuses_member_not_resolvable():
 
 
 def test_member_role_disagreement_refuses_role_signature_incompatible():
-    # `ODAGrantsAmount` declares `recipient`, `ODALoansAmount` declares
-    # `provider` -- both survive the antichain (same size-1 constraint set),
-    # but disagree on `declared_roles`, caught inside `enumerate_members`
-    # itself (`dfo_data_tools.indexes.statvar_members.member_groups.MemberRoleDisagreement`) before either ever
-    # becomes a `StatVarShape`.
+    # Both survive the antichain but disagree on `declared_roles`, caught inside
+    # `enumerate_members`.
     graph = FakeMintGraphReader(
         arcs={
             _ODA_GRANTS: _member_arcs(scheme="ODAGrants", roles=("recipient",)),
@@ -987,8 +896,7 @@ def test_member_role_disagreement_refuses_role_signature_incompatible():
 
 
 def test_missing_type_of_on_an_enumerated_member_refuses_member_not_resolvable():
-    # The candidate's `typeOf` arc omits `StatisticalVariable`, so enumeration rejects it.
-    # The described shape uses the enumerator's batched read directly.
+    # The candidate's `typeOf` arc omits `StatisticalVariable`.
     graph = FakeMintGraphReader(
         arcs={
             _ODA_GRANTS: {
@@ -1005,10 +913,6 @@ def test_missing_type_of_on_an_enumerated_member_refuses_member_not_resolvable()
 
 
 class _DivergentNodeArcsGraphReader:
-    """Returns different `observationProperties` from `node_arcs` and `node_arcs_many` and
-    records per-dcid reads. The described arm should use only the batched result.
-    """
-
     def __init__(self, delegate: FakeMintGraphReader) -> None:
         self._delegate = delegate
         self.node_arcs_calls: list[str] = []

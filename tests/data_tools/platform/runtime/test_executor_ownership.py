@@ -1,5 +1,3 @@
-"""Tests shared executor installation, ownership checks, and shutdown."""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +20,6 @@ from dfo_data_tools.platform.web.app import Surface, SurfaceConfigurationError, 
 
 
 def _thread_name_surface(prefix: str) -> Surface:
-    """Builds a route that reports the executor thread name."""
     router = APIRouter()
 
     @router.get(f"{prefix}/thread-name")
@@ -41,7 +38,6 @@ def _thread_name_surface(prefix: str) -> Surface:
 
 @pytest.fixture
 def pools(monkeypatch: pytest.MonkeyPatch) -> list[SaturationTrackingExecutor]:
-    """Every platform pool an app starts, in order."""
     started: list[SaturationTrackingExecutor] = []
 
     def start(**kwargs) -> SaturationTrackingExecutor:
@@ -69,7 +65,6 @@ class TestInstalledAsRealLoopDefault:
 
 class TestCapacityIsAnOrdinaryParameter:
     def test_executor_max_workers_sizes_the_installed_pool(self, caplog):
-        """Three concurrent calls saturate the pool configured with two workers."""
         release = threading.Event()
         router = APIRouter()
 
@@ -122,17 +117,11 @@ class TestEnforcementFiresOnHijack:
         ):
             pass  # startup should raise before reaching here
 
-        # Whichever of the two mechanisms actually caught it (the best-effort
-        # shadow, or the run_in_executor probe) -- both name what happened in
-        # terms of set_default_executor.
         assert "set_default_executor" in str(exc_info.value)
 
 
 class TestStartupFailureReleasesTheLoop:
     def test_a_surface_that_fails_to_start_leaves_no_pool_running_and_no_shadow(self, pools):
-        """A surface startup error shuts the platform pool down, and the host can set its own
-        executor on the loop again."""
-
         @asynccontextmanager
         async def failing_lifespan(_app: FastAPI) -> AsyncIterator[None]:
             raise RuntimeError("boom before yield")
@@ -206,7 +195,6 @@ class TestEnforcementHoldsForWholeLifetime:
 
 class TestSharedPoolAcrossSurfaces:
     def test_two_composed_surfaces_observe_the_same_thread_prefix(self):
-        """Both surfaces use the same platform thread pool."""
         first = _thread_name_surface("/api/first")
         second = _thread_name_surface("/api/second")
         app = create_app([first, second])
@@ -229,8 +217,6 @@ class TestCleanShutdown:
 
 
 class _NoShadowLoop:
-    """Wraps a loop and blocks instance assignment to `set_default_executor`."""
-
     __slots__ = ("_loop",)
 
     def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -248,7 +234,6 @@ class _NoShadowLoop:
 
 
 def _install_no_shadow_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Makes `dfo_data_tools.platform.web.app` receive a loop that rejects the shadow assignment."""
     real_get_running_loop = asyncio.get_running_loop
 
     class _FakeAsyncioModule:
@@ -263,8 +248,6 @@ def _install_no_shadow_loop(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class TestShadowInstallFallback:
-    """The probe fallback enforces executor ownership when shadow installation raises `AttributeError`."""
-
     def test_boots_and_logs_warning_when_shadow_install_fails(self, monkeypatch, caplog):
         _install_no_shadow_loop(monkeypatch)
         surface = _thread_name_surface("/api/probe")
@@ -306,14 +289,11 @@ class TestShadowInstallFallback:
         ):
             pass  # startup should raise before reaching here
 
-        # The probe catches the hijack when shadow installation fails.
         assert "set_default_executor" in str(exc_info.value)
 
 
 class TestTheAppTakesTheLoopsExecutorForGood:
     def test_a_host_that_keeps_the_loop_sets_its_own_executor_again(self):
-        """The host's executor is not put back: `to_thread` refuses until the host sets one."""
-
         async def scenario() -> None:
             loop = asyncio.get_running_loop()
             host = ThreadPoolExecutor(max_workers=1, thread_name_prefix="host-io")
@@ -336,13 +316,12 @@ class TestTheAppTakesTheLoopsExecutorForGood:
 
 
 class TestOwnershipIsIdentityNotName:
-    """Each worker records the executor that started it, and the probe compares owners."""
+    """Ownership is the executor that started each worker, not its thread name."""
 
     @pytest.mark.parametrize(
         ("executor_type", "thread_name_prefix"),
         [
             (ThreadPoolExecutor, "dfo-io-other"),
-            # Another surface's own tracking pool, such as Graph's `graph-dcp`.
             (SaturationTrackingExecutor, "graph-dcp"),
         ],
     )
@@ -378,8 +357,6 @@ class TestOwnershipIsIdentityNotName:
 
 
 class TestShutdownHijackIsLoggedNotRaised:
-    """A shutdown-time executor hijack is logged after surface teardown."""
-
     def test_hijack_during_surface_teardown_on_a_shadowless_loop_logs_error_without_raising(
         self, monkeypatch, caplog
     ):
@@ -388,7 +365,6 @@ class TestShutdownHijackIsLoggedNotRaised:
         @asynccontextmanager
         async def hijacking_teardown_lifespan(_app: FastAPI) -> AsyncIterator[None]:
             yield
-            # Installs the hijack during surface teardown.
             asyncio.get_running_loop().set_default_executor(
                 ThreadPoolExecutor(max_workers=1, thread_name_prefix="dfo-io-hijack")
             )
@@ -415,20 +391,16 @@ class TestShutdownHijackIsLoggedNotRaised:
 
 
 class _Node:
-    """A tracked object that can sit in a reference cycle and be weakly referenced."""
-
     cycle: object = None
 
 
 def _probe_surface(loaded: dict[str, object]) -> Surface:
-    """A surface whose lifespan loads a build in a reference cycle into `loaded`."""
-
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         node = _Node()
         node.cycle = node
         loaded["catalogue"] = node
-        # The suspended lifespan would hold the build past the swap.
+        # The suspended lifespan would otherwise keep the build past the swap.
         del node
         yield
 
@@ -443,16 +415,13 @@ def _probe_surface(loaded: dict[str, object]) -> Surface:
 
 
 def _heap_frozen() -> bool:
-    """Whether the heap is frozen: the frozen generation outnumbers the tracked objects the
-    collector still walks. A collection moves immortal objects into the frozen generation on
-    Python 3.12, so a count above zero does not tell."""
+    """A Python 3.12 collection moves immortal objects into the frozen generation, so a count above
+    zero does not mean frozen.
+    """
     return gc.get_freeze_count() > len(gc.get_objects())
 
 
 class TestStartupHeapFreeze:
-    """The app freezes the startup heap after the surface lifespans load, and the last
-    freezing lifespan out releases it."""
-
     @pytest.mark.parametrize(("setting", "frozen"), [("true", True), ("false", False)])
     def test_objects_loaded_by_a_surface_lifespan_are_frozen_while_the_app_runs(
         self, monkeypatch: pytest.MonkeyPatch, setting: str, frozen: bool
@@ -493,7 +462,7 @@ class TestStartupHeapFreeze:
 
         async def scenario() -> None:
             async with outer.router.lifespan_context(outer):
-                # Each app owns its loop's default executor, so the inner one runs on its own.
+                # Each app owns its loop's default executor, so the inner one needs a separate loop.
                 await asyncio.to_thread(asyncio.run, run_inner())
                 assert _heap_frozen()
             assert not _heap_frozen()
@@ -503,8 +472,7 @@ class TestStartupHeapFreeze:
     def test_a_swap_collects_the_replaced_builds_cycles_and_freezes_the_new_build(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        """A service that swaps a loaded build calls `refreeze_heap`. A cycle of the replaced
-        build, frozen at startup, is collected, and the new build is frozen."""
+        """A replaced build's cycle, frozen at startup, must be collected and the new build frozen."""
         monkeypatch.setenv(FREEZE_HEAP_ENV, "true")
         loaded: dict[str, object] = {}
         app = create_app([_probe_surface(loaded)])

@@ -17,7 +17,7 @@
       "code": "base_url_invalid",
       "class": "InvalidRequestError",
       "retryable": false,
-      "condition": "A base URL is empty, is not an absolute http or https URL, or carries userinfo."
+      "condition": "A base URL is empty, is not an absolute http or https URL, carries userinfo, or breaks the base-url rule in another way, as one whose path ends in /api or /api/v1 does."
     },
     {
       "code": "choice_invalid",
@@ -140,6 +140,12 @@
       "condition": "A bundle holds data with no datapackage.json."
     },
     {
+      "code": "node_not_held",
+      "class": "NotFoundError",
+      "retryable": false,
+      "condition": "A source or dataset that a lookup filters by is not one DFO holds."
+    },
+    {
       "code": "not_a_bundle",
       "class": "BundleError",
       "retryable": false,
@@ -198,6 +204,12 @@
       "class": "ServerError",
       "retryable": false,
       "condition": "A decoded response body passes its size cap."
+    },
+    {
+      "code": "share_not_replaceable",
+      "class": "InvalidRequestError",
+      "retryable": false,
+      "condition": "A share is to replace the cards of a page that is not live. The client finds this before it writes."
     },
     {
       "code": "unexpected_response",

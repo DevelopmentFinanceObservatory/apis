@@ -34,27 +34,19 @@ from tests.fixtures import PINNED_DATE, PinnedDatetime
 
 @pytest.fixture(autouse=True)
 def _unmetered():
-    """Search's tests call the engine and its model clients as a script does, `UNMETERED`
-    (`clients.spend.unmetered`). A test of a spend scope sets its own, and a test of a call
-    outside every scope runs in an empty context."""
     with unmetered():
         yield
 
 
 @pytest.fixture
 def common_readings(monkeypatch):
-    """Read the queries of `COMMON_READINGS` as scripted, and any other through the real
-    fallback on the request's LLM."""
     script_readings(monkeypatch, COMMON_READINGS)
 
 
 @pytest.fixture
 def _pin_extract_date():
-    """Pin the year a raw_text reading is asked in (`read_plan.current_year`), the one its
-    message names and relative dates resolve against, and the clock a mint's open-ended
-    election ends at (`dfo_data_tools.materialise.vocabulary.window.current_year`) with it."""
     with (
-        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
+        patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime),
         patch("dfo_data_tools.materialise.vocabulary.window.date") as election_date,
     ):
         election_date.today.return_value = PINNED_DATE
@@ -63,7 +55,6 @@ def _pin_extract_date():
 
 @pytest.fixture
 def _reset_trace_id():
-    """Clear the trace ContextVar before direct-call tests."""
     token = _trace_mod.current.set(None)
     try:
         yield
@@ -73,9 +64,7 @@ def _reset_trace_id():
 
 @pytest.fixture
 def day_long_reads(monkeypatch: pytest.MonkeyPatch, search_settings: Callable[..., Any]) -> None:
-    """Give the engine's reads the eval bank's time budgets (`JOINED_READS`), and its member walk,
-    its reads of default place scopes and its wait for a preview permit a day too, so a loaded
-    machine cuts no read of a test that is about what the reads answer."""
+    """So a loaded machine cuts no read of a test that is about what the reads answer."""
     day = 86400
     search_settings(**JOINED_READS, graph_timeout_s=day)
     monkeypatch.setattr(bound_values, "ROLE_CLASS_WALK_BUDGET_S", day)
@@ -85,10 +74,9 @@ def day_long_reads(monkeypatch: pytest.MonkeyPatch, search_settings: Callable[..
 
 @pytest.fixture
 def _held_families_read_off_the_loop(monkeypatch: pytest.MonkeyPatch):
-    """Fail a test whose code reads a held family's member arcs (`bound_values.held_members`)
-    on a thread running an event loop, where a family of 8,248 members holds the loop for
-    about 200 ms. The phases read them off it first (`bound_values.read_held_families`). A
-    read is recorded and failed at teardown, so no handler on the way out can swallow it."""
+    """A held family of 8,248 members read on an event loop blocks it for about 200 ms. The failure
+    is recorded and raised at teardown, so no handler can swallow it.
+    """
     read = walked_members.mirrored_arcs
     on_loop: list[str] = []
 
@@ -110,13 +98,11 @@ def _held_families_read_off_the_loop(monkeypatch: pytest.MonkeyPatch):
 def declare_regions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Callable[..., None]:
-    """Declare regions to the membership policy for one test (`tests.fixtures.declare_regions`)."""
     return functools.partial(fixtures.declare_regions, monkeypatch)
 
 
 @pytest.fixture
 def subjects_declared(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Serve the fixture code index as an export with `DatasetDeclaration.subject_axis`."""
     datasets = cast(dict, code_index_shared.get_index().datasets)
     declared = dataclasses.replace(datasets[DAC1], subject_axis="origin")
     monkeypatch.setitem(datasets, DAC1, declared)
@@ -124,8 +110,6 @@ def subjects_declared(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def unlisted_index(monkeypatch: pytest.MonkeyPatch):
-    """Serve the fixture code index without its listed rows (`CodeIndex.listed_statvars`), so
-    a test's fake graph decides an IDS family through the member walk."""
     packaged = code_index_shared.get_index
     index = copy.copy(packaged())
     index.listed_statvars = ()
@@ -138,30 +122,22 @@ def unlisted_index(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture
 def request_log(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
-    """Fail the test unless it makes the graph and SDMX requests stored for it
-    (`tests.apis.search.support._request_log`)."""
     yield from checked_requests(request, monkeypatch)
 
 
 class _InlinePool:
-    """Runs each job on the thread that submits it and returns it settled."""
-
     def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
         return settled(Future(), functools.partial(fn, *args, **kwargs))
 
 
 @pytest.fixture
 def _label_reads_inline(monkeypatch: pytest.MonkeyPatch):
-    """Run an answer's label read (`refs._LABEL_POOL`) as it is submitted, before the
-    types read beside it, so the doubles see the two in one order on every run."""
     monkeypatch.setattr(refs, "_LABEL_POOL", _InlinePool())
 
 
 @pytest.fixture(params=["asyncio", "uvloop"])
 def held_loop(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> HeldLoop:
-    """The loop held in every `await_read` of the test, on the standard event loop and on
-    uvloop, which uvicorn runs the service on and which runs due timers before queued
-    callbacks. `asyncio.run` starts the loop named."""
+    """uvloop, which uvicorn runs the service on, runs due timers before queued callbacks."""
     held = HeldLoop()
     monkeypatch.setattr(deadline_mod, "asyncio", held)
     monkeypatch.setattr(asyncio, "to_thread", held.to_thread)

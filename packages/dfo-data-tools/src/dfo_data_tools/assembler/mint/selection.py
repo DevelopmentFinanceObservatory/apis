@@ -1,45 +1,8 @@
-"""Computes a card's selection facts: its window and each observation group it draws.
+"""Compute a card's selection facts: its window and each observation group it draws.
 
-Dimension totals cannot give these. One health and one education variable crossed with one
-grant and one loan can pair either way, and an observation group that reaches 2024 says nothing of its
-last value inside a card that ends in 2020. So the facts come from the resolved and bound
-observation group the card draws.
-
-A line chart, bar chart, table and stat card draw observation group and have selection facts. A source
-card and a note narration draw none and have none: the caller computes facts only for a card
-with bound observation group, and `selection_facts` refuses an empty draw.
-
-Each drawn observation group includes:
-
-- its coordinates in frame column order, without `unit` and `provenance`, which `unit` and
-  `sources` include;
-- its sources, the refs its version cites its rows by (`BoundSeries.source_refs`);
-- its unit, read from the frame's `unit` cell so a unit keeps its ref, with the frame's label
-  where it has one. A converted unit identifies its currency, and a composed unit's `StatVar` side
-  is a variable.
-- the first and last period with a value, and the counts of points with and without one,
-  over the points bound inside the card's window.
-- its estimated and provisional counts over those valued points, from each point's
-  `measurementMethod` and `provenance` cells under the rule a version's record counts by
-  (`dfo_data_tools.materialise.frames.statistics.count_statuses`), so a point whose status is unknown makes both
-  counts `null`.
-- its latest reported value: the last valued point the card draws that is no projection
-  (`dfo_data_tools.indexes.source_facts.member_folds.is_projection`), with whether a partial period the version
-  recorded for the row reaches it (`dfo_data_tools.assembler.mint.provenance.drawn_partial_entries`). The
-  points the card draws are the periods its builder drew for the observation group
-  (`dfo_data_tools.assembler.mint.dispatch.MintedComponent.drawn_periods`), the same the card shows and its
-  export includes, such as an entity-mode bar chart's one shared period. For a stat card they
-  narrow to its headline period (`with_card_description`), so its lead states the headline
-  figure or none. An observation group with no drawn point, such as a line chart's group with
-  no value in its window, has none.
-
-The facts also name the frame's entity-role columns (`dfo_data_tools.assembler.intents.bind.role_columns`), whose
-values name an observation group as the card's legend does, and count the overlap policy's reporting
-organisations the drawn rows name (`ResolvedFrame.overlapping_reporters`), which a
-`reporters_combined` caveat on the card states.
-
-A variable is named by its bare dcid, as the description record and the code index name it,
-so the frame's `dcid:` prefix comes off a `stat_var` coordinate and a `StatVar` unit side.
+Dimension totals cannot give these, since they do not say which values pair or where a group ends
+inside the card's window, so they come from the bound groups the card draws. A `StatVar` is named by
+its bare dcid, as the description record and code index name it.
 """
 
 from __future__ import annotations
@@ -92,24 +55,13 @@ def selection_facts(
     bound_series: Sequence[BoundSeries],
     drawn_periods: Mapping[str, Collection[str]],
 ) -> SelectionFacts:
-    """Returns the selection facts of a card that draws observation group.
+    """The card's window and one `DrawnSeries` per drawn observation group, in drawing order.
 
-    Args:
-        merged_intent: the intent the card is minted from, its relative periods resolved.
-            Its `window`, completed from the frame's coverage, is the card's window.
-        resolved_frame: the frame the card draws from.
-        observation group: the resolved observation group, in the order the card draws them.
-        bound_series: the same observation group bound over the card's window, in the same order.
-        drawn_periods: the periods the card draws of each bound observation group, keyed by its id
-            (`MintedComponent.drawn_periods`. A stat card's are narrowed to its headline
-            period). Each observation group's latest reported value is chosen from these, and the
-            reporting organisations counted from their rows.
-
-    Returns:
-        The card's window and one `DrawnSeries` per drawn observation group, in drawing order.
+    `merged_intent` must have relative periods resolved. `drawn_periods` are the periods the card
+    draws of each group (`MintedComponent.drawn_periods`).
 
     Raises:
-        ValueError: the card draws no observation group, as a source card and a note narration do.
+        ValueError: the card draws no observation group, as a source card or note narration.
     """
     if not bound_series:
         raise ValueError("a card that draws no series has no selection facts")
@@ -151,15 +103,12 @@ def selection_facts(
 
 
 _AMOUNT_ALONE = ("Ratio", "Constant prices", "Current prices")
-"""What a drawing states for an amount in no unit, or in one that is not known."""
 
 
 def in_stated_units(
     selection: SelectionFacts, *, series: Sequence[ResolvedSeries], resolved_frame: ResolvedFrame
 ) -> SelectionFacts:
-    """`selection`, drawn from `series`, with the unit of each series as the drawing states it
-    (`ResolvedFrame.priced_unit`), so that a sentence of its figures names the currency and prices
-    they are in. The same where the frame knows no more of a unit than its cell."""
+    """`selection` with each unit as the drawing states it, naming the currency and prices."""
     if (priced_unit := resolved_frame.priced_unit) is None:
         return selection
     stated: list[DrawnSeries] = []
@@ -188,9 +137,7 @@ _GROUPBY_KEY = "groupby"  # a collapse's key in `ResolvedFrame.rendering`
 
 
 def _null_reads_several(resolved_frame: ResolvedFrame) -> bool:
-    """Whether a null `reporting_organisation` cell of `resolved_frame` stands for several
-    reporters: on a computed frame, and on a dataset collapse. A raw dataset frame's null cell
-    is a row that reads no reporter."""
+    """Whether a null `reporting_organisation` cell stands for several reporters, not for none."""
     rendering = resolved_frame.rendering
     return resolved_frame.frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX) or (
         rendering is not None and rendering.get(_GROUPBY_KEY) is not None
@@ -205,20 +152,11 @@ def _drawn_reporters(
     overlapping: frozenset[str],
     null_reads_several: bool,
 ) -> int | None:
-    """How many members of `overlapping`, the overlap policy's reporters, the `reporting_
-    organisation` cells of the rows the card draws name: each observation group's rows at the valued
-    points of `bound_series` among its `drawn_periods`, counted by the rule every serving
-    point counts by (`dfo_analysis_engine.kernel.columnar.named_reporters`).
+    """How many `overlapping` reporters the drawn rows name.
 
-    `None`, keeping the version's count, when `null_reads_several` and a drawn row names no
-    reporter: the stored frame's column shows only the reporter every row behind a value
-    shares, so it cannot say which the row read. On a computed frame such a row's value reads
-    several reporters, as a compare's row sets one side's figure beside the other's. On a
-    dataset collapse it is a total whose rows differ in reporter, a row naming none counting
-    as one (`dfo_data_tools.materialise.output.groupby_codes`), which can add a reporter's rows to rows naming none,
-    so the version can warn over it while its cell is null. On a raw dataset frame a null
-    cell is a row that reads no reporter, which counts none. A frame whose version states no
-    `reporters_combined` has no count for this to keep."""
+    `None` keeps the version's count: on a computed frame or dataset collapse a null cell can hide
+    several reporters, so the stored column cannot say which the row read.
+    """
     cells: list[str] = []
     for resolved, bound in zip(series, bound_series, strict=True):
         drawn = drawn_periods.get(bound.id, ())
@@ -282,9 +220,7 @@ def _latest_reported(
     rows: Sequence[Mapping[str, object]],
     resolved_frame: ResolvedFrame,
 ) -> ReportedValue | None:
-    """The last valued point of `bound` at a period of `drawn` whose row is no projection,
-    and whether a partial period the version recorded for the row reaches it. `None` when
-    there is none."""
+    """The last drawn valued point that is no projection, and whether a partial period reaches it."""
     rows_by_period = {row[TIME_PERIOD_COLUMN]: row for row in rows}
     for point in sorted(bound.points, key=lambda point: cast("str", point["period"]), reverse=True):
         value = point.get("value")
@@ -305,8 +241,6 @@ def _latest_reported(
 
 
 def _status(*, rows: Sequence[Mapping[str, object]], periods: Sequence[str]) -> StatusCounts:
-    """The estimated and provisional counts of the valued points at `periods`, each point
-    counted under its row's `(measurementMethod, provenance)`."""
     rows_by_period = {row[TIME_PERIOD_COLUMN]: row for row in rows}
     values_by_facet: Counter[tuple[str | None, str | None]] = Counter(
         (
@@ -322,15 +256,12 @@ def _status(*, rows: Sequence[Mapping[str, object]], periods: Sequence[str]) -> 
 
 
 def _coordinate(*, column: str, value: str | None) -> str | None:
-    """A coordinate's value, a `stat_var` cell's ref as its bare dcid."""
     if column == STAT_VAR_COLUMN and value is not None:
         return value.removeprefix(STAT_VAR_REF_PREFIX)
     return value
 
 
 def _unit(*, cell: object, labels: Mapping[str, str]) -> Unit:
-    """Maps a frame `unit` cell to the kit's unit: `None` stays `None`, a composed unit keeps
-    its two sides, and any other cell is one `SimpleUnit`."""
     if cell is None:
         return None
     if sides := composed_unit_sides(cell):
@@ -343,8 +274,6 @@ def _unit(*, cell: object, labels: Mapping[str, str]) -> Unit:
 
 
 def _unit_side(*, part: object, labels: Mapping[str, str]) -> SimpleUnit | VariableSide:
-    """Maps one side of a composed unit. A `StatVar` side `{stat_var}` is a `VariableSide`
-    named by its bare dcid, with the frame's label for its prefixed ref."""
     if isinstance(part, Mapping) and "stat_var" in part:
         ref = cast("str", cast("Mapping[str, object]", part)["stat_var"])
         return VariableSide(
@@ -354,9 +283,6 @@ def _unit_side(*, part: object, labels: Mapping[str, str]) -> SimpleUnit | Varia
 
 
 def _simple_unit(*, part: object, labels: Mapping[str, str]) -> SimpleUnit:
-    """Maps a unit ref or a converted unit `{currency, prices, base_year?, deflation_basis?}`
-    to a `SimpleUnit`. A ref uses the frame's label where available. A converted unit specifies
-    its ISO 4217 `currency`, and keeps `prices` and any `base_year` and `deflation_basis`."""
     if isinstance(part, str):
         return SimpleUnit(ref=part, label=_label(ref=part, labels=labels))
     unit = cast("Mapping[str, object]", part)

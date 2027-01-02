@@ -89,9 +89,7 @@ class StatVar(StrictModel):
 
 
 def served_date_range(members: Sequence[StatVar]) -> DateRange | None:
-    """The earliest start and latest end over `members`' served date ranges, or `None` when
-    no member states either bound. ISO dates of one precision order as strings, so the
-    bounds compare as text."""
+    """ISO dates of one precision compare correctly as strings. None when no member states a bound."""
     ranges = [sv.data_date_range for sv in members if sv.data_date_range is not None]
     start = min(filter(None, (r.start for r in ranges)), default=None)
     end = max(filter(None, (r.end for r in ranges)), default=None)
@@ -140,7 +138,7 @@ class SentenceFacts(StrictModel):
 class ResolvedStatVars(StrictModel):
     """`resolved.stat_vars` on the wire: how many StatVars the answer holds, how many a
     Datasets mint of the Spec's definition serves, and the dates the answer serves over
-    them. The members themselves stay off the wire; `POST /api/datasets/{id}/members`
+    them. The members themselves stay off the wire; `GET /internal/datasets/records/{id}/members`
     lists the ones a mint serves.
 
     member_count is the population confirmed to carry observations at this
@@ -272,8 +270,8 @@ class ResolvedStatVars(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Left unannotated because pydantic publishes a wrap serialiser's return annotation as
-        # the model's serialisation schema.
+        # Unannotated, so that pydantic does not publish the return type as the serialisation
+        # schema.
         data = handler(self)
         if not (info.context and info.context.get(ROW_IDENTITY)):
             return data

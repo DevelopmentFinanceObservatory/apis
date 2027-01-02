@@ -1,7 +1,3 @@
-"""An answer over a withdrawn dataset at identity version 2, where the identity has fields and a
-slot state it lacks at version 1. The tests are those of `tests/apis/search/test_withheld_figures.py`,
-and those of the datasets only this version stores."""
-
 import json
 from collections.abc import Iterator
 from functools import cache
@@ -19,7 +15,7 @@ from dfo_apis.search.families.dataset_content import (
 from dfo_apis.search.models.response import DefinitePart
 from dfo_apis.search.models.spec.scope import SideBinding, SlotBinding
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.scope.edits import apply_binding
 from dfo_apis.stores.database.v2_versions import KnownDataset
@@ -37,12 +33,12 @@ from tests.apis.search.test_withheld_figures import (
     pytestmark,
     test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn,
     test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checked,
-    test_a_stream_states_a_withdrawn_part_without_figures_in_every_event,
     test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset,
     test_a_withheld_composite_states_no_year_its_tables_serve,
     test_a_withheld_group_answer_holds_no_digit_the_question_lacks,
+    test_an_answer_states_a_withdrawn_part_without_figures_anywhere,
     test_an_option_loses_its_rows_and_years_while_the_dataset_a_pick_of_it_reads_is_withdrawn,
-    test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling,
+    test_every_field_an_answer_can_hold_has_a_ruling,
     test_every_number_says_which_dataset_it_was_read_from,
 )
 
@@ -50,12 +46,12 @@ __all__ = [
     "pytestmark",
     "test_a_departure_loses_the_year_of_a_total_whose_dataset_is_withdrawn",
     "test_a_recorded_answer_goes_out_without_figures_when_nothing_could_be_checked",
-    "test_a_stream_states_a_withdrawn_part_without_figures_in_every_event",
     "test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset",
     "test_a_withheld_composite_states_no_year_its_tables_serve",
     "test_a_withheld_group_answer_holds_no_digit_the_question_lacks",
+    "test_an_answer_states_a_withdrawn_part_without_figures_anywhere",
     "test_an_option_loses_its_rows_and_years_while_the_dataset_a_pick_of_it_reads_is_withdrawn",
-    "test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling",
+    "test_every_field_an_answer_can_hold_has_a_ruling",
     "test_every_number_says_which_dataset_it_was_read_from",
 ]
 
@@ -67,7 +63,6 @@ _UNRELATED = frozenset({"spec_" + "f" * 32})
 def test_an_option_beside_a_version_1_dataset_is_known_by_the_dataset_its_edit_stores(
     case: str,
 ) -> None:
-    """The set holds the version 2 id `/v2/datasets` gives the edit of the imported dataset."""
     (part,) = _recorded(case).parts
     assert isinstance(part, DefinitePart)
     spec = part.spec
@@ -94,7 +89,8 @@ def test_an_option_beside_a_version_1_dataset_is_known_by_the_dataset_its_edit_s
 
 def test_a_pick_the_importer_refuses_is_known_by_the_edit_of_the_import() -> None:
     """`/v2/datasets` imports the dataset and then edits it, so it stores a pick whose version 1
-    identity no import takes."""
+    identity no import takes.
+    """
     (part,) = _recorded("ids-008").parts
     assert isinstance(part, DefinitePart)
     spec = part.spec
@@ -149,7 +145,6 @@ def test_an_option_no_family_holds_loses_its_figures_without_a_fault(
     def not_placed(*_: object, **__: object) -> BaseIdentity:
         raise FamilyUnplaced("Ambiguous family")
 
-    # A pick that gives no identity has no subject to rule it out by.
     monkeypatch.setattr(withheld_options, "apply_binding", not_placed)
     picks = Picks()
     assert stated_picks(picks.shown(part.spec, withdrawn_names((_ELSEWHERE,)))) == {}
@@ -157,7 +152,6 @@ def test_an_option_no_family_holds_loses_its_figures_without_a_fault(
 
 
 def _known(*identities: BaseIdentity) -> KnownDataset:
-    """The withdrawn dataset with the ids and stored definitions of `identities`."""
     definitions: dict[str, tuple[str, bytes]] = {}
     for identity in identities:
         document = _document(identity)
@@ -165,7 +159,7 @@ def _known(*identities: BaseIdentity) -> KnownDataset:
         stored = json.dumps(document).encode()
         if version == "2":
             stored = runtime.registry_bytes(document)
-        definitions[unrecorded_spec_id(identity)] = (version, stored)
+        definitions[identity_spec_id(identity)] = (version, stored)
     return KnownDataset(
         id=next(iter(definitions)),
         ids=frozenset(definitions),
@@ -189,8 +183,6 @@ _ELSEWHERE = _known(
 
 
 def _alone(spec: Spec) -> Iterator[tuple[Spec, list[BaseIdentity]]]:
-    """`spec` with one of its options that state figures, for each, and the identities a pick of
-    it can give. A scope choice keeps its other options, which a switch reads."""
     resolved = spec.resolved
     held = spec.definition.identity
     bare = {"slot_options": [], "entity_options": [], "scope_choices": None}
@@ -227,13 +219,10 @@ def _alone(spec: Spec) -> Iterator[tuple[Spec, list[BaseIdentity]]]:
 def test_every_recorded_option_loses_its_figures_with_the_dataset_a_pick_of_it_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The dataset is known by its stored definitions, that of version 1 and the import of it at
-    version 2. The subjects in the set change no result: without them every option is looked up by
-    its names."""
     by_identity: dict[tuple[str, tuple[str, ...]], frozenset[str]] = {}
 
     def once(identity: BaseIdentity, *, sources: tuple[str, ...]) -> frozenset[str]:
-        key = (unrecorded_spec_id(identity), sources)
+        key = (identity_spec_id(identity), sources)
         if key not in by_identity:
             by_identity[key] = lookup_names(identity, sources=sources)
         return by_identity[key]
@@ -292,7 +281,6 @@ def test_no_option_is_named_while_the_withdrawn_dataset_is_about_something_else(
 def test_an_option_is_found_by_the_id_or_the_stored_names_of_a_dataset_with_no_definition(
     kept: str,
 ) -> None:
-    """Another withdrawn dataset, whose subject is known, rules no option out beside it."""
     (part,) = _recorded("crs-001").parts
     assert isinstance(part, DefinitePart)
     alone, (identity,) = next(_alone(part.spec))
@@ -308,7 +296,6 @@ def test_an_option_is_found_by_the_id_or_the_stored_names_of_a_dataset_with_no_d
 
 
 def test_an_option_whose_pick_gives_no_identity_loses_its_figures_whatever_is_withdrawn() -> None:
-    """Nothing then says what the option is about."""
     (part,) = _recorded("crs-001").parts
     assert isinstance(part, DefinitePart)
     alone, _ = next(_alone(part.spec))
@@ -322,10 +309,6 @@ def test_an_option_whose_pick_gives_no_identity_loses_its_figures_whatever_is_wi
 def test_an_unrelated_option_is_not_named_after_a_takedown_behind_api(
     monkeypatch: pytest.MonkeyPatch, shares_a_name: bool
 ) -> None:
-    """Such a takedown blocks the version 1 dataset and the version 2 id it imports to. Where
-    nothing was stored under that id, its block keeps the names of the version 1 dataset
-    (`takedown._names_of`), and it has no definition. The datasets here are written by hand in the
-    form `read_withdrawn_datasets` gives them."""
     (part,) = _recorded("crs-001").parts
     assert isinstance(part, DefinitePart)
     alone, (picked,) = next(_alone(part.spec))
@@ -342,14 +325,13 @@ def test_an_unrelated_option_is_not_named_after_a_takedown_behind_api(
     document = edits.public_of(_document(picked))
     assert document is not None
     second = _engine_form(document)
-    own = unrecorded_spec_id(second)
+    own = identity_spec_id(second)
     imported = KnownDataset(
         id=own, ids=frozenset({own}), names=kept if shares_a_name else frozenset({"content_a"})
     )
     withdrawn = withdrawn_names((first, imported))
     spec_id = part.spec.spec_id
 
-    # The option picks the dataset as `/api` issues it, and as `/v2` does.
     for held in (part.spec.definition.identity, _engine_form_of(part.spec)):
         picks = Picks()
         picks.learn(spec_id, Content(held))

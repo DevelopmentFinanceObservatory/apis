@@ -1,8 +1,7 @@
 """Validate component mutations and submit them through the settlement protocol.
 
-Every write answers with the component as its commit left it, in the form an owner's listing gives
-it. The answer has no drawing, and a GET draws the component. A new source or selection is drawn
-before the commit, so a write stores none that a read would refuse.
+A new source or selection is drawn before the commit, so a write stores none that a read would
+refuse. The answer has no drawing.
 """
 
 from __future__ import annotations
@@ -44,9 +43,11 @@ from dfo_apis.presentation.store.v2_component_reads import (
     live_pages,
 )
 from dfo_apis.presentation.store.v2_components import LegacyOutOfDate, SubjectInactive
+from dfo_apis.presentation.wire.headers import WRITE_TOKEN_HEADER
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.component_counts import CountRefused
+from dfo_apis.stores.database.errors import STORE_FAILURES
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.caching import CacheClass
@@ -82,6 +83,7 @@ from dfo_apis.v2.component_edits import (
 from dfo_apis.v2.component_page import response_body, revision_body
 from dfo_apis.v2.component_render import encoded
 from dfo_apis.v2.components import component_href, run_read
+from dfo_apis.v2.known import set_aside_datasets
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import (
     WRITE_CLASS,
@@ -97,24 +99,22 @@ from dfo_apis.v2.page_items import (
 )
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
+from dfo_apis.v2.stored_shares import withdraw_with_token
 from dfo_apis.v2.versions import (
     rebuild_request,
     version_problem,
     version_unknown,
 )
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 logger = logging.getLogger(__name__)
 _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_-]{16,128}")
 _TAKEDOWN = {"published": False}
-"""The patch that takes a published component down."""
 _CONFLICT_DETAIL = "The component changed since you read it. Read it again, then send the change."
 
 
 @cache
 def _contract_names() -> frozenset[str]:
-    """Every member name the contract's schemas declare."""
     names: set[str] = set()
     pending: list[object] = [document()["components"]["schemas"]]
     while pending:
@@ -129,9 +129,9 @@ def _contract_names() -> frozenset[str]:
 
 
 def _logged_pointer(pointer: str | None) -> str | None:
-    """`pointer` with `*` for each segment that is neither an index of up to three digits nor a
-    member name of the contract, since a caller can write any key in a selection, a phone number
-    included."""
+    """A caller can write any key in a selection, a phone number included, so a segment that is no
+    short index or contract member name is logged as `*`.
+    """
     if not pointer:
         return pointer
     return "/".join(
@@ -143,8 +143,7 @@ def _logged_pointer(pointer: str | None) -> str | None:
 
 
 def _origin(exc: BaseException) -> BaseException:
-    """The first exception behind `exc`, found by following each `__cause__` or `__context__`. A
-    chain that comes back to an exception ends at the last new one."""
+    """A chain that comes back to an exception ends at the last new one."""
     seen = {id(exc)}
     while (earlier := exc.__cause__ or exc.__context__) is not None and id(earlier) not in seen:
         seen.add(id(earlier))
@@ -156,11 +155,8 @@ def _origin(exc: BaseException) -> BaseException:
 def _refusal_logged(route: str, *, component_id: str | None = None) -> Generator[None]:
     """Log `component_write_refused` at info for a write refused as the caller's mistake, a 4xx.
 
-    The line has the problem's code and pointer. Its cause is the one the problem states
-    (`ProblemError.cause`), or else the class of the first exception (`_origin`), with the schema
-    keyword a body breaks. The line also has the function that raised that exception and the pointer
-    that the exception names. The text of a refusal can quote the request, so the line leaves it
-    out."""
+    The text of a refusal can quote the request, so the line leaves it out.
+    """
     try:
         yield
     except ProblemError as exc:
@@ -220,8 +216,6 @@ def _copies(runtime: DatasetsRuntime) -> NamedCopies:
 
 @dataclass(slots=True)
 class StoredAnswer:
-    """The answer to a write whose change is stored, `None` until its commit has returned."""
-
     response: Response | None = None
 
 
@@ -229,8 +223,6 @@ class StoredAnswer:
 def _write_errors(
     runtime: DatasetsRuntime, stored: StoredAnswer, *, items: Sequence[PageItem] = ()
 ) -> Generator[None]:
-    """Raise the problem of a write that fails. The problem for an expired or withdrawn version
-    names those of the page's `items` that are saved on that version."""
     try:
         yield
     except CountRefused as refused:
@@ -242,7 +234,7 @@ def _write_errors(
     except (keeping.VersionExpired, keeping.VersionWithdrawn) as exc:
         # A takedown that reaches the settlement of a stored change withdraws its component.
         stored.response = None
-        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with runtime.store.transaction() as tx:
             frames = [item_frame(item) for item in items]
             versions = saved_versions(tx, {frame for frame in frames if frame is not None})
             places = [
@@ -285,9 +277,8 @@ def _write_errors(
 async def _answer_write(write: Callable[..., None], **kwargs: Any) -> Response:
     """Run `write` and return its response.
 
-    `write` puts its answer in the `StoredAnswer` it is passed as `stored` as soon as its commit
-    returns. From then on a failure of any kind, in the settlement or the components timeout, is
-    logged and answered with that response, so a stored change never comes back as an error.
+    `write` puts its answer in `stored` as soon as its commit returns. Any later failure is logged
+    and answered with that response, so a stored change never comes back as an error.
     """
     stored = StoredAnswer()
 
@@ -312,15 +303,16 @@ async def _answer_write(write: Callable[..., None], **kwargs: Any) -> Response:
         return answer
 
 
-def _state_answer(stored: StoredComponent, *, window: Window, status: int = 200) -> Response:
-    """The component as stored, with the validator the next write sends as `If-Match`."""
+def _state_answer(
+    stored: StoredComponent, *, set_aside: Collection[str], window: Window, status: int = 200
+) -> Response:
     component = stored.revision
     body = revision_body(stored, private=not component.public)
     body.pop("history", None)
     if component.withdrawn:
         body["withdrawn"] = True
     return Response(
-        encoded(response_body(body)),
+        encoded(response_body(body, set_aside=set_aside)),
         status_code=status,
         media_type="application/json",
         headers={
@@ -330,6 +322,39 @@ def _state_answer(stored: StoredComponent, *, window: Window, status: int = 200)
             **window.headers(),
         },
     )
+
+
+def _source_dataset(component: ComponentRevision) -> str | None:
+    return (component.editing_state.get("source") or {}).get("dataset")
+
+
+def _store_answer(
+    stored: StoredAnswer,
+    after: StoredComponent,
+    *,
+    runtime: DatasetsRuntime,
+    set_aside: Collection[str] | None,
+    answer: Callable[[Collection[str]], Response],
+) -> None:
+    """Put `answer` to the committed `after` in `stored`.
+
+    The answer is stored before the set-aside read and stands where that read fails. The failure
+    stays here, since the write settles after this. `set_aside` is `None` for a request an earlier
+    call sent.
+    """
+    stored.response = answer(set_aside or ())
+    if set_aside is not None:
+        return
+    try:
+        found = set_aside_datasets(runtime.store, {_source_dataset(after.revision)})
+    except STORE_FAILURES:
+        logger.warning(
+            "component_write_answered_without_set_aside component_digest=%s",
+            key_digest("component", after.revision.id),
+            exc_info=True,
+        )
+        return
+    stored.response = answer(found)
 
 
 def _if_match(request: Request) -> str:
@@ -342,7 +367,6 @@ def _if_match(request: Request) -> str:
 
 
 def _conflict(component: ComponentRevision) -> ProblemError:
-    """The refusal of a write under another state than that of `component`, as stored now."""
     current = withdrawal_validator(component.id, component.state_seq)
     return ProblemError(
         "edit_conflict",
@@ -388,8 +412,8 @@ def _create(
                 stored=stored,
             )
         except ProblemError as exc:
-            # The key's component was withdrawn before its state was read. That frees the key,
-            # so the second pass makes a new component, as a request sent later would.
+            # The key's component was withdrawn before its state was read. That frees the key, so
+            # the second pass makes a new component, as a later request would.
             if exc.code != "component_withdrawn":
                 raise
     raise ProblemError(
@@ -412,11 +436,18 @@ def _create_or_replay(
         body.pop("listed")
     body_hash = request_key(body)
 
+    set_aside: set[str] | None = None
+
     def committed(written: WriteResult, after: StoredComponent) -> None:
         check_visible(after.revision, caller)
-        response = _state_answer(after, window=window, status=200 if written.replayed else 201)
-        response.headers["Location"] = component_href(written.component_id)
-        stored.response = response
+
+        def linked(aside: Collection[str]) -> Response:
+            status = 200 if written.replayed else 201
+            response = _state_answer(after, set_aside=aside, window=window, status=status)
+            response.headers["Location"] = component_href(written.component_id)
+            return response
+
+        _store_answer(stored, after, runtime=runtime, set_aside=set_aside, answer=linked)
 
     with _write_errors(runtime, stored):
         previous = replay_component_write(
@@ -424,7 +455,6 @@ def _create_or_replay(
             datasets=runtime.store,
             copies=_copies(runtime),
             allowances=runtime.pin_allowances(),
-            deadline=bounded_deadline(None),
             actor_key=actor_key(caller),
             dedup_key=key,
             body_hash=body_hash,
@@ -446,13 +476,13 @@ def _create_or_replay(
             update["component_id"] = mint_v2_component_id()
         if saved := {member.version for member in members if member.version is not None}:
             update["versions"] = tuple(sorted(saved))
+        set_aside = set_aside_datasets(runtime.store, {root.source_dataset})
     with _write_errors(runtime, stored, items=items):
         write_components(
             presentation=presentation,
             datasets=runtime.store,
             copies=_copies(runtime),
             allowances=runtime.pin_allowances(),
-            deadline=bounded_deadline(None),
             # The page's foreign keys refer to the items this batch inserts before it.
             edits=[*creates, root.model_copy(update=update)],
             on_commit=committed,
@@ -460,7 +490,6 @@ def _create_or_replay(
 
 
 _CHANGE_ATTEMPTS = 3
-"""How often a change is tried while other writes to the items of its page overtake it."""
 
 
 def _change(
@@ -476,17 +505,26 @@ def _change(
     stored: StoredAnswer,
     withdraws: bool = False,
 ) -> None:
-    """Store `edits` of `component` under the `If-Match` value `match`. Where an earlier call
-    stored the request that `key` names, confirm that request. An edit is confirmed only while the
-    state it stored still stands. Where another write changed an item of the page and left the page
-    itself as `component` has it, `match` still holds, and the edits are made again."""
+    """Store `edits` of `component` under the `If-Match` value `match`.
+
+    Where an earlier call stored the request `key` names, confirm it, only while the state it stored
+    still stands. Where another write changed an item of the page but left the page as `component`
+    has it, `match` still holds, and the edits are made again.
+    """
+    set_aside: set[str] | None = None
 
     def committed(written: WriteResult, after: StoredComponent) -> None:
         if written.replayed and not withdraws:
             check_visible(after.revision, caller)
             if after.revision.state_seq != written.state_seq:
                 raise _conflict(after.revision)
-        stored.response = _state_answer(after, window=window)
+        _store_answer(
+            stored,
+            after,
+            runtime=runtime,
+            set_aside=set_aside,
+            answer=lambda aside: _state_answer(after, set_aside=aside, window=window),
+        )
 
     for _ in range(_CHANGE_ATTEMPTS):
         try:
@@ -496,7 +534,6 @@ def _change(
                     datasets=runtime.store,
                     copies=_copies(runtime),
                     allowances=runtime.pin_allowances(),
-                    deadline=bounded_deadline(None),
                     actor_key=actor_key(caller),
                     dedup_key=key,
                     component_id=component.id,
@@ -509,14 +546,17 @@ def _change(
                     raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
                 _check_state(component, match)
                 batch = edits()
-            # The component's own edit is the last of its batch.
+                # A withdrawal names no source, and its answer shows the component's.
+                set_aside = set_aside_datasets(
+                    runtime.store, {batch[-1].source_dataset, _source_dataset(component)}
+                )
+            # The component edit is the last of its batch.
             with _write_errors(runtime, stored, items=batch[-1].items):
                 write_components(
                     presentation=presentation,
                     datasets=runtime.store,
                     copies=_copies(runtime),
                     allowances=runtime.pin_allowances(),
-                    deadline=bounded_deadline(None),
                     edits=batch,
                     on_commit=committed,
                 )
@@ -572,13 +612,10 @@ def _withdraw(
 
 
 def _check_state(component: ComponentRevision, match: str) -> None:
-    """Refuse a write whose `If-Match` names a state other than the stored state of
-    `component` (`component_access.matched_state`). Only the state part counts, so a write never
-    draws the component to compare a validator, and a change in its drawing or labels alone
-    never refuses one.
+    """Refuse a write whose `If-Match` names another state than the stored one.
 
-    Raises:
-        ProblemError: `412 edit_conflict` with the current withdrawal validator.
+    Only the state part counts, so that a change in drawing or labels alone refuses no write. Raises
+    `ProblemError` (`412 edit_conflict`).
     """
     if matched_state(match) != state_part(component.id, component.state_seq):
         raise _conflict(component)
@@ -605,7 +642,7 @@ def _revise(
         body = merged_state(component, payload)
         items = saved = ()
         if component.kind == "page":
-            with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            with presentation.transaction() as tx:
                 saved = saved_items(tx, component)
                 items = edited_items(
                     tx,
@@ -632,9 +669,8 @@ def _revise(
             ),
         )
         if payload == _TAKEDOWN:
-            # A takedown is not counted, as a DELETE is not. Any other member stores an edit, and
-            # a repeat on a private component takes nothing down, so both count. The route has
-            # counted the daily call of every other patch.
+            # A takedown is not counted, as a DELETE is not. A repeat on a private component takes
+            # nothing down, so it counts. The route has counted the daily call of every other patch.
             if component.public:
                 edit = edit.model_copy(update={"counts": ()})
             else:
@@ -665,8 +701,6 @@ def _fix(
     window: Window,
     stored: StoredAnswer,
 ) -> None:
-    """Fix a live component on the version it draws, and on a page each item the caller owns, in
-    one batch."""
     component = writable_component(presentation, caller, component_id)
     strict = "require_snapshot" in payload
     if strict and component.kind != "page":
@@ -687,7 +721,7 @@ def _fix(
         item_edits: list[Edit] = []
         versions: tuple[str, ...] = ()
         if component.kind == "page":
-            with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            with presentation.transaction() as tx:
                 legacy_share = component.editing_state.get("legacy_share_id")
                 if (
                     strict
@@ -700,7 +734,7 @@ def _fix(
                 runtime=runtime, presentation=presentation, caller=caller, refs=saved, key=key
             )
             if strict:
-                with presentation.transaction(deadline=bounded_deadline(None)) as tx:
+                with presentation.transaction() as tx:
                     live = live_pages(
                         tx, {component.id: [(item.id, item.revision) for item in items]}
                     )
@@ -745,7 +779,6 @@ def component_writes_router(
     datasets: Callable[[], DatasetsRuntime],
     allowed_origins: Collection[str],
 ) -> APIRouter:
-    """The owner write routes, mounted only when writes have been enabled."""
     router = APIRouter()
     origins = frozenset(allowed_origins)
     checked = json_body(check_origin=False)
@@ -760,11 +793,11 @@ def component_writes_router(
         schema: str = "",
         **kwargs: Any,
     ) -> Response:
-        """Admit `request` and answer it with `write`. A refusal at any step is logged under
-        `route`. A write with a `body` takes it as `payload`, checked against `schema`. The daily
-        call of an API key is counted here, a refused body's included, for every write but a
-        DELETE and a patch that is `_TAKEDOWN`, which `_revise` counts when it takes nothing
-        down."""
+        """Admit `request` and answer it with `write`.
+
+        The daily call of an API key is counted here, a refused body's included, for every write but
+        a DELETE and a takedown patch, which `_revise` counts when it takes nothing down.
+        """
         with _refusal_logged(route, component_id=kwargs.get("component_id")):
             check_request_origin(request, origins)
             runtime = datasets()
@@ -820,6 +853,29 @@ def component_writes_router(
 
     @router.delete("/v2/components/{component_id}")
     async def withdraw_component(request: Request, component_id: str) -> Response:
+        if (token := request.headers.get(WRITE_TOKEN_HEADER)) is not None:
+            with _refusal_logged("DELETE", component_id=component_id):
+                check_request_origin(request, origins)
+                runtime = datasets()
+                # The write token is the proof, so a caller with no account is admitted too.
+                admitted = await runtime.admission.admit(
+                    request, WRITE_CLASS, count_daily=False, count_calls=False
+                )
+                tags = await withdraw_with_token(
+                    request,
+                    runtime=runtime,
+                    presentation=presentation(),
+                    component_id=component_id,
+                    token=token,
+                )
+            return Response(
+                status_code=204,
+                headers={
+                    "Cache-Control": CacheClass.NO_STORE.cache_control,
+                    "Cache-Tag": ",".join(tags),
+                    **admitted.window.headers(),
+                },
+            )
         return await answer(request, route="DELETE", write=_withdraw, component_id=component_id)
 
     return router

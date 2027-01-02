@@ -1,8 +1,5 @@
-"""Versioned lookup data for the unit binder: currencies, price phrases, and bounds.
-
-``LEXICON_VERSION`` identifies this snapshot. Lookup keys are lowercase, with
-multi-word phrases space-joined to match ``unit.bind`` normalisation. The ISO 4217 code set
-the binder matches bare codes against is in ``dfo_data_tools.indexes.unit_words.currency_codes``.
+"""Versioned lookup data for the unit binder. Keys are lowercase with space-joined phrases, matching
+`unit.bind` normalisation.
 """
 
 from __future__ import annotations
@@ -14,11 +11,7 @@ from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CUR
 
 LEXICON_VERSION = "unit_lexicon_v4"
 
-# ---------------------------------------------------------------------------
-# ISO codes that also spell common English words refuse as bare tokens. The
-# refusal lists the code as an alternative. The binder ignores case for collisions.
-# This curated list favours precision and may miss less common collisions.
-# ---------------------------------------------------------------------------
+# ISO codes that spell English words refuse as bare tokens, whatever their case.
 
 AMBIGUOUS_ISO_CODES: frozenset[str] = frozenset(
     {
@@ -38,16 +31,11 @@ AMBIGUOUS_ISO_CODES: frozenset[str] = frozenset(
     }
 )
 
-# Currency names. Each code's nouns in `dfo_data_tools.indexes.unit_words.currency_nouns`, plural and
-# singular ("Malawian kwachas", "Malawian kwacha"), name it alone, and so does
-# their last word ("kwachas", "kwacha") when no other code shares it. A last word
-# that several codes share names all of them and refuses with each as an
-# alternative ("francs", "kwacha"). `_derived_names` builds both tables at import.
+# A currency's nouns name it, as does their last word when no other code shares it; a shared last
+# word refuses with each code.
 
-# Names the nouns do not give: symbols, other spellings and short names, and the
-# readings that win over a shared last word ("dollars" is the US dollar).
+# These win over a shared last word.
 _CURATED_ALIASES: dict[str, str] = {
-    # A shared last word with a conventional reading.
     "dollar": "USD",
     "dollars": "USD",
     "pound": "GBP",
@@ -61,14 +49,12 @@ _CURATED_ALIASES: dict[str, str] = {
     "ruble": "RUB",
     "rubles": "RUB",
     "won": "KRW",
-    # Symbols.
     "$": "USD",
     "€": "EUR",
     "£": "GBP",
     "¥": "JPY",
     "₹": "INR",
     "₩": "KRW",
-    # Other spellings and short names.
     "pound sterling": "GBP",
     "sterling": "GBP",
     "renminbi": "CNY",
@@ -84,11 +70,8 @@ _CURATED_AMBIGUOUS: dict[str, tuple[str, ...]] = {
     "kr": ("DKK", "NOK", "SEK"),
 }
 
-# ---------------------------------------------------------------------------
-# Role currencies map to origin/destination or "beside". Fixed roles bind even
-# without an entity. The binder resolves "beside" against bound roles. Apostrophes
-# are removed, so possessives match the same keys.
-# ---------------------------------------------------------------------------
+# "beside" resolves against bound roles; fixed roles bind even without an entity. Apostrophes are
+# removed, so possessives match.
 
 ROLE_CURRENCY_PHRASES: dict[str, str] = {
     "local currency": "beside",
@@ -100,10 +83,7 @@ ROLE_CURRENCY_PHRASES: dict[str, str] = {
     "donors currency": "origin",
 }
 
-# ---------------------------------------------------------------------------
-# Price-basis phrases map to current or constant prices. The binder uses
-# longest-match scanning.
-# ---------------------------------------------------------------------------
+# Matched longest first.
 
 PRICE_BASIS_PHRASES: dict[str, str] = {
     "current prices": "current",
@@ -118,9 +98,6 @@ PRICE_BASIS_PHRASES: dict[str, str] = {
     "real": "constant",
 }
 
-# ---------------------------------------------------------------------------
-# Recognised phrases outside the request schema yield unit_request_unsupported.
-# ---------------------------------------------------------------------------
 
 UNSUPPORTED_PHRASES: dict[str, str] = {
     "purchasing power parity": "purchasing power parity (PPP) terms are not representable in the currency/prices/base_year request form",
@@ -137,11 +114,8 @@ UNSUPPORTED_PHRASES: dict[str, str] = {
     "thousands": "a scale (million/billion/thousand) is not representable in the currency/prices/base_year request form",
 }
 
-# ---------------------------------------------------------------------------
-# Only these connectives are ignored. Other unknown tokens refuse the phrase.
-# The small allowlist prevents meaningful cues such as an empty "base year"
-# request from disappearing as stopwords.
-# ---------------------------------------------------------------------------
+# Only these are ignored, so a meaningful cue such as an empty "base year" is not lost as a
+# stopword.
 
 CONNECTIVE_WORDS: frozenset[str] = frozenset(
     {
@@ -151,32 +125,24 @@ CONNECTIVE_WORDS: frozenset[str] = frozenset(
         "terms",
         "of",
         "the",
-        # In "constant prices for years 2015", neither word forms a base-year
-        # cue, so both must be consumed as connectives.
         "for",
         "years",
     }
 )
 
-# ---------------------------------------------------------------------------
-# Year-token bounds: a bare 4-digit run classifies as a year only inside this
-# range (bounds a plain digit run like "1000" or "9999" from misclassifying).
-# ---------------------------------------------------------------------------
+# Keeps a plain digit run such as "1000" or "9999" from reading as a year.
 
 MIN_YEAR = 1900
 MAX_YEAR = 2100
 
 
 def fold_marks(text: str) -> str:
-    """`text` without combining marks, so "krónur" and "kronur" read alike."""
     return "".join(
         ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
     )
 
 
 def name_key(name: str) -> str:
-    """A currency noun as the binder reads it: no marks, apostrophes or okina, hyphens as
-    spaces, casefolded, words space-joined."""
     folded = fold_marks(name).casefold()
     for mark in ("'", "’", "\u02bb", "."):
         folded = folded.replace(mark, "")
@@ -184,9 +150,7 @@ def name_key(name: str) -> str:
 
 
 def _derived_names() -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
-    """The names `CURRENCY_NOUNS` and `CURRENCY_SINGULAR_NOUNS` give: each full noun names
-    its code, and each last word names every code whose singular last word (its lemma)
-    it shares a code with. A key another table reads ("real") is left out."""
+    """A key another table reads ("real") is left out."""
     taken = {*PRICE_BASIS_PHRASES, *UNSUPPORTED_PHRASES, *ROLE_CURRENCY_PHRASES, *CONNECTIVE_WORDS}
     full: dict[str, str] = {}
     lemma_codes: defaultdict[str, set[str]] = defaultdict(set)
@@ -216,18 +180,14 @@ def _derived_names() -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
 
 _DERIVED_ALIASES, _DERIVED_AMBIGUOUS = _derived_names()
 
-# Every name that binds one currency. A curated name wins over a shared last word.
 CURRENCY_ALIASES: dict[str, str] = {**_DERIVED_ALIASES, **_CURATED_ALIASES}
 
-# Every name that refuses with its codes as alternatives.
 AMBIGUOUS_CURRENCY_NAMES: dict[str, tuple[str, ...]] = {
     **{key: codes for key, codes in _DERIVED_AMBIGUOUS.items() if key not in CURRENCY_ALIASES},
     **_CURATED_AMBIGUOUS,
 }
 
-# The name `region.facets` labels a currency by when the graph gives none: each code
-# that spells an English word ("TOP"), and eight currencies a bare "franc", "kr" or
-# "peso" commonly means. Any other code is labelled by itself.
+# Labels used when the graph gives none.
 CURRENCY_DISPLAY_NAMES: dict[str, str] = {
     code: CURRENCY_SINGULAR_NOUNS[code]
     for code in sorted(
@@ -235,7 +195,6 @@ CURRENCY_DISPLAY_NAMES: dict[str, str] = {
     )
 }
 
-# The longest phrase in these tables bounds the binder's longest-match scan window.
 MAX_PHRASE_WORDS = max(
     len(phrase.split())
     for phrase in (

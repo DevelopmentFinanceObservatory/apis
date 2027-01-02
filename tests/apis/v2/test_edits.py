@@ -1,7 +1,3 @@
-"""The edit form's pure rules (`dfo_apis.v2.edits`): how `set` and `clear` change a canonical
-base definition, when a set shape changes the measure, the definition a spec1 base gives an
-edit, and the id route 5 stores an edit under."""
-
 from __future__ import annotations
 
 import copy
@@ -111,7 +107,6 @@ def test_set_and_clear_change_only_what_they_name(edit: dict, changed: dict[str,
 
 
 def test_setting_one_unit_member_replaces_the_other():
-    """`unit` and `facets.unit` state the one unit facet."""
     by_node = apply_edit(_BASE, {"set": {"facets": {"unit": "USD"}}})
     assert "unit" not in by_node
     assert by_node["facets"]["unit"] == "USD"
@@ -249,12 +244,10 @@ def test_a_set_shape_the_canonicaliser_refuses_is_invalid_at_the_shape():
 
 
 def _v1_vector(name: str) -> dict[str, Any]:
-    """The identity version 1 definition of the contract's identity vector `name`."""
     return json.loads((_CONTRACT / "vectors" / "identity" / f"{name}.json").read_bytes())["input"]
 
 
 def test_a_spec1_base_is_the_definition_its_import_stores():
-    """The id the importer gives each recorded version 1 definition (`legacy.json`)."""
     legacy = json.loads((_CONTRACT / "identity-v2" / "legacy.json").read_bytes())
 
     base = public_base(_v1_vector("binding-states-exact"), rules=_rules())
@@ -309,7 +302,7 @@ _CURRENT_DOLLARS = {"currency": "USD", "prices": "current"}
         # Purchasing-power dollars are not US dollars.
         ({"measure": "worldBank/NY_GDP_MKTP_PP_KD"}, _constant(2021), True),
         ({"measure": "worldBank/NY_GDP_MKTP_PP_KD"}, _constant(2021, "international"), True),
-        # A conversion gives current US dollars, and a definition that asks for them keeps its id.
+        # A conversion gives current US dollars, so asking for them keeps the id.
         ({"measure": "worldBank/NY_GDP_MKTP_CD"}, _CURRENT_DOLLARS, True),
         (_MEASURE, _constant(2015), True),
     ],

@@ -1,24 +1,8 @@
-"""Partly reported and projected runs in an answer's sources. Search reports them
-on `resolved.coverage.held_back` regardless of the window and uses them to decide
-a named window's opt-in.
+"""Partly reported and projected runs in an answer's sources.
 
-The runs are read from facet metadata by the rules the mint records its cut runs by
-(`dfo_data_tools.materialise.facets.held_runs.read_runs`), over the entries the mint reads: each member's
-candidates merged across the places or role tuples the answer names, and the facet ids the
-plan dispatches of them. A pair plan takes each member's probe (`PairPlan.probes`,
-the probe a mint builds from its bound places), and a role-bearing one without a probe the
-candidates of the coverage probe a mint reads (`dfo_data_tools.materialise.facets.candidates.coverage_probe`), read
-alone, with the group's selection and continuation for a bulk read. Every bulk plan is
-role-bearing (`read_plan.plan_role_read`).
-
-A `partial` run is the partly reported period through the newest year in the
-served facets. A `projected` run extends a served observation group past its
-actual years. Only the mint, which reads the rows, states a partial run's
-reported share, so Search states none.
-
-Every run is stated, whatever the read's window. It is served when the window's `include`
-names its kind and the window has a year of it. Several answers merged into one state the
-union of their runs (`merged_held_back`).
+Search states every run on `resolved.coverage.held_back` whatever the window, and marks it served
+only when the window's `include` names its kind and has a year of it. Runs are read by the rules and
+entries the mint uses. Only the mint, which reads rows, states a partial run's reported share.
 """
 
 from __future__ import annotations
@@ -64,12 +48,10 @@ __all__ = [
 def _member_reads(
     plan: ReadPlan, coverage_index: CoverageIndex | None
 ) -> Iterator[tuple[Sequence[Facet], Collection[str]]]:
-    """Each member of `plan`'s candidates and the facet ids the plan dispatches of them: its
-    probe's (`PairPlan.probes`, else for a role-bearing plan those of the coverage probe a
-    mint reads, without the probe's admission and breadth, which no run reads) and its
-    served groups, or in bulk the group's selection and continuation. The members without
-    a probe read their coverage candidates in one pass (`bound_coverage_facets_of`), so a
-    bulk plan over a large family scans the index once."""
+    """Each member's candidates and the facet ids the plan dispatches of them.
+
+    Members without a probe are read in one pass, so a bulk plan scans the index once.
+    """
     roles = plan.roles
     probes = plan.probes if isinstance(plan, PairPlan) else {}
     unprobed = [sv for sv in plan.members if probes.get(sv) is None]
@@ -97,8 +79,7 @@ def _member_reads(
 
 
 def held_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[HeldRun, ...]:
-    """Every run of excluded years in `plan`'s sources past its served actual years,
-    whatever its window (module docstring), partial runs first.
+    """Every run of excluded years past the served actual years, partial runs first.
 
     Raises:
         CatalogueNotBound: no origin catalogue is bound, so partial marks cannot be read.
@@ -108,43 +89,31 @@ def held_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[
 
 
 def plan_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[HeldRun, ...]:
-    """The runs recorded on `plan` when the answer reported them (`ReadPlan.held_runs`, set
-    by `region.facets.plan_answer`), else read now (`held_runs`), for a plan no answer
-    stated, such as one a preview derived from it."""
+    """The runs recorded on `plan`, else read now."""
     if plan.held_runs is not None:
         return plan.held_runs
     return held_runs(plan, coverage_index=coverage_index)
 
 
 def contained_kinds(window: TimeWindow, runs: Iterable[HeldRun]) -> frozenset[HeldKind]:
-    """The kinds of `runs` overlapping `window`, the opt-in a window naming those
-    years needs to serve them."""
+    """The opt-in a window needs to serve the `runs` it overlaps."""
     return frozenset(run.kind for run in runs if run.overlaps(window))
 
 
 def held_back(plan: ReadPlan, runs: Iterable[HeldRun]) -> list[HeldBack]:
-    """Every run of `runs`, whatever the read's window, as Search states them, each served
-    when the window's `include` names its kind (`plan_series.opt_in`) and the window has a
-    year of it, and named by the origin catalogue's provenance table."""
     return _stated(runs, years=plan.years, include=opt_in(plan.years), names=_catalogue_names())
 
 
 def window_held_back(window: IdentityWindow, runs: Iterable[HeldRun]) -> list[HeldBack]:
-    """Every run of `runs`, a composite's (merged from its component plans by
-    `region.composite_answer.read_composite_plans`), as Search states them under the
-    identity's `window`, as a mint of the composite states them
-    (`dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`): each served when the window's `include`
-    names its kind and the years a read of the window covers have a year of it
-    (`_window_read`), and named by the origin catalogue's provenance table."""
+    """The runs of a composite's parts as Search states them, which must match how a mint of the
+    composite states them.
+    """
     years, include = _window_read(window)
     return _stated(runs, years=years, include=include, names=_catalogue_names())
 
 
 def merged_held_back(window: IdentityWindow, stated: Iterable[HeldBack]) -> list[HeldBack]:
-    """The runs several answers state (`stated`, each answer's `Coverage.held_back`) as the
-    answer merging them under the identity's `window` states them: merged per kind and
-    source (`held_runs.merged_runs`), as one read of the answers' union merges its sources'
-    runs, each served as `window_held_back` serves it, and named as the answers named it."""
+    """The runs several answers state, merged per kind and source."""
     held = list(stated)
     names = {h.source: h.source_name for h in held}
     runs = merged_runs(
@@ -156,10 +125,9 @@ def merged_held_back(window: IdentityWindow, stated: Iterable[HeldBack]) -> list
 
 
 def _window_read(window: IdentityWindow) -> tuple[PlanYears, frozenset[HeldKind]]:
-    """The years a read of the identity's `window` covers and the kinds it serves: a range
-    ending where a read of it ends (`read_plan.read_range`), so an open end stops at the
-    clock year as the mint's election does, or every date for an `all` or `latest` window,
-    and the kinds its `include` names. An empty range serves neither kind."""
+    """The years and kinds a read of `window` covers. An open end stops at the clock year, as in the
+    mint's election.
+    """
     include = frozenset(window.include or ())
     if not isinstance(window, IdentityWindowRange):
         return None, include
@@ -168,9 +136,7 @@ def _window_read(window: IdentityWindow) -> tuple[PlanYears, frozenset[HeldKind]
 
 
 def _catalogue_names() -> Callable[[str], str | None]:
-    """The name the bound origin catalogue's provenance table gives each source, as a mint's
-    excluded run names it (`dfo_data_tools.indexes.source_facts.member_folds.dataset_name`): for a declared dataset's
-    id, the name its members' rows share, else its declared label."""
+    """The source names a mint gives its excluded runs."""
     catalogue = cut_catalogue()
     return lambda source: dataset_name(source, catalogue=catalogue)
 
@@ -182,8 +148,6 @@ def _stated(
     include: frozenset[HeldKind],
     names: Callable[[str], str | None],
 ) -> list[HeldBack]:
-    """`runs` as Search states them, each served when `include` names its kind and a read of
-    `years` has a year of it, and named by `names`."""
     assert include <= HELD_KINDS, include
     bounds = years if isinstance(years, TimeWindow) else None
     return [

@@ -1,30 +1,11 @@
 """Declared membership policy for groups and regions.
 
-Every membership names its authority, whether that authority dates its rows, the entity classes
-it admits, and the projections it records. A projection splits the members by class:
-
-- `countries`, the default: countries that exist today whose United Nations membership has not
-  ended by the date asked and which were sovereign by then. A country is sovereign from
-  resolvekit's `valid_from` where it records one, else from the policy file's `sovereign_from`,
-  else from its UN entry. Resolvekit's curated, dated UN membership is the authority for this
-  class.
-- `other_states`: states outside the UN, from the declared list in `data/membership_policy.json`,
-  which names the source of the class.
-- `territories`: every other country that exists today, which leaves dependent territories.
-- `former_states`: countries resolvekit records as dissolved (`valid_until` set).
-- `institutions`: members that are bodies, not countries (G20's EU and African Union). No
-  authority DFO contains records them, so every membership answers `NotRecorded` for it.
-
-The places of a group or region (`Membership.places`) are its members in the first three classes.
-A figure read over a group or region counts all of them, as the sources that publish its total do:
-the OECD's Middle East has Palestine, and its Oceania has Wallis and Futuna. A single projection
-lists one class, and is no population to sum or rank.
-
-Groups take their rows from resolvekit's curated membership (`groups.py`), and regions from the
-declared lists (`policy_build.py`), which have no dates, so a region refuses `as_of`. The policy file
-lists the region projections those lists leave incomplete, whose answers include a
-`membership_incomplete` gap. Raw graph containment answers a different question (places with data)
-and stays with `dfo_data_tools.materialise.reads.place_scope`."""
+Each membership splits its members into projections by class. Its places (`countries`,
+`other_states`, `territories`) are what a figure over it counts, as publishers' totals do. A single
+projection is no population to sum or rank. No authority records `institutions`, so every membership
+answers `NotRecorded` for them. Regions come from undated declared lists and refuse `as_of`. Raw
+graph containment answers a different question (places with data) and stays with `place_scope`.
+"""
 
 from __future__ import annotations
 
@@ -41,19 +22,15 @@ from typing import TYPE_CHECKING, Literal, get_args
 import resolvekit
 
 from dfo_data_tools.indexes.entity_resolution.pack.regions import identity_to_dcid
-from dfo_data_tools.platform.memo import membership_day
 
 if TYPE_CHECKING:
     from resolvekit import Resolver
 
 
 MembershipKind = Literal["group", "region"]
-# The kind a ref the policy has takes on every route (`MembershipPolicy.kind_of`).
 PolicyKind = Literal["group", "continent", "subregion"]
-# The resolvekit classes a region's authority gives it.
 RegionClass = Literal["geo.continent", "geo.subregion"]
 
-# The resolvekit group whose dated rows decide which countries are sovereign states.
 SOVEREIGNTY_GROUP = "groups/UN"
 COUNTRY_CLASS = "geo.country"
 CONTINENT_CLASS: RegionClass = "geo.continent"
@@ -62,7 +39,7 @@ GEO_DOMAIN = "geo"
 MEMBERSHIP_INCOMPLETE = "membership_incomplete"
 _POLICY_FILE = "membership_policy.json"
 _REGIONS_FILE = "place_members.json"
-# Names the rule `Sovereignty.classify` applies. Change it with the rule.
+# Change it with the rule `Sovereignty.classify` applies.
 CLASSING_RULE = "sovereign-and-un-unended"
 
 
@@ -77,8 +54,7 @@ class Projection(StrEnum):
 
 
 DEFAULT_PROJECTION = Projection.COUNTRIES
-# The classes whose members are a group's or region's places today (`Membership.places`). A former
-# state's amounts are in the data of the countries that followed it.
+# A former state's amounts are in the data of the countries that followed it.
 PLACE_PROJECTIONS = (Projection.COUNTRIES, Projection.OTHER_STATES, Projection.TERRITORIES)
 COUNTRY_PROJECTIONS = frozenset(
     {
@@ -91,16 +67,12 @@ COUNTRY_PROJECTIONS = frozenset(
 
 
 class UnknownMembership(LookupError):
-    """No group or region in the policy has this id."""
-
     def __init__(self, ref: str) -> None:
         super().__init__(f"no membership for {ref!r}")
         self.ref = ref
 
 
 class AsOfNotRecorded(ValueError):
-    """`as_of` was asked of a membership whose authority records no dates."""
-
     def __init__(self, ref: str) -> None:
         super().__init__(f"{ref!r} has an undated membership; as_of cannot select from it")
         self.ref = ref
@@ -108,8 +80,6 @@ class AsOfNotRecorded(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class NotRecorded:
-    """The authority does not record this projection, so it has no member list to give."""
-
     ref: str
     projection: Projection
 
@@ -124,8 +94,6 @@ class Authority:
 
 @dataclass(frozen=True, slots=True)
 class Gap:
-    """A projection the authority is known to have only in part. `code` is machine-readable."""
-
     code: str
     projection: Projection
     authority: Authority
@@ -133,10 +101,7 @@ class Gap:
 
 @dataclass(frozen=True, slots=True)
 class PolicyData:
-    """The declared policy file: the root, other states, and incomplete projections.
-
-    `root` is the resolvekit id of the World, which every region sits under and which is no
-    region itself."""
+    """`root` is the resolvekit id of the World, which is no region."""
 
     root: str
     other_states: frozenset[str]
@@ -146,7 +111,6 @@ class PolicyData:
 
 @cache
 def policy_data() -> PolicyData:
-    """The packaged `data/membership_policy.json`, read once."""
     path = (
         importlib.resources.files("dfo_data_tools.indexes.entity_resolution")
         / "data"
@@ -168,7 +132,7 @@ def policy_data() -> PolicyData:
 
 @dataclass(frozen=True, slots=True)
 class Row:
-    """One member's row. Dates are half-open, `[valid_from, valid_until)`; `None` is unbounded."""
+    """Dates are half-open, `[valid_from, valid_until)`; `None` is unbounded."""
 
     member: str
     member_class: str
@@ -176,29 +140,22 @@ class Row:
     valid_until: date | None = None
 
     def active(self, day: date) -> bool:
-        """Whether the row has on `day`."""
         return (self.valid_from is None or self.valid_from <= day) and (
             self.valid_until is None or day < self.valid_until
         )
 
     def unended(self, day: date) -> bool:
-        """Whether the row has not ended by `day`: unbounded or ending after it."""
         return self.valid_until is None or day < self.valid_until
 
 
 @dataclass(frozen=True, slots=True)
 class Sovereignty:
-    """Classes a country member into exactly one of the four country projections.
+    """Classes a country member into one of the four country projections.
 
-    A member is a country on a day when its UN membership has not ended by then (some UN row has
-    no `valid_until` or one after the day) and the day is on or after its sovereign start. The
-    start is `starts[member]` where one is recorded, else the member's UN entry. Switzerland,
-    which joined in 2002, is a country in 1995 because `starts` dates it from 1945. The rule
-    never reads today's date.
-
-    `states` has the UN rows, `dissolved` resolvekit's dissolved countries, `other_states`
-    the declared states outside the UN, and `starts` the day each state became sovereign where
-    that is before its UN entry."""
+    A member is a country on a day when its UN membership has not ended and the day is on or after
+    its sovereign start: `starts[member]`, else its UN entry. Switzerland joined the UN in 2002 and
+    is a country in 1995. The rule never reads today's date.
+    """
 
     states: Mapping[str, tuple[Row, ...]]
     dissolved: frozenset[str]
@@ -206,7 +163,6 @@ class Sovereignty:
     starts: Mapping[str, date] = field(default_factory=dict)
 
     def classify(self, member: str, day: date) -> Projection:
-        """The country projection `member` falls in on `day`."""
         if member in self.dissolved:
             return Projection.FORMER_STATES
         rows = self.states.get(member, ())
@@ -225,15 +181,8 @@ class Sovereignty:
 class Membership:
     """One group's or region's membership under its declared authority.
 
-    `ref` is the dcid callers use. `entity_id` is the authority's id for it. Counts follow
-    the projection: the African Union's `member_count()` is 54 under `countries`, since Western
-    Sahara falls under `territories`. `incomplete` names the projections whose answers include a
-    `membership_incomplete` gap. `member_labels` maps each member's dcid to the authority's
-    canonical name for it. `region_class` is the class the authority gives a region, a
-    continent or a UN M49 subregion, and `None` for a group.
-
-    Raises:
-        ValueError: a region names no class, or a group names one.
+    `ref` is the dcid callers use and `entity_id` the authority's. `region_class` is `None` for a
+    group. Raises `ValueError` for a region with no class or a group with one.
     """
 
     ref: str
@@ -254,12 +203,10 @@ class Membership:
 
     @property
     def eligible_classes(self) -> frozenset[str]:
-        """The entity classes the authority admits as members."""
         return frozenset(row.member_class for row in self.rows)
 
     @property
     def projections(self) -> frozenset[Projection]:
-        """The projections the authority records."""
         recorded = set(COUNTRY_PROJECTIONS) if COUNTRY_CLASS in self.eligible_classes else set()
         if self.eligible_classes - {COUNTRY_CLASS}:
             recorded.add(Projection.INSTITUTIONS)
@@ -268,11 +215,7 @@ class Membership:
     def members(
         self, projection: Projection = DEFAULT_PROJECTION, as_of: date | None = None
     ) -> tuple[str, ...] | NotRecorded:
-        """Member dcids under `projection` at `as_of` (today when `None`), sorted.
-
-        Raises:
-            AsOfNotRecorded: `as_of` is set and the authority records no dates.
-        """
+        """Raises `AsOfNotRecorded` for `as_of` on an undated authority."""
         day = self._day(as_of)
         if projection not in self.projections:
             return NotRecorded(ref=self.ref, projection=projection)
@@ -288,25 +231,18 @@ class Membership:
         )
 
     def places(self, as_of: date | None = None) -> tuple[str, ...]:
-        """The dcids of every country, state outside the UN and territory in the group or region at
-        `as_of` (today when `None`), sorted (`PLACE_PROJECTIONS`): what a figure over it counts.
-        Empty when the authority records no country member.
-
-        Raises:
-            AsOfNotRecorded: `as_of` is set and the authority records no dates.
+        """What a figure over it counts. Empty when no country member is recorded. Raises
+        `AsOfNotRecorded`.
         """
         held = (self.members(projection, as_of) for projection in PLACE_PROJECTIONS)
         return tuple(sorted(m for listed in held if isinstance(listed, tuple) for m in listed))
 
     @property
     def places_noun(self) -> str:
-        """The plural noun for `places` today: "countries and territories" where one is a
-        territory, else "countries"."""
         has_territory = bool(self.member_count(Projection.TERRITORIES))
         return "countries and territories" if has_territory else "countries"
 
     def gap(self, projection: Projection) -> Gap | None:
-        """The gap an answer under `projection` includes, or `None` when the authority is whole."""
         if projection not in self.incomplete:
             return None
         return Gap(code=MEMBERSHIP_INCOMPLETE, projection=projection, authority=self.authority)
@@ -314,16 +250,13 @@ class Membership:
     def member_count(
         self, projection: Projection = DEFAULT_PROJECTION, as_of: date | None = None
     ) -> int | NotRecorded:
-        """The authority's count of members under `projection` at `as_of`."""
         members = self.members(projection, as_of)
         return members if isinstance(members, NotRecorded) else len(members)
 
     def effective_date(self, as_of: date | None = None) -> date | None:
-        """The latest membership change on or before `as_of` (today when `None`).
-
-        A change is a row bound, or for a country member in the group on `as_of` its sovereign
-        start or a bound of its UN rows, since those move which projection it falls in.
-        `None` for an undated membership, whose composition has no date."""
+        """The latest membership change on or before `as_of`, including sovereignty and UN changes
+        that move a member's projection. `None` for an undated membership.
+        """
         day = self._day(as_of)
         if not self.dated:
             return None
@@ -338,8 +271,7 @@ class Membership:
 
     def _day(self, as_of: date | None) -> date:
         if as_of is None:
-            clock = membership_day.get()
-            return date.today() if clock is None else clock()
+            return date.today()
         if not self.dated:
             raise AsOfNotRecorded(self.ref)
         return as_of
@@ -358,10 +290,6 @@ class Evidence:
 
 @dataclass(frozen=True, slots=True)
 class MembershipAnswer:
-    """Members under one projection, with the membership's effective date and the evidence.
-
-    `gap` is set when the authority has this projection only in part."""
-
     members: tuple[str, ...] | NotRecorded
     effective_date: date | None
     evidence: Evidence
@@ -369,11 +297,9 @@ class MembershipAnswer:
 
 
 class MembershipPolicy:
-    """Every group and region membership, keyed by dcid, and the regions it leaves out by rule.
-
-    `omitted_regions` has the continents and subregions `policy_build.build_regions` leaves out
-    because no list declares a country in them (Antarctica). A lookup refuses them as it refuses an id
-    the policy never heard of. A reader that must tell the two apart checks `holds_region`."""
+    """`omitted_regions` are regions with no declared country (Antarctica), refused like unknown
+    ids. A reader that must tell the two apart checks `holds_region`.
+    """
 
     def __init__(
         self, memberships: Iterable[Membership], *, omitted_regions: Iterable[str] = ()
@@ -386,28 +312,20 @@ class MembershipPolicy:
             self._by_ref[membership.ref] = membership
 
     def get(self, ref: str) -> Membership:
-        """The membership for `ref`.
-
-        Raises:
-            UnknownMembership: no group or region has this id.
-        """
+        """Raises `UnknownMembership`."""
         try:
             return self._by_ref[ref]
         except KeyError:
             raise UnknownMembership(ref) from None
 
     def __contains__(self, ref: object) -> bool:
-        """Whether the policy lists `ref` as a group or region. The deployment includes such a ref
-        with or without a graph node: resolve, the node route and the members route all read
-        this rule."""
+        """A listed ref is included with or without a graph node, on resolve and both Graph API
+        routes.
+        """
         return ref in self._by_ref
 
     def kind_of(self, ref: str) -> PolicyKind | None:
-        """The kind of `ref` when the policy has it: `group` for a group, and for a region
-        `continent` when its authority classes it a continent, else `subregion`. The graph's
-        types for the node play no part. `None` for any other ref, an omitted region included.
-        The resolver, on every path, and the Graph API's node route both class by this rule,
-        so they give a listed ref one kind."""
+        """Graph types play no part. `None` for an unlisted ref, an omitted region included."""
         membership = self._by_ref.get(ref)
         if membership is None:
             return None
@@ -416,15 +334,13 @@ class MembershipPolicy:
         return "continent" if membership.region_class == CONTINENT_CLASS else "subregion"
 
     def is_group(self, ref: str) -> bool:
-        """Whether the policy has `ref` as a group."""
         membership = self._by_ref.get(ref)
         return membership is not None and membership.kind == "group"
 
     def holds_region(self, ref: str) -> bool:
-        """Whether `ref` is a continent or subregion by the policy: one it lists, which answers
-        its countries, or one it omits (`omitted_regions`), which answers no members. Search
-        keys every region path on this, never on the node's graph types. A node the policy
-        neither lists nor omits is no region, whatever its type."""
+        """Whether the policy lists or omits `ref` as a region. Search keys every region path on
+        this, never on graph types.
+        """
         if ref in self.omitted_regions:
             return True
         membership = self._by_ref.get(ref)
@@ -434,8 +350,7 @@ class MembershipPolicy:
         return iter(self._by_ref.values())
 
     def places(self, ref: str) -> tuple[str, ...]:
-        """The places a figure over the group or region `ref` counts today (`Membership.places`),
-        empty when the policy has no such id."""
+        """Empty for an unknown id."""
         membership = self._by_ref.get(ref)
         return () if membership is None else membership.places()
 
@@ -446,12 +361,7 @@ class MembershipPolicy:
         projection: Projection = DEFAULT_PROJECTION,
         as_of: date | None = None,
     ) -> MembershipAnswer:
-        """Members of a group or region under `projection` at `as_of`, with evidence.
-
-        Raises:
-            UnknownMembership: no group or region has this id.
-            AsOfNotRecorded: `as_of` is set and the authority records no dates.
-        """
+        """Raises `UnknownMembership` or `AsOfNotRecorded`."""
         membership = self.get(ref)
         return MembershipAnswer(
             members=membership.members(projection, as_of),
@@ -468,11 +378,9 @@ class MembershipPolicy:
 
 
 def authority(resolver: Resolver, name: str) -> Authority:
-    """An authority read from the resolver's bundled data.
-
-    The version identifies the resolvekit data, the classing rule (`CLASSING_RULE`), and a digest of
-    the bytes of `data/membership_policy.json` and `data/place_members.json`, so it moves when any
-    input to a member's class or to a region's members moves."""
+    """The version covers the resolvekit data, `CLASSING_RULE` and both policy files, so it moves
+    when any input to a member's class or a region's members does.
+    """
     return Authority(
         name=name,
         version=(
@@ -492,7 +400,6 @@ def _policy_digest() -> str:
 
 
 def to_dcid(entity_id: str) -> str:
-    """The dcid for a resolvekit group or member id."""
     dcid = identity_to_dcid(entity_id)
     if dcid is None:
         raise ValueError(f"resolvekit id {entity_id!r} maps to no dcid")
@@ -500,5 +407,4 @@ def to_dcid(entity_id: str) -> str:
 
 
 def parse_date(value: str | None) -> date | None:
-    """A resolvekit relation bound as a date."""
     return None if value is None else date.fromisoformat(value)

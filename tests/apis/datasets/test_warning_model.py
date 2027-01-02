@@ -1,5 +1,3 @@
-"""Test a stored warning's structured fields and their absence elsewhere."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -33,8 +31,9 @@ def _summed(*, label: str | None) -> dict[str, object]:
 
 
 def test_a_warning_of_another_code_dumps_only_code_severity_and_message():
-    """Stored version bodies dump without `exclude_none`, so the stored shape of every other
-    warning stays exactly `{code, severity, message}`."""
+    """Stored version bodies dump without `exclude_none`, so the stored shape of every other warning
+    stays exactly `{code, severity, message}`.
+    """
     warning = WarningModel(code="revision_unavailable", severity="info", message="m")
     assert warning.model_dump(mode="json") == {
         "code": "revision_unavailable",
@@ -132,14 +131,11 @@ def test_a_stored_stat_vars_summed_warning_without_a_label_omits_the_label_key()
     ],
 )
 def test_a_stored_warning_with_counted_refs_reads_back_unchanged(stored):
-    """A stored version body whose warning carries counted refs reads back, so a revision
-    that does not write them still serves versions that do."""
+    """So a revision that does not write counted refs still serves versions that do."""
     assert WarningModel.model_validate(stored).model_dump(mode="json") == stored
 
 
 def test_a_coverage_warning_keeps_the_members_it_names_through_the_manifest():
-    """A group's `coverage_below_scope` reaches the stored version with its member fields, and
-    a field naming no member stays out of the dump."""
     warning = {
         "code": "coverage_below_scope",
         "severity": "warn",
@@ -164,7 +160,6 @@ _WITHHELD = {
 
 
 def _stored_with(warning: Mapping[str, object]) -> StoredVersion:
-    """A golden dataset version holding only `warning`, as storage returns it."""
     case = next(case for case in golden_cases().values() if "manifest" in case["expected"])
     facts = facts_from_body(case["body"])
     assert isinstance(facts, ManifestFacts)
@@ -187,8 +182,8 @@ def _stored_with(warning: Mapping[str, object]) -> StoredVersion:
             ["dcid:dc/base/WHO_GHO"],
             id="withheld-fields",
         ),
-        # A row stored before the fields existed names its places and provenances in its
-        # message alone.
+        # A row stored before the fields existed names its places and provenances in its message
+        # alone.
         pytest.param(
             {
                 "code": "withheld_by_registry",
@@ -203,8 +198,6 @@ def _stored_with(warning: Mapping[str, object]) -> StoredVersion:
     ],
 )
 def test_a_stored_withheld_warning_reads_back_and_names_its_refs(warning, refs, provenance_refs):
-    """A stored version's warning dumps as recorded and its refs reach the frame's label read,
-    entities and series apart from provenances."""
     stored = _stored_with(warning)
 
     assert stored_manifest(stored).model_dump(mode="json")["warnings"] == [warning]

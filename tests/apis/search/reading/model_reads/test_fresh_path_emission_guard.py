@@ -1,8 +1,3 @@
-"""Checks fresh resolution's rule that every winning StatVar asserts each bound property.
-
-Fixtures cover a silent aggregate, a matching asserter, and siblings split across two bound axes.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -81,8 +76,6 @@ _DETECT = {
 
 
 class _GenderBindLLM:
-    """Drafts a `gender=Female` value binding."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
@@ -121,7 +114,6 @@ def _run(*, obs: dict) -> object:
 
 
 def test_silent_sibling_only_has_data_returns_no_data_with_flagged_match():
-    """A silent aggregate cannot answer the bound claim when the asserting StatVar has no data."""
     obs = {
         f"{_SV_BARE}|{_KEN_DCID}": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}]
     }
@@ -138,7 +130,6 @@ def test_silent_sibling_only_has_data_returns_no_data_with_flagged_match():
 
 
 def test_asserting_member_has_data_returns_definite_with_binding_intact():
-    """The asserting member's data yields a definite answer with the binding intact."""
     obs = {
         f"{_SV_FEMALE}|{_KEN_DCID}": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}]
     }
@@ -156,7 +147,6 @@ def test_asserting_member_has_data_returns_definite_with_binding_intact():
 
 
 def test_both_have_data_asserting_member_wins():
-    """The asserting member wins when both siblings have observations."""
     obs = {
         f"{_SV_BARE}|{_KEN_DCID}": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}],
         f"{_SV_FEMALE}|{_KEN_DCID}": [
@@ -171,7 +161,6 @@ def test_both_have_data_asserting_member_wins():
 
 
 def test_coherence_invariant_bound_slot_never_inapplicable():
-    """A bound property is excluded from `inapplicable_slots`."""
     obs = {
         f"{_SV_FEMALE}|{_KEN_DCID}": [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}]
     }
@@ -181,10 +170,6 @@ def test_coherence_invariant_bound_slot_never_inapplicable():
     spec = result.specs[0]
     assert _PROP_GENDER not in spec.resolved.inapplicable_slots
 
-
-# Split-ownership: two bound VALUE axes, each asserted by a different,
-# non-overlapping sibling -- two independently-bound axes whose asserters
-# are disjoint, closed by the unconditional assert-every-bound-property rule.
 
 _PROP_RESIDENCE = "placeOfResidenceClassification"
 _VAL_URBAN = "Urban"
@@ -245,8 +230,6 @@ _SPLIT_OBS = {
 
 
 class _SplitOwnershipBindLLM:
-    """Drafts gender and residence bindings split across the two siblings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
@@ -270,7 +253,6 @@ class _SplitOwnershipBindLLM:
 
 
 def test_split_ownership_neither_partial_asserter_wins():
-    """Neither sibling can answer both bound axes, despite both having data."""
     graph = FakeGraph(
         nodes=_SPLIT_NODES, detect=_SPLIT_DETECT, resolve={"Kenya": _KEN_DCID}, obs=_SPLIT_OBS
     )
@@ -301,11 +283,6 @@ def test_split_ownership_neither_partial_asserter_wins():
     assert result.gate == NO_MEMBER_HAS_DATA_AT_PLACE
 
 
-# Same split-ownership fixture, driven with NO place entity at all
-# (entities=[]) -- the no-entity branch of standard_resolve() must
-# apply the same assert-every-bound-property eligibility rule as the
-# entity-probe, not just SV existence.
-
 _SPLIT_NO_ENTITY_QUERY = "female urban test incidence rate"
 
 _SPLIT_NO_ENTITY_DETECT = {
@@ -317,7 +294,6 @@ _SPLIT_NO_ENTITY_DETECT = {
 
 
 def test_split_ownership_no_entity_neither_partial_asserter_wins():
-    """Without a place, neither partial asserter can back both bound properties."""
     graph = FakeGraph(nodes=_SPLIT_NODES, detect=_SPLIT_NO_ENTITY_DETECT, resolve={}, obs={})
     result = asyncio.run(
         resolve_variable(
@@ -341,15 +317,10 @@ def test_split_ownership_no_entity_neither_partial_asserter_wins():
     assert result.no_data_reason == "no_matching_slice"
     assert result.flagged_match is not None
     flagged_spec = result.flagged_match[0]
-    # No place entity here to be unavailable AT -- distinct from the
-    # entity-probe's own flagged-unavailable carrier (available_at_place=False,
-    # confidence="low"), which the sibling test above (with entities=["Kenya"])
-    # exercises. available_at_place/confidence both stay at their documented
-    # not-assessed default.
+    # With no place there is nothing to be unavailable at, so `available_at_place` and `confidence`
+    # stay at their defaults.
     assert flagged_spec.resolved.available_at_place is None
     assert flagged_spec.resolved.confidence is None
     assert result.gate == NO_MEMBER_ASSERTS_BOUND_PROPERTIES
-    # The representative is the best partial asserter (_bind_aware_order over
-    # the full member set): both SVs tie at match-count 1, so insertion order
-    # (gender-only inserted first) decides.
+    # Both StatVars match one bound property, so insertion order picks the representative.
     assert flagged_spec.resolved.members[0].ref.ref == _SV_A

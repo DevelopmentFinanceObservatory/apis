@@ -1,7 +1,3 @@
-"""Check which capability inputs change the token and which leave it unchanged.
-Fresh subprocesses verify stability across Python hash seeds.
-"""
-
 from __future__ import annotations
 
 import os
@@ -117,54 +113,6 @@ class TestPerturbationsMoveTheToken:
 
         assert perturbed != baseline
 
-    @pytest.mark.parametrize(
-        "field_name",
-        [
-            pytest.param("series_count", id="series-count"),
-            pytest.param("output_options", id="output-options"),
-        ],
-    )
-    def test_manifest_field_addition_moves_the_token(self, field_name):
-        baseline = version.compute_datasets_capability_version()
-        without_field_schema = version.build_schema_document()
-        manifest_schema = dict(without_field_schema["manifest"])
-        manifest_schema["properties"] = {
-            key: value for key, value in manifest_schema["properties"].items() if key != field_name
-        }
-        without_field_schema = {
-            **without_field_schema,
-            "manifest": manifest_schema,
-        }
-
-        without_field = version.compute_datasets_capability_version(
-            schema_document=without_field_schema
-        )
-
-        assert without_field != baseline
-
-    def test_groupby_wire_shape_change_moves_the_token(self):
-        # Removing `GroupbyOptions.by` checks that the groupby wire shape affects the token.
-        baseline = version.compute_datasets_capability_version()
-        perturbed_schema = version.build_schema_document()
-        groupby_schema = dict(perturbed_schema["mint_request"]["$defs"]["GroupbyOptions"])
-        groupby_schema["properties"] = {
-            key: value for key, value in groupby_schema["properties"].items() if key != "by"
-        }
-        perturbed_schema = {
-            **perturbed_schema,
-            "mint_request": {
-                **perturbed_schema["mint_request"],
-                "$defs": {
-                    **perturbed_schema["mint_request"]["$defs"],
-                    "GroupbyOptions": groupby_schema,
-                },
-            },
-        }
-
-        perturbed = version.compute_datasets_capability_version(schema_document=perturbed_schema)
-
-        assert perturbed != baseline
-
     def test_summability_declarations_live_flip_moves_the_token(self):
         baseline = version.compute_datasets_capability_version()
         perturbed_document = _baseline_capability_document()
@@ -189,44 +137,8 @@ class TestPerturbationsMoveTheToken:
 
         assert perturbed != baseline
 
-    def test_schema_id_or_property_change_moves_the_token(self):
-        baseline = version.compute_datasets_capability_version()
-        perturbed_schema = version.build_schema_document()
-        perturbed_schema["manifest"] = {
-            **perturbed_schema["manifest"],
-            "$id": perturbed_schema["manifest"]["$id"] + "-mutated",
-        }
-
-        perturbed = version.compute_datasets_capability_version(schema_document=perturbed_schema)
-
-        assert perturbed != baseline
-
-    def test_retyping_the_problem_title_field_moves_the_token(self):
-        """No Datasets schema has a field named `description`; `ProblemDetails.title` is the served
-        field that shares an annotation keyword's name, so retyping it must move the token."""
-        baseline = version.compute_datasets_capability_version()
-        perturbed_schema = version.build_schema_document()
-        perturbed_schema["problem_details_extensions"]["properties"]["title"] = {"type": "integer"}
-
-        perturbed = version.compute_datasets_capability_version(schema_document=perturbed_schema)
-
-        assert perturbed != baseline
-
 
 class TestNonPerturbationsDoNotMoveTheToken:
-    def test_schema_description_edit_does_not_move_the_token(self):
-        baseline = version.compute_datasets_capability_version()
-        perturbed_schema = version.build_schema_document()
-        # Schema descriptions are stripped before hashing, so wording changes leave the token stable.
-        perturbed_schema["mint_request"] = {
-            **perturbed_schema["mint_request"],
-            "description": "a reworded, purely cosmetic description",
-        }
-
-        unchanged = version.compute_datasets_capability_version(schema_document=perturbed_schema)
-
-        assert unchanged == baseline
-
     def test_build_id_change_does_not_move_the_token(self):
         document_a = build_capabilities(
             capability_version="dset_whatever",
@@ -251,8 +163,8 @@ class TestNonPerturbationsDoNotMoveTheToken:
         assert token_a == token_b
 
     def test_decode_code_systems_change_does_not_move_the_token(self):
-        # Changing code-system names can change this derived list without changing response behavior.
-        # The capability token excludes index-derived fields.
+        # Code-system names can change this derived list without changing response behaviour, so the
+        # token excludes index-derived fields.
         document_a = build_capabilities(
             capability_version="dset_whatever",
             build=version.EXEMPLAR_BUILD,
@@ -289,7 +201,6 @@ class TestNonPerturbationsDoNotMoveTheToken:
     def test_summable_and_level_axes_changes_do_not_move_the_token(
         self, level_axis: bool, changed_fields: tuple[str, ...]
     ):
-        # A fresh declaration can change these derived lists without changing response behavior.
         document_a = build_capabilities(
             capability_version="dset_whatever",
             build=version.EXEMPLAR_BUILD,
@@ -324,7 +235,6 @@ class TestNonPerturbationsDoNotMoveTheToken:
         assert token_a == token_b
 
     def test_code_index_change_does_not_move_the_token(self):
-        # New index metadata leaves behavior unchanged, so it does not move the capability token.
         document_a = build_capabilities(
             capability_version="dset_whatever",
             build=version.EXEMPLAR_BUILD,
@@ -358,7 +268,6 @@ def test_datasets_capability_version_is_dset_prefixed_and_deterministic():
 
 
 def test_datasets_capability_version_is_stable_across_process_runs():
-    """The token stays stable across fresh processes with different Python hash seeds."""
     code = "from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION as v\nprint(v)\n"
     first = subprocess.run(
         [sys.executable, "-c", code],
@@ -380,8 +289,7 @@ def test_datasets_capability_version_is_stable_across_process_runs():
 def test_datasets_capability_version_imports_without_the_public_site_url(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The capability document does not carry the website origin, so importing the token
-    must not require `DFO_PUBLIC_SITE_URL`."""
+    """The capability document does not state the website origin."""
     monkeypatch.delenv("DFO_PUBLIC_SITE_URL", raising=False)
     result = subprocess.run(
         [sys.executable, "-c", "import dfo_apis.datasets.wire.version"],

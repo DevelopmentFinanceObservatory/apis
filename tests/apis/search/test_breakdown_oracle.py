@@ -1,7 +1,6 @@
-"""A mint of each answer's definition serves the members the answer serves. For every
-family the no-total tests build, the Datasets mint's member walk (`dfo_data_tools.indexes.statvar_members`) runs
-over the Spec's identity against a graph holding the same member facts, apart from the
-engine, and states the answer's served series and its served count."""
+"""The Datasets mint's member walk over each answer's definition must state the members the answer
+serves.
+"""
 
 from __future__ import annotations
 
@@ -60,7 +59,6 @@ type _Constraints = Mapping[str, str]
 
 
 def _arcs(population_type: str, constraints: _Constraints) -> dict[str, tuple[str, ...]]:
-    """The out-arcs a member StatVar of `population_type` asserting `constraints` carries."""
     return {
         "typeOf": ("StatisticalVariable",),
         "populationType": (population_type,),
@@ -72,8 +70,7 @@ def _arcs(population_type: str, constraints: _Constraints) -> dict[str, tuple[st
 
 
 def _who_members(*, urban: bool = False) -> dict[str, _Constraints]:
-    """The WHO series `_hold_wealth_series` binds: five quintiles, each in the urban
-    residence area too with `urban`, and two by-sex members."""
+    """Five quintiles, each in the urban residence area too with `urban`, and two by-sex members."""
     residence = {RESIDENCE: URBAN[0]} if urban else {}
     return {
         **{sv: {WEALTH: value, **residence} for sv, (value, _label) in QUINTILES.items()},
@@ -88,7 +85,6 @@ _TWO_BREAKDOWN_MEMBERS = {
 
 
 def _chad_constraints(members: Mapping[str, Mapping]) -> dict[str, _Constraints]:
-    """The constraints each child-mortality member's graph arcs assert."""
     return {
         sv: {
             prop: arcs[prop]["nodes"][0]["dcid"]
@@ -114,13 +110,12 @@ def _by_wealth_quintile(bind_catalogue, *, un_pass: bool, urban: bool = False):
 @dataclass(frozen=True)
 class _Case:
     resolve: Callable
-    """Resolves the fixture's question, given the `bind_catalogue` fixture."""
     population_type: str
     members: dict[str, _Constraints]
-    """Every member of the family the fixture builds, with the constraints it asserts."""
     counted: bool
-    """Whether the answer states a served count: a family the catalogue holds whole does,
-    a recall sample whose walk is unsettled states none."""
+    """A family the catalogue has whole states a served count; an unsettled recall sample states
+    none.
+    """
 
 
 _CASES = {
@@ -184,7 +179,6 @@ _CASES = {
 
 
 def _minted(identity: Mapping[str, object], graph: FakeMemberArcReader) -> list[str]:
-    """The members a mint of `identity` states, walked over `graph`."""
     group = enumerate_members(
         five_tuple=five_tuple_from_identity(identity["shape"]),
         slots=slot_bindings_from_identity(identity["slots"], widen=lambda ref: (ref,)),

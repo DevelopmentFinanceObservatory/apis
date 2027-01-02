@@ -1,4 +1,4 @@
-"""Checks that every warning-bearing observation omission matches its Warning.code."""
+"""Every warning-bearing observation omission matches its `Warning.code`."""
 
 from __future__ import annotations
 

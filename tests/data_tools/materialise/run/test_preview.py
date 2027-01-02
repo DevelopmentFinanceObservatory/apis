@@ -1,5 +1,3 @@
-"""Tests bounded previews, full survivor counts, facet selection, and write-free materialisation."""
-
 from __future__ import annotations
 
 import time
@@ -40,8 +38,6 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
-# The graph wire keys on the bare dcid; `FakeGraphReader` fixtures below use
-# that bare form to match what `generation.py` sends.
 _BARE_STAT_VAR = "MalariaGrantDisbursements"
 
 _CSV_HEADER = (
@@ -76,8 +72,6 @@ def _csv_row(*, recipient: str, year: str, value: str) -> str:
 def _sdmx_client(
     csv_body: str, *, availability: ScopeAvailability | None = None
 ) -> tuple[SdmxClient, list[httpx.Request]]:
-    """Serves `csv_body` to every data read, and the default place scope's availability reads
-    from `availability`. Records the data reads."""
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -94,7 +88,6 @@ def _sdmx_client(
 
 
 def _time_periods(frame) -> list[object]:
-    """Returns each row's `time_period` cell by its index in `frame.columns`."""
     index = frame.columns.index("time_period")
     return [row[index] for row in frame.rows]
 
@@ -114,10 +107,6 @@ def _request(
 
 
 def _coverage_for(facets: list[Facet], *, entities: list[str], year: int = 2015) -> CoverageIndex:
-    """Builds coverage rows for each facet and recipient.
-
-    The request binds only recipient. `year` keeps rows in range while tests focus on facet selection.
-    """
     role_names = {_BARE_STAT_VAR: RoleNames(donor="donor", recipient="recipient")}
     facet_metadata = {
         facet.facet_id: FacetMetadata(
@@ -260,9 +249,9 @@ def _observation_data_reads(server: RateTableServer) -> list[httpx.Request]:
 
 
 def test_prepared_preview_defers_an_earlier_series_rate_gap_until_after_exact_period_selection():
-    """An open provider series at 2024 lacks a euro rate, while the global 2025 row is
-    convertible. Preparing reads observations without applying either conversion; finishing
-    at 2025 converts the retained row without a second observation read."""
+    """Preparing applies no conversion, so the 2024 series without a euro rate raises no gap and
+    nothing is read twice.
+    """
     earlier, latest = "country/DEU", "country/FRA"
     sdmx, server = _conversion_sdmx(
         rows=[
@@ -320,9 +309,9 @@ def test_prepared_preview_refuses_a_rate_gap_in_the_retained_exact_period():
 
 
 def test_prepared_preview_discards_unplanned_open_role_rows_before_finalisation():
-    """An allow-list drops an unexpected open-provider tuple before a latest period is
-    selected or arithmetic touches a row, so a response containing only that tuple finalises
-    empty."""
+    """An unexpected open-provider tuple is dropped before a latest period is chosen or a row
+    converted.
+    """
     planned, unplanned = "country/FRA", "country/DEU"
     sdmx, server = _conversion_sdmx(
         rows=[_conversion_row(provider=unplanned, year=2024)], rate_years=[2025]
@@ -410,8 +399,6 @@ def test_rows_under_limit_are_not_truncated_and_every_survivor_is_in_the_frame()
         request, sdmx=sdmx, graph=graph, coverage=coverage, limit=10, deadline=deadline
     )
 
-    # The one dispatched fetch: candidates come from `coverage`, an
-    # in-memory lookup, so no SDMX probe call precedes it.
     assert len(requests) == 1
     assert deadlines == [deadline]
     assert result.truncated is False
@@ -421,8 +408,6 @@ def test_rows_under_limit_are_not_truncated_and_every_survivor_is_in_the_frame()
 
 
 def test_a_role_bearing_member_serves_its_rows_unmasked():
-    """Role-bearing candidates come from coverage, which holds DFO's data alone, so no place
-    admission masks their rows: a recipient the coverage rows omit still serves."""
     csv_body = (
         _CSV_HEADER
         + _csv_row(recipient="country/TGO", year="2015", value="1000")
@@ -461,7 +446,6 @@ def test_rows_over_limit_truncate_the_frame_but_total_rows_is_the_true_full_coun
     )  # NOT capped at limit, contrast test_ceiling.py's OverCeilingError
     assert len(result.frame.rows) == 3
 
-    # The preview returns the most recent periods.
     assert set(_time_periods(result.frame)) == {"2007", "2008", "2009"}
 
 
@@ -542,7 +526,6 @@ def test_coverage_reflects_the_full_survivor_set_even_when_the_frame_is_truncate
 
 
 def test_latest_window_carve_out_over_a_huge_raw_response_true_counts_then_truncates():
-    # Eight distinct entities survive period 2016; the preview delivers 3.
     entities = [f"country/E{i}" for i in range(8)]
     csv_body = _CSV_HEADER + "".join(
         _csv_row(recipient=entity, year="2016", value="1000") for entity in entities
@@ -568,7 +551,6 @@ _SUBJECT_ONLY_ROW = (
 
 
 def _subject_only_graph() -> FakeGraphReader:
-    """Kenya holds data among Earth's two countries."""
     return FakeGraphReader(
         facets={("Count_Person", "country/KEN"): [_FACET]},
         child_places={("Earth", "Country"): ["country/KEN", "country/TGO"]},
@@ -600,8 +582,9 @@ def test_subject_only_request_with_no_bound_entity_previews_the_countries_that_h
 
 
 def test_precomputed_candidates_for_a_request_binding_no_place_are_a_caller_fault():
-    """Precomputed candidates cannot say at which of a default scope's places each facet was
-    admitted, so a subject-only request binding no place refuses them before any read."""
+    """Precomputed candidates do not say at which default places each facet was admitted, so they
+    are refused.
+    """
     graph = _subject_only_graph()
     sdmx, requests = _sdmx_client(_SUBJECT_ONLY_HEADER + _SUBJECT_ONLY_ROW)
 
@@ -614,8 +597,6 @@ def test_precomputed_candidates_for_a_request_binding_no_place_are_a_caller_faul
 
 
 def test_role_bearing_request_with_no_bound_entity_fetches_every_covered_entity():
-    """An unbound role means every entity: coverage supplies the candidates and the fetch
-    filters on every covered dcid of the smaller role axis."""
     csv_body = (
         _CSV_HEADER
         + _csv_row(recipient="country/TGO", year="2015", value="1000")
@@ -642,8 +623,6 @@ def test_role_bearing_request_with_no_bound_entity_fetches_every_covered_entity(
 
 
 def test_unbound_role_bearing_request_with_a_window_outside_coverage_previews_no_rows():
-    """Coverage holds 2015 only. A 1990 to 1995 window still fetches on every covered donor,
-    and the window drops each returned row."""
     csv_body = _CSV_HEADER + _csv_row(recipient="country/TGO", year="2015", value="1000")
     sdmx, requests = _sdmx_client(csv_body)
     graph = FakeGraphReader()
@@ -660,7 +639,6 @@ def test_unbound_role_bearing_request_with_a_window_outside_coverage_previews_no
 
 
 def test_default_facet_undefined_raises_same_as_materialise_spec():
-    # The unbound provenance candidate has no ref, so selection raises.
     no_provenance_facet = Facet(
         facet_id="facet1",
         provenance_id=None,
@@ -754,7 +732,6 @@ def test_non_positive_limit_raises_materialisation_usage_error_before_any_networ
 
 
 def test_two_facets_sharing_identity_collapse_to_one_and_the_preview_builds():
-    # The facets differ only by id and period, so their rows share one output grain.
     period_row = (
         f"dataflow,DC:DF_OBS(1.0.0),I,{_STAT_VAR},country/TGO,USD,GrantEquivalent,"
         f"P1Y,OECD_DAC2A,2015,1000,,facet1\r\n"
@@ -799,7 +776,6 @@ def test_two_facets_sharing_identity_collapse_to_one_and_the_preview_builds():
 
 
 def test_two_facets_on_the_same_identity_but_disjoint_recipients_both_survive():
-    # The facets serve different recipients, so both rows survive.
     tgo_row = (
         f"dataflow,DC:DF_OBS(1.0.0),I,{_STAT_VAR},country/TGO,USD,GrantEquivalent,"
         f"P1Y,OECD_DAC2A,2015,1000,,facet1\r\n"
@@ -851,7 +827,6 @@ def test_two_facets_on_the_same_identity_but_disjoint_recipients_both_survive():
 
 
 def test_two_facets_on_the_same_identity_but_disjoint_years_both_survive():
-    # Different years keep both same-recipient rows and widen the applied window.
     row_2015 = (
         f"dataflow,DC:DF_OBS(1.0.0),I,{_STAT_VAR},country/TGO,USD,GrantEquivalent,"
         f"P1Y,OECD_DAC2A,2015,1000,,facet1\r\n"
@@ -900,12 +875,11 @@ def test_two_facets_on_the_same_identity_but_disjoint_years_both_survive():
 
 
 def test_two_facets_with_nfc_variant_recipients_collapse_via_the_normalised_grain():
-    # Role names match despite different NFC and NFD recipient spellings.
     nfc_recipient = f"country/{unicodedata.normalize('NFC', 'Réunion')}"
     nfd_recipient = f"country/{unicodedata.normalize('NFD', 'Réunion')}"
     assert nfc_recipient != nfd_recipient  # sanity: genuinely different raw strings
 
-    # Distinct values identify the surviving row because `Frame.build` normalises both recipients.
+    # Distinct values identify the surviving row, since `Frame.build` normalises both recipients.
     nfc_row = (
         f"dataflow,DC:DF_OBS(1.0.0),I,{_STAT_VAR},{nfc_recipient},USD,GrantEquivalent,"
         f"P1Y,OECD_DAC2A,2015,1000,,facet1\r\n"
@@ -954,13 +928,11 @@ def test_two_facets_with_nfc_variant_recipients_collapse_via_the_normalised_grai
     assert len(result.frame.rows) == 1
     recipient_index = result.frame.columns.index("recipient")
     assert result.frame.rows[0][recipient_index] == unicodedata.normalize("NFC", nfc_recipient)
-    # `OBS_VALUE` 1000 identifies facet1 after recipient normalisation.
     value_index = result.frame.columns.index("value")
     assert result.frame.rows[0][value_index] == 1000.0
 
 
 def test_two_facets_with_bare_and_prefixed_variable_collapse_via_the_canonicalised_grain():
-    # The response mixes bare and prefixed `variableMeasured` values for one observation.
     prefixed_row = (
         f"dataflow,DC:DF_OBS(1.0.0),I,{_STAT_VAR},country/TGO,USD,GrantEquivalent,"
         f"P1Y,OECD_DAC2A,2015,1000,,facet1\r\n"
@@ -1001,12 +973,6 @@ def test_two_facets_with_bare_and_prefixed_variable_collapse_via_the_canonicalis
 
     assert result.total_rows == 1
     assert len(result.frame.rows) == 1
-
-
-# ---------------------------------------------------------------------------
-# `content_version` (#662): a preview minted under a `RevisionReader` reports
-# the same version a mint of the same request reports, at any `limit`.
-# ---------------------------------------------------------------------------
 
 
 def _single_entity_setup(
@@ -1056,7 +1022,6 @@ def test_preview_content_version_equals_the_mint_version_for_the_same_request():
 
 
 def test_preview_content_version_equals_the_mint_version_when_truncated():
-    """The token uses all survivors and is independent of the delivered row limit."""
     sdmx, graph, coverage, request = _single_entity_setup(rows=10)
 
     mint_version = _spec_version(sdmx, graph, coverage, request)
@@ -1071,7 +1036,6 @@ def test_preview_content_version_equals_the_mint_version_when_truncated():
 
 
 def test_preview_content_version_holds_across_two_different_limits():
-    """The token stays fixed across preview limits."""
     sdmx, graph, coverage, request = _single_entity_setup(rows=10)
 
     narrow = materialise_preview(
@@ -1085,7 +1049,6 @@ def test_preview_content_version_holds_across_two_different_limits():
 
 
 def test_a_read_past_twenty_times_limit_counts_every_row_and_mints_the_mint_version():
-    """`limit` bounds the sample only, so a member 25 times `limit` previews whole."""
     sdmx, graph, coverage, request = _single_entity_setup(rows=25)
 
     mint_version = _spec_version(sdmx, graph, coverage, request)
@@ -1108,7 +1071,6 @@ def test_a_read_past_twenty_times_ceiling_raises_the_sdmx_cap():
 
 
 def test_a_preview_counts_every_survivor_past_its_ceiling():
-    """Search passes its `limit` as `ceiling` and truncates, so survivors past it are counted."""
     sdmx, graph, coverage, request = _single_entity_setup(rows=25)
 
     preview = materialise_preview(

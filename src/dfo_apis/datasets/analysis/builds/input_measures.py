@@ -20,8 +20,9 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
 @dataclass(frozen=True)
 class Measured:
-    """What a base dataset measures: the `label` its definition gives it, else the one statistical
-    `variable` it has, whose name the graph gives, and neither where it has several."""
+    """The `label` of a base dataset's definition, else its one `variable`, and neither where it has
+    several.
+    """
 
     label: str | None = None
     variable: str | None = None
@@ -30,8 +31,6 @@ class Measured:
 def dataset_measure(
     dataset_id: str, *, definition_of: Callable[[str], Mapping[str, Any]], index: CodeIndex
 ) -> str | None:
-    """What `dataset_id` measures by the definitions alone, as `measured` finds it for
-    a version, and `None` where they name nothing."""
     definition = definition_of(dataset_id)
     while steps := definition.get("steps"):
         if (kept := reader_words.kept_input(steps, steps[-1]["as"])) is None:
@@ -44,7 +43,6 @@ def dataset_measure(
 def measure_names(
     measured: Mapping[str, Measured], *, fields: Mapping[str, Mapping[str, str]]
 ) -> dict[str, str | None]:
-    """The name of what each input of `measured` measures, `None` where it has none."""
     return {
         name: found.label or fields.get(found.variable or "", {}).get("label")
         for name, found in measured.items()
@@ -52,8 +50,9 @@ def measure_names(
 
 
 def measured(version: InputVersion, *, inputs: StoredInputs, index: CodeIndex | None) -> Measured:
-    """What `version`, one of `inputs`, measures: of a calculation, what the input it keeps the
-    measure of does (`reader_words.kept_input`), and nothing with a name where it keeps none."""
+    """A calculation measures what the input it keeps the measure of does, and has no name where it
+    keeps none.
+    """
     stored = inputs.version(version.version_id)
     if stored.inputs:
         steps = inputs.definition(stored.dataset_id)["steps"]

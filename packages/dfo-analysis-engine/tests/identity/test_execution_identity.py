@@ -1,5 +1,3 @@
-"""`ExecutionIdentity`: the engine-binding third of a toolkit result's identity."""
-
 from __future__ import annotations
 
 import re
@@ -21,7 +19,6 @@ def test_current_execution_identity_reads_the_frame_grammar_version_live() -> No
 
 
 def test_current_execution_identity_echoes_the_modules_own_version_constants() -> None:
-    """Check the dotted version and its agreement with the module constants."""
     identity = current_execution_identity()
     assert identity.engine_version == ENGINE_VERSION
     assert re.fullmatch(r"\d+\.\d+\.\d+", identity.engine_version)

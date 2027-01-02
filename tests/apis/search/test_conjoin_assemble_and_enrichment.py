@@ -1,12 +1,8 @@
-"""Tests response assembly, echo handling, candidate ordering, and same-shape merges.
-Fake tasks check enrichment retargets merged specs and preserves untouched tasks.
-"""
+"""Response assembly, echo handling, candidate ordering and same-shape merges."""
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
-import time
 
 import pytest
 
@@ -22,32 +18,17 @@ from dfo_apis.search.models.response import (
     CandidatesPart,
     NoDataPart,
 )
-from dfo_apis.search.models.spec.coverage import (
-    CoverageBare,
-)
-from dfo_apis.search.models.spec.options import (
-    SlotOptions,
-)
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
-    SlotKey,
-    TimeWindow,
-)
-from dfo_apis.search.models.terms.statvar import (
-    StatVar,
 )
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
-from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_apis.search.runtime.budgets.deadline import cancel_and_await
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine import conjoin
 from search.engine.conjoin import BINDING_FOLDED, assemble_region
-from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_options
 from search.engine.envelope import now_ms
-from search.engine.events import SlotOptionsEvent
-from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.result import (
     AmbiguousEntity,
     AmbiguousEntityCandidate,
@@ -55,10 +36,7 @@ from search.engine.region.result import (
     RoleNotAdmittedEntity,
 )
 from search.engine.same_shape import collapse_same_shape
-from search.engine.spec_build import build_spec
 from tests.apis.search.support._builders import conjoin_spec as _spec
-from tests.apis.search.support._builders import constraint_value_slot as _value_slot
-from tests.apis.search.support._builders import gref as _gr
 from tests.apis.search.support._conjoin_fixtures import (
     ECON_SHAPE,
     PERSON_SHAPE,
@@ -75,13 +53,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# echo kwarg passthrough
-# ---------------------------------------------------------------------------
-
-
 def _assemble_kwargs(region: RegionResult, **overrides):
-    """Minimal keyword args for assemble_region / combine_regions."""
     return {
         "query": "test query",
         "extra_warnings": [],
@@ -101,7 +73,6 @@ def _resubmit_echo(variable_text: str = "aid to ethiopia") -> QueryEcho:
 
 
 def test_assemble_region_default_echo_uses_raw_text():
-    """Without an explicit echo, assemble_region builds entry_path='raw_text'."""
     spec = _spec(PERSON_SHAPE, "any")
     region = region_result(spec, "population")
     response = assemble_region(region, **_assemble_kwargs(region))
@@ -111,8 +82,6 @@ def test_assemble_region_default_echo_uses_raw_text():
 
 @pytest.mark.parametrize("assemble", ["one", "many"])
 def test_the_envelope_total_covers_building_the_parts(monkeypatch, assemble):
-    """The request's total is stamped once its parts are built, so it covers their
-    assembly."""
     clock = [0]
     monkeypatch.setattr(conjoin, "now_ms", lambda: clock[0])
     build_part = conjoin._build_part
@@ -135,7 +104,6 @@ def test_the_envelope_total_covers_building_the_parts(monkeypatch, assemble):
 
 
 def test_assemble_region_supplied_echo_used_verbatim():
-    """When echo is supplied, assemble_region uses it verbatim (entry_path preserved)."""
     spec = _spec(PERSON_SHAPE, "any")
     region = region_result(spec, "aid to ethiopia")
     supplied = _resubmit_echo("aid to ethiopia")
@@ -146,8 +114,6 @@ def test_assemble_region_supplied_echo_used_verbatim():
 
 
 def test_a_parts_total_leaves_out_the_stages_nested_inside_shape():
-    """`shape` spans its `shape_*` stages, so the part's total sums only the top-level
-    steps, and the shared `extract` step stays on the envelope."""
     stages = {
         "shape_arcs": 30,
         "shape_probe": 20,
@@ -168,8 +134,6 @@ def test_a_parts_total_leaves_out_the_stages_nested_inside_shape():
 
 
 def test_assemble_region_candidates_keep_the_status_rules_order():
-    """A candidates region states the elected reading first and its rivals in menu order,
-    and assembly keeps that order whatever the retrieval scores, as `intent_rank`."""
     spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
     spec_b = _spec(ECON_SHAPE, "any", sv_dcid="sv_b")
     spec_c = _spec(PERSON_SHAPE, "other", sv_dcid="sv_c")
@@ -195,7 +159,6 @@ def test_assemble_region_candidates_keep_the_status_rules_order():
 
 
 def test_combine_regions_default_echo_uses_raw_text():
-    """Without an explicit echo, combine_regions builds entry_path='raw_text'."""
     spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
     spec_b = _spec(ECON_SHAPE, "any", sv_dcid="sv_b")
     regions = [
@@ -215,7 +178,6 @@ def test_combine_regions_default_echo_uses_raw_text():
 
 
 def test_combine_regions_no_data_part_carries_gate_and_alternate_match():
-    """The first no_data part keeps its gate and alternate match when a second part is combined."""
     alternate = _spec(ECON_SHAPE, "any", sv_dcid="sdg/SH_HIV_INCD")
     regions = [
         region_result(
@@ -284,9 +246,6 @@ _KEN = "country/KEN"
 
 
 def test_assemble_region_entity_not_resolved_keeps_ambiguous_candidates_off_the_wire():
-    """The entity check names an ambiguous entity with its candidates whatever reason it
-    elects. The wire carries candidates only on entity_ambiguous, the one reason whose part
-    a client can post back with a candidate pinned."""
     region = RegionResult(
         variable_text="population",
         status="no_data",
@@ -322,10 +281,7 @@ def test_assemble_region_entity_not_resolved_keeps_ambiguous_candidates_off_the_
 
 
 def test_assemble_region_threads_every_ambiguous_entity_term():
-    """Guinea precedes Congo in query order but not alphabetically, so a
-    sorted() regression in _no_data_entity_terms would reorder entity_terms
-    and this assertion would catch it.
-    """
+    """Guinea precedes Congo in query order but not alphabetically, so a sort would show."""
     region = RegionResult(
         variable_text="population",
         status="no_data",
@@ -368,8 +324,7 @@ _ROC_NAME = "Republic of the Congo"
 
 
 def _congo_to_congo(roles: tuple[RoleAxis | None, RoleAxis | None]) -> RegionResult:
-    """An entity_ambiguous region of two names the request writes "Congo", the door giving
-    each name the axis in `roles`."""
+    """The door gives each name the axis in `roles`."""
     return RegionResult(
         variable_text="aid",
         status="no_data",
@@ -402,8 +357,7 @@ def _congo_to_congo(roles: tuple[RoleAxis | None, RoleAxis | None]) -> RegionRes
     ids=["axis-words", "no-roles-by-order", "equal-roles-by-order"],
 )
 def test_one_wording_naming_two_groups_is_told_apart_in_the_message(roles, wordings):
-    """Two groups both written "Congo" keep the one word in every term and slot, and the
-    message and sentence tell them apart outside the quotes."""
+    """Two groups both written "Congo" must be told apart outside the quotes."""
     part = _entity_terms_part(_congo_to_congo(roles))
 
     expected = f'{wordings} each match more than one entity: "{_DRC_NAME}" and "{_ROC_NAME}".'
@@ -416,8 +370,6 @@ def test_one_wording_naming_two_groups_is_told_apart_in_the_message(roles, wordi
 
 
 def test_a_refused_role_quotes_the_requests_words_for_the_entity():
-    """A role-not-admitted entity is named by its identity, and the refusal quotes the
-    request's words for it, keying an unlisted population by those words too."""
     population = UnlistedPopulation(axis="origin", left_out=("private",))
     region = RegionResult(
         variable_text="aid",
@@ -487,9 +439,6 @@ _TWO_AMBIGUOUS = RegionResult(
 
 
 def test_each_option_pins_one_ambiguous_wording_and_leaves_the_other_bare():
-    """Two ambiguous wordings give one option per wording and candidate, in query order.
-    Each pins its wording and every entity that resolved to one node, and leaves the other
-    wording unpinned for a second refusal."""
     part = _entity_terms_part(_TWO_AMBIGUOUS)
 
     def pins(option) -> list[tuple[str, str | None]]:
@@ -518,9 +467,9 @@ def test_each_option_pins_one_ambiguous_wording_and_leaves_the_other_bare():
 def test_a_group_candidate_on_a_members_row_posts_the_group_name_without_a_pin(
     group_name, group_option
 ):
-    """A pin on a group's own node cannot ask for its members, so the candidate's option
-    posts the group's registered name with the members flag and no dcid. A group node with
-    no name that resolves to its group alone has no option."""
+    """A pin on a group's node cannot ask for its members, so the option posts the name with the
+    members flag. A group node with no name that resolves to its group alone has no option.
+    """
     region = dataclasses.replace(
         _TWO_AMBIGUOUS,
         parsed_form=ParsedPart(
@@ -554,9 +503,6 @@ def test_a_group_candidate_on_a_members_row_posts_the_group_name_without_a_pin(
 
 
 def test_an_option_the_parsed_door_would_refuse_is_not_offered():
-    """The group candidate's option would post "Africa" asked for its members beside the
-    row "Africa" asked as a whole, which the parsed door refuses, so only the continent's
-    pin is offered."""
     region = dataclasses.replace(
         _TWO_AMBIGUOUS,
         parsed_form=ParsedPart(
@@ -589,12 +535,8 @@ def test_an_option_the_parsed_door_would_refuse_is_not_offered():
 
 
 def test_assemble_region_non_entity_reason_ignores_unresolved_entity_names():
-    """C50b: entity_terms is empty for every no_data reason other than
-    entity_not_resolved, entity_ambiguous, and entity_role_not_admitted, even
-    when unresolved_entity_names is (spuriously) populated. This must go
-    through assemble_region/build_no_data_part -- a bare NoData(...) never
-    reaches _no_data_entity_terms, the function that decides this, and would
-    pass vacuously.
+    """Goes through `assemble_region` because a bare `NoData` never reaches `_no_data_entity_terms`
+    and would pass vacuously.
     """
     region = RegionResult(
         variable_text="population",
@@ -636,7 +578,6 @@ def test_assemble_region_threads_every_role_not_admitted_entity_term():
 
 
 def test_combine_regions_supplied_echo_used_verbatim():
-    """When echo is supplied, combine_regions uses it verbatim across all branches."""
     spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
     spec_b = _spec(ECON_SHAPE, "any", sv_dcid="sv_b")
     regions = [
@@ -659,9 +600,6 @@ def test_combine_regions_supplied_echo_used_verbatim():
 
 
 def test_combine_regions_full_collapse_threads_echo():
-    """A same-shape collapse reducing every part to one shared spec still
-    threads the supplied echo through combine_regions' own per-part loop."""
-    # Two regions with the same five-tuple collapse to one shared spec.
     spec_a = _spec(PERSON_SHAPE, "grants", sv_dcid="sv_grants")
     spec_b = _spec(PERSON_SHAPE, "loans", sv_dcid="sv_loans")
     regions = [
@@ -688,7 +626,6 @@ def test_combine_regions_full_collapse_threads_echo():
 
 @pytest.mark.parametrize("doubted", [(True, False), (False, True), (True, True)])
 def test_each_doubted_part_of_a_merge_marks_the_merged_readings(doubted):
-    """The merged chart shows both series, so the mark names neither."""
     regions = [
         dataclasses.replace(
             region_result(_spec(PERSON_SHAPE, name, sv_dcid=f"sv_{name}"), name, earliest_index=i),
@@ -708,17 +645,8 @@ def test_each_doubted_part_of_a_merge_marks_the_merged_readings(doubted):
     ]
 
 
-# ---------------------------------------------------------------------------
-# collapse_same_shape propagates value_kind from source binding
-# ---------------------------------------------------------------------------
-
-
 def test_collapse_same_shape_propagates_enum_value_kind():
-    """Merged BindingSet carries value_kind from the source slot, not hardcoded 'entity'.
-
-    _value_slot builds what-axis slots with value_kind='enum_value'. After collapse,
-    the merged BindingSet values must also carry 'enum_value', not 'entity'.
-    """
+    """Value slots build with `value_kind='enum_value'`, which the merged `BindingSet` must keep."""
     spec_a = _spec(PERSON_SHAPE, "ValA")
     spec_b = _spec(PERSON_SHAPE, "ValB")
     r_a = region_result(spec_a, "var A", earliest_index=0)
@@ -730,310 +658,16 @@ def test_collapse_same_shape_propagates_enum_value_kind():
     assert residual == []
     merged_binding = effective[0].spec.resolved.slots[0].binding
     assert isinstance(merged_binding, BindingSet)
-    # value_kind must come from the source slot (enum_value), not hardcoded entity
     for sv in merged_binding.values:
         assert sv.value_kind == "enum_value", (
             f"expected 'enum_value' from source binding, got {sv.value_kind!r}"
         )
 
 
-# ---------------------------------------------------------------------------
-# A merge creates a new spec id, so reconciliation cancels stale probes and launches one
-# for the merged region. Untouched regions keep their task; fake probes use asyncio Tasks.
-# ---------------------------------------------------------------------------
-
-_PROBE_KEY = SlotKey(axis="what", property=_gr("constraintProp"), label="constraintProp")
-
-
-def _fake_slot_options_event(
-    spec_id: str,
-) -> tuple[tuple[SlotOptionsEvent, ...], tuple[Warning, ...]]:
-    return (SlotOptionsEvent(spec_id=spec_id, key=_PROBE_KEY, options=[], truncated=False),), ()
-
-
-async def _probe_coro(spec_id: str) -> tuple[tuple[SlotOptionsEvent, ...], tuple[Warning, ...]]:
-    return _fake_slot_options_event(spec_id)
-
-
-def _make_relaunch(call_log: list[str], tag: str):
-    """Return a closure that logs its target spec id and emits an event for it."""
-
-    def _relaunch(
-        spec_id: str, slot_options: list[SlotOptions], facet_probe: FacetProbe | None = None
-    ) -> asyncio.Task:
-        call_log.append(f"{tag}:{spec_id}")
-        return asyncio.create_task(_probe_coro(spec_id))
-
-    return _relaunch
-
-
-def test_reconcile_after_collapse_relaunches_merged_region_against_its_own_spec_id():
-    """A merged region gets a probe keyed to its new spec id.
-    An untouched region keeps its task.
+def test_each_part_of_a_fold_states_its_own_departures(monkeypatch):
+    """The preview of the merged identity used projected rates, so each part states
+    `modelled_values`. Only part 0 raised the dropped-filter departure.
     """
-
-    async def _body():
-        call_log: list[str] = []
-
-        spec_a = _spec(PERSON_SHAPE, "ValA")
-        spec_b = _spec(PERSON_SHAPE, "ValB")
-        spec_c = _spec(ECON_SHAPE, "any", sv_dcid="sv_c")
-
-        task_a = asyncio.create_task(_probe_coro(spec_a.spec_id))
-        task_b = asyncio.create_task(_probe_coro(spec_b.spec_id))
-        task_c = asyncio.create_task(_probe_coro(spec_c.spec_id))
-        await asyncio.gather(task_a, task_b, task_c)
-
-        r_a = dataclasses.replace(
-            region_result(spec_a, "var A", earliest_index=0),
-            slot_options_task=task_a,
-            slot_options_relaunch=_make_relaunch(call_log, "a"),
-        )
-        r_b = dataclasses.replace(
-            region_result(spec_b, "var B", earliest_index=1),
-            slot_options_task=task_b,
-            slot_options_relaunch=_make_relaunch(call_log, "b"),
-        )
-        r_c = dataclasses.replace(
-            region_result(spec_c, "var C", earliest_index=2),
-            slot_options_task=task_c,
-            slot_options_relaunch=_make_relaunch(call_log, "c"),
-        )
-
-        _response, effective = combine_regions(
-            [r_a, r_b, r_c],
-            identity_version="spec1",
-            query="var A and var B and var C",
-            extra_warnings=[],
-            start_ms=now_ms(),
-            engine_build="test",
-            max_candidates=10,
-        )
-        # Sanity: A/B actually collapsed into one merged region distinct from both.
-        effective_spec_ids = {r.spec.spec_id for r in effective if r.status == "definite"}
-        assert spec_a.spec_id not in effective_spec_ids
-        assert spec_b.spec_id not in effective_spec_ids
-        assert spec_c.spec_id in effective_spec_ids
-
-        streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b, r_c], effective)
-
-        assert set(stale_tasks) == {task_a, task_b}
-        await asyncio.gather(*(cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
-
-        survivor_c = next(r for r in streaming_regions if r.spec.spec_id == spec_c.spec_id)
-        assert survivor_c.slot_options_task is task_c
-        assert not any(entry.startswith("c:") for entry in call_log), (
-            "an untouched region's probe must never be relaunched"
-        )
-
-        merged = next(
-            r
-            for r in streaming_regions
-            if r.spec.spec_id not in {spec_a.spec_id, spec_b.spec_id, spec_c.spec_id}
-        )
-        assert merged.slot_options_task not in (None, task_a, task_b)
-        events, warns = await merged.slot_options_task
-        assert warns == ()
-        assert len(events) == 1
-        assert events[0].spec_id == merged.spec.spec_id, (
-            "relaunched enrichment must be keyed to the MERGED spec's own spec_id, "
-            "never a stale pre-merge one"
-        )
-        assert f"a:{merged.spec.spec_id}" in call_log or f"b:{merged.spec.spec_id}" in call_log
-
-    asyncio.run(_body())
-
-
-def test_stream_slot_options_never_yields_event_for_a_spec_id_absent_from_response():
-    """Every streamed options event must name a spec in the final response."""
-
-    async def _body():
-        spec_a = _spec(PERSON_SHAPE, "ValA")
-        spec_b = _spec(PERSON_SHAPE, "ValB")
-
-        task_a = asyncio.create_task(_probe_coro(spec_a.spec_id))
-        task_b = asyncio.create_task(_probe_coro(spec_b.spec_id))
-        await asyncio.gather(task_a, task_b)
-
-        call_log: list[str] = []
-        r_a = dataclasses.replace(
-            region_result(spec_a, "var A", earliest_index=0),
-            slot_options_task=task_a,
-            slot_options_relaunch=_make_relaunch(call_log, "a"),
-        )
-        r_b = dataclasses.replace(
-            region_result(spec_b, "var B", earliest_index=1),
-            slot_options_task=task_b,
-            slot_options_relaunch=_make_relaunch(call_log, "b"),
-        )
-
-        response, effective = combine_regions(
-            [r_a, r_b],
-            identity_version="spec1",
-            query="var A and var B",
-            extra_warnings=[],
-            start_ms=now_ms(),
-            engine_build="test",
-            max_candidates=10,
-        )
-        streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b], effective)
-        await asyncio.gather(*(cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
-
-        response_spec_ids = {part.spec.spec_id for part in response.parts}
-
-        warnings_out: list[Warning] = []
-        events = [
-            ev
-            async for ev in _stream_slot_options(
-                streaming_regions,
-                identity_version="spec1",
-                deadline=time.monotonic() + 5,
-                warnings_out=warnings_out,
-                late_departures_out=[],
-                incomplete_out=[],
-                response=None,
-                answered=(),
-            )
-        ]
-        assert events, "expected the merged region's relaunched probe to yield an event"
-        for ev in events:
-            assert isinstance(ev, SlotOptionsEvent)
-            assert ev.spec_id in response_spec_ids, (
-                f"slot_options event spec_id {ev.spec_id!r} is absent from the "
-                f"response's specs {response_spec_ids!r} -- undeliverable enrichment"
-            )
-
-    asyncio.run(_body())
-
-
-def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_parts():
-    """Different windows keep both specs visible, so their original probes remain valid."""
-
-    async def _body():
-        call_log: list[str] = []
-        spec_a = build_spec(
-            identity_version="spec1",
-            composite=None,
-            open_roles=(),
-            measure_elected_properties=frozenset(),
-            shape=PERSON_SHAPE,
-            slots=[_value_slot("constraintProp", "ValA")],
-            stat_vars=[
-                StatVar(
-                    ref=_gr("sv_a"),
-                    shape_id=PERSON_SHAPE.shape_id,
-                    slot_values=[],
-                    constraint_properties=[],
-                )
-            ],
-            entities=[],
-            coverage=CoverageBare(has_data=True),
-            requested_window=TimeWindow(start_year=2015, end_year=2020),
-        )
-        spec_b = build_spec(
-            identity_version="spec1",
-            composite=None,
-            open_roles=(),
-            measure_elected_properties=frozenset(),
-            shape=PERSON_SHAPE,
-            slots=[_value_slot("constraintProp", "ValB")],
-            stat_vars=[
-                StatVar(
-                    ref=_gr("sv_b"),
-                    shape_id=PERSON_SHAPE.shape_id,
-                    slot_values=[],
-                    constraint_properties=[],
-                )
-            ],
-            entities=[],
-            coverage=CoverageBare(has_data=True),
-            requested_window=TimeWindow(start_year=2018, end_year=2020),
-        )
-        task_a = asyncio.create_task(_probe_coro(spec_a.spec_id))
-        task_b = asyncio.create_task(_probe_coro(spec_b.spec_id))
-        await asyncio.gather(task_a, task_b)
-        r_a = dataclasses.replace(
-            region_result(spec_a, "var A", earliest_index=0),
-            slot_options_task=task_a,
-            slot_options_relaunch=_make_relaunch(call_log, "a"),
-        )
-        r_b = dataclasses.replace(
-            region_result(spec_b, "var B", earliest_index=1),
-            slot_options_task=task_b,
-            slot_options_relaunch=_make_relaunch(call_log, "b"),
-        )
-
-        response, effective = combine_regions(
-            [r_a, r_b],
-            identity_version="spec1",
-            query="var A and var B",
-            extra_warnings=[],
-            start_ms=now_ms(),
-            engine_build="test",
-            max_candidates=10,
-        )
-        streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b], effective)
-
-        assert effective == [r_a, r_b]
-        assert streaming_regions == [r_a, r_b]
-        assert effective[0] is r_a
-        assert effective[1] is r_b
-        assert streaming_regions[0] is r_a
-        assert streaming_regions[1] is r_b
-        assert stale_tasks == []
-        assert call_log == []
-
-        response_spec_ids = {part.spec.spec_id for part in response.parts}
-        warnings_out: list[Warning] = []
-        events = [
-            event
-            async for event in _stream_slot_options(
-                streaming_regions,
-                identity_version="spec1",
-                deadline=time.monotonic() + 5,
-                warnings_out=warnings_out,
-                late_departures_out=[],
-                incomplete_out=[],
-                response=None,
-                answered=(),
-            )
-        ]
-        assert {event.spec_id for event in events} == response_spec_ids
-
-    asyncio.run(_body())
-
-
-def test_stale_slot_options_task_cancelled_before_it_runs():
-    """Cancelling before the event loop steps a task prevents its coroutine body from running."""
-
-    async def _body():
-        call_log: list[str] = []
-
-        async def _tracked_probe(spec_id: str):
-            call_log.append(spec_id)
-            return _fake_slot_options_event(spec_id)
-
-        task = asyncio.create_task(_tracked_probe("never-should-run"))
-        # No await in between task creation and cancellation: the loop has not
-        # yet had a chance to schedule this task's first step.
-        await cancel_and_await(task)
-
-        assert task.cancelled()
-        assert call_log == [], (
-            "a task cancelled before the loop ever scheduled it must never "
-            "execute its body — the probe function must not have been called"
-        )
-
-    asyncio.run(_body())
-
-
-def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
-    """Two parts of one shape fold into one merged Spec ("aid for health and education").
-    Its streamed read, a resubmit of the merged identity, used projected rates, so `done`
-    carries a late list for each part, named by `part_index`. Each list is the part's
-    shipped list plus `modelled_values`. The folded part's list lacks the dropped-filter
-    departure that part 0 raised, and holds the closest-match mark of its own doubt."""
-    import json
     from typing import Any, cast
 
     from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
@@ -1048,7 +682,6 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
     from dfo_apis.search.render.facts.departure_fact import DepartureFact
     from dfo_apis.search.retrieval.units.departures import warning_key
     from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-    from search.engine.events import DoneEvent, DoneTelemetry, ObservationsEvent, serialize_sse
     from search.engine.region import composite_answer
     from search.engine.region.composite_answer import ComponentReads
 
@@ -1077,18 +710,15 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
             truncated=False,
         )
 
-    async def _read(spec_id: str):
-        return (ObservationsEvent(spec_id=spec_id, observations=_projected(spec_id)),), ()
-
-    def _relaunch(spec_id: str) -> asyncio.Task:
-        return asyncio.create_task(_read(spec_id))
+    def _previewed(value: str) -> Spec:
+        spec = _spec(PERSON_SHAPE, value)
+        observed = spec.resolved.model_copy(update={"observations": _projected(spec.spec_id)})
+        return spec.model_copy(update={"resolved": observed})
 
     def _resubmit(*, inp: Any, **_clients: object) -> RegionResult:
-        spec = _spec(PERSON_SHAPE, "merged")
-        observed = spec.resolved.model_copy(update={"observations": _projected("merged")})
-        return region_result(spec.model_copy(update={"resolved": observed}), "merged")
+        return region_result(_previewed("merged"), "merged")
 
-    monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", _resubmit)
+    monkeypatch.setattr(composite_answer, "resolve_definition", _resubmit)
     reads = ComponentReads(
         identity_version="spec1",
         graph=cast(Any, None),
@@ -1101,65 +731,30 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
         catalogue=current_catalogue(),
     )
 
-    async def _body():
-        spec_a = _spec(PERSON_SHAPE, "ValA")
-        spec_b = _spec(PERSON_SHAPE, "ValB")
-        regions = [
-            dataclasses.replace(
-                region_result(spec_a, "health", earliest_index=0),
-                warnings=(dropped,),
-                departure_facts={warning_key(dropped): dropped_fact},
-                observations_relaunch=_relaunch,
-            ),
-            dataclasses.replace(
-                region_result(spec_b, "education", earliest_index=1),
-                observations_relaunch=_relaunch,
-                closest_only=True,
-            ),
-        ]
-        response, effective = combine_regions(
-            regions, identity_version="spec1", **_assemble_kwargs(regions[0], preview_reads=reads)
-        )
-        late: list = []
-        # The merged preview's task is request-owned (`composite_answer.IdentityPreview`).
-        async with scoped_concurrency():
-            streaming, stale = _reconcile_after_collapse(regions, effective)
-            await asyncio.gather(*(cancel_and_await(t) for t in stale), return_exceptions=True)
-            async for _event in _stream_slot_options(
-                streaming,
-                identity_version="spec1",
-                deadline=time.monotonic() + 5,
-                warnings_out=[],
-                late_departures_out=late,
-                incomplete_out=[],
-                response=response,
-                answered=regions,
-            ):
-                pass
-        return response, late
-
-    response, late = asyncio.run(_body())
+    regions = [
+        dataclasses.replace(
+            region_result(_previewed("ValA"), "health", earliest_index=0),
+            warnings=(dropped,),
+            departure_facts={warning_key(dropped): dropped_fact},
+        ),
+        dataclasses.replace(
+            region_result(_previewed("ValB"), "education", earliest_index=1),
+            closest_only=True,
+        ),
+    ]
+    response, _effective = combine_regions(
+        regions,
+        identity_version="spec1",
+        **_assemble_kwargs(regions[0], preview_reads=reads, include_observations=True),
+    )
     first, folded = response.parts
     assert first.spec.spec_id == folded.spec.spec_id, "the two parts must fold"
     assert [w.code for w in folded.warnings] == [BINDING_FOLDED]
 
-    done = DoneEvent(
-        elapsed_ms=1,
-        degraded_leg=False,
-        trace_id="t",
-        telemetry=DoneTelemetry(),
-        late_departures=late,
-    )
-    frame = json.loads(serialize_sse(done).split("data: ", 1)[1])
-    modelled = {"code": "modelled_values", "text": "Some of these values are modelled estimates."}
-    by_index = {entry["part_index"]: entry for entry in frame["late_departures"]}
-    assert sorted(by_index) == [0, 1]
-    for index, part in enumerate(response.parts):
-        shipped = [d.model_dump(mode="json", exclude_none=True) for d in part.departures]
-        assert by_index[index]["spec_id"] == part.spec.spec_id
-        assert sorted(by_index[index]["departures"], key=lambda d: d["code"]) == sorted(
-            [*shipped, modelled], key=lambda d: d["code"]
-        )
+    for part in response.parts:
+        assert [d.text for d in part.departures if d.code == "modelled_values"] == [
+            "Some of these values are modelled estimates."
+        ]
     assert "measure_not_applied" in {d.code for d in first.departures}
-    assert "measure_not_applied" not in {d["code"] for d in by_index[1]["departures"]}
-    assert "closest_match" in {d["code"] for d in by_index[1]["departures"]}
+    assert "measure_not_applied" not in {d.code for d in folded.departures}
+    assert "closest_match" in {d.code for d in folded.departures}

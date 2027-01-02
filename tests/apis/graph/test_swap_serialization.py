@@ -1,5 +1,3 @@
-"""A catalogue change during installation must use the newly served release."""
-
 import threading
 from concurrent.futures import ThreadPoolExecutor
 

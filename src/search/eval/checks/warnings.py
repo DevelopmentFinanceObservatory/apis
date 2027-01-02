@@ -1,9 +1,4 @@
-"""``warnings``: the warning codes the part must include, and those it must not.
-
-Extra warnings pass. A code listed under ``warnings_absent`` fails the check when the part
-or the request has it. Reads ``parts[].warnings[].code`` and the request-level
-``diagnostics.warnings[].code``.
-"""
+"""`warnings`: extra warnings pass. An absent code must be on neither the part nor the request."""
 
 from __future__ import annotations
 
@@ -33,7 +28,6 @@ def _codes(warnings: list[Mapping[str, Any]] | None, at: str, ctx: ScoreContext)
 def warnings(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Every required code is on the part or on the request, and no absent code is."""
     required, absent = block.warnings, block.warnings_absent
     if required is None and absent is None:
         return NA
@@ -41,12 +35,7 @@ def warnings(
         return unverifiable("warnings are unconfirmed")
     part_at = f"{PartView.path}.warnings[]"
     codes = _codes(answer_view.warnings(part.body, ctx, at=PartView.path), part_at, ctx)
-    if ctx.api_version == 2:
-        codes |= _codes(answer_view.warnings(response, ctx), "warnings[]", ctx)
-    else:
-        codes |= _codes(
-            answer_view.diagnostics_warnings(response, ctx), "diagnostics.warnings[]", ctx
-        )
+    codes |= _codes(answer_view.warnings(response, ctx), "warnings[]", ctx)
     problems = []
     if missing := sorted(set(map(str, required or ())) - codes):
         problems.append(f"warnings missing {missing}")

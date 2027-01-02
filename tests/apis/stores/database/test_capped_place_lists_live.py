@@ -1,6 +1,3 @@
-"""The rows of `datasets.capped_place_list` against a migrated Postgres clone, as the runtime
-role: what a lookup counts, what a second read is due, and what a delete leaves."""
-
 from __future__ import annotations
 
 import os
@@ -80,7 +77,6 @@ def test_a_row_counts_is_reread_and_leaves_by_its_age(store: LiveDatasetStore) -
             )
 
     with store.transaction() as tx:
-        # The backends are asked for each series named, so a series of one is not listed for all.
         asked = {fresh, older, lapsed, un_month, SeriesList("fresh", _UN)}
         assert listed_series(tx, asked) == {fresh, older, un_month}
         assert due_series(tx, backends=[_OURS], now=now, limit=9) == [
@@ -88,7 +84,7 @@ def test_a_row_counts_is_reread_and_leaves_by_its_age(store: LiveDatasetStore) -
             DueSeries(month, failed_before=False),
         ]
         assert _due(tx, now, limit=1) == [older]
-        # A row whose read failed goes behind the others, however old, and is due all the same.
+        # A row whose read failed goes behind the others, and is due all the same.
         record_failed_read(tx, older)
         assert _due(tx, now, limit=9) == [month, un_month, older]
         clear_failed_read(tx, older)
@@ -96,9 +92,7 @@ def test_a_row_counts_is_reread_and_leaves_by_its_age(store: LiveDatasetStore) -
         record_failed_read(tx, month)
 
     with store.transaction() as tx:
-        # A read renewed one row after the pass listed it as due.
         record_passed_cap(tx, month)
-        # The renewal takes the mark off.
         marked = "SELECT 1 FROM datasets.capped_place_list WHERE failed_at IS NOT NULL"
         assert tx.fetch_all(marked) == []
         assert delete_series(tx, [older, month], now=now) == 1

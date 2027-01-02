@@ -1,5 +1,3 @@
-"""Locate contract fixtures shared by the API and data tools tests."""
-
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

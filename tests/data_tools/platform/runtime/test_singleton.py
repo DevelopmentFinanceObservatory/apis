@@ -1,5 +1,3 @@
-"""Tests `RefCountedSingleton` concurrency, refcounts, rebuilds, and failures."""
-
 from __future__ import annotations
 
 import threading

@@ -1,5 +1,3 @@
-"""The sync-materialisation size ceiling check."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -38,7 +36,7 @@ def test_one_over_ceiling_raises_over_ceiling():
     with pytest.raises(MaterialisationError) as excinfo:
         check_ceiling(coverage, ceiling=100)
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.status == 422
     assert excinfo.value.detail is not None
     assert "101" in excinfo.value.detail
@@ -91,12 +89,6 @@ def _surviving_row(*, year: str) -> dict[str, str | None]:
 def _counting_batches(
     table: pa.Table, *, batch_size: int
 ) -> tuple[list[int], Iterator[pa.RecordBatch]]:
-    """`table.to_batches(max_chunksize=batch_size)` wrapped to record each
-    batch's own row count, in the order `collect_surviving_batches`
-    consumes them, into the returned list (mutated as the iterator is
-    pulled, so a caller can inspect it after an exception interrupts the
-    loop).
-    """
     consumed: list[int] = []
 
     def generator() -> Iterator[pa.RecordBatch]:
@@ -108,9 +100,7 @@ def _counting_batches(
 
 
 def test_survivor_ceiling_mid_stream_overshoot_bounded_to_one_batch():
-    """With ceiling 5 and 20-row batches, the per-batch check can overshoot
-    by at most 20. The 500 rows ensure the abort precedes end-of-stream.
-    """
+    """500 rows ensure the abort precedes end of stream; overshoot is at most one 20-row batch."""
     ceiling = 5
     batch_size = 20
     table = table_from_cells((_surviving_row(year=str(2000 + i)) for i in range(500)), roles=_ROLES)
@@ -127,9 +117,8 @@ def test_survivor_ceiling_mid_stream_overshoot_bounded_to_one_batch():
             stat_var="dcid:CeilingOvershootBoundTest",
         )
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     survivors_at_abort = sum(consumed)
     assert survivors_at_abort > ceiling
     assert survivors_at_abort <= ceiling + batch_size
-    # The abort stops pulling batches before draining the whole 500-row table.
     assert survivors_at_abort < 500

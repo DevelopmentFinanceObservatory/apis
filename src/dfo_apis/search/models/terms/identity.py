@@ -34,24 +34,16 @@ from dfo_apis.stores.specs.runtime import (
 from dfo_data_tools.platform.vocabulary.roles import IDENTITY_ENTITY_ROLE_KEYS
 from dfo_data_tools.platform.wire.named import named_capped
 
-# `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
-# hashes it and returns it verbatim, alongside the richer engine response models.
+# `BaseIdentity` follows the identity core wire schema and is returned as hashed.
 
-# Mirror the identity core's facet-axis set so unsupported names
-# fail Pydantic validation. Keep every known axis here. BaseIdentity's
-# validator distinguishes published axes from those requiring a newer schema version.
-_IDENTITY_FACET_AXES = frozenset(FACET_AXIS_SCHEMA_VERSION)
 
 _MAX_KEY_CHARS = 32
 
 _IDENTITY_MAX_SAFE_INTEGER = 2**53 - 1
-"""JCS/I-JSON numbers represent integers exactly through ``2**53 - 1`` (IEEE-754 double)."""
+"""The largest integer JCS/I-JSON represents exactly."""
 
 IdentityString = Annotated[str, Field(max_length=1024)]
-"""Identity string capped at 1,024 code points to match the identity core.
-
-Empty strings remain valid because the core accepts them.
-"""
+"""Capped to match the identity core, which also accepts empty strings."""
 
 
 class IdentityBindingValue(StrictModel):
@@ -95,15 +87,11 @@ IdentityBinding = Annotated[
     IdentityBindingValue | IdentityBindingSet | IdentityBindingUnbound | IdentityBindingExact,
     Field(discriminator="state"),
 ]
-"""Identity-core slot binding union. The ``value``, ``set``, and ``unbound`` arms map to
-engine bindings; ``exact`` is accepted only by dataset doors and has no Search minting path.
-"""
+"""`exact` is accepted only by dataset doors; Search never mints it."""
 
 
 _CURRENCY_PATTERN = r"^[A-Z]{3}$"
 
-# Currency requests may name only roles that BaseIdentity can declare.
-# The resolved shape is checked downstream for the named role.
 _CURRENCY_ROLES = frozenset({"observationAbout", "origin", "destination"})
 
 
@@ -127,8 +115,6 @@ IdentityCurrency = Annotated[
         )
     ),
 ]
-"""Upper-case ISO 4217 code or a role object; the JSON string and object forms are
-unambiguous without a discriminator."""
 
 
 class IdentityUnitRequest(StrictModel):
@@ -212,8 +198,7 @@ class IdentityFacetValueNationalCurrency(StrictModel):
 
 
 NULL_REF_FACET_AXES = frozenset({"measurementMethod", "unit"})
-"""Facet axes an `IdentityFacetValueAbsent` binding may name, mirroring the identity core's
-null facet ref. Every facet carries a provenance, so a null provenance ref names nothing."""
+"""Every facet has a provenance, so a null provenance ref names nothing."""
 
 
 class IdentityFacetValueAbsent(StrictModel):
@@ -238,20 +223,16 @@ class IdentityFacetValueAbsent(StrictModel):
     def __get_pydantic_json_schema__(
         cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
-        # The serialiser only restores the `ref` that `exclude_none` strips, so the
-        # validation schema describes the output too, and BaseIdentity keeps one
-        # OpenAPI component rather than an -Input/-Output pair.
+        # The serialiser only restores the `ref` that `exclude_none` strips, so one schema serves
+        # input and output and `BaseIdentity` stays one OpenAPI component.
         if handler.mode == "serialization":
             return cls.model_json_schema(mode="validation")
         return handler(core_schema)
 
 
 def _facet_binding_tag(value: Any) -> str | None:
-    """Tag ``set`` by its state and distinguish ``ref`` from ``request`` under ``value``.
-
-    Inspect raw data to keep malformed-input errors at the union's JSON Pointer. Smart-union
-    resolution leaked the model name into ``loc`` (6 errors instead of 1). Unrecognised forms
-    return ``None`` and produce one ``union_tag_not_found`` error at the union location.
+    """Tag on raw data so malformed input reports one error at the union's JSON Pointer, which smart
+    union resolution does not.
     """
     if isinstance(value, dict):
         state = value.get("state")
@@ -259,9 +240,8 @@ def _facet_binding_tag(value: Any) -> str | None:
             return "set"
         if state == "value":
             if sum(key in value for key in ("ref", "request", "national_currency")) > 1:
-                # More than one present: report the cleaner tag-not-found
-                # shape rather than tagging one arm and letting its
-                # extra="forbid" reject the stray key with a less specific error.
+                # Report tag-not-found rather than tag one arm and reject the stray key less
+                # clearly.
                 return None
             if "request" in value:
                 return "unit_request"
@@ -287,13 +267,8 @@ def binding_admits_value(
     binding: IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent,
     value: str | None,
 ) -> bool:
-    """Whether a posted facet binding admits a facet whose axis value is `value`
-    (`dfo_data_tools.materialise.facets.facets.facet_axis_value`, `None` when the facet declares none).
-
-    A ref admits an equal value and a set any member. A null ref admits a facet that
-    declares no value on the axis. Materialise's `select_facet` matches a bound ref by the
-    same equality, `None` included, so the facets a posted binding admits are the facets a
-    pinned one serves.
+    """A null ref admits a facet with no value on the axis. It must match materialise's
+    `select_facet`, so the facets a posted binding admits are those a pinned one serves.
     """
     if isinstance(binding, IdentityBindingSet):
         return value in binding.refs
@@ -308,10 +283,7 @@ IdentityFacetBinding = Annotated[
     | Annotated[IdentityFacetValueNationalCurrency, Tag("national_currency")],
     Discriminator(_facet_binding_tag),
 ]
-"""Facet binding union: value, set, a unit-request value, a null-ref value naming no
-declared value, or a national-currency value naming each entity's own currency. Unbound
-facets are omitted from the sparse map; slots remain dense and use
-``IdentityBindingUnbound``."""
+"""Unbound facets are omitted from the sparse map; slots stay dense."""
 
 
 class IdentityBindingAbsent(StrictModel):
@@ -320,11 +292,10 @@ class IdentityBindingAbsent(StrictModel):
 
 @dataclass(frozen=True)
 class _Version1Schema:
-    """A field that holds a value of version 1 or of version 2. It is published, and a value is
-    refused, as a field of `version_1` alone.
+    """A field holding a version 1 or 2 value, published and refused as `version_1` alone.
 
-    `read` returns the version 2 value a posted one states, or `None` for any other. It is asked
-    only where a version 2 identity may be read (`admits_version_2`)."""
+    `read` returns None for anything else, and is asked only where `admits_version_2`.
+    """
 
     version_1: Any
     read: Callable[[object], object | None]
@@ -373,8 +344,8 @@ class IdentitySlot(StrictModel):
     """
 
     property: IdentityString = Field(description="the constraint property dcid")
-    # Version 2 alone holds an `IdentityBindingAbsent`. The annotation leaves it out, since
-    # FastAPI publishes every model an annotation holds.
+    # The annotation leaves out `IdentityBindingAbsent`, since FastAPI publishes every annotated
+    # model.
     if TYPE_CHECKING:
         binding: IdentityBinding | IdentityBindingAbsent
     else:
@@ -458,8 +429,7 @@ IdentityWindow = Annotated[
     IdentityWindowAll | IdentityWindowLatest | IdentityWindowRange,
     Field(discriminator="kind"),
 ]
-"""Tagged identity window. Engine ``None`` maps to ``IdentityWindowAll`` because
-``BaseIdentity.requested_window`` is always present."""
+"""Engine None maps to `all`, since `requested_window` is always present."""
 
 
 class IdentityShapeDenominatorRef(StrictModel):
@@ -480,7 +450,6 @@ class IdentityShapeDenominatorUnresolved(StrictModel):
 
 
 def _shape_denominator_tag(value: Any) -> str | None:
-    """Tag denominator arms by their sole member, ``ref`` or ``unresolved``."""
     if isinstance(value, dict):
         if "ref" in value and "unresolved" not in value:
             return "ref"
@@ -499,7 +468,6 @@ IdentityShapeDenominator = Annotated[
     | Annotated[IdentityShapeDenominatorUnresolved, Tag("unresolved")],
     Discriminator(_shape_denominator_tag),
 ]
-"""A resolved denominator dcid or an unresolved marker."""
 
 
 class IdentityShapeSchema(StrictModel):
@@ -566,16 +534,11 @@ IdentityShape = Annotated[
     IdentityShapeSchema | IdentityShapePin,
     Field(discriminator="kind"),
 ]
-"""The identity core's closed two-arm `shape` union: the described ask
-(`IdentityShapeSchema`) or the pinned ask (`IdentityShapePin`)."""
 
 
 def _validate_facet_axis_names(data: Any) -> Any:
-    """Validate facet axes before binding and after-model validation in both identity doors.
-
-    A known axis requiring a newer schema raises ``facet_axis_higher_schema_version``
-    (HTTP 422). An unknown axis raises ``ValueError`` (HTTP 400). This ordering prevents a
-    malformed binding from hiding a higher-version axis error.
+    """A higher-version axis raises `facet_axis_higher_schema_version` (422), an unknown one
+    `ValueError` (400). Run first so a malformed binding cannot hide the former.
     """
     if not isinstance(data, dict):
         return data
@@ -610,8 +573,7 @@ class BaseIdentity(StrictModel):
     verbatim -- never re-derived by a second, parallel implementation.
 
     Every Spec carries one, on `Spec.definition.identity` (see
-    `SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec's own
-    `definition.identity` byte-for-byte as its edited `identity`. Directional
+    `SpecDefinition`). Directional
     entities live directly in `identity.entities.origin` and
     `identity.entities.destination`. StatVar members are graph state, derived from the
     identity, and no member here.
@@ -679,8 +641,7 @@ class BaseIdentity(StrictModel):
         ),
     )
 
-    # Last, so a request on `/api` that sends one is refused after its other faults, as any
-    # member the model does not know.
+    # Last, so a version 1 request that sends one is refused after its other faults.
     family: SkipJsonSchema[IdentityString | None] = Field(default=None, exclude_if=_absent)
     party_totals: SkipJsonSchema[Literal["kept", "left_out"] | None] = Field(
         default=None, exclude_if=_absent
@@ -696,8 +657,7 @@ class BaseIdentity(StrictModel):
             and isinstance(data.get("shape"), dict)
             and "kind" not in data["shape"]
         ):
-            # A public document is caller input: a stored base reaches this model in engine
-            # form (`identity_entry.describe_entry` refuses a public-form one).
+            # A public document is caller input; a stored base arrives in engine form.
             data = input_projection(data)
         return _validate_facet_axis_names(data)
 
@@ -760,9 +720,9 @@ class BaseIdentity(StrictModel):
 
 
 def _wire_identity(value: BaseIdentity, handler: SerializerFunctionWrapHandler):
-    """Write a version 2 identity on wire fields as its canonical public definition
-    (`runtime.engine_bytes`), the bytes its id hashes (`spec_id.identity_spec_id`), whatever
-    order or repeats the model holds. Engine queries still use BaseIdentity."""
+    """Write version 2 as the canonical public form its id hashes; engine queries use
+    `BaseIdentity`.
+    """
     if value.identity_version == 2:
         return json.loads(engine_bytes(value.model_dump(exclude_none=True)))
     return handler(value)

@@ -1,10 +1,5 @@
-"""The slots an identity's elected dataset pins, which no sentence states.
-
-`CodeIndex.dataset_pins` maps a dataset and a five-tuple to each property every index row
-the dataset publishes of it includes with one value: `crsTypeOfFlow` and `dac2aAidType` on
-the ONE imputed multilateral table. An identity reads the pins of the dataset elected for
-its family (`dfo_data_tools.indexes.code_index.views.members.elected_pins`). A pinned slot tells no member of the
-family apart.
+"""The slots an identity's elected dataset pins, which tell no members apart, so no sentence states
+them.
 """
 
 from __future__ import annotations
@@ -17,11 +12,7 @@ from dfo_data_tools.indexes.code_index.views.members import MemberQuery, elected
 
 
 def identity_pinned_properties(identity: BaseIdentity) -> frozenset[str]:
-    """The properties the dataset elected for `identity`'s family pins, or for a composite
-    those of the identity its option was set on (`dfo_data_tools.indexes.code_index.model.composites.table_identity`).
-    Refuses a composite whose population is unavailable as Search's doors refuse it
-    (`identity_edit.population_refusal`). Empty for an identity that names its one
-    `StatVar`."""
+    """Raises for a composite whose population is unavailable, as Search's doors do."""
     if not isinstance(identity.shape, IdentityShapeSchema):
         return frozenset()
     index = get_index()

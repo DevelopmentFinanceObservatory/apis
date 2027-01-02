@@ -25,11 +25,7 @@ borrowers = 0
 
 
 def shared_pool() -> ConnectionPool:
-    """Return the shared pool. Use the Cloud SQL Connector when its instance name is set,
-    otherwise plain TCP. The pool discards a connection whose failure the store translated
-    into `PresentationStoreUnavailable` (`store_errors.is_broken`). Register each borrow after
-    construction succeeds.
-    """
+    """Register each borrow after construction succeeds."""
     global pool, connector, borrowers
     with _lock:
         if pool is None:
@@ -49,9 +45,7 @@ def shared_pool() -> ConnectionPool:
 
 
 def close_shared_pool() -> None:
-    """Return one pool borrow. Close the pool and connector after the last borrow. Extra calls
-    log a warning without raising.
-    """
+    """Extra calls log a warning without raising."""
     global pool, connector, borrowers
     with _lock:
         if borrowers > 0:

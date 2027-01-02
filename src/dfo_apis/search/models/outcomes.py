@@ -27,13 +27,10 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_data_tools.platform.wire.problem import Cause
 
-# Refusals whose flagged_match records the elected spec without a gate: each refuses before,
-# or regardless of, an availability verdict.
+# These refusals record the elected spec without waiting for an availability verdict.
 _UNGATED_FLAGGED_MATCH_REASONS: frozenset[NoDataReason] = frozenset(
     {"role_incompatible", "qualifier_not_bound", "denominator_not_available"}
 )
-
-# CandidateSet and NoData
 
 
 class CandidateSet(StrictModel):
@@ -46,10 +43,6 @@ class CandidateSet(StrictModel):
     those siblings are the set, in menu order, without it. Where a place named without a
     direction holds data under both, the elected reading under each direction is offered.
 
-    ``ordering="broadest_first"``: a posted candidates entry that names it
-    (``ResubmitCandidatesEntry``) keeps its posted order and states this ordering back. No
-    first answer uses it.
-
     Each candidate carries its own heading and byline inside its own
     ``resolved.rendered_sentence``/``resolved.sentence_plan``. There is no separate parallel sentence array, and a
     candidate's Spec is a returned Spec like any other. The part's own
@@ -58,7 +51,10 @@ class CandidateSet(StrictModel):
     """
 
     ordering: Ordering = Field(
-        description=("how `specs` below is ordered -- see the two orderings described above")
+        description=(
+            "how `specs` is ordered; `intent_rank` is the elected reading first, then its "
+            "rivals in menu order"
+        )
     )
     max_candidates: int = Field(description="the maximum number of candidates applied")
     specs: Annotated[list[Spec], Field(min_length=2)] = Field(
@@ -151,7 +147,7 @@ class UnitAlternative(StrictModel):
 
     currency: IdentityCurrency = Field(
         description=(
-            "the value a caller resubmits as facets.unit.request.currency, as "
+            "the value a caller posts as facets.unit.request.currency, as "
             "written: an ISO 4217 code for an ambiguous currency name, or a role "
             "shape for a role-relative currency phrase beside entities on two roles"
         )
@@ -182,9 +178,7 @@ class NoDataOption(StrictModel):
     )
     data_query: ParsedInput = Field(
         description=(
-            "a one-part parsed input settling this choice only. Post it unchanged as the "
-            "input of /api/search/resolve; its one part is a dataset_resubmit parsed "
-            "entry's part. A second ambiguous wording refuses again. Whether data exists "
+            "a one-part parsed input settling this choice only. A second ambiguous wording refuses again. Whether data exists "
             "for it is not checked"
         )
     )
@@ -250,10 +244,9 @@ class NoData(StrictModel):
             'its lexicons; "no_matching_slice" means the measure matched fine, but '
             "the requested combination has no corresponding data series -- the "
             "constructed/derived variable does not exist in the graph at all. "
-            "Covers an identity resubmit refine edit with no confirmable sibling "
-            "StatVar for the edited slice, and a dev-finance scheme x purpose x "
-            "recipient combination that was never published as a series, on "
-            'raw-text and resubmit alike; "binding_mismatch" means the variable '
+            "Covers an identity with no confirmable StatVar, and a dev-finance scheme x purpose x "
+            "recipient combination that was never published as a series; "
+            '"binding_mismatch" means the variable '
             "resolved and graph-confirmed StatVars exist, but none satisfies the "
             "requested slot bindings, either because a resolved value on a bound "
             "property mismatched or because the StatVar's value on a bound "
@@ -550,7 +543,8 @@ class NoData(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Left unannotated for the reason `PartSource._serialize` gives.
+        # Unannotated, so that pydantic does not publish the return type as the serialisation
+        # schema.
         data = handler(self)
         if info.context and info.context.get(ROW_IDENTITY):
             if self.rate_gap is not None:

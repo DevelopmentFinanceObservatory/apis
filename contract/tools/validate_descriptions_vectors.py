@@ -6,24 +6,11 @@
 # [tool.uv]
 # exclude-newer = "7 days"
 # ///
-"""Validate the step and description schemas, the operation list, and every
-vector under `packages/descriptions/src/dfo_descriptions/vectors/`.
+"""Check the step and description schemas, the operation list and their vectors.
 
-Usage:
-    uv run contract/tools/validate_descriptions_vectors.py
+It does not import `dfo_descriptions`, whose tests check the structure rules.
 
-Checks that the three schemas are valid draft 2020-12, that `operations.json`
-validates against `operations.schema.json` and names each op once, the nine
-analysis operations exactly, each reason once per op, roles exactly when an
-op takes them, each verb once, and a client call's `data` and `other` filling
-the two roles of the op they name. Checks every vector against `descriptions-vector.schema.json`
-and its input against the schema it names: an accepted vector and a vector the
-structure rules reject must validate, and a vector the schema rejects must not.
-Then what the record schema cannot express: each file name matches its `id`,
-ids are unique, the suite meets its floor, every structure reason has a
-rejection vector, and each of the two schemas has an accepting and a rejecting
-vector. It does not import `dfo_descriptions`, so the structure rules
-themselves are checked by `packages/descriptions/tests/test_vectors.py`.
+Usage: `uv run contract/tools/validate_descriptions_vectors.py`
 """
 
 from __future__ import annotations
@@ -73,8 +60,6 @@ def _load(path: Path) -> Any:
 
 
 def _validators() -> dict[str, jsonschema.Draft202012Validator]:
-    """One validator per packaged schema, sharing a registry so a relative
-    `$ref` between them resolves by `$id`."""
     schemas = {
         name: _load(SCHEMAS_DIR / name)
         for name in (*_SUBJECT_SCHEMAS.values(), "operations.schema.json")
@@ -179,8 +164,7 @@ def validate() -> list[str]:
                 f"{path.name}: input fails {record['schema']} at {where}: {first.message}"
             )
 
-    # The checks below read fields the record schema may already have
-    # rejected, so each reads only values of the type that schema requires.
+    # The schema may already have rejected a field, so read only values of the required type.
     ids = [record["id"] for record in records if isinstance(record.get("id"), str)]
     problems.extend(f"duplicate id {i!r}" for i in sorted({i for i in ids if ids.count(i) > 1}))
     if len(paths) < _MIN_VECTOR_FLOOR:

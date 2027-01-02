@@ -1,13 +1,8 @@
-"""A groupby collapse renders to identical CSV bytes from one chunk or three through
-`render_and_store`, and refuses a frame past its fold ceiling before folding.
-"""
-
 from __future__ import annotations
 
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import render_and_store
@@ -29,7 +24,7 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of, frame_of_rows
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import SITE, serving_facts_stamp
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",
@@ -141,7 +136,6 @@ def _render(
         spec={"spec_id": "groupby-streaming-e2e"},
         provenance_refs=["p1"],
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=artifact_store,
         entity_columns=("recipient",),
@@ -151,7 +145,6 @@ def _render(
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=groupby_fold_max_rows,
         frame_rows=frame_rows,
-        prepared_at=PREPARED_AT,
         site=SITE,
     )
     return rendered, artifact_store.fetch(rendered.artifact.url)
@@ -170,12 +163,10 @@ def test_a_three_way_split_matches_the_single_chunk_artifact_digest(monkeypatch)
 
 
 def _frames() -> tuple[Frame, ...]:
-    """`_ROWS` as three one-row Arrow frames."""
     return tuple(frame_chunks_of(_TABLE_COLUMNS, [(row,) for row in _ROWS])())
 
 
 def _parquet_frame() -> ParquetFrameChunks:
-    """`_ROWS` held as a one-row-group Parquet frame, as a mint holds its frame."""
     frame = build_frame(
         role_keys=("recipient",),
         rows=[
@@ -201,9 +192,6 @@ def _parquet_frame() -> ParquetFrameChunks:
 def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
     monkeypatch, chunks, frame_rows, fold_functions
 ):
-    """A collapse of a frame of more rows than the fold ceiling refuses `over_ceiling` (`rows`)
-    before any fold runs, and codes only the slices within the ceiling, and not the one that
-    crosses it. A frame at the ceiling renders as an uncapped render does."""
     monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", 1)
 
     uncapped, uncapped_bytes = _render(chunks())
@@ -230,7 +218,7 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
     assert coded == [1] * (len(_ROWS) - 1)
     assert at_ceiling.artifact.artifact_digest == uncapped.artifact.artifact_digest
     assert at_ceiling_bytes == uncapped_bytes
-    assert (refused.value.code, refused.value.ceiling_kind) == ("over_ceiling", "rows")
+    assert (refused.value.code, refused.value.ceiling_kind) == ("too_many_rows", "rows")
     assert (refused.value.count, refused.value.cap) == (len(_ROWS), len(_ROWS) - 1)
 
 
@@ -244,8 +232,7 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
 def test_a_frame_whose_rows_are_known_refuses_past_the_ceiling_before_it_is_read(
     monkeypatch, chunks, frame_rows
 ):
-    """A frame whose rows are known before it is read, stated or in a Parquet footer, and are
-    past the fold ceiling refuses over_ceiling before any fold runs."""
+    """Known before it is read: stated, or in a Parquet footer."""
 
     def unreached(*_args, **_kwargs):
         raise AssertionError("the fold ran")

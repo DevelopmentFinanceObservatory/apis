@@ -1,5 +1,3 @@
-"""Tests denominator refs and unresolved flags in the wire `Shape`."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -96,19 +94,13 @@ def _shape_draft(*, meas_denom_dcid: str | None, meas_denom_unresolved: bool) ->
 
 
 def _registry_members(group: str) -> list[str]:
-    """The members the membership registry lists for `group` under its default projection,
-    sorted: what a group whose role binds the group's total serves (`EntityGroup.members`)."""
     held = shared_membership_policy().places(group)
     return sorted(held)
 
 
 class TestBuildShapeModelDenominator:
     def test_dcid_bearing_unresolved_denominator_yields_its_ref_and_the_flag(self):
-        """A dcid-bearing ProvisionalNode target (meas_denom_dcid set and
-        meas_denom_unresolved True) surfaces its dcid on the wire ref same as
-        any other denominator. measurement_denominator_unresolved is the
-        signal that the graph defines no real StatVar for that dcid. Only
-        the identity core (engine.shape.identity_shape_for) drops the dcid."""
+        """Only the identity core (`identity_shape_for`) drops the dcid."""
         shape_draft = _shape_draft(meas_denom_dcid="PerCapita", meas_denom_unresolved=True)
 
         shape = build_shape_model(
@@ -162,9 +154,6 @@ def _stat_vars(n: int) -> list[StatVar]:
 
 
 class TestBuildSpecStatVars:
-    """`build_spec` holds every served member off the wire and states their counts and the
-    dates they serve."""
-
     def _shape(self):
         shape_draft = _shape_draft(meas_denom_dcid=None, meas_denom_unresolved=False)
         return build_shape_model(
@@ -267,8 +256,7 @@ class TestBuildSpecStatVars:
             role_axis_facts=[RoleAxisFactInput(role="origin", member_dcids=population)],
         )
 
-        # The index's first parties are organisations: the Adaptation Fund, a multilateral,
-        # among them.
+        # The index's first parties include organisations, a multilateral among them.
         assert spec.resolved.role_axis_facts == [
             RoleAxisFact(
                 role="origin",
@@ -279,9 +267,7 @@ class TestBuildSpecStatVars:
         ]
 
     def test_a_walk_of_the_identitys_own_query_states_the_served_count_and_family(self):
-        """The shape is built with an admitted population of 250. A walk of the identity's
-        own query states the mint's served count, and the digest and size of its family of
-        three; a walk of another query states neither, and the shape keeps its count."""
+        """A walk of another query states neither."""
         unwalked = self._build(_stat_vars(3))
         identity = unwalked.definition.identity
         assert not index_decides_membership(identity)
@@ -314,8 +300,6 @@ class TestBuildSpecStatVars:
 
 
 def test_a_slot_pairs_with_its_draft_by_property_and_a_slot_without_one_by_axis():
-    """The where, when and source slots carry no property. Each takes the draft on its own
-    axis, so a source binding leaves the where slot its place."""
     slot_keys = (
         SlotKeyDraft(axis="how", property_dcid="flowType", label="flow type"),
         SlotKeyDraft(axis="how", property_dcid="sector", label="sector"),
@@ -338,9 +322,6 @@ def test_a_slot_pairs_with_its_draft_by_property_and_a_slot_without_one_by_axis(
 
 
 class TestStatedMembers:
-    """What a Spec states of the mint's members (`stated_members`): the family the code index
-    resolves for its identity, else the one the walk of its own query settled."""
-
     @pytest.mark.parametrize(
         ("omitted", "rows"),
         [
@@ -353,8 +334,6 @@ class TestStatedMembers:
         ],
     )
     def test_an_index_family_states_its_antichain_count_and_every_rows_digest(self, omitted, rows):
-        """An identity leaving a slot out, as a breakdown decision mints it, resolves the
-        rows that declare none of it (`measure_election.identity_family`)."""
         document = education_aid_identity()
         document["slots"] = [slot for slot in document["slots"] if slot["property"] not in omitted]
         _, identity = mint_identity(document)
@@ -368,8 +347,6 @@ class TestStatedMembers:
         )
 
     def test_an_identity_the_index_resolves_no_family_for_states_none(self):
-        """The index resolves no family for the education-aid identity naming the imputed
-        dataset, so Search states none."""
         _, imputed = mint_identity(education_aid_identity(source=IMPUTED_PROVENANCE))
 
         assert stated_members(imputed, None) is None
@@ -428,7 +405,6 @@ def _gender_slots() -> list[Slot]:
 
 
 def _aid_type_slot(code: str) -> Slot:
-    """A how slot binding DAC1 aid type `code`, labelled as the code index labels it."""
     row = get_index().code_by_dcid(code)
     assert row is not None
     return Slot(
@@ -453,8 +429,7 @@ def _aid_type_slot(code: str) -> Slot:
 def test_the_concept_of_a_dac1_provider_scope_names_the_total_it_scopes(
     code: str, shape_qualifier: str
 ):
-    """DAC1's total ODA and its bilateral and multilateral ODA name one concept, total ODA's,
-    since the provider options state the scope; the shape label keeps each code's own."""
+    """The provider options state the scope, so all three name total ODA's concept."""
     slots = [_aid_type_slot(code)]
 
     assert _shared_qualifiers(NO_MEASURE_LABEL, slots, None, index=get_index()) == (
@@ -464,9 +439,6 @@ def test_the_concept_of_a_dac1_provider_scope_names_the_total_it_scopes(
 
 
 def test_a_value_the_measure_label_names_leaves_the_shape_label_and_keeps_the_concept():
-    """A label naming the bound code says it already, so the shape label does not repeat it
-    ("climate finance gross disbursements" stays bare for the climate objective's total),
-    and the concept label still names what the series count."""
     slots = [_aid_type_slot("DAC1AidType1015")]
     label = MeasureLabel("bilateral ODA", [], (("dac1AidType", "DAC1AidType1015"),))
 
@@ -477,8 +449,6 @@ def test_a_value_the_measure_label_names_leaves_the_shape_label_and_keeps_the_co
 
 
 class TestConstraintProperties:
-    """Each StatVar lists every constraint property it asserts, bound or not."""
-
     def _built(self) -> dict[str, StatVar]:
         refs = [GraphRef(ref=dcid, label=dcid) for dcid in _FEMALE_URBAN_ARCS]
         member_facts = {sv: ArcsMemberFacts(arcs) for sv, arcs in _FEMALE_URBAN_ARCS.items()}
@@ -514,7 +484,7 @@ class TestConstraintProperties:
     def test_a_statvar_with_no_facts_lists_null_rather_than_reading_as_the_root(
         self, source, dcid, facts
     ):
-        """An empty list would match a root's value-bound slots, so unknown constraints are null."""
+        """An empty list would match a root's value-bound slots."""
         refs = [GraphRef(ref=dcid, label="urban")]
 
         (stat_var,) = build_stat_vars(refs, "s", _gender_slots(), **{source: facts})
@@ -524,9 +494,6 @@ class TestConstraintProperties:
 
 
 class TestBuildSpecEntityGroups:
-    """A role whose entities are exactly a named group's members serves the group on
-    `resolved.entity_groups`."""
-
     _BALTIC = NamedGroup(
         label="Baltic states",
         dcid=None,
@@ -568,8 +535,7 @@ class TestBuildSpecEntityGroups:
     def test_of_groups_with_one_member_list_a_role_carries_the_first_by_dcid(
         self, reverse, other_dcid
     ):
-        """Of groups with the same members, one with a node wins over one without, then
-        the first by dcid, in either order."""
+        """A group with a node wins over one without, then the first by dcid."""
         baltic = replace(self._BALTIC, dcid="undata-geo/G00000000")
         other = replace(self._BALTIC, dcid=other_dcid, label="Baltic rim")
         groups = (other, baltic) if reverse else (baltic, other)
@@ -628,10 +594,9 @@ class TestBuildSpecEntityGroups:
         ],
     )
     def test_a_role_binding_a_groups_total_names_the_total(self, origin_dcids, total):
-        """A role binding exactly the total a dataset publishes for a group carries the group
-        with that total, under the code index's label for it. A role binding the members
-        carries it with none and keeps the total aside (`ResolvedSpec.group_totals`), so the
-        one group a same-shape merge rebuilds from it still has the total."""
+        """Binding the members keeps the total aside, so a same-shape merge rebuilding the group
+        still has it.
+        """
         g7 = NamedGroup(
             label="G7",
             dcid=None,
@@ -647,7 +612,6 @@ class TestBuildSpecEntityGroups:
                 label="G7" if total is None else "Group of Seven",
                 total=total,
                 members=None if total is None else _registry_members("GroupOfSeven"),
-                # The G7's members are countries.
                 holds_multilaterals=None if total is None else False,
             )
         }
@@ -655,8 +619,6 @@ class TestBuildSpecEntityGroups:
         assert [group.total for group in spec_named_groups(spec)] == ["GroupOfSeven"]
 
     def test_a_role_names_each_set_it_binds_whole(self):
-        """A role binding a group's members beside another place carries no group and
-        names the set, which `spec_named_groups` returns."""
         whole = [*sorted(self._BALTIC.member_dcids), "country/FIN"]
 
         beside = self._spec(whole, named_groups=(self._BALTIC,))
@@ -670,9 +632,7 @@ class TestBuildSpecEntityGroups:
         assert partial.resolved.named_sets == ()
 
     def test_a_role_does_not_name_a_set_it_binds_at_its_node(self):
-        """A role binding a set's node beside every member of the set serves the set at
-        its node. The members came from other names, so the set is none of its named
-        sets."""
+        """The members came from other names, so the set is not a named one."""
         baltic = replace(self._BALTIC, dcid="undata-geo/G00000000")
 
         spec = self._spec([*sorted(baltic.member_dcids), baltic.dcid], named_groups=(baltic,))

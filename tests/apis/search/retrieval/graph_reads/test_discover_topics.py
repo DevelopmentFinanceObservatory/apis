@@ -1,5 +1,3 @@
-"""Tests topic classification, bounded expansion, and shape selection."""
-
 from __future__ import annotations
 
 import pytest
@@ -16,11 +14,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
-
-
-# ---------------------------------------------------------------------------
-# Topic keep/expand decision (is_topic_candidate, derive_shapes)
-# ---------------------------------------------------------------------------
 
 
 class TestIsTopicCandidate:
@@ -40,8 +33,6 @@ class TestIsTopicCandidate:
 
 
 class TestDeriveShapesTopicDecision:
-    """Tests topic keep, expand, and skip decisions through shape derivation."""
-
     _TOPIC = "dc/topic/Whatever"
     _OTHER_SV = "Some_Other_SV"
     _MEMBER = "Topic_Member_SV"
@@ -77,7 +68,6 @@ class TestDeriveShapesTopicDecision:
         assert member_shape.representative_score is None
 
     def test_topic_within_margin_of_top_score_is_expanded(self):
-        """A Topic near the pool's top score expands despite other candidates."""
         graph = self._graph(member_count=1)
         shapes = derive_shapes(
             confirmed_svs=[self._TOPIC, self._OTHER_SV],
@@ -90,7 +80,6 @@ class TestDeriveShapesTopicDecision:
         assert member_shape.representative_score is None
 
     def test_topic_far_behind_top_score_is_not_expanded(self):
-        """A Topic outside the pool-best margin stays unexpanded."""
         graph = self._graph(member_count=1)
         shapes = derive_shapes(
             confirmed_svs=[self._TOPIC, self._OTHER_SV],
@@ -102,9 +91,6 @@ class TestDeriveShapesTopicDecision:
         assert next(iter(shapes[0].sv_arc_facts or {})) == self._OTHER_SV
 
     def test_multiple_qualifying_topics_are_all_expanded(self):
-        """Each qualifying Topic expands up to the root cap.
-
-        An empty second root contributes zero shapes."""
         graph = self._graph(member_count=1)
         graph._nodes["dc/topic/AnotherOne"] = {"arcs": {"relevantVariable": {"nodes": []}}}
         shapes = derive_shapes(
@@ -122,7 +108,6 @@ class TestDeriveShapesTopicDecision:
         assert member_shape.representative_score is None
 
     def test_container_with_giant_fanout_is_not_expanded(self):
-        """A topic above the member cap stays unexpanded through ``derive_shapes``."""
         from dfo_apis.search.runtime.config import settings
 
         graph = self._graph(member_count=settings().topic_expand_max_members + 1)
@@ -136,7 +121,6 @@ class TestDeriveShapesTopicDecision:
         assert next(iter(shapes[0].sv_arc_facts or {})) == self._OTHER_SV
 
     def test_expansion_does_not_crowd_out_real_aggregate_candidate(self):
-        """The 0.9084 aggregate keeps its score beside 45 unscored expanded members."""
         n_members = 45
         nodes: dict = {
             "dc/topic/GDP": {

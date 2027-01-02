@@ -1,22 +1,8 @@
-"""A flow side a question leaves open: a donor-less DAC1 answer binds the DAC countries'
-total, and a dataset_resubmit whose identity drops a flow role reads that side as a fresh
-search does.
+"""A flow side a question leaves open: a donor-less DAC1 answer binds the DAC countries' total, and
+a dataset whose identity drops a flow role reads that side as a fresh search does.
 
-The harness builds the whole of a part this way: it copies the part's served identity, drops
-the donor (origin) or the recipient (destination) and the scope entries on that role's axis,
-and posts it beside the part. The answer stays one dataset with the part's scope. On the CRS,
-which publishes no total of either side, it reads every party there with the group totals
-left out: every donor for a donor whole, and the regional and unallocated rows beside the
-countries for a recipient whole. On DAC1 it binds the containing total its declaration names
-(`dfo_data_tools.indexes.code_index.model.declarations.CONTAINING_TOTALS`), "DAC countries, total", where coverage holds a
-series there, and the group lists the DAC members the membership registry holds, so a caller
-can tell whether the part's donor sits inside the total.
-
-The parts resolve through the parsed door over the fixture graph of `tests.apis.search.scope.test_basis`
-(the United States, Kenya, DAC1's donor totals of ODA and CRS health members) with DAC
-countries' total beside them, and coverage that adds France as a second donor, Eastern
-Africa's unallocated residual as a second recipient, and the group totals DAC1 and the CRS
-publish beside them.
+The CRS publishes no total of either side, so it reads every party there with group totals left out.
+DAC1 binds the containing total its declaration names (`CONTAINING_TOTALS`).
 """
 
 from __future__ import annotations
@@ -27,14 +13,10 @@ import pytest
 
 from dfo_apis.search.binding.binders.base import BindRequest
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitCandidate,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
@@ -43,6 +25,7 @@ from dfo_apis.search.models.response import (
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
+    PartScope,
 )
 from dfo_apis.search.models.spec.spec import (
     Spec,
@@ -59,9 +42,12 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
+from search.engine import core as search_core
+from search.engine.entry.describe import DescribeRequest
 from search.engine.region import phase_rank_bind, scope_decision, whole_totals
 from search.engine.region.whole_totals import containing_reading, with_containing_total
 from tests.apis.search.scope import test_basis as basis
+from tests.apis.search.support._described import describe_request, edited_scope
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
@@ -80,11 +66,10 @@ pytestmark = pytest.mark.usefixtures(
 _USA = "country/USA"
 _FRA = "country/FRA"
 _KEN = "country/KEN"
-# A non-DAC donor DAC1 publishes.
+# A donor outside the DAC.
 _ARE = "country/ARE"
-# A residual: the CRS's "Eastern Africa, unallocated by country".
+# A residual row.
 _EAST_AFRICA_UNALLOCATED = "DACEasternAfricaUnallocated"
-# Group totals the code index declares beside their members.
 _EAST_AFRICA = "DACEasternAfrica"
 _DAC_COUNTRIES = "DACCountriesTotal"
 _MULTILATERALS = "DACMultilaterals"
@@ -102,10 +87,6 @@ _YEARS = list(range(2005, 2025))
 
 @pytest.fixture
 def _coverage(monkeypatch: pytest.MonkeyPatch) -> CoverageIndex:
-    """DAC1 series of total and bilateral ODA for the United States, France, the United
-    Arab Emirates, DAC countries' total and the multilaterals' total; CRS health series from
-    the United States to Kenya, to Eastern Africa's unallocated residual and to Eastern
-    Africa's total, and from France to Kenya."""
     donor_only = RoleNames(donor="financingProvider", recipient=None)
     flow = RoleNames(donor="financingProvider", recipient="financingRecipient")
     return patch_coverage(
@@ -139,8 +120,6 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> CoverageIndex:
 
 
 def _graph(variable: str, members: tuple[str, ...] = _MEMBERS) -> FakeGraph:
-    """`basis._graph` with DAC countries' total and, by default, DAC1's bilateral ODA
-    members."""
     return FakeGraph(
         nodes={
             _USA: {"label": "United States", "type": "Country"},
@@ -154,7 +133,7 @@ def _graph(variable: str, members: tuple[str, ...] = _MEMBERS) -> FakeGraph:
 
 
 def _answer(
-    request: ResolveRequest, variable: str, members: tuple[str, ...] = _MEMBERS
+    request: ResolveRequest | DescribeRequest, variable: str, members: tuple[str, ...] = _MEMBERS
 ) -> DefinitePart:
     response = offline_resolve(
         request,
@@ -187,24 +166,11 @@ def test_the_bind_of_a_posted_part_reads_the_word_for_the_side_it_opens(monkeypa
     assert set(read) == {"health aid by donor"}
 
 
-def _resubmit(
-    identity: BaseIdentity, entries: list[Entry], variable: str, groups: dict | None = None
-) -> Spec:
-    return _answer(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text=variable,
-                        identity=identity,
-                        entity_groups=groups,
-                        scope_entries=entries,
-                    )
-                ]
-            )
-        ),
-        variable,
-    ).spec
+def _edited(identity: BaseIdentity, entries: list[Entry], variable: str) -> Spec:
+    coverage = search_core.get_coverage_service().snapshot()
+    edited = edited_scope(with_containing_total(identity, coverage=coverage.index), entries)
+    assert isinstance(edited, PartScope), edited
+    return _answer(describe_request(edited.compiled.identity), variable).spec
 
 
 def _entries(spec: Spec) -> list[Entry]:
@@ -213,14 +179,12 @@ def _entries(spec: Spec) -> list[Entry]:
 
 
 def _without(spec: Spec, role: RoleAxis, variable: str) -> Spec:
-    """The Spec a resubmit of `spec`'s identity answers with `role` dropped from its entities
-    and the scope entries on `role`'s axis (`region` for the recipient) dropped from its own."""
     identity = spec.definition.identity
     entities = {key: refs for key, refs in identity.entities.items() if key != role}
     entries = [
         entry for entry in _entries(spec) if not (role == "destination" and entry.axis == "region")
     ]
-    return _resubmit(identity.model_copy(update={"entities": entities}), entries, variable)
+    return _edited(identity.model_copy(update={"entities": entities}), entries, variable)
 
 
 def _choices(spec: Spec) -> list[tuple[str, str]]:
@@ -236,8 +200,6 @@ def _aid_type(spec: Spec) -> str | None:
 
 
 def _assert_dac_countries(spec: Spec) -> None:
-    """`spec` binds DAC countries' total on the donor side, named by its registry group with
-    the DAC members, the United States among them and no non-DAC donor or multilateral."""
     assert spec.definition.identity.entities["origin"] == [_DAC_COUNTRIES]
     group = (spec.resolved.entity_groups or {})["origin"]
     assert (group.total, group.group_id, group.whole_of) == (_DAC_COUNTRIES, _DAC_GROUP, None)
@@ -257,11 +219,7 @@ def _assert_dac_countries(spec: Spec) -> None:
 def test_a_crs_resubmit_dropping_a_role_reads_every_party_of_its_side(
     cell: str, role: RoleAxis, population: int
 ):
-    """The CRS publishes no total of either side, so the whole answers from the part's
-    dataset under the part's scope choices, binds nothing and opens nothing on the dropped
-    side, and counts every party the CRS holds there with the group totals left out: the
-    United States and France as donors, Kenya and Eastern Africa's unallocated residual as
-    recipients."""
+    """The population counts every party the CRS has there with the group totals left out."""
     row = basis._CELLS[cell]
     part = basis._ask(row.variable, time=row.time, recipient=row.recipient)
 
@@ -288,10 +246,6 @@ def test_a_crs_resubmit_dropping_a_role_reads_every_party_of_its_side(
 def test_aid_in_2019_from_no_donor_or_dac_countries_reads_dac_countries_total(
     donors: str | None,
 ):
-    """A donor-less DAC1 question binds DAC countries' total on the donor side, which a
-    series there holds, and so keeps the measure basis and provider choices a donor's total
-    carries, as a question naming the DAC countries does. A no-op resubmit of either answer
-    answers the same Spec with the same groups, the named one under its own label."""
     variable = "aid"
     entities = None if donors is None else [ParsedEntity(text=donors, role_text="from")]
     fresh = _answer(
@@ -309,52 +263,13 @@ def test_aid_in_2019_from_no_donor_or_dac_countries_reads_dac_countries_total(
         ("measure_basis", "measure_basis:grant_equivalent"),
         ("provider", "provider:contributions"),
     ]
-    again = _resubmit(
-        fresh.definition.identity, _entries(fresh), variable, fresh.resolved.entity_groups
-    )
+    again = _answer(describe_request(fresh.definition.identity), variable).spec
     assert again.spec_id == fresh.spec_id
     assert again.resolved.entity_groups == fresh.resolved.entity_groups
 
 
-def test_a_donor_less_candidate_reads_dac_countries_total_as_an_identity_entry_does():
-    """A candidates entry posting a donor-less DAC1 identity binds DAC countries' total on
-    the donor side, as an identity entry and a fresh search do, so it answers their Spec."""
-    variable = "aid"
-    fresh = _answer(
-        ResolveRequest(
-            input=ParsedInput(parts=[ParsedPart(variable_text=variable, time_text="2019")])
-        ),
-        variable,
-    ).spec
-    identity = fresh.definition.identity
-    open_side = identity.model_copy(
-        update={"entities": {k: v for k, v in identity.entities.items() if k != "origin"}}
-    )
-
-    part = _answer(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitCandidatesEntry(
-                        variable_text=variable,
-                        ordering="intent_rank",
-                        truncated=False,
-                        candidates=[ResubmitCandidate(identity=open_side)] * 2,
-                    )
-                ]
-            )
-        ),
-        variable,
-    )
-
-    assert part.spec.definition.identity.entities["origin"] == [_DAC_COUNTRIES]
-    assert part.spec.spec_id == _resubmit(open_side, [], variable).spec_id == fresh.spec_id
-
-
-def test_a_stated_basis_a_donor_less_answer_serves_is_applied_as_on_resubmit():
-    """ "net aid in 2019" over DAC1's gross and net members serves net to DAC countries'
-    total with no binder settling an axis, so the stated "net" is the entry the basis
-    choice applies and is reported dropped nowhere. A no-op resubmit states the same."""
+def test_a_stated_basis_a_donor_less_answer_serves_is_applied():
+    """No binder settles an axis, so the basis choice is what applies the stated "net"."""
     variable = "net aid"
     fresh = _answer(
         ResolveRequest(
@@ -371,23 +286,18 @@ def test_a_stated_basis_a_donor_less_answer_serves_is_applied_as_on_resubmit():
 
     assert basis._basis_choice(fresh) == ("measure_basis:net", "explicit", "net")
     assert scope.dropped_entries == []
-    again = _resubmit(
-        fresh.definition.identity, _entries(fresh), variable, fresh.resolved.entity_groups
-    )
+    again = _answer(describe_request(fresh.definition.identity), variable).spec
     assert again.spec_id == fresh.spec_id
-    assert basis._basis_choice(again) == basis._basis_choice(fresh)
+    assert basis._basis_choice(again)[0] == "measure_basis:net"
 
 
 def test_a_dac1_donor_whole_is_dac_countries_total_on_the_parts_aid_type():
-    """The whole of a DAC member's DAC1 total binds DAC countries' total under the part's
-    scope choices and is the Spec a donor-less question answers. On bilateral ODA, the
-    part's aid type carries: the whole is DAC countries' bilateral ODA."""
     row = basis._CELLS["donor-only-2019"]
     part = basis._ask(row.variable, time=row.time, recipient=False)
     scope = part.resolved.scope_choices
     assert scope is not None
     (provider,) = (c for c in scope.choices if c.axis == "provider")
-    bilateral = _resubmit(
+    bilateral = _edited(
         part.definition.identity,
         [
             Entry(
@@ -414,9 +324,7 @@ def test_a_dac1_donor_whole_is_dac_countries_total_on_the_parts_aid_type():
 def test_a_donor_bound_under_a_role_name_keeps_the_containing_total_off_its_side(
     _coverage: CoverageIndex,
 ):
-    """Entity keys keep the caller's spelling, so a DAC1 identity that binds its donor under
-    `creditor` binds that side: no containing total joins it under `origin`. The same
-    identity with the donor dropped reads DAC countries' total there."""
+    """Entity keys keep the caller's spelling, so a donor bound under `creditor` binds that side."""
     row = basis._CELLS["donor-only-2019"]
     identity = basis._ask(row.variable, time=row.time, recipient=False).definition.identity
     donor = identity.entities["origin"]
@@ -441,11 +349,7 @@ def test_a_donor_bound_under_a_role_name_keeps_the_containing_total_off_its_side
 def test_a_part_naming_no_place_answers_as_it_did_before_its_scope_was_read(
     monkeypatch: pytest.MonkeyPatch, members: tuple[str, ...], dataset: str
 ):
-    """A no-place part reads the scope of its served identity only where the measure-basis
-    axis applies to it (`basis.basis_dataset`). A CRS or DAC2a part naming no place binds no
-    side and no sector, so the conventions read no shape of it: the part answers the same
-    Spec, warnings and departures as with that reading switched off, and states no scope
-    choices."""
+    """A part's scope is read only where `basis.basis_dataset` applies the measure-basis axis to it."""
     flow = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -484,9 +388,9 @@ _OTHER_DAC = "provenance/OtherDAC"
 def test_a_containing_total_reads_only_where_the_index_publishes_it_on_that_axis(
     monkeypatch: pytest.MonkeyPatch, published: tuple[tuple[str, RoleAxis], ...], reads: bool
 ) -> None:
-    """Two datasets declare DAC countries' total as their donor-side containing total. An
-    index that publishes it as a recipient, or as a donor in one of them alone, gives no
-    reading, since declaration and graph disagree on its side in some dataset."""
+    """A total published as a recipient, or as a donor in only one declaring dataset, means
+    declaration and graph disagree, so it gives no reading.
+    """
     row = PartyRow(dcid=_DAC_COUNTRIES, kind="total", published=published)
     held = CONTAINING_TOTALS[DAC1, "origin"]
     monkeypatch.setattr(

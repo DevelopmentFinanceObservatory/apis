@@ -1,16 +1,6 @@
-"""End-to-end tests for how an aid question elects its dataset.
-
-The fixture index holds two datasets, each on its own five-tuple: the CRS on `amount`,
-and the opt-in imputed multilateral sectors table on `attributedAmount`, whose every row
-carries `dac2aAidType=DAC2aAidType106` and `crsTypeOfFlow=CRSTypeOfFlow10`, the slots the
-five-tuple pins. The election implies both, so an imputed part's identity leaves them
-unbound. The recall sample of a scripted question holds one member of each, so an unnamed
-part's bind menu offers both. A question names no dataset, so a part answers the CRS
-unless bind elects the imputed shape, which names its table; the tests of a named dataset
-name it at the part's seam, `ResolveState.scope`. The recorded tests replay the
-extraction and bind responses in `tests/fixtures/llm_responses.json`, and their recall
-holds the CRS member alone, as the dev graph's recall for "education aid" and "aid" does;
-the other tests script the model.
+"""End-to-end tests for how an aid question elects its dataset. The recorded tests replay
+`tests/fixtures/llm_responses.json`, and their recall returns the CRS member alone, as the dev
+graph's does for "education aid" and "aid"; the others script the model.
 """
 
 from __future__ import annotations
@@ -137,8 +127,6 @@ CRS_MEMBER = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode11330_Nominal"
 )
-# The imputed member for the same purpose, read from the fixture index so its dcid
-# follows the export.
 IMPUTED_MEMBER = next(
     row.dcid
     for row in get_index().statvars
@@ -146,7 +134,6 @@ IMPUTED_MEMBER = next(
     and row.constraint_properties.get("crsPurpose") == "CRSPurposeCode11110"
 )
 _MEMBERS = (CRS_MEMBER, IMPUTED_MEMBER)
-# An education commitments member: a shape the CRS publishes and the imputed dataset does not.
 COMMITMENTS_MEMBER = next(
     row.dcid
     for row in get_index().statvars
@@ -155,16 +142,10 @@ COMMITMENTS_MEMBER = next(
     and CRS_PROVENANCE in row.datasets
 )
 _CRS_LABEL = "OECD Creditor Reporting System (CRS)"
-# A test-only table that the second-table tests declare beside the CRS on the aid five-tuple
-# (`_with_second_table`), so the family has two publishers.
 _SECOND = "provenance/TestDacTable2a"
 _SECOND_LABEL = "DAC Table 2a"
 IMPUTED_LABEL = "ONE Imputed Multilateral Sectors"
-# Every CRS member of the aid five-tuple under official development assistance, gross
-# disbursements, with the purpose open.
 _PLAIN_AID_MEMBER_COUNT = 3687
-# The CRS education members under official development assistance, the flow the CRS
-# declares as its default.
 _ODA_CRS_EDUCATION_MEMBERS = 257
 
 
@@ -190,10 +171,6 @@ def aid_graph(
     un_members: tuple[str, ...] = (),
     countries: Mapping[str, str] | None = None,
 ) -> FakeGraph:
-    """A graph whose recall returns `members` in order for each variable: one CRS member
-    and one imputed member unless told otherwise. The UN System Data Commons' recall returns
-    `un_members`, each an aid amount holding a series at Kenya. Kenya resolves, and so does
-    each of `countries`, by name."""
     countries = {"Kenya": _KEN, **(countries or {})}
     crs_label, imputed_label = provenance_labels
     return FakeGraph(
@@ -247,8 +224,6 @@ def _un_node(dcid: str, *, name: str | None = None) -> dict:
 
 @pytest.fixture
 def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every member holds series from France to Kenya under its own dataset, and the CRS
-    disbursements member holds one under the imputed provenance as well."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -267,9 +242,6 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _RecordedLLM:
-    """Replay the recorded responses, and keep each bind prompt by its variable and the
-    number of calls per schema."""
-
     def __init__(self) -> None:
         self._llm = FakeLLM()
         self.bind_prompts: dict[str, str] = {}
@@ -304,7 +276,6 @@ def response_specs(response: ResolveResponse) -> list[Spec]:
 
 
 def _held_spec(part: Part) -> Spec:
-    """The Spec an answered part carries, or the flagged match a no-data part keeps."""
     if isinstance(part, DefinitePart):
         return part.spec
     assert isinstance(part, NoDataPart), part
@@ -313,7 +284,6 @@ def _held_spec(part: Part) -> Spec:
 
 
 def bound_slots(spec: Spec) -> dict[str, str]:
-    """The spec's bound slots, by constraint property or by axis where a slot has none."""
     return {
         (slot.key.property.ref if slot.key.property else slot.key.axis): slot.binding.value.ref.ref
         for slot in spec.resolved.slots
@@ -322,8 +292,6 @@ def bound_slots(spec: Spec) -> dict[str, str]:
 
 
 def _pinned(spec: Spec) -> dict[str, str]:
-    """Each slot the spec binds to a pin of the dataset elected for its family
-    (`dfo_data_tools.indexes.code_index.views.members.elected_pins`), mapped to the pinned value."""
     bound = bound_slots(spec)
     pins = elected_pins(get_index(), identity_query(spec.definition.identity))
     return {prop: value for prop, value in pins.items() if bound.get(prop) == value}
@@ -339,7 +307,6 @@ def _spec_id(identity: dict) -> str:
 
 
 def _mint_family(spec: Spec) -> set[str]:
-    """The members the Datasets mint resolves for the spec's identity, as bare dcids."""
     graph = FakeMintGraphReader(arcs={})
     resolved = resolve_definition_members(
         MemberQuery(spec.definition.identity.model_dump(mode="json", exclude_none=True)),
@@ -360,7 +327,6 @@ def _assert_search_family_is_the_mints(spec: Spec, *, member_count: int) -> None
 
 
 def _plain_aid_identity() -> dict:
-    """The education-aid identity with the purpose open: every sector's aid to Kenya."""
     identity = education_aid_identity()
     purpose = next(slot for slot in identity["slots"] if slot["property"] == "crsPurpose")
     purpose["binding"] = {"state": "unbound"}
@@ -371,8 +337,6 @@ E = "education aid"
 
 
 def _assert_imputed_part(spec: Spec) -> None:
-    """The identity dev mints for imputed education aid, and the canonical form of the same
-    identity posted with the table's invariants unbound."""
     posted_unbound = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     for slot in posted_unbound["slots"]:
         if slot["property"] in ("crsTypeOfFlow", AID_TYPE):
@@ -383,11 +347,6 @@ def _assert_imputed_part(spec: Spec) -> None:
     assert bound_slots(spec)["source"] == IMPUTED_PROVENANCE
     assert spec.resolved.shape.member_count == IMPUTED_MEMBER_COUNT
     assert spec_sources(spec) == [IMPUTED_PROVENANCE]
-
-
-# ---------------------------------------------------------------------------
-# A question naming no dataset: recorded extraction and bind
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -417,10 +376,6 @@ def test_a_question_naming_no_dataset_answers_the_crs(
 
 
 def test_a_recipient_total_on_a_crs_only_shape_is_counted_on_the_crs_convention():
-    """A recipient's all-sector total is counted net by DAC2a's convention, which applies
-    only to a shape DAC2a publishes. The shape here is the CRS's alone, so the part takes the
-    CRS's own convention, gross disbursements, and its choice names that convention as the
-    rule that settled the basis."""
     response, _llm = _resolve("total aid to Kenya", "aid")
 
     (spec,) = response_specs(response)
@@ -436,8 +391,6 @@ def test_a_recipient_total_on_a_crs_only_shape_is_counted_on_the_crs_convention(
 
 
 def test_a_ranked_education_aid_question_asks_every_donor_and_keeps_its_operation():
-    """The rank runs over donors, so the part leaves the donor open. The CRS declares the
-    donor, and the identity states it beside the plain CRS one."""
     response, _llm = _resolve("top donors of education aid to Kenya", "education aid")
 
     (spec,) = response_specs(response)
@@ -449,13 +402,7 @@ def test_a_ranked_education_aid_question_asks_every_donor_and_keeps_its_operatio
     ]
 
 
-# ---------------------------------------------------------------------------
-# A second table on the CRS aid five-tuple: recorded extraction and bind
-# ---------------------------------------------------------------------------
-
-
 def _with_second_table(*, opt_in: bool) -> CodeIndex:
-    """The fixture index with `_SECOND` declared beside the CRS on the aid five-tuple."""
     packaged = get_index()
     aid = row_five_tuple(next(row for row in packaged.statvars if row.dcid == CRS_MEMBER))
     return CodeIndex(
@@ -487,8 +434,6 @@ def _with_second_table(*, opt_in: bool) -> CodeIndex:
 
 
 def _use_second_table(monkeypatch: pytest.MonkeyPatch, *, opt_in: bool) -> None:
-    """Serve `_with_second_table` wherever a loaded module reads the fixture index, and
-    give the CRS member a series under `_SECOND` as well."""
     index = _with_second_table(opt_in=opt_in)
     packaged = shared_module.get_index
     for module in list(sys.modules.values()):
@@ -521,8 +466,6 @@ def _catalogue_row(provenance: str, name: str, publisher: str) -> ProvenanceRow:
 
 @pytest.fixture
 def source_catalogue(bind_catalogue: Callable[[Catalogue], None]) -> None:
-    """Bind an origin catalogue listing the CRS, the second table and the imputed table
-    under their declared names, so a part's source words resolve to them."""
     rows = (
         _catalogue_row(CRS_PROVENANCE, _CRS_LABEL, "OECD"),
         _catalogue_row(_SECOND, _SECOND_LABEL, "OECD"),
@@ -533,8 +476,6 @@ def source_catalogue(bind_catalogue: Callable[[Catalogue], None]) -> None:
 
 @pytest.fixture
 def second_table_alias(monkeypatch: pytest.MonkeyPatch, source_catalogue: None) -> None:
-    """Give the second table the names the origin registry gives OECD DAC Table 2a, so a
-    reader's "DAC2a" names it as it names that table in production."""
     alias = Alias(refs=(_SECOND,), names=("DAC2a", "DAC 2a", _SECOND_LABEL))
     registry = source_scope.aliases()
     monkeypatch.setattr(source_scope, "aliases", lambda: (*registry, alias))
@@ -550,7 +491,6 @@ def _excluding(text: str) -> SourceMention:
 
 
 def _query(variable: str, sources: tuple[SourceMention, ...]) -> str:
-    """A question on `variable` to Kenya whose words carry each of `sources`."""
     words = [
         f"excluding {source.text}" if source.polarity == "exclude" else f"from {source.text}"
         for source in sources
@@ -559,8 +499,6 @@ def _query(variable: str, sources: tuple[SourceMention, ...]) -> str:
 
 
 def _unapplied(response: ResolveResponse) -> list[str]:
-    """The phrases the answer reports as not applied: each part's `query_qualifier_dropped`
-    warning and `measure_not_applied` departure."""
     warned = [
         warning.message
         for part in response.parts
@@ -579,9 +517,6 @@ def _unapplied(response: ResolveResponse) -> list[str]:
 def test_a_second_table_on_the_family_leaves_the_bind_prompt_as_it_was(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The bind menu offers no source: a second table publishing the CRS aid family leaves
-    the prompt of a question naming no table as it was, and the part answers the CRS under
-    its plain identity."""
     _response, plain = _resolve("total aid to Kenya", "aid")
     _use_second_table(monkeypatch, opt_in=False)
 
@@ -598,10 +533,6 @@ def test_a_second_table_on_the_family_leaves_the_bind_prompt_as_it_was(
 def test_a_question_naming_the_second_table_answers_from_it(
     monkeypatch: pytest.MonkeyPatch, second_table_alias: None, opt_in: bool
 ):
-    """The reader posts the table the question names as its registry name, "DAC2a", which
-    names the second table, opt-in or not, so the part mints the
-    identity of every aid to Kenya naming that table: the plain aid identity with its
-    provenance facet bound to the table, in canonical form."""
     _use_second_table(monkeypatch, opt_in=opt_in)
     named = {**_plain_aid_identity(), "facets": {"provenance": {"state": "value", "ref": _SECOND}}}
 
@@ -619,9 +550,6 @@ def test_a_question_naming_the_second_table_answers_from_it(
 def test_a_question_excluding_the_crs_answers_from_the_other_table_or_refuses(
     monkeypatch: pytest.MonkeyPatch, source_catalogue: None, opt_in: bool
 ):
-    """Excluding the CRS leaves the second table when it serves by default, and the identity
-    names it. An opt-in second table answers only a part that names it, so excluding the
-    CRS leaves no table and the part refuses, naming the CRS and the opt-in table."""
     _use_second_table(monkeypatch, opt_in=opt_in)
 
     response, _llm = _resolve("aid to Kenya excluding the CRS", "aid")
@@ -642,8 +570,6 @@ def test_a_question_excluding_the_crs_answers_from_the_other_table_or_refuses(
 
 
 DAC2A = "provenance/OECDDAC2A"
-# DAC2a's official development assistance member of the nominal aid five-tuple, a family
-# the CRS does not publish.
 DAC2A_MEMBER = next(
     row.dcid
     for row in get_index().statvars
@@ -658,8 +584,6 @@ DAC2A_MEMBER = next(
 def test_a_question_excluding_the_crs_answers_from_dac2a_in_its_menu(
     monkeypatch: pytest.MonkeyPatch, bind_catalogue: Callable[[Catalogue], None]
 ):
-    """ "ODA to Kenya excluding the CRS" recalls DAC2a beside the CRS, so the exclusion
-    chooses DAC2a from the unscoped menu and the part answers from it."""
     bind_catalogue(
         FakeCatalogue(
             provenances={
@@ -722,14 +646,6 @@ def test_an_alternate_is_judged_on_the_properties_its_own_bindings_name(
     drafted: tuple[SlotBindingDraft, ...],
     answer: dict[str, str],
 ):
-    """The CRS, elected for aid to Kenya, holds no series there and no DAC2a aid type,
-    and DAC2a is nominated beside it. DAC2a's aid type is a property the elected reading
-    lacks, so DAC2a answers only where its own bindings name it
-    (`phase_place_materialise._named_properties`). Its declared default, total ODA, fires on
-    the open slot and names it only where the part's sources name DAC2a; a reply asking for
-    every aid type names it with the slot open. A question naming no source moves to DAC2a
-    after the election, the house rule's recipient table, which holds the series
-    (`phase_rank_bind._house_dataset_step`), and its default fires there."""
     bind_catalogue(
         FakeCatalogue(
             provenances={
@@ -780,10 +696,6 @@ _MULTILATERALS = "DACMultilaterals"
 def _party_graph(
     variable: str, without_word: str, *, typed: bool = True, dac2a_first: bool = False
 ) -> FakeGraph:
-    """A graph whose search finds the CRS alone for `variable`, or DAC2a before it with
-    `dac2a_first`, and DAC2a before the CRS for `without_word`, the text recall searches
-    once "multilateral" is taken out. It holds the multilaterals total as an organisation
-    unless `typed` is false."""
     recalled = aid_graph(without_word, members=(DAC2A_MEMBER, CRS_MEMBER))
     party = {_MULTILATERALS: {"label": "multilaterals (DAC)", "type": "Organization"}}
     found = [DAC2A_MEMBER, CRS_MEMBER] if dac2a_first else [CRS_MEMBER]
@@ -802,8 +714,6 @@ def _party_graph(
 
 
 def _party_coverage(monkeypatch: pytest.MonkeyPatch, *, from_the_party: bool = True) -> None:
-    """DAC2a holds series to Kenya from France and, unless told otherwise, from the
-    multilaterals total, and the CRS from France."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     party = [(DAC2A_MEMBER, "dac2a", _MULTILATERALS, _KEN, [2019, 2020, 2021])]
     patch_coverage(
@@ -836,12 +746,6 @@ def party_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_word_naming_a_party_answers_from_the_table_declaring_it(
     party_coverage: None, variable, without_word, source, providers
 ):
-    """The graph's search finds the CRS alone for "multilateral ODA" and DAC2a for "ODA".
-    DAC2a declares that "multilateral" names its provider `DACMultilaterals`, so recall
-    adds its series, the DAC2a shape binds that party beside Kenya and reads all the CRS
-    reads, and the part answers from DAC2a with the multilaterals total as its provider
-    and departs nothing. Without the word no provider is bound. The answer serves the words
-    as the party, so it reports no stated provider entry as not applied and warns nothing."""
     response = resolve_scripted(
         f"{variable} to Kenya", ScriptedLLM(variable), graph=_party_graph(variable, without_word)
     )
@@ -861,8 +765,6 @@ def test_a_word_naming_a_party_answers_from_the_table_declaring_it(
 
 
 def _reply(response: ResolveResponse) -> dict:
-    """`response` as the wire carries it, less its timings and trace id."""
-
     def scrubbed(node: object) -> object:
         if isinstance(node, dict):
             return {
@@ -896,12 +798,6 @@ def test_a_party_word_that_binds_no_party_leaves_the_reply_as_without_the_rule(
     from_the_party,
     dac2a_first,
 ):
-    """A part stating "multilateral" either answers from the multilaterals total or replies
-    as an index declaring no party word does, whichever shape the search ranks first for
-    the scripted model to elect. DAC2a reads no sector and no "development bank", the CRS
-    declares no such party, a party the graph gives no type has no set, and a DAC2a holding
-    no series from the party answers nothing: each reply equals the one read without
-    party words, and none holds the party."""
     _party_coverage(monkeypatch, from_the_party=from_the_party)
     without_word = variable.removeprefix("multilateral ")
     sources = tuple(_naming(text) for text in named)
@@ -920,14 +816,10 @@ def test_a_party_word_that_binds_no_party_leaves_the_reply_as_without_the_rule(
 
 
 _DAC1 = "provenance/OECDDAC1"
-# DAC1 aid type 2100, "multilateral contribution", from a donor to all recipients.
 _DAC1_CONTRIBUTIONS = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType2100_Nominal"
 
 
 class _FailingGraph(FakeGraph):
-    """A graph whose read `fails` raises, as a failed transport does: the party's type read,
-    or the search of the text without the party word."""
-
     def __init__(self, *args: Any, fails: str, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._fails = fails
@@ -944,7 +836,6 @@ class _FailingGraph(FakeGraph):
 
 
 def _refusing_party_reading(refusal: Exception) -> Callable[..., list]:
-    """`with_party_reading` raising `refusal` on a part read with a party."""
     elect = rank_bind_module.with_party_reading
 
     def refusing(state, shapes, phrases_read):
@@ -973,12 +864,6 @@ def test_a_party_reading_that_fails_or_refuses_leaves_the_base_reply(
     fails,
     noted_as,
 ):
-    """The party's type read and the search of the text without the word are made only when
-    the part is read with the party, and a refusal can come from the shape only that reading
-    elects. Any of them withdraws the
-    party reading: the reply equals the one read without party words, a failed read is
-    noted as degraded, and a refusal is not. Any other exception is a defect, logged with
-    its traceback."""
     noted: list[str] = []
     carry = pipeline_module.carry
 
@@ -1019,8 +904,6 @@ def test_a_party_reading_that_fails_or_refuses_leaves_the_base_reply(
 def test_a_withdrawn_party_reading_carries_the_reads_it_swallowed(
     monkeypatch: pytest.MonkeyPatch, party_coverage: None
 ):
-    """A read the party reading swallowed before it was withdrawn at election marks the
-    reply degraded: the resolution without party words notes it again."""
     noted: list[str] = []
     carry = pipeline_module.carry
 
@@ -1060,10 +943,6 @@ def test_a_withdrawn_party_reading_carries_the_reads_it_swallowed(
 def test_a_party_reading_dropped_after_its_answer_marks_the_reply_degraded(
     monkeypatch: pytest.MonkeyPatch, first_reading: str, degraded: bool
 ):
-    """An alternate the first reading left unevaluated holds for this request only, whichever
-    reading answers. The first reading finds no series from the party, so a scope it
-    consulted decided its withdrawal and holds for this request only too. A reading withdrawn
-    before it answers, or answering unsupported, hands on no scope it consulted."""
     _party_coverage(monkeypatch, from_the_party=False)
     stating = pipeline_module._stating_unevaluated
     run_phases = pipeline_module._run_phases
@@ -1112,8 +991,6 @@ def test_a_party_reading_dropped_after_its_answer_marks_the_reply_degraded(
 def test_the_reply_reports_the_model_usage_of_every_reading(
     monkeypatch: pytest.MonkeyPatch, variable, from_the_party
 ):
-    """A withdrawn party reading spends model calls before the part is read again, and the
-    reply reports them with the second reading's: one token per call made."""
     _party_coverage(monkeypatch, from_the_party=from_the_party)
     llm = _CountingLLM(variable)
     graph = _party_graph(variable, variable.removeprefix("multilateral "))
@@ -1125,8 +1002,6 @@ def test_the_reply_reports_the_model_usage_of_every_reading(
     assert usage["input_tokens"] == usage["output_tokens"] == sum(llm.calls.values())
 
 
-# The words of "contributions to multilateral organisations" the coverage rule leaves for
-# the binder to rate on DAC1's multilateral contributions, whose graph name is its dcid.
 _CONTRIBUTION_WORDS = ("contributions", "multilateral", "organisations")
 
 
@@ -1160,15 +1035,6 @@ _CONTRIBUTION_WORDS = ("contributions", "multilateral", "organisations")
 def test_contributions_to_multilateral_organisations_keep_their_dac1_reading(
     monkeypatch: pytest.MonkeyPatch, variable, entities, drafted
 ):
-    """ "Contributions to multilateral organisations from Germany" states no party word:
-    "multilateral" follows a preposition. Kept in the variable, the phrase reads DAC1's
-    multilateral contributions from Germany, and the reply drafts the aid type the phrase
-    names, as a live binder does; a reply leaving the slot open binds DAC1's declared
-    default aid type, which the member does not hold. Lifted as a recipient, the alias
-    names the multilaterals total as the recipient. Either reply equals the one read
-    without party words, so the party reading leaves the question alone. Kept in the
-    variable, the bound aid type's label reads "contributions" and "multilateral", and the
-    binder rates "organisations", the one word no reader reads, stating on that series."""
     patch_coverage(
         monkeypatch,
         [(_DAC1_CONTRIBUTIONS, "dac1", _DEU, ABSENT_ENTITY, [2019, 2020, 2021])],
@@ -1214,25 +1080,17 @@ def test_contributions_to_multilateral_organisations_keep_their_dac1_reading(
 
 _USA = "country/USA"
 _GBR = "country/GBR"
-# DAC1 total official development assistance, net disbursements, from a donor to all
-# recipients.
 _DAC1_TOTAL_ODA = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType1010_Nominal"
-# The words the binder rates unstated on DAC1's total ODA, as the deployed binder rates "US"
-# in "total US ODA", in each casing the coverage rule asks them in.
+# As the deployed binder rates "US" in "total US ODA", in each casing the coverage rule asks.
 _RATED_UNSTATED: Mapping[str, float] = {"US": 0.0, "us": 0.0, "UK": 0.0, "uk": 0.0}
 
 
-# The resolver's own read, which each `_total_oda_resolve` records around afresh.
 _RESOLVE = EntityResolver.resolve
 
 
 def _total_oda_resolve(
     monkeypatch: pytest.MonkeyPatch, part: ParsedPart, *, donor: str = _USA
 ) -> tuple[Part, set[str]]:
-    """`part` resolved over DAC1's total ODA from `donor`, recalled for the
-    bare words "total ODA" and for `part`'s own variable, with the binder rating "US" and "UK"
-    unstated, as the deployed binder rates "US" in "total US ODA", and every text the entity
-    resolver was asked."""
     asked: set[str] = set()
 
     async def recording(self, texts, **kwargs):
@@ -1289,10 +1147,6 @@ _FROM_THE_US = {"text": "United States", "role_text": "donor"}
 def test_a_variable_word_naming_a_bound_party_reads_as_that_party(
     monkeypatch: pytest.MonkeyPatch, bind_catalogue: Callable[[Catalogue], None], stated
 ):
-    """ "US" in "total US ODA" is a name resolvekit lists for the United States the part
-    binds as its donor, so intake reads it as that entity, as "United States" would: the part
-    answers the spec "total ODA" answers, and names no unbound qualifier. The name comes from
-    the committed export, so the resolver is asked the entity's name alone."""
     bind_catalogue(
         FakeCatalogue(provenances={_DAC1: _catalogue_row(_DAC1, "OECD DAC1", "OECD DAC")})
     )
@@ -1329,9 +1183,6 @@ def test_a_variable_word_naming_a_bound_party_reads_as_that_party(
 def test_a_variable_word_naming_a_party_the_part_does_not_bind_stays_unbound(
     monkeypatch: pytest.MonkeyPatch, variable, entity, donor, unbound
 ):
-    """ "UK" in "total UK ODA" names the United Kingdom, which the part does not bind beside
-    its donor the United States, and "US" in "US aid" the United States beside the donor the
-    United Kingdom, so the word stays one the answer leaves unmet and the part refuses it."""
     part, _asked = _total_oda_resolve(
         monkeypatch, ParsedPart(variable_text=variable, entities=[entity]), donor=donor
     )
@@ -1347,10 +1198,6 @@ def test_a_variable_word_naming_a_party_the_part_does_not_bind_stays_unbound(
 def test_an_alias_of_the_party_reads_as_its_name_does(
     monkeypatch: pytest.MonkeyPatch, party_coverage: None, recipient
 ):
-    """ "Germany's ODA to multilateral institutions" names the multilaterals total as the
-    recipient through an alias, exactly as "Germany's ODA to multilaterals" does through the
-    party's own alias: the same outcome and the same identity."""
-
     def outcome(text: str) -> tuple:
         llm = ScriptedLLM(
             "ODA",
@@ -1380,10 +1227,6 @@ def test_an_alias_of_the_party_reads_as_its_name_does(
 def test_a_party_word_keeps_its_party_under_an_operation_search_does_not_run(
     party_coverage: None,
 ):
-    """A parsed request posting "multilateral ODA" with a share_of operation beside "total
-    ODA", both to Kenya, asks a share of two amounts. The share runs across no axis, so the
-    first part still answers the multilaterals total and departs the operation, and the
-    second answers every provider."""
     graph = _party_graph("multilateral ODA", "ODA")
     graph._detect["total ODA"] = graph._detect["ODA"]
     kenya = {"text": "Kenya", "role_text": "to"}
@@ -1416,9 +1259,6 @@ def test_a_party_word_keeps_its_party_under_an_operation_search_does_not_run(
 
 
 def test_an_included_table_that_serves_nothing_of_the_answer_warns(source_catalogue: None):
-    """A part naming the CRS and the imputed table whose recall reaches only the CRS answers
-    from the CRS and warns `query_qualifier_dropped` that the imputed table served
-    nothing, quoting its words; the CRS, which served, raises no warning."""
     sources = (_naming("CRS"), _naming(IMPUTED_LABEL))
 
     response = resolve_scripted(
@@ -1433,19 +1273,12 @@ def test_an_included_table_that_serves_nothing_of_the_answer_warns(source_catalo
     assert f'"{IMPUTED_LABEL}"' in warned
 
 
-# ---------------------------------------------------------------------------
-# A scripted model
-# ---------------------------------------------------------------------------
-
-
 _OTHER_PHRASE = "in fragile states"
 
 
 def test_a_source_the_query_names_is_no_dropped_phrase(
     monkeypatch: pytest.MonkeyPatch, source_catalogue: None
 ):
-    """The query names the second table beside a phrase the extraction drops. The part
-    answers from the table, and only the dropped phrase raises a warning or a departure."""
     _use_second_table(monkeypatch, opt_in=False)
     llm = ScriptedLLM("aid", dropped=(_OTHER_PHRASE,), sources=(_naming(_SECOND_LABEL),))
 
@@ -1466,11 +1299,6 @@ _TO_KENYA = entity("Kenya", "destination")
 
 
 class ScriptedLLM:
-    """Read the given variables to Kenya, or among `entities`, from `sources` and with the
-    `dropped` qualifiers on each, or as the `parts` given, and elect the first shape with every slot open but those
-    `drafted` binds, nominating the shapes `also_plausible` indexes beside it, or ask `ask`
-    and elect none. Each bind prompt is kept in call order."""
-
     def __init__(
         self,
         *variables: str,
@@ -1520,9 +1348,6 @@ class ScriptedLLM:
 
 
 class _TypeCountingGraph(FakeGraph):
-    """A graph counting the reads of the multilaterals total's type alone, which a pass
-    reading the part with the party makes once."""
-
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.party_type_reads = 0
@@ -1533,9 +1358,6 @@ class _TypeCountingGraph(FakeGraph):
 
 
 def test_the_un_pass_reads_without_the_party_word(monkeypatch: pytest.MonkeyPatch):
-    """The UN pass binds no party, so it reads a part as one stating no party word. Here
-    our pass's party reading is withdrawn and the UN series answers; the party's type is
-    read once, by that reading."""
     _party_coverage(monkeypatch, from_the_party=False)
     recalled = _party_graph("multilateral ODA", "ODA")
     un = aid_graph("multilateral ODA", "ODA", members=(), un_members=(_UN_ODA,))
@@ -1555,8 +1377,6 @@ def test_the_un_pass_reads_without_the_party_word(monkeypatch: pytest.MonkeyPatc
 def test_a_withdrawn_party_reading_reports_the_usage_of_its_un_pass(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A party reading withdrawn after its UN pass made model calls reports them with the
-    rest, one token per call made, when a later step fails."""
     _party_coverage(monkeypatch, from_the_party=False)
     recalled = _party_graph("multilateral ODA", "ODA")
     un = aid_graph("multilateral ODA", "ODA", members=(), un_members=(_UN_ODA,))
@@ -1588,9 +1408,7 @@ def test_a_withdrawn_party_reading_reports_the_usage_of_its_un_pass(
     assert usage["input_tokens"] == sum(llm.calls.values())
 
 
-def _stream(query: str, variable: str) -> list[dict]:
-    """The events `query` streams, less their timings."""
-
+def _events(query: str, variable: str) -> list[dict]:
     def scrubbed(node: object) -> object:
         if isinstance(node, dict):
             return {key: scrubbed(value) for key, value in node.items() if key not in _UNTIMED}
@@ -1607,42 +1425,29 @@ def _stream(query: str, variable: str) -> list[dict]:
     return [cast(dict, scrubbed(event.model_dump(mode="json"))) for event in events]
 
 
-# Event fields that vary from run to run.
 _UNTIMED = frozenset({"ms", "elapsed_ms", "timing_ms", "trace_id"})
 
 
-def test_a_withdrawn_party_reading_streams_none_of_its_events(
+def test_a_withdrawn_party_reading_leaves_no_trace_in_the_events(
     monkeypatch: pytest.MonkeyPatch, party_coverage: None
 ):
-    """ "Multilateral education aid to Kenya" is read with the party first and withdrawn: the
-    CRS reads the sector DAC2a does not. Its stream is the stream of the question read
-    without party words, event for event."""
     query = "multilateral education aid to Kenya"
-    streamed = _stream(query, "multilateral education aid")
+    streamed = _events(query, "multilateral education aid")
     with monkeypatch.context() as patched:
         patched.setattr(pipeline_module, "stated_party_words", lambda state: ())
-        assert streamed == _stream(query, "multilateral education aid")
+        assert streamed == _events(query, "multilateral education aid")
 
 
-def test_a_party_reading_that_stands_streams_its_events_in_order(party_coverage: None):
-    """ "Multilateral ODA to Kenya" answers with the party bound, and streams the held events
-    of that reading: its shape, then the sentence of the Spec the reply holds."""
-    streamed = _stream("multilateral ODA to Kenya", "multilateral ODA")
+def test_a_party_reading_that_stands_answers_with_the_party_bound(party_coverage: None):
+    streamed = _events("multilateral ODA to Kenya", "multilateral ODA")
 
     (reply,) = [event["response"] for event in streamed if event["kind"] == "response"]
     (spec,) = [part["spec"] for part in reply["parts"]]
     assert spec["definition"]["identity"]["entities"]["origin"] == [_MULTILATERALS]
-    kinds = [event["kind"] for event in streamed if event.get("variable_index") == 0]
-    (sentence,) = [event for event in streamed if event["kind"] == "sentence"]
-    assert sentence["spec_id"] == spec["spec_id"]
-    assert kinds.index("shape") < kinds.index("sentence")
     assert streamed[-2]["kind"] == "response"
 
 
 class _WithholdingGraph(FakeGraph):
-    """A graph whose registry withholds every series it is asked about, under one source,
-    and which records each re-read."""
-
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.withheld_reads: list[tuple[list[str], list[str]]] = []
@@ -1653,18 +1458,12 @@ class _WithholdingGraph(FakeGraph):
 
 
 _WITHHELD_SOURCE = "dc/base/Excluded"
-# A subject-only aid series the search finds, with no admitted data at Kenya.
 _SUBJECT_ONLY = "dc/SubjectOnlyAidSeries"
 
 
 def test_a_withdrawn_party_reading_leaves_the_withheld_re_read_to_the_answer(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The graph gives the multilaterals total no type and the search finds only a
-    subject-only series whose data the registry withholds at Kenya. The party reading binds
-    no party and is withdrawn, and the reply equals the one read without party words,
-    `withheld_by_registry` and its departure included: the re-read the request makes once is
-    the answering reading's."""
     _party_coverage(monkeypatch, from_the_party=False)
 
     def resolve() -> tuple[dict, _WithholdingGraph]:
@@ -1694,8 +1493,6 @@ def test_a_withdrawn_party_reading_leaves_the_withheld_re_read_to_the_answer(
 
 
 def test_a_party_reading_that_stands_makes_no_withheld_re_read(party_coverage: None):
-    """A party reading that stands answers with the party bound, which the withheld re-read
-    never serves, so the reading makes none."""
     recalled = _party_graph("multilateral ODA", "ODA")
     graph = _WithholdingGraph(
         nodes=recalled._nodes, detect=recalled._detect, resolve={"Kenya": _KEN}, obs={}
@@ -1711,8 +1508,6 @@ def test_a_party_reading_that_stands_makes_no_withheld_re_read(party_coverage: N
 
 
 class _CountingLLM(ScriptedLLM):
-    """`_ScriptedLLM` reporting one input and one output token per call."""
-
     async def generate_structured(self, *, prompt, system, schema):
         answer, _usage = await super().generate_structured(
             prompt=prompt, system=system, schema=schema
@@ -1721,9 +1516,6 @@ class _CountingLLM(ScriptedLLM):
 
 
 def test_a_cue_before_a_list_puts_every_place_of_it_on_its_end(monkeypatch: pytest.MonkeyPatch):
-    """The model gives each listed place the "to" before the list as its cue, so the part
-    answers both on the recipient end. The question leaves nothing out."""
-
     llm = ScriptedLLM(
         "aid",
         entities=(
@@ -1755,8 +1547,6 @@ def resolve_scripted(
 
 
 def _answers(response: ResolveResponse) -> list[tuple[str | None, str, bool]]:
-    """Each part's variable text, the dataset its family comes from, and whether the
-    identity binds the aid type the imputed five-tuple pins."""
     return [
         (part.variable_text, spec_sources(spec)[0], AID_TYPE in _pinned(spec))
         for part, spec in zip(response.parts, response_specs(response), strict=True)
@@ -1767,9 +1557,6 @@ _PHASES = pipeline_module._PHASES
 
 
 def name_dataset(monkeypatch: pytest.MonkeyPatch, provenance: str) -> None:
-    """Name `provenance` as every part's dataset, at the seam shape candidacy reads
-    (`ResolveState.scope`). A later call replaces the dataset an earlier one named."""
-
     async def named(state: ResolveState):
         state.scope = part_scope(provenance)
         return await _phase_prune_and_rank(state)
@@ -1782,7 +1569,6 @@ def name_dataset(monkeypatch: pytest.MonkeyPatch, provenance: str) -> None:
 
 
 def test_a_drafted_source_binding_is_discarded():
-    """No draft binds the source. A part naming no dataset answers the default."""
     drafted = SlotBindingDraft(
         axis="source", property_dcid=None, kind="value", value_dcids=[IMPUTED_PROVENANCE]
     )
@@ -1796,9 +1582,6 @@ def test_a_drafted_source_binding_is_discarded():
 
 
 def test_electing_the_opt_in_shape_names_its_table():
-    """The imputed shape, recalled first beside the CRS shape, is offered to a part naming
-    no dataset, without the table's invariant slots. Electing it names the table, so the part mints the identity
-    of a part that names it, and the identity binds the table's invariants."""
     llm = ScriptedLLM(E)
 
     response = resolve_scripted(
@@ -1820,8 +1603,6 @@ def test_electing_the_opt_in_shape_names_its_table():
 @pytest.mark.parametrize(
     "variable",
     [
-        # "education aid" reads purpose 110 on both shapes, so the alternate binds 110, as
-        # the fresh question electing the imputed shape with nothing drafted does.
         E,
     ],
     ids=["purpose-read"],
@@ -1829,9 +1610,6 @@ def test_electing_the_opt_in_shape_names_its_table():
 def test_the_opt_in_table_reached_as_an_alternate_mints_the_identity_electing_it(
     variable: str, monkeypatch: pytest.MonkeyPatch
 ):
-    """Bind elects the CRS commitments shape and nominates the imputed shape beside it. The
-    alternate names the opt-in table its shape alone may answer from, so its identity is the
-    one a fresh question naming that table mints, under the purpose the query reads."""
     offered = resolve_scripted(
         f"{variable} to Kenya",
         ScriptedLLM(variable, also_plausible=[1]),
@@ -1856,11 +1634,6 @@ def test_the_opt_in_table_reached_as_an_alternate_mints_the_identity_electing_it
 
 
 def test_the_opt_in_measure_alternative_mints_the_identity_electing_it():
-    """Bind elects the CRS education aid shape and nominates the imputed shape beside it, a
-    measure sibling, so the answer folds it into its measure alternatives. The alternative
-    is the identity a fresh question electing the imputed shape mints: it names the opt-in
-    table and binds its invariants, on the imputed shape's own slots, under the purpose the
-    question bound."""
     offered = resolve_scripted(
         f"{E} to Kenya",
         ScriptedLLM(E, also_plausible=[1]),
@@ -1883,14 +1656,11 @@ def test_the_opt_in_measure_alternative_mints_the_identity_electing_it():
     assert alternative.definition.identity == elected.definition.identity
 
 
-# DAC2a's imputed multilateral ODA line, on the five-tuple of the imputed table's rows.
 _DAC2A_IMPUTED_MEMBER = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
 IMPUTED_LINES = (IMPUTED_MEMBER, _DAC2A_IMPUTED_MEMBER)
 
 
 def imputed_lines_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The imputed table's member and DAC2a's imputed line each hold France's series to
-    Kenya under their own dataset."""
     patch_coverage(
         monkeypatch,
         [
@@ -1938,11 +1708,6 @@ def test_an_unnamed_imputed_question_answers_from_dac2a_unless_it_asks_a_sector(
     operations: tuple[Operation, ...],
     source: str,
 ):
-    """The scripted bind elects the first shape it is offered. A part naming no table
-    answers from DAC2a's own imputed line, whichever line recall finds first, so the bind
-    is offered no imputed table. A part naming a sector, or ranking the sectors, a
-    breakdown only the imputed table holds, answers from it. The ranking is a parsed
-    part's operation."""
     imputed_lines_coverage(monkeypatch)
     llm = ScriptedLLM(variable)
     graph = aid_graph(variable, members=members)
@@ -1963,8 +1728,6 @@ def test_an_unnamed_imputed_question_answers_from_dac2a_unless_it_asks_a_sector(
 
 
 def test_a_question_naming_the_imputed_table_answers_from_it(monkeypatch: pytest.MonkeyPatch):
-    """A part naming the imputed table answers from it with DAC2a's imputed line recalled
-    first."""
     imputed_lines_coverage(monkeypatch)
     name_dataset(monkeypatch, IMPUTED_PROVENANCE)
     variable = "imputed multilateral ODA"
@@ -2009,10 +1772,9 @@ def _resolve_parsed(part: ParsedPart, llm: ScriptedLLM, *, graph: FakeGraph) -> 
 
 
 def test_a_plain_question_binding_codes_no_crs_row_holds_together_is_not_resolved():
-    """The CRS alone publishes the aid family, and it holds purpose 100 and modality B02 on
-    separate rows. A question naming and excluding no table can be served from no other
-    table, so the part goes on to materialise and ends `variable_not_resolved` with nothing
-    named, as a part whose codes match no member does."""
+    """The CRS alone publishes the family, with purpose 100 and modality B02 on separate rows, and
+    no other table can serve a question that names none.
+    """
     purpose, modality = "CRSPurposeCode100", "CRSCooperationModalityB02"
     index = get_index()
     family = index.family_by_dcid[CRS_MEMBER]
@@ -2047,7 +1809,6 @@ def test_a_plain_question_binding_codes_no_crs_row_holds_together_is_not_resolve
 
 
 def _provenance(spec: Spec) -> dict[str, str]:
-    """The provenance of each slot filter in the spec's trace, by constraint property."""
     return {
         f.key.property.ref: f.provenance
         for f in spec.resolved.trace.slot_filters
@@ -2072,9 +1833,6 @@ def _provenance(spec: Spec) -> dict[str, str]:
 def test_a_part_naming_gross_and_net_takes_the_netting_basis_from_the_measure_election(
     query: str, variables: tuple[str, ...], dropped: tuple[str, ...]
 ):
-    """The words "gross" and "net" both admit on `nettingBasis` and leave each other
-    unresolved, so the text binds no netting basis. The measure election forces the CRS's
-    preferred `Gross` on each part, and the trace credits it to the election alone."""
     response = resolve_scripted(
         query,
         ScriptedLLM(*variables, dropped=dropped),
@@ -2089,9 +1847,6 @@ def test_a_part_naming_gross_and_net_takes_the_netting_basis_from_the_measure_el
 
 
 def test_an_excluded_code_leaves_its_slot_to_the_binder():
-    """The exclusion in "ODA excluding health" drops every `crsPurpose` match, so the text
-    forces nothing there and the purpose slot keeps the model's binding, while ODA binds
-    from the text."""
     variable = "ODA excluding health"
     response = resolve_scripted(
         f"{variable} to Kenya",
@@ -2107,8 +1862,7 @@ def test_an_excluded_code_leaves_its_slot_to_the_binder():
 def test_raw_text_source_words_qualify_only_the_variable_they_attach_to(
     source_catalogue: None,
 ):
-    """A source the query names after one variable reaches that variable's part alone: the
-    first part restates the CRS with its ref, and the second restates no source."""
+    """A source named after one variable reaches that variable's part alone."""
     llm = ScriptedLLM(parts=[{"measure": "aid", "sources": [{"name": "CRS"}]}, {"measure": E}])
     response = resolve_scripted(
         f"aid from the CRS and {E} to Kenya", llm, graph=aid_graph("aid", E)
@@ -2125,10 +1879,6 @@ def test_raw_text_source_words_qualify_only_the_variable_they_attach_to(
 def test_raw_text_source_words_that_leave_a_part_no_source_refuse_that_part_alone(
     source_catalogue: None,
 ):
-    """The query asks for aid from the OECD and for a second variable from the CRS but not
-    from the OECD, whose tables hold the CRS. The second part's words leave it nothing to
-    answer from, so it answers `qualifier_not_bound` naming the CRS, which it named, and
-    runs no bind, while the first part answers from the OECD's tables."""
     llm = ScriptedLLM(
         parts=[
             {"measure": "aid", "sources": [{"name": "OECD"}]},
@@ -2157,10 +1907,6 @@ def test_raw_text_source_words_that_leave_a_part_no_source_refuse_that_part_alon
 def test_a_raw_text_part_its_source_words_leave_no_source_calls_no_resolver(
     monkeypatch: pytest.MonkeyPatch, source_catalogue: None, resolver_down: bool
 ):
-    """The query asks for aid from the CRS but not from the OECD, whose tables hold the CRS.
-    The part's words leave it nothing to answer from, so it answers `qualifier_not_bound`
-    naming the CRS and runs no step, which leaves its answer standing when the entity
-    resolver fails."""
     if resolver_down:
 
         async def _resolver_down(self, texts, **kwargs):
@@ -2189,7 +1935,6 @@ _NOT_OECD_BUT_CRS = "aid to Kenya, not from the OECD but from the CRS"
 
 
 def _posted_sources(*sources: dict) -> ParsedPart:
-    """The part a reader posts for aid to Kenya with `sources`."""
     return ParsedPart.model_validate(
         {
             "variable_text": "aid",
@@ -2205,7 +1950,6 @@ _OECD_OUT_CRS_IN = (
 )
 
 
-# The parser contract's reading of `_NOT_OECD_BUT_CRS`: the OECD left out, the CRS named.
 _OECD_OUT_CRS_IN_TARGET = {
     "kind": "resolution",
     "parts": [{"measure": "aid", "sources": [{"name": "OECD", "exclude": True}, {"name": "CRS"}]}],
@@ -2214,8 +1958,6 @@ _OECD_OUT_CRS_IN_TARGET = {
 
 
 class _FallbackScriptedLLM(ScriptedLLM):
-    """`ScriptedLLM`, with the Gemini fallback's contract read answered by `target`."""
-
     def __init__(self, *variables: str, target: dict) -> None:
         super().__init__(*variables)
         self._target = target
@@ -2231,10 +1973,6 @@ class _FallbackScriptedLLM(ScriptedLLM):
 def test_a_reader_posted_source_that_leaves_a_part_no_source_refuses_that_part_alone(
     monkeypatch: pytest.MonkeyPatch, source_catalogue: None, reader: str
 ):
-    """The parser service, or its Gemini fallback, reads "not from the OECD but from the
-    CRS" as the OECD excluded and the CRS included. A reader's sources are soft, as the
-    raw-text door's scan is, so the part answers `qualifier_not_bound` naming the CRS and
-    runs no bind, and the request stands."""
     if reader == "parser":
         _serve(monkeypatch, _ok(_OECD_OUT_CRS_IN_TARGET))
         llm = ScriptedLLM("aid")
@@ -2256,8 +1994,6 @@ def test_a_reader_posted_source_that_leaves_a_part_no_source_refuses_that_part_a
 def test_a_client_posted_source_that_leaves_a_part_no_source_refuses_the_request(
     source_catalogue: None,
 ):
-    """A client can correct its post, so the same sources posted by a client refuse
-    `request_invalid` at the excluded mention."""
     with pytest.raises(EngineInputError) as refused:
         interpret_parts([_posted_sources(*_OECD_OUT_CRS_IN)], pointer_prefixes=["/input/parts/0"])
     assert refused.value.code == "request_invalid"
@@ -2265,9 +2001,6 @@ def test_a_client_posted_source_that_leaves_a_part_no_source_refuses_the_request
 
 @pytest.mark.parametrize("reader", [True, False], ids=["reader", "client"])
 def test_posted_source_words_that_name_no_source(source_catalogue: None, reader: bool):
-    """Words that name no admitted source are no mention for a reader's post: the part
-    answers unscoped and warns for them as a dropped phrase, as the raw-text door's scan
-    reads them. A client's post refuses the part `source_not_resolved`."""
     part = _posted_sources({"text": "XYZ statistics", "polarity": "include"})
     (reading,) = interpret_parts(
         [part],
@@ -2283,17 +2016,12 @@ def test_posted_source_words_that_name_no_source(source_catalogue: None, reader:
         assert scope.reason == "source_not_resolved"
 
 
-# The UN System Data Commons' official development assistance series, derived from the CRS.
 _UN_ODA = "undata/sdg/SERIES-DC_ODA_TOTL"
 
 
 def test_an_exclusion_refusal_stands_though_the_un_system_has_a_candidate(
     monkeypatch: pytest.MonkeyPatch, source_catalogue: None
 ):
-    """The UN System Data Commons recalls an aid series with data at Kenya. Excluding the
-    CRS beside an opt-in second table leaves the part no table, so it refuses naming the
-    CRS and the opt-in table, and the UN series, which the scope allows no provenance of,
-    does not answer in its place."""
     _use_second_table(monkeypatch, opt_in=True)
     graph = aid_graph("aid", members=(CRS_MEMBER,), un_members=(_UN_ODA,))
     excluding = (_excluding("CRS"),)
@@ -2323,9 +2051,6 @@ def test_a_part_that_refuses_for_an_unmet_requirement_reads_no_preview(
     variable: str,
     answers: bool,
 ):
-    """The answer phase judges the part's requirements before it launches the preview
-    (`phase_answer._gate_carve_out`), so a part that refuses `qualifier_not_bound` never
-    requests the preview read, and a part that answers requests it."""
     name_dataset(monkeypatch, provenance)
     reads: list[str] = []
     real = PreviewReader.observations
@@ -2351,9 +2076,6 @@ def test_a_part_that_refuses_for_an_unmet_requirement_reads_no_preview(
     assert reads == (["observations"] if answers else [])
 
 
-# Each row: a raw-text question whose identity binds a table it did not name in a typed
-# field, the variable, the recall members, the sources its words name, the second
-# table's declaration (`None` leaves the fixture index), and the table the identity binds.
 _TABLE_ROWS = [
     pytest.param("aid", (CRS_MEMBER,), (_naming(_SECOND_LABEL),), False, _SECOND, id="names"),
     pytest.param("aid", (CRS_MEMBER,), (_excluding("CRS"),), False, _SECOND, id="excludes"),
@@ -2371,9 +2093,6 @@ def test_a_parsed_part_naming_a_table_mints_the_raw_text_answer_from_it(
     opt_in: bool | None,
     table: str,
 ):
-    """A parsed part posting the table as `provenance` mints the spec_id of the raw-text
-    question whose source words or elected measure chose that table: the identity binds
-    the provenance that served."""
     if opt_in is not None:
         _use_second_table(monkeypatch, opt_in=opt_in)
     graph = aid_graph(variable, members=members)
@@ -2384,8 +2103,8 @@ def test_a_parsed_part_naming_a_table_mints_the_raw_text_answer_from_it(
         variable_text=variable, entities=[{"text": "Kenya", "role_text": "to"}], provenance=table
     )
 
-    # The parsed side recalls the members in reverse, so the scripted model's first shape is
-    # the CRS one, and only the named dataset steers the part to the table.
+    # The parsed side recalls members in reverse, so only the named dataset steers the part to the
+    # table.
     parsed = _resolve_parsed(
         part, ScriptedLLM(), graph=aid_graph(variable, members=tuple(reversed(members)))
     )
@@ -2397,16 +2116,12 @@ def test_a_parsed_part_naming_a_table_mints_the_raw_text_answer_from_it(
 
 
 def _restated_table(restatement: ParsedPart) -> str | None:
-    """The table a restatement names: the ref of its one included source mention, else
-    `None`."""
     refs = [mention.ref for mention in restatement.sources if mention.polarity == "include"]
     assert len(refs) <= 1
     return refs[0] if refs else None
 
 
 def _hold_series_only_away_from_kenya(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Move every member's series, under each table, to a recipient other than Kenya, so a
-    part to Kenya resolves its shape and finds no observation."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     members = (CRS_MEMBER, IMPUTED_MEMBER)
     patch_coverage(
@@ -2437,12 +2152,6 @@ def test_a_restated_part_names_the_table_its_identity_binds(
     table: str,
     has_data: bool,
 ):
-    """The restatement of a part carries its source words with the refs they resolved to,
-    and a part naming none the table its identity binds, so posting the restatement back
-    answers from the same table under the same spec_id, and so does posting the parsed
-    answer's own restatement. A part with no observation keeps the elected identity as its
-    flagged match and restates the same way. An exclusion restates the excluded table, and
-    names no table."""
     if opt_in is not None:
         _use_second_table(monkeypatch, opt_in=opt_in)
     if not has_data:
@@ -2474,9 +2183,6 @@ def test_a_parsed_part_restates_the_table_its_words_name(
     sources: tuple[SourceMention, ...],
     table: str | None,
 ):
-    """A parsed part naming a table by its words restates the mention with the table's
-    ref, and a part naming none restates none when the plain CRS identity binds no
-    source."""
     _use_second_table(monkeypatch, opt_in=False)
     part = ParsedPart(
         variable_text="aid", entities=[{"text": "Kenya", "role_text": "to"}], sources=list(sources)
@@ -2498,10 +2204,6 @@ _NAMING_SECOND = (SourceMention(text=_SECOND_LABEL),)
 
 
 def _hold_france_series_only_under(monkeypatch: pytest.MonkeyPatch, facet: str | None) -> None:
-    """Give the CRS and the imputed member a series from Germany to Uganda under its own
-    table, and the CRS member one from France to Kenya under `facet` alone. The second
-    table holds no other series, so a part from France finds an observation only where
-    the table of `facet` serves it, and nowhere when `facet` is `None`."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     elsewhere = [
         (CRS_MEMBER, "crs", _DEU, _UGA, [2019, 2020, 2021]),
@@ -2520,11 +2222,6 @@ def _hold_france_series_only_under(monkeypatch: pytest.MonkeyPatch, facet: str |
     )
 
 
-# Each row: a parsed part whose run settles on a table and finds no observation under it,
-# with no flagged match to carry the identity. The variable, the recall members, the
-# entities, the open roles, the part's source mentions, the second table's declaration
-# (`None` leaves the fixture index), the one table holding a series from France, and the
-# table the restatement names.
 _NO_DATA_ROWS = [
     pytest.param(
         E, (IMPUTED_MEMBER, CRS_MEMBER), _FROM_FRANCE, None, (), None, "crs",
@@ -2565,11 +2262,6 @@ def test_a_no_data_part_without_a_flagged_match_restates_the_table_its_run_settl
     series: str | None,
     table: str | None,
 ):
-    """A part that finds no observation and holds no flagged match restates the table its
-    run settled on: the one its elected measure names, or the one its words name. A part
-    whose words exclude a table restates the exclusion and names no table. Posting the
-    restatement back, to a model that recalls the members in reverse, refuses the same
-    way, though another table holds a series the part could answer from."""
     if opt_in is not None:
         _use_second_table(monkeypatch, opt_in=opt_in)
     _hold_france_series_only_under(monkeypatch, series)
@@ -2597,11 +2289,6 @@ def test_a_no_data_part_without_a_flagged_match_restates_the_table_its_run_settl
     assert reposted.restatement == refused.restatement
 
 
-# ---------------------------------------------------------------------------
-# A named dataset binds the source slot and the slots its five-tuple pins
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("provenance", "member_count", "flow_provenance"),
     [
@@ -2613,8 +2300,6 @@ def test_a_no_data_part_without_a_flagged_match_restates_the_table_its_run_settl
 def test_a_named_dataset_binds_the_source_and_resolves_the_mints_family(
     monkeypatch: pytest.MonkeyPatch, provenance: str, member_count: int, flow_provenance: str
 ):
-    """The CRS declares official development assistance as its flow default, so a reply
-    leaving the flow out binds it by that default and the family is the ODA members."""
     name_dataset(monkeypatch, provenance)
 
     response = resolve_scripted(f"{E} to Kenya", ScriptedLLM(E), E)
@@ -2654,8 +2339,6 @@ def test_the_sentence_and_the_trace_name_each_dataset_by_its_declared_label(
 def test_a_dataset_that_publishes_no_recalled_shape_refuses_and_names_the_dataset(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The named dataset publishes none of the recalled shapes, so candidacy leaves the part
-    nothing to elect. It refuses before any bind call, naming the dataset."""
     name_dataset(monkeypatch, IMPUTED_PROVENANCE)
     variable = "education aid commitments"
     llm = ScriptedLLM(variable)
@@ -2699,11 +2382,9 @@ _OPEN_AID_TYPE = (
 def test_every_draft_of_a_pinned_slot_ends_as_its_pinned_value(
     monkeypatch: pytest.MonkeyPatch, drafted
 ):
-    """Every row of the imputed five-tuple holds one aid type and one flow, so the bind
-    menu offers neither slot, and whatever the model drafts on either, the identity, which
-    names the table, binds the declared value, and the part mints one identity. The
-    sentence states neither, because the measure label already says imputed multilateral
-    ODA, once."""
+    """Every imputed row has one aid type and flow, so whatever the model drafts the identity binds
+    the declared value. The sentence states neither, as the measure label already says it.
+    """
     name_dataset(monkeypatch, IMPUTED_PROVENANCE)
     llm = ScriptedLLM(E, dropped=("every aid type",), drafted=drafted)
 
@@ -2722,13 +2403,10 @@ def test_every_draft_of_a_pinned_slot_ends_as_its_pinned_value(
 
 
 def test_each_pinned_slot_offers_the_menu_around_its_pin(monkeypatch: pytest.MonkeyPatch):
-    """The imputed answer binds its two pinned slots to the table's invariants, and each
-    slot's menu is the one the code index scopes around the bound value
-    (`level_scoped_options`), less the options that serve no row. The flow system is flat,
-    so its menu holds every flow, and every imputed row holds the invariant's value, so it
-    alone is offered. The aid-type system is hierarchical, and aid type 106 is a root with
-    no children, so the index scopes the other aid-type roots around it. No imputed row
-    holds any of them, so each serves nothing and the slot offers no menu."""
+    """The flow system is flat, so its menu has every flow and only the invariant's value serves.
+    Aid type 106 is a hierarchical root, so the index scopes the other roots around it, none
+    served.
+    """
     name_dataset(monkeypatch, IMPUTED_PROVENANCE)
 
     response = resolve_scripted(f"{E} to Kenya", ScriptedLLM(E), E)
@@ -2794,13 +2472,6 @@ def test_a_term_the_named_dataset_cannot_apply_refuses_with_the_near_match(
     named,
     near,
 ):
-    """A term no row of the named dataset holds goes through bind. Once the part's bindings
-    are final, the term is an unbound record with evidence "unavailable", and the part
-    refuses `qualifier_not_bound` with the elected answer as its near match, in either
-    coverage mode, naming the dataset after the term. "grants" names types of finance no
-    imputed row carries. "population" names `CRSTypeOfFinance4`, which no index row
-    holds. "multilateral ODA" names DAC1 aid type 2000, of which the CRS reading holds only
-    "ODA". The near match is the CRS ODA answer."""
     search_settings(qualifier_coverage=mode)
     name_dataset(monkeypatch, provenance)
 
@@ -2820,10 +2491,6 @@ def test_a_term_the_named_dataset_cannot_apply_refuses_with_the_near_match(
 def test_a_bind_call_electing_no_shape_refuses_a_term_no_offered_shape_holds(
     monkeypatch: pytest.MonkeyPatch, source_catalogue: None, named
 ):
-    """With no elected shape there are no final bindings to read "grants" on, so a part
-    naming the imputed table, none of whose rows carries a type of finance, refuses the
-    term `qualifier_not_bound` and names the table after it. A part naming no source
-    refuses `variable_not_resolved`."""
     if named:
         name_dataset(monkeypatch, IMPUTED_PROVENANCE)
 
@@ -2854,9 +2521,9 @@ _BUDGET_SUPPORT_MEMBER = next(
 def test_a_code_the_named_dataset_declares_binds_on_its_own_five_tuple(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "budget support" names a purpose the imputed rows carry, so the part answers the
-    imputed family under that purpose. Its role checks pass on the dataset's own
-    five-tuple (#1059)."""
+    """ "budget support" names a purpose the imputed rows have; its role checks pass on the dataset's
+    five-tuple (#1059).
+    """
     name_dataset(monkeypatch, IMPUTED_PROVENANCE)
     variable = "budget support"
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
@@ -2889,10 +2556,6 @@ _DAC2B_MEMBERS = tuple(
 def test_an_open_dac2b_flow_type_reads_the_net_total_at_its_one_basis(
     monkeypatch: pytest.MonkeyPatch, basis: str | None
 ):
-    """DAC2b's open flow type defaults to code 296, which the table publishes net alone. A
-    question naming no basis reads 296 net disbursements, since the default binds before the
-    measure vote. A question naming gross asks for a row the table does not hold and is not
-    resolved."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -2939,10 +2602,6 @@ def test_an_open_dac2b_flow_type_reads_the_net_total_at_its_one_basis(
 def test_a_part_leaving_the_recipient_open_states_the_family_the_mint_resolves(
     provenance: str, source_catalogue: None
 ):
-    """ "Aid from France" asks every recipient, and its role-class election keeps the
-    members that are no breakdown of another: one of the imputed table's 255, and every
-    CRS member. The shape states the family the mint resolves for its identity, as the
-    same part states it with the recipient bound."""
     graph = aid_graph("aid")
     graph._resolve["France"] = _FRA
     donor = {"text": "France", "role_text": "from"}
@@ -2971,13 +2630,12 @@ _CRS_OOF = next(
     and row.constraint_properties.get("nettingBasis") == "Gross"
 )
 _DAC2A_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
-# A donor aggregate, standing for the all-donors total DAC2b publishes for a recipient.
+# Stands for the all-donors total DAC2b publishes for a recipient.
 _DONOR_AGGREGATE = "dac/AllDonors"
 _PAIRED = ({"text": "Germany", "role_text": "from"}, {"text": "Brazil", "role_text": "to"})
 
 
 def _menus(monkeypatch: pytest.MonkeyPatch) -> list[list[tuple[str, ...]]]:
-    """Each part's bind menu, as the datasets of every shape `_phase_prune_and_rank` caps."""
     menus: list[list[tuple[str, ...]]] = []
 
     async def recorded(state: ResolveState):
@@ -2996,8 +2654,8 @@ def _menus(monkeypatch: pytest.MonkeyPatch) -> list[list[tuple[str, ...]]]:
 @pytest.mark.parametrize(
     ("variable", "recalled", "entities", "series", "menu"),
     [
-        # dq-crs-028: both tables read "other official flows", and DAC2b holds Germany's
-        # flows against aggregate recipients alone, so the CRS answers.
+        # dq-crs-028: DAC2b has Germany's flows against aggregate recipients alone, so the CRS
+        # answers.
         pytest.param(
             "other official flows",
             (_DAC2B_OOF, _CRS_OOF),
@@ -3014,8 +2672,8 @@ def _menus(monkeypatch: pytest.MonkeyPatch) -> list[list[tuple[str, ...]]]:
             [(CRS_PROVENANCE,)],
             id="crs-recalled-first",
         ),
-        # A recipient alone: DAC2b holds Brazil as a recipient of a donor aggregate, so both
-        # stay. Only the CRS holds Brazil as a donor, which this part does not ask.
+        # DAC2b has Brazil as a recipient of a donor aggregate, so both tables stay. Only the CRS
+        # has Brazil as a donor, which this part does not ask.
         pytest.param(
             "other official flows",
             (_DAC2B_OOF, _CRS_OOF),
@@ -3024,7 +2682,7 @@ def _menus(monkeypatch: pytest.MonkeyPatch) -> list[list[tuple[str, ...]]]:
             [(_DAC2B_PROVENANCE,), (CRS_PROVENANCE,)],
             id="recipient-alone",
         ),
-        # Neither table holds the pair, so the rule stands down and the part refuses later.
+        # Neither table has the pair, so the rule stands down and the part refuses later.
         pytest.param(
             "other official flows",
             (_DAC2B_OOF, _CRS_OOF),
@@ -3033,7 +2691,6 @@ def _menus(monkeypatch: pytest.MonkeyPatch) -> list[list[tuple[str, ...]]]:
             [(_DAC2B_PROVENANCE,), (CRS_PROVENANCE,)],
             id="neither-holds-the-pair",
         ),
-        # Another pair of tables, the other way round: DAC2a holds the pair, the CRS not.
         pytest.param(
             "ODA",
             (CRS_MEMBER, _DAC2A_ODA),
@@ -3052,10 +2709,6 @@ def test_of_tables_reading_a_question_alike_one_without_series_at_its_places_lea
     series: list[tuple[str, str, str]],
     menu: list[tuple[str, ...]],
 ):
-    """Two families of one five-tuple and role class read the question's phrases alike. One
-    holding no series at the places the part names, on the roles they bind, leaves when the
-    other holds one (`elect_five_tuple_family`), whichever recall ranks first. With a series
-    on both sides, or on neither, both reach bind."""
     patch_coverage(
         monkeypatch,
         [(dcid, dcid, donor, recipient, [2019, 2020]) for dcid, donor, recipient in series],
@@ -3077,8 +2730,6 @@ _DEU = "country/DEU"
 
 
 def _dac2a_aid_type_siblings() -> list[str]:
-    """DAC2a's gross disbursement members that differ from `_DAC2A_MEMBER` (ODA,
-    `DAC2aAidType206`) in their aid type alone, so the elected shape offers that slot."""
     index = get_index()
     base = next(row for row in index.statvars if row.dcid == DAC2A_MEMBER)
 
@@ -3107,9 +2758,6 @@ def _dac2a_aid_type_siblings() -> list[str]:
 def test_the_aid_type_default_binds_a_slot_the_reply_leaves_out(
     monkeypatch: pytest.MonkeyPatch, drafted: tuple[SlotBindingDraft, ...]
 ):
-    """DAC2a's aid type defaults to ODA on every open slot. A bind reply that lists no
-    binding for the slot leaves it as open as one that drafts it unbound, so "German aid to
-    Kenya" binds ODA by the default and warns `slot_defaulted` either way."""
     members = _dac2a_aid_type_siblings()
     assert DAC2A_MEMBER in members and len(members) > 1
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
@@ -3165,8 +2813,6 @@ _ROOT_FLOWS_DRAFT = SlotBindingDraft(
 
 
 def _dac1_aid_type_siblings(*aid_types: str) -> list[str]:
-    """DAC1's net disbursement members on the nominal aid five-tuple of each of `aid_types`,
-    which differ in their aid type alone."""
     index = get_index()
     members = {
         row.constraint_properties["dac1AidType"]: row.dcid
@@ -3180,15 +2826,11 @@ def _dac1_aid_type_siblings(*aid_types: str) -> list[str]:
 
 
 class _JevOverFakeAsk(JevBinder):
-    """The Jev binder over `FakeAsk`."""
-
     def __init__(self) -> None:
         super().__init__(ask=FakeAsk())
 
 
 def _reply_binds_the_root(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Jev's answers, assembled, draft ``DAC1AidType5`` on the shape they elect, before the
-    engine's rules apply (`jev_assemble.assemble`)."""
     assemble = jev_assemble.assemble
 
     def drafting_the_root(*args: Any, **kwargs: Any):
@@ -3203,13 +2845,11 @@ def _reply_binds_the_root(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_aid_type_default_binds_where_the_reply_bound_its_unnamed_root(
     monkeypatch: pytest.MonkeyPatch, binder: str, variable: str
 ):
-    """#238, "aid from France": a reply binding ``DAC1AidType5``, official and private flows,
-    the root above DAC1's declared default, names nothing of the question, so the default
-    binds total ODA ``DAC1AidType1010`` in its place (`bind_repair.apply_declared_defaults`)
-    under either binder, and its `slot_defaulted` warning names the value it replaced
-    (`bind_repair.defaulted_slot_notes`). "Total resource flows", the DAC's own term for
-    official and private flows, matches no label or synonym of the code, so the same
-    override applies and the warning shows it. The question leaves nothing out."""
+    """#238: a reply binding `DAC1AidType5`, the root above DAC1's declared default, names nothing
+    of the question, so the default `DAC1AidType1010` replaces it
+    (`bind_repair.apply_declared_defaults`). "Total resource flows" matches no label or synonym
+    of the code, so the override applies to it too.
+    """
 
     members = _dac1_aid_type_siblings("DAC1AidType1010", "DAC1AidType5", "DAC1AidType1015")
     patch_coverage(

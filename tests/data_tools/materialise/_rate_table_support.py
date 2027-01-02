@@ -1,16 +1,5 @@
-"""SDMX and graph fixtures for currency conversion, shared by the materialise,
-engine and datasets suites.
-
-`RateTableServer` serves whole rate and deflator tables the way
-`dfo_data_tools.materialise.rates.rate_tables.load_table` reads them: `/availability` lists a
-StatVar's `observationAbout` entities as SDMX-JSON, `/data` returns its rows
-as SDMX-CSV. A `fallback` handler answers every other StatVar, so one
-transport serves a test's observations and its conversion tables.
-
-`recipe_table_bodies` builds a recipe's two table bodies from plain values,
-and `conversion_arcs` the graph arcs a conversion reads: the provenance's
-`conversionRecipe`, the table provenance's `lastDataRefreshDate`, and each
-currency node's `typeOf` and `nationalCurrencyOf`.
+"""SDMX and graph fixtures for currency conversion, shared by the materialise, engine and datasets
+suites.
 """
 
 from __future__ import annotations
@@ -33,8 +22,7 @@ CONVERTIBLE_STAT_VAR_ARCS: Mapping[str, tuple[str, ...]] = {
     "measurementQualifier": ("Nominal",),
     "populationType": ("FinancialFlow",),
 }
-"""The arcs a StatVar needs to convert under the DAC or IDS recipe: a
-positive `Nominal` qualifier and a population type the recipe lists."""
+"""The recipes need a positive `Nominal` qualifier and a listed population type."""
 
 RATE_CSV_HEADER = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,measurementMethod,"
@@ -59,7 +47,6 @@ def rate_row(
     observation_period: str = "P1Y",
     facet_id: str = "f1",
 ) -> str:
-    """One SDMX-CSV data row about `entity` under the subject-only shape."""
     return (
         f"dataflow,DC:DF_OBS(1.0.0),I,{stat_var},{entity},NotApplicable,{method},"
         f"{observation_period},{provenance},{year},{value},,{facet_id}\r\n"
@@ -77,13 +64,8 @@ def recipe_table_bodies(
     deflators: Mapping[str, Mapping[int, float]] | None = None,
     projected: Collection[tuple[str, int]] = (),
 ) -> dict[str, str]:
-    """`RateTableServer` bodies for the tables `RECIPE_BODIES[recipe_id]` reads.
-
-    `rates` maps a currency dcid (`CurrencyEUR`) to its value per year, in
-    units of the currency per US dollar. The loader requires a `CurrencyUSD`
-    row of 1.0 for every year it serves. `deflators` maps a country or
-    aggregate dcid to its deflator per year, and is omitted for current-price
-    tests. Each `(dcid, year)` in `projected` is served as an
+    """`rates` is each currency's value per year per US dollar, and the loader requires a
+    `CurrencyUSD` row of 1.0 for every year it serves. Each `(dcid, year)` in `projected` is an
     `IMFProjection` row.
     """
     recipe = RECIPE_BODIES[recipe_id]
@@ -118,14 +100,8 @@ def conversion_arcs(
     currencies: Mapping[str, Sequence[str]] | Collection[str],
     refresh_date: str = DEFAULT_REFRESH_DATE,
 ) -> dict[str, dict[str, tuple[str, ...]]]:
-    """Graph arcs, in `FakeGraphReader` form, for converting data published
-    under `provenance_id` with `recipe_id`.
-
-    `currencies` names the `CurrencyUnit` dcids to type. A mapping also gives
-    each currency the places it is the national currency of, through
-    `nationalCurrencyOf`, which a role-shaped target reads in reverse. Merge
-    the StatVar's own arcs
-    (`CONVERTIBLE_STAT_VAR_ARCS`) into the result.
+    """A `currencies` mapping gives each currency the places it is the national currency of. Merge
+    the StatVar's arcs (`CONVERTIBLE_STAT_VAR_ARCS`) into the result.
     """
     places_by_currency = (
         currencies if isinstance(currencies, Mapping) else dict.fromkeys(currencies, ())
@@ -140,7 +116,6 @@ def conversion_arcs(
 
 
 def _entities_in(body: str) -> list[str]:
-    """`observationAbout` values in `body`, first-seen order, deduplicated."""
     reader = csv.DictReader(io.StringIO(body))
     return list(dict.fromkeys(row["observationAbout"] for row in reader))
 
@@ -151,11 +126,9 @@ def _availability_body(entities: Sequence[str]) -> str:
 
 
 class RateTableServer:
-    """Serves each StatVar's CSV bodies in turn, one per `/data` request,
-    the last repeating. `/availability` lists the entities of the body the
-    StatVar's next `/data` request will serve, unless `listed` overrides the
-    listing. A request for a StatVar with no body goes to `fallback`, and
-    without one fails the test. Every request lands in `requests`.
+    """Serves each StatVar's bodies in turn, the last repeating. `/availability` lists the next
+    body's entities unless `listed` overrides it. A StatVar with no body and no `fallback` fails
+    the test.
     """
 
     def __init__(
@@ -197,7 +170,6 @@ class RateTableServer:
         return bodies[min(self._served[stat_var], len(bodies) - 1)]
 
     def handle(self, request: httpx.Request) -> httpx.Response:
-        """Answer one request; usable as an `httpx.MockTransport` handler."""
         self.requests.append(request)
         stat_var = query_params(request).get("c[variableMeasured]", "")
         if stat_var not in self._bodies:

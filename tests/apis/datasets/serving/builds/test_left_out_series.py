@@ -1,5 +1,3 @@
-"""Which series a `latest` read leaves out, and which of them a version names."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -27,8 +25,6 @@ def _left_out(
     unindexed: Sequence[str] = (),
     totals_left_out: bool = False,
 ):
-    """What a read of 2024 leaves out of `held`: by variable, its role names and the last year of
-    each provider, all to Kenya where the variable has recipients."""
     index = build_coverage_index(
         [
             (variable, "f", provider, "country/KEN" if names.recipient else ABSENT_ENTITY, [year])

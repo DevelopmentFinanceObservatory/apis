@@ -1,5 +1,3 @@
-"""Pin `FakeArtifactStore` writes, reads, deduplication, and signed URL bounds."""
-
 from __future__ import annotations
 
 from datetime import timedelta
@@ -69,7 +67,6 @@ def test_get_raises_not_found_when_digest_is_unavailable_in_requested_tier(
     assert excinfo.value.tier == requested_tier
 
 
-# The fake signs whatever location it is handed.
 _LOCATION = {"bucket": "fake-working-bucket", "object_name": "sha256:fake"}
 _CSV_HEADERS = {
     "response_type": "text/csv",

@@ -1,8 +1,4 @@
-"""Fresh and resubmit shapes for the same CRS member publish identical,
-level-scoped crsPurpose options. The fixture index supplies the hierarchy
-for the member's five-tuple. A resubmit shape never index-sources its members, which once
-flattened every how-slot menu.
-"""
+"""A resubmit shape never index-sources its members, which would flatten every how-slot menu."""
 
 from __future__ import annotations
 
@@ -23,10 +19,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# A real CRS member: FinancialFlow/grantEquivalent/measuredValue/Nominal,
-# crsPurpose bound to "primary education" (a leaf with no children, one real
-# parent -- see test_slot_options_level_scoped.py's own health-family fixture
-# for the general pattern).
+# A real CRS member: `crsPurpose` is "primary education", a leaf with one parent.
 _SV_DCID = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_"
     "CRSTypeOfFinance110_CRSCooperationModalityA02_CRSPurposeCode11220_Nominal"
@@ -79,9 +72,9 @@ def _shape_draft(*, sv_arc_facts_complete: bool) -> ShapeDraft:
 
 
 def test_fixture_matches_the_real_index():
-    """Independent cross-check, so a corpus refresh that moves this family
-    fails loudly here rather than the assertions below silently testing
-    stale assumptions."""
+    """Fails loudly if a corpus refresh moves this family, before the tests below read stale
+    assumptions.
+    """
     index = get_index()
     row = index.code_by_dcid(_PRIMARY_EDUCATION)
     assert row is not None
@@ -111,13 +104,7 @@ def _crs_purpose_options(shape_draft: ShapeDraft):
 
 
 def test_fresh_and_noop_resubmit_shapes_publish_the_same_level_scoped_options():
-    """A fresh, recall-sourced shape (sv_arc_facts_complete=False, as
-    derive_shapes stamps it) and a resubmit-sourced shape (sv_arc_facts_complete=True,
-    as region/resubmit_promote.py's re-read stamps it) for the identical member
-    and five-tuple publish the identical crsPurpose slot_options: the same
-    relation, value, and member_count, exhaustive at their own level
-    (truncated=False) rather than the resubmit path flattening to the one
-    bound value with no relation."""
+    """`derive_shapes` stamps `sv_arc_facts_complete=False` and the resubmit re-read stamps True."""
     fresh = _crs_purpose_options(_shape_draft(sv_arc_facts_complete=False))
     resubmit = _crs_purpose_options(_shape_draft(sv_arc_facts_complete=True))
 

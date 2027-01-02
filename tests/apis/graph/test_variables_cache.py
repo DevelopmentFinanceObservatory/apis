@@ -1,5 +1,3 @@
-"""The Graph variable cache retains active builds and releases failed work."""
-
 from __future__ import annotations
 
 import asyncio
@@ -21,13 +19,10 @@ def _key(catalogue: str) -> variables.ListingKey:
 
 
 def _returning(value: Any) -> Callable[[], Any]:
-    """A build answering `value`, which stands in for the rows."""
     return lambda: value
 
 
 def test_a_request_bound_to_older_builds_never_evicts_a_newer_running_build():
-    """During a swap, requests bound to the old builds and to the new ones each share their
-    own build; a third key drops the oldest finished build and keeps the running one."""
     latest = variables.Latest()
     old, new, third = _key("old"), _key("new"), _key("third")
     built: list[str] = []
@@ -80,7 +75,6 @@ def test_a_build_whose_thread_does_not_start_fails_and_is_not_kept(monkeypatch):
 
 
 def test_a_failed_build_holds_none_of_its_locals():
-    """A caller keeping the exception, as a log record does, keeps no rows the build made."""
     latest = variables.Latest()
     made: list[weakref.ref[Any]] = []
 
@@ -106,8 +100,7 @@ def test_a_failed_build_holds_none_of_its_locals():
 
 
 def test_running_builds_never_evict_the_newest_finished_build():
-    """With one build finished and two running, the finished build stays until two builds
-    finish after it, and the build finished first among them is kept with the newest."""
+    """The build finished first among the running ones is kept with the newest."""
     latest = variables.Latest()
     first, second, third = _key("first"), _key("second"), _key("third")
     gates = {name: threading.Event() for name in ("second", "third")}

@@ -1,10 +1,5 @@
-"""The analysis runner against the client contract's `operation-outputs` vectors.
-
-Each vector names a verb, its arguments in the client's words, the rows of `data` and of
-`other`, and either the output rows or the refusal code. The runner computes the step over the
-two readings as `POST /api/datasets/analysis` does (`compute_analysis`), so `data` and `other`
-fill the verb's slots and `on` names its pairing as the door reads them. Rows compare in any
-order, and a row of an operation that writes under its own variable leaves `stat_var` out.
+"""The analysis runner against the client contract's `operation-outputs` vectors. Rows compare in
+any order.
 """
 
 from __future__ import annotations
@@ -16,8 +11,6 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._analysis_doubles import (
     AID,
@@ -27,13 +20,14 @@ from tests.apis.datasets._analysis_doubles import (
     FakeRootSource,
     dataset,
 )
+from tests.apis.datasets._step_plans import computed
 from tests.spec_kit_bundle import REPO_ROOT
 
 _VECTORS = (
     REPO_ROOT / "packages/client-contract/src/dfo_client_contract/rules/operation-outputs.json"
 )
 _MEASURES = ("stat_var", "time_period", "value", "unit")
-# Columns a frame row carries and the contract's rows leave out, as the output digest does.
+# Columns a frame row has and the contract's rows leave out, as the output digest does.
 _UNCOMPARED = frozenset({"measurementMethod", "provenance", "status"})
 
 
@@ -47,8 +41,6 @@ def _frame(rows: list[dict[str, Any]]) -> Frame:
 
 
 def _arguments(verb: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """The client's `by` and `window` as the op-spec parameters they name; `on` and `change`
-    pass as they are."""
     out = dict(arguments)
     if "window" in out:
         out["window_start"], out["window_end"] = out.pop("window")
@@ -69,8 +61,7 @@ def _output(vector: dict[str, Any]) -> list[dict[str, Any]]:
         "arguments": _arguments(vector["verb"], vector["arguments"]),
         "inputs": inputs,
     }
-    computed = compute_analysis(AnalysisRequest.model_validate({"tree": step}), source=source)
-    frame = computed.evaluation.frame
+    frame = computed(step, source=source).evaluation.frame
     return [dict(zip(frame.columns, row, strict=True)) for row in frame.rows]
 
 

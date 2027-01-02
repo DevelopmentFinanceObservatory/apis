@@ -51,8 +51,6 @@ CARD_KINDS: Mapping[str, str] = {
     "note_narration": "note",
     "source_card": "source",
 }
-"""The `/v2` kind of each v1 card type."""
-
 _CHART_FIELDS = frozenset({"select", "window", "scale", "range", "order"})
 INTENT_FIELDS: Mapping[str, frozenset[str]] = {
     "line": _CHART_FIELDS,
@@ -60,11 +58,7 @@ INTENT_FIELDS: Mapping[str, frozenset[str]] = {
     "table": frozenset({"select", "window", "order"}),
     "key_number": frozenset({"select", "window", "change"}),
 }
-"""The stored intent fields that `select.intent` takes unchanged, for each kind that draws rows."""
-
 _ELSEWHERE = frozenset({"type", "frame_ref", "title"})
-"""Stored intent fields the component holds as its `kind`, `source` and `title`."""
-
 type DeferralCode = Literal[
     "record_missing",
     "kind_unsupported",
@@ -90,34 +84,25 @@ type DeferralCode = Literal[
     "changed_during_map",
     "failed",
 ]
-"""Why an old id stays on its v1 reader."""
-
 type StatedDifference = Literal["sources_differ", "warnings_differ", "codes_unnamed"]
-"""What the `/v2` drawing states about its data otherwise than v1's. It defers no card, since
-`/v2` can name a source or a warning that v1 left out, and a label of a live card can leave out
-a code that the card names elsewhere (`LiveCardCheck`)."""
+"""Defers no card, since `/v2` can state a source or warning that v1 left out."""
 
 
 class MappingDeferred(Exception):
-    """The old result cannot be mapped yet and stays on its legacy reader."""
-
     def __init__(self, code: DeferralCode, detail: str) -> None:
         self.code: DeferralCode = code
         super().__init__(detail)
 
 
 def draws_saved_card(state: Mapping[str, object]) -> bool:
-    """Whether a component is drawn by v1's reader of its saved card. A mapped card with an
-    intent is drawn as a `/v2` chart, on a read and on a live refresh alike."""
+    """A mapped card with an intent is drawn as a `/v2` chart, on a read and a live refresh alike."""
     select = cast("Mapping[str, object]", state.get("select") or {})
     return "legacy_component_id" in state and "intent" not in select
 
 
 def mapped_intent(kind: str, stored: Mapping[str, object]) -> dict[str, object]:
-    """The `select.intent` of a v1 card with the stored intent `stored`.
-
-    Raises:
-        MappingDeferred: `stored` has a field that no `/v2` member takes.
+    """Raises:
+    MappingDeferred: `stored` has a field that no `/v2` member takes.
     """
     intent = {name: value for name, value in stored.items() if name not in _ELSEWHERE}
     if unknown := sorted(intent.keys() - INTENT_FIELDS[kind]):
@@ -128,7 +113,7 @@ def mapped_intent(kind: str, stored: Mapping[str, object]) -> dict[str, object]:
 
 
 _INTERNAL = frozenset({"id", "series_id", "source_ref"})
-"""Drawing keys that identify a series or a source and that no reader sees."""
+"""Keys that no reader sees."""
 
 _CODE_BY_KEY: Mapping[str, DeferralCode] = {
     "value": "values_differ",
@@ -142,8 +127,7 @@ _CODE_BY_KEY: Mapping[str, DeferralCode] = {
     "dimensions": "labels_differ",
     "unit": "units_differ",
 }
-"""The code of a difference under each drawing key. A nested key without one takes its parent's,
-and any other key is a setting."""
+"""A nested key without a code takes its parent's; any other key is a setting."""
 
 
 _NAMED_CODES = frozenset({"labels_differ", "units_differ"})
@@ -156,16 +140,12 @@ def drawing_difference(
     name_of: Callable[[str], str | None],
     titled: bool = True,
 ) -> tuple[DeferralCode, str] | None:
-    """The first difference a reader could see between v1's drawing and the `/v2` one, as its
-    code and its place, or `None`.
+    """The first difference a reader could see between v1's drawing and the `/v2` one.
 
-    Six differences are allowed: an identifier in `_INTERNAL`; a setting that only the `/v2`
-    drawing records, since an old card predates it (a new member of a unit, a point or a label is
-    a difference); a label or unit that v1 stored as a bare graph id where `/v2` shows the graph's
-    name of that same id (`name_of`); the case of a label's first letter; unless the card is
-    `titled`, the text of its title, which the drawing makes up when the card's intent holds none;
-    and a key number's saved title that states the drawn one twice, as "X — X" cut to `LABEL_MAX`,
-    which v1 made up for a series named by its measure."""
+    Allowed: internal identifiers, settings only `/v2` records, a bare graph id that `/v2` names,
+    the case of a label's first letter, a title the drawing made up, and a key number's saved title
+    that states the drawn one twice, cut to `LABEL_MAX`.
+    """
 
     def compare(
         old: object, new: object, code: DeferralCode, place: str
@@ -219,9 +199,9 @@ def _capitalised(name: str) -> str:
 def stated_differences(
     saved: Mapping[str, object], drawn: Mapping[str, object]
 ) -> frozenset[StatedDifference]:
-    """Which statements about the data differ between two payloads. Sources compare by their
-    graph id, or by name when a payload recorded no id. Warnings compare by kind and text. When
-    v1 stated them as the caveats of a description, the kinds that both forms state compare."""
+    """Sources compare by graph id, else name; warnings by kind and text, or by kind when v1 stated
+    them as description caveats.
+    """
     old, new = _sources(saved), _sources(drawn)
     by = "ref" if all("ref" in source for source in (*old, *new)) else "name"
     found: set[StatedDifference] = set()
@@ -251,15 +231,12 @@ _WARNING_OF_CAVEAT = {
     "reporters_combined": "comparability_break",
     "change_left_out": "change_left_out",
 }
-"""The warning kind of each caveat kind that a drawing also states as a warning. `estimated`
-has none, since a manifest states a projected deflator in its description alone."""
+"""`estimated` has no warning, since a manifest states a projected deflator in its description."""
 
 _CODES_WITH_CAVEAT = {
     code for code, route in WARNING_DESTINATIONS.items() if route.destination == "caveat"
 } - {"deflator_projected"} | {"currency_unmapped_omitted", "deflator_missing_omitted"}
-"""The manifest warnings that a description states as a caveat of `_WARNING_OF_CAVEAT`. It
-states the others as a step or a gap, or leaves them out. A warning about the drawing itself,
-such as a series left out, has no code."""
+"""A warning about the drawing itself, such as a series left out, has no code."""
 
 
 def _provenance(payload: Mapping[str, object]) -> Mapping[str, object]:
@@ -267,7 +244,6 @@ def _provenance(payload: Mapping[str, object]) -> Mapping[str, object]:
 
 
 def _sources(payload: Mapping[str, object]) -> list[Mapping[str, object]]:
-    """The sources a payload states: in its description when it has one, else in its provenance."""
     holder = cast("Mapping[str, object]", payload.get("description") or _provenance(payload))
     return cast("list[Mapping[str, object]]", holder.get("sources") or [])
 
@@ -277,8 +253,6 @@ def _plain(drawing: Mapping[str, object]) -> object:
 
 
 def _visible(item: object) -> str:
-    """`item` without its `_INTERNAL` keys, as text that sorts."""
-
     def strip(value: object) -> object:
         if isinstance(value, dict):
             return {key: strip(inner) for key, inner in value.items() if key not in _INTERNAL}
@@ -288,15 +262,14 @@ def _visible(item: object) -> str:
 
 
 type Originals = Callable[[RevisionRecord], Mapping[str, object] | None]
-"""Gives the `saved_on.original_values` of the v1 frame a card was made on, and `None` for a frame
-that is gone. Raises `MappingDeferred` for one that did not answer."""
+"""`None` for a frame that is gone. Raises `MappingDeferred` for one that did not answer."""
 
 
 class CardCheck(Protocol):
-    """Raises `MappingDeferred` unless `/v2` draws the card on `version` as v1 draws it on
-    `frame`, v1's name for the same data, and returns what the two state differently. `values` are
-    the `Originals` of a card whose own frame has no version to read them from. `live` says that
-    the card follows a v1 calculation or grouping, whose data and names change as it updates."""
+    """Raises `MappingDeferred` unless `/v2` draws the card on `version` as v1 draws it on `frame`,
+    and returns what the two state differently. `live` marks a card following a v1 calculation or
+    grouping, whose data and names change as it updates.
+    """
 
     def __call__(
         self,
@@ -319,17 +292,12 @@ class _Live:
 
 
 class LiveCardCheck:
-    """A `CardCheck` over the live stores. The first card opens the frame readers and binds the
-    served graph release and the origin catalogue, so a run that maps nothing opens neither.
-    Leaving the `with` block releases them.
+    """A `CardCheck` over the live stores, binding the release only when the first card needs it.
 
-    A card whose label read fails is deferred as `labels_unread`, since its drawing with bare ids
-    would read as one whose labels differ. The next cards go on (`NamesByServer`).
-
-    V1 wrote the codes of each variable in columns of a calculation, and named them in its labels
-    even where every row had the same one. `/v2` leaves those to the name of the variable. A `live`
-    card is therefore compared without them too (`_without_shared_codes`), and keeps to v1 unless
-    its `/v2` drawing shows each of their names somewhere."""
+    A failed label read defers the card, since bare ids would read as differing labels. V1 named a
+    calculation's codes in its labels even when every row had the same one, so a `live` card is
+    compared without them too, and stays on v1 unless `/v2` shows each name somewhere.
+    """
 
     def __init__(self, datasets: DatasetStore) -> None:
         self._datasets = datasets
@@ -387,7 +355,6 @@ class LiveCardCheck:
         def compare(
             drawing: Mapping[str, object], *, led: bool
         ) -> tuple[tuple[DeferralCode, str] | None, bool]:
-            """The difference of `drawing`, and whether it is none but for `bare`."""
             differs = functools.partial(
                 self._difference, record, drawn=drawing, kind=kind, version=version, led=led
             )
@@ -406,8 +373,7 @@ class LiveCardCheck:
                 bare = self._without_shared_codes(record, frame, saved)
                 difference, unnamed = compare(drawn, led=True)
             if difference is not None and difference[0] in _NAMED_CODES:
-                # V1 did not say that values are changes or ranks, and gave each series the name
-                # the graph has. The same steps, named so, give the label it stored.
+                # V1 did not mark values as changes or ranks and used the graph's series names.
                 unled = self._drawn(
                     record, kind=kind, intent=intent, version=version, values=values, led=False
                 )
@@ -425,8 +391,7 @@ class LiveCardCheck:
     def _without_shared_codes(
         self, record: RevisionRecord, frame: FrameRef, saved: Mapping[str, object]
     ) -> _WithoutCodes | None:
-        """V1's render of `record` were the codes that every row of `frame` shares not in columns
-        of it, or `None` where v1 cannot render the card or would not repeat its `saved` drawing."""
+        """`None` where v1 cannot render the card or would not repeat its `saved` drawing."""
         store = self._open().frames.frame_store
         without = _WithoutSharedCodes(store)
         try:
@@ -444,7 +409,6 @@ class LiveCardCheck:
         return _WithoutCodes(bare, frozenset(without.names)) if changed is None else None
 
     def originals(self, record: RevisionRecord) -> Mapping[str, object] | None:
-        """The `Originals` over the live frame store."""
         from dfo_apis.presentation.components.saved_on import original_values
 
         frame = cast("Mapping[str, str] | None", record.stored_intent.get("frame_ref"))
@@ -470,8 +434,6 @@ class LiveCardCheck:
         version: Version,
         led: bool = True,
     ) -> tuple[DeferralCode, str] | None:
-        """The `drawing_difference` of two payloads, the second drawn with `led`. A bare id is
-        named as that drawing names it."""
         labels = self._open().labels
 
         def name_of(ref: str) -> str | None:
@@ -505,10 +467,7 @@ class LiveCardCheck:
         values: Mapping[str, object] | None = None,
         led: bool = True,
     ) -> Mapping[str, object]:
-        """The payload of the `/v2` drawing, whose rows a read can serve within its bounds, its
-        labels as `led` says (`draw_chart`). Its units are named as v1 names them, without the
-        prices that a read adds, and a unit that a read would name as another defers the card
-        (`_check_units`)."""
+        """The `/v2` payload, bounded as a read serves it, with units named as v1 names them."""
         from dfo_apis.presentation.components.chart import chart_intent, draw_chart
 
         live = self._open()
@@ -570,8 +529,6 @@ class LiveCardCheck:
     def _check_units(
         self, record: RevisionRecord, rows: Iterable[Mapping[str, object]], *, version: Version
     ) -> None:
-        """Defer the card where a read of `version` gives the unit of one of its `rows` another
-        currency or other prices than the unit states (`names_another_unit`)."""
         from dfo_apis.datasets.serving.builds.native_units import names_another_unit
         from dfo_apis.datasets.serving.builds.price_basis import version_price_basis
 
@@ -590,7 +547,7 @@ class LiveCardCheck:
 
 
 def _named(record: RevisionRecord) -> str:
-    """The card in the words of a log, which gives its digest since its id opens it."""
+    """A log names a card by digest, since its id opens it."""
     digest = key_digest("component", record.component_id)
     return f"component digest {digest} revision {record.revision}"
 
@@ -598,8 +555,7 @@ def _named(record: RevisionRecord) -> str:
 def _saved_payload(
     record: RevisionRecord, frame: FrameRef, frames: LiveFrames
 ) -> Mapping[str, object]:
-    """The payload of v1's drawing of `record` on `frame`: the stored one on the card's own frame, and v1's
-    render on any other, as a refreshed share shows it."""
+    """The stored drawing on the card's frame, else v1's render, as a refreshed share shows it."""
     if record.stored_intent.get("frame_ref") == {
         "spec_id": frame.spec_id,
         "content_version": frame.content_version,
@@ -610,14 +566,11 @@ def _saved_payload(
 
 @dataclass(frozen=True, slots=True)
 class _WithoutCodes:
-    """V1's drawing of a card without the codes its rows share, and their `names`."""
-
     payload: Mapping[str, object]
     names: frozenset[str]
 
     def named_in(self, drawing: Mapping[str, object]) -> bool:
-        """Whether the `/v2` `drawing` shows each name, in whole words: in its title, its axis or
-        its own label, or in each of its series labels or rows."""
+        """Whether each name appears in whole words."""
         component = cast("dict[str, Any]", drawing["component"])
         columns = {column["key"] for column in component.get("columns") or ()}
         whole = [
@@ -644,8 +597,7 @@ class _WithoutCodes:
 
 @dataclass(frozen=True, slots=True)
 class _WithoutSharedCodes:
-    """`store`, whose frames lack each column of codes that has one in all their rows. `names` has
-    the label of each code left out of a frame that was loaded."""
+    """`store`, whose frames lack each code column that has one code in all rows."""
 
     store: FrameStore
     names: set[str] = field(default_factory=set)
@@ -678,7 +630,6 @@ class _WithoutSharedCodes:
 
 
 def _rendered(record: RevisionRecord, frame: FrameRef, store: FrameStore) -> Mapping[str, object]:
-    """The payload of v1's render of `record` on `frame`, read through `store`."""
     from dfo_data_tools.assembler.pipeline.render import render_on_frame
 
     try:

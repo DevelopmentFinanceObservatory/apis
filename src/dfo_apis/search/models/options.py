@@ -8,14 +8,10 @@ from pydantic import (
     field_validator,
 )
 
-from dfo_apis.search.models.parts.envelope import Diagnostics
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION, require_schema_version_int
-
-# OptionsRequest/OptionsResponse: the options door
-# (POST /api/search/options)
 
 
 class OptionsFor(StrictModel):
@@ -57,7 +53,7 @@ class OptionsFor(StrictModel):
 
 
 class OptionsRequest(StrictModel):
-    """Request body for the options door (POST /api/search/options): enumerate
+    """The options door's request: enumerate
     the candidate set for one resolved entity role of a posted identity.
 
     An identity block only. The door derives the identity's own StatVar
@@ -115,7 +111,8 @@ class OptionsSet(StrictModel):
     empty list is itself a valid result (e.g. the current recipient's
     variable truly has no other recipient with data), not an error.
 
-    Carries no graph_revision -- see OptionsResponse's docstring for why.
+    Carries no graph_revision: nothing tracks the graph the way engine_build tracks the code
+    build, so stamping one here would assert a graph fact this deployment cannot back.
     """
 
     items: list[SlotOption] = Field(
@@ -127,35 +124,3 @@ class OptionsSet(StrictModel):
     truncated: bool = Field(
         description="true when items was capped before every candidate could be checked"
     )
-
-
-class OptionsResponse(StrictModel):
-    """Response for POST /api/search/options: `{schema_version, diagnostics,
-    for, options}`. Carries no semantic status: the door either refuses
-    (through the same shared identity validation a dataset_resubmit identity
-    entry runs) or returns options -- possibly an empty
-    list -- with no definite/candidates/no_data three-way to report on top.
-
-    Omits graph_revision: no revision concept exists anywhere in src/ --
-    nothing tracks the graph the way engine_build tracks the code build -- so
-    stamping one here would assert a graph fact this deployment cannot back.
-    Left out deliberately rather than filled with something untrue.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    schema_version: Literal[1] = Field(
-        default=SCHEMA_VERSION,
-        description="contract schema version; exactly 1 for v1",
-    )
-    _validate_schema_version = field_validator("schema_version", mode="before")(
-        require_schema_version_int
-    )
-    diagnostics: Diagnostics = Field(description="run health, warnings, timing, build stamp")
-    for_: OptionsFor = Field(
-        alias="for",
-        description=(
-            "the role this response's options were enumerated for, echoed back from the request"
-        ),
-    )
-    options: OptionsSet = Field(description="the enumerated candidate set")

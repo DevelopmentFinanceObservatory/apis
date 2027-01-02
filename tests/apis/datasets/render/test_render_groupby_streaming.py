@@ -1,11 +1,3 @@
-"""Compares streamed and whole-table groupby results, including collapses that cross
-chunk boundaries. A streamed collapse reads the frame slices `_reslice_chunks` cuts, and the
-whole-table path the same frame's rows as one table.
-
-`resolved_stat_var_refs` includes each fixture StatVar, including members absent from a
-chunk.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -139,19 +131,16 @@ def _frame(rows: tuple[tuple[object, ...], ...] = _ROWS) -> Frame:
 
 
 def _whole(frame: Frame) -> Table:
-    """`frame`'s rows as one tuple table."""
     return Table(columns=frame.columns, rows=frame.rows)
 
 
 def _slices(monkeypatch: pytest.MonkeyPatch, frame: Frame, *, rows: int) -> list[Table]:
-    """`frame` cut into slices of `rows` rows, as a streamed render cuts it."""
     monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", rows)
     return list(render.reslice_chunks([frame]))
 
 
 def test_a_collapse_group_spanning_a_chunk_boundary_matches_the_whole_table_result(monkeypatch):
-    # SV_A (chunk 1) and SV_B (chunk 2) share `crsPurpose`, so collapsing
-    # `crsTypeOfFinance`+`stat_var` must merge their rows (10 + 5 = 15)
+    # `SV_A` (chunk 1) and `SV_B` (chunk 2) share `crsPurpose`, so their rows must merge (10 + 5)
     # across the chunk boundary.
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
     whole_table = _whole(_frame())
@@ -192,9 +181,6 @@ def test_a_collapse_group_spanning_a_chunk_boundary_matches_the_whole_table_resu
 
 
 def test_a_full_collapse_across_chunks_restores_the_family_dcid_the_same_way(monkeypatch):
-    # Naming no CRS axis at all is a full collapse: every declared-summable
-    # axis this frame decoded joins `stat_var`'s own collapse, restoring
-    # one family dcid across all three (streamed) contributors.
     options = MintOptions(groupby=GroupbyOptions(by=["financingProvider"], op="sum"))
     whole_table = _whole(_frame())
     chunks = _slices(monkeypatch, _frame(), rows=2)
@@ -236,10 +222,8 @@ def test_a_full_collapse_across_chunks_restores_the_family_dcid_the_same_way(mon
 def test_distinct_measures_sharing_every_decoded_axis_value_still_refuse_when_streamed(
     monkeypatch,
 ):
-    # The stat_var_ambiguous refusal (`refuse_stat_var_collision`) is
-    # deferred to run after axis-0's fold on the streaming path (see
-    # `reshape_frame`'s own docstring) -- this proves it still fires, from the
-    # distinct-dcid set the fold collects, split across two chunks.
+    # The collision check is deferred past axis 0's fold when streaming, and must still fire from
+    # the dcids the fold collects across two chunks.
     gross_net_index = CodeIndex(
         stamp=_STAMP,
         declarations=_DECLARATIONS,
@@ -299,8 +283,6 @@ def test_distinct_measures_sharing_every_decoded_axis_value_still_refuse_when_st
 def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table_result(
     monkeypatch,
 ):
-    """Frame chunks collapse without a row read as Python. No slice builds its rows, and the
-    result is the one the whole-table path gives the same rows."""
     frame = _frame()
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
     reshaped = {

@@ -1,20 +1,8 @@
-"""Acceptance cases for the unit binding that serves each place its national currency (#1273).
+"""Acceptance cases for serving each place its national currency (#1273), with nothing converted. A
+place with no currency, several, or no facet in it is a coverage gap the trace names.
 
-`scope.facets.unit` binds `{"national_currency": {"role": "observationAbout"}}`, which
-`dfo_data_tools.materialise` holds as `FacetBinding(state="national_currency",
-national_currency=NationalCurrency(role="observationAbout"))`. At each place the role binds,
-the read serves the facet whose unit is the one currency the graph's `nationalCurrencyOf`
-names for that place, within one provenance and one measurement method. Nothing is converted.
-
-A place the graph maps to no currency or to several, and a mapped place holding no facet in
-its own currency, is a coverage gap (P34): it serves no row, it is never converted, and the
-mint's trace names it in `ManifestTrace.coverage_gaps`, each entry carrying its `role` and its
-`entities`.
-
-The data is WEO nominal GDP as the dev graph holds it (`_weo_recorded`): France in euros,
-Kenya in shillings, Zimbabwe in Zimbabwe gold and Ecuador, whose national currency is the US
-dollar, in US dollars. The three gap places are constructed, since every place holding WEO GDP
-on dev maps to exactly one currency and holds a facet in it.
+The data is WEO GDP from dev. The gap places are constructed, since every real one there maps to one
+currency and has a facet in it.
 """
 
 from __future__ import annotations
@@ -58,16 +46,9 @@ _LOCAL = {
     ZIMBABWE: "CurrencyZWG",
     ECUADOR: "CurrencyUSD",
 }
-"""Each recorded place's national currency, as `nationalCurrencyOf` names it on dev."""
-
 _UNNAMED = "country/XNA"
-"""A constructed place no currency names."""
-
 _DOUBLY_NAMED = "country/XNB"
-"""A constructed place two currencies name."""
-
 _UNHELD = "country/XNC"
-"""A constructed place the shilling names, holding Kenya's facets but none in shillings."""
 
 
 def national_currency_bindings() -> dict[str, FacetBinding]:
@@ -89,8 +70,7 @@ def _served_units(result: PreviewResult | MaterialisationResult) -> dict[str, se
 
 
 def with_a_second_source_in_euros() -> tuple[dict[str, list[Facet]], dict]:
-    """A second source holding France's euro series alone, with five more observations than
-    the IMF's: its one facet outranks any one of the IMF's, each of which holds one place."""
+    """Five more observations than the IMF's, so its one facet outranks any one of theirs."""
     facets_by_place = recorded_facets()
     values = recorded_values()
     imf = facet(FRANCE, unit="CurrencyEUR", method=None)
@@ -111,16 +91,13 @@ def with_a_second_source_in_euros() -> tuple[dict[str, list[Facet]], dict]:
     [
         pytest.param((FRANCE, KENYA), False, id="france-and-kenya"),
         pytest.param((FRANCE, KENYA, ZIMBABWE, ECUADOR), False, id="a-place-whose-currency-is-usd"),
-        # The IMF's facets together serve all four places, so the provenance holding the
-        # most places leads, though the second source's one facet outranks each of them.
+        # The IMF's facets serve all four places, so its provenance leads.
         pytest.param(
             (FRANCE, KENYA, ZIMBABWE, ECUADOR), True, id="a-second-source-in-one-currency"
         ),
     ],
 )
 def test_each_place_is_served_in_its_own_currency_from_one_provenance(places, second_source):
-    """France in euros and Kenya in shillings from the IMF, each value the place's own
-    recorded series, with one provenance and one method across the places."""
     facets_by_place, values = with_a_second_source_in_euros() if second_source else (None, None)
     result = preview(
         places,
@@ -142,9 +119,7 @@ def test_each_place_is_served_in_its_own_currency_from_one_provenance(places, se
 
 
 def _with_constructed_places() -> tuple[dict[str, list[Facet]], dict, dict[str, tuple[str, ...]]]:
-    """Two constructed places holding France's facets and values, one no currency names and
-    one both the euro and the shilling name; and Kenya without its shilling facets, so that
-    its one currency has no facet."""
+    """Kenya loses its shilling facets, so its one currency has no facet."""
     facets_by_place = recorded_facets()
     values = recorded_values()
     for place in (_UNNAMED, _DOUBLY_NAMED):
@@ -193,8 +168,6 @@ def _with_constructed_places() -> tuple[dict[str, list[Facet]], dict, dict[str, 
     ],
 )
 def test_a_place_without_a_facet_in_one_national_currency_is_a_coverage_gap(places, left_out):
-    """The other places are served in their own currencies. A place left out serves no row,
-    is never converted, and the trace names it with the reason it was left out."""
     facets_by_place, values, currencies = _with_constructed_places()
 
     result = mint(
@@ -222,9 +195,7 @@ def test_a_place_without_a_facet_in_one_national_currency_is_a_coverage_gap(plac
 
 
 def test_each_series_names_its_unit_and_no_total_is_offered_across_them():
-    """The mint's figures hold one series per currency, which the description reads to name
-    each series' unit, and a sum across places refuses, since the unit differs within the
-    group it would form."""
+    """A sum across places refuses, since units differ within the group it would form."""
     places = (FRANCE, KENYA, ZIMBABWE, ECUADOR)
     result = mint(places, window=_REPORTED, facet_bindings=national_currency_bindings())
 
@@ -249,11 +220,9 @@ def test_each_series_names_its_unit_and_no_total_is_offered_across_them():
 
 
 def test_a_national_currency_hold_keys_on_its_currency_map():
-    """A memo keyed on a national-currency hold (`facet_profile.ProfileKey.unit_hold`,
-    `place_scope.MemoKey`) never serves a read made under another map of each place's
-    currency, as after a conversion catalogue reload, or over other StatVars: holds over the
-    same map and StatVars share a key, and a map naming another currency for a place, or
-    another StatVar, gives another."""
+    """A memo keyed on a national-currency hold must never serve a read made under another currency
+    map, as after a conversion catalogue reload, or over other StatVars.
+    """
     from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
 
     kenya = {"country/KEN": frozenset({"KES"}), "country/USA": frozenset({"USD"})}

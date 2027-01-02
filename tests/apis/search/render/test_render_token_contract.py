@@ -1,6 +1,3 @@
-"""Pins token order, separators, capitalization, and the single terminal period.
-Empty fallback text exercises lazy separators on otherwise empty plans."""
-
 from __future__ import annotations
 
 from dfo_apis.search.models.terms.grammar import (
@@ -33,8 +30,6 @@ from tests.apis.search.render._helpers import (
 
 
 def test_how_connective_token_carries_own_spaces():
-    """A non-adjectival how-slot's connective is one token, ' for ', spaced on
-    both sides -- no separate separator token is needed around it."""
     spec = _spec(slots=[_what_slot("ODA Grants"), _how_slot("health")])
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
@@ -44,7 +39,6 @@ def test_how_connective_token_carries_own_spaces():
 
 
 def test_adjectival_fold_gets_lazy_separator_before_what():
-    """A bound adjectival how-slot folds before `what`, separated by one lazy space."""
     spec = _spec(
         measured_property=_ref("count", "count"),
         population_type=_ref("Population", "population"),
@@ -76,7 +70,6 @@ def test_adjectival_fold_gets_lazy_separator_before_what():
 
 
 def test_empty_adjectival_fold_has_no_separator_either_side():
-    """A redundant adjectival fold is empty, so `what` receives no separator."""
     spec = _spec(
         measured_property=_ref("count", "count"),
         population_type=_ref("Person", "Person"),
@@ -101,9 +94,9 @@ def test_empty_adjectival_fold_has_no_separator_either_side():
 
 
 def test_two_empty_adjectival_folds_in_a_row_produce_no_separators():
-    """Both bound adjectives already appear in `what`.
-    Their folds are empty and unseparated. A bound `what` slot keeps the test on the per-member
-    redundancy gate rather than the StatVar-name fold."""
+    """A bound `what` slot keeps the test on the per-member redundancy gate, not the StatVar-name
+    fold.
+    """
     spec = _spec(
         slots=[
             _what_slot("Total urban female population"),
@@ -121,9 +114,9 @@ def test_two_empty_adjectival_folds_in_a_row_produce_no_separators():
 
 
 def test_two_adjectival_folds_one_suppressed_one_not_exact_tokens():
-    """`what` already names `Female`, so that fold is empty. `Urban` remains before `what`.
-    The separator precedes the first non-empty token, avoiding stray spaces. A bound `what` slot
-    keeps the test on the per-member redundancy gate; a StatVar name would drop both how-slots."""
+    """A bound `what` slot keeps the test on the per-member redundancy gate; a StatVar name would
+    drop both how slots.
+    """
     shape = Shape(
         shape_id="test-shape",
         label="Test Shape",
@@ -167,8 +160,6 @@ def test_window_separator_token_is_comma_for_range():
 
 
 def test_source_opens_the_byline_after_the_heading_period():
-    """The source token follows the heading's terminal period and a space, with or
-    without a window, and every byline token carries the byline segment."""
     source_slot = Slot(
         key=SlotKey(axis="source", property=None, label="source"),
         binding=BindingValue(value=SlotValue(ref=_ref("OECDsrc", "OECD"), value_kind="source")),
@@ -184,9 +175,6 @@ def test_source_opens_the_byline_after_the_heading_period():
 
 
 def test_terminal_period_appears_exactly_once():
-    """A plan whose last-rendered value already ends in a period -- a real
-    provenance label that names itself with a trailing period ("U.S. Census
-    Bureau.") -- closes with exactly one period, not two."""
     source_slot = Slot(
         key=SlotKey(axis="source", property=None, label="source"),
         binding=BindingValue(
@@ -207,8 +195,6 @@ def test_terminal_period_appears_exactly_once():
 
 
 def test_first_token_capitalized_when_it_is_a_fold():
-    """The first token in the plan is upper-cased even when it is a folded
-    how-slot phrase, not the "what" token."""
     spec = _spec(
         measured_property=_ref("count", "count"),
         population_type=_ref("Population", "population"),
@@ -235,8 +221,6 @@ def test_first_token_capitalized_when_it_is_a_fold():
 
 
 def test_first_token_capitalized_when_it_is_the_what_token():
-    """With no pre-what fold, the "what" token itself is the plan's first
-    token and is the one upper-cased."""
     spec = _spec(measured_property=_ref("someProperty", "some property"))
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
@@ -245,7 +229,6 @@ def test_first_token_capitalized_when_it_is_the_what_token():
 
 
 def test_first_token_capitalized_skips_leading_punctuation():
-    """Capitalisation skips leading punctuation and empty tokens to the first letter."""
     tokens = [
         SentenceToken(kind="slot", text="", axis="what"),
         SentenceToken(kind="slot", text="(relative to total live births)", axis="unit"),
@@ -264,8 +247,6 @@ def test_plain_sentence_plan_round_trips():
 
 
 def test_shape_skeleton_all_slots_unbound_renders_what_plus_period():
-    """The skeleton has unbound slots and no entities.
-    It renders fallback `what` and one period."""
     shape = Shape(
         shape_id="test-shape",
         label="Test Shape",
@@ -299,14 +280,6 @@ def test_shape_skeleton_all_slots_unbound_renders_what_plus_period():
     assert sum(1 for t in plan if t.text == ".") == 1
 
 
-# ---------------------------------------------------------------------------
-# Case 28: connective lazy-separator. A connective token drops its own leading
-# whitespace/comma when nothing precedes it in the plan -- reachable when the
-# "what" fallback text is itself empty (region/sentence_events.py's pre-materialise SSE
-# paths can pass a shape with no label/measured_property/population_type).
-# ---------------------------------------------------------------------------
-
-
 def _empty_what_shape() -> Shape:
     return Shape(
         shape_id="test-shape",
@@ -322,9 +295,6 @@ def _empty_what_shape() -> Shape:
 
 
 def test_connective_drops_leading_separator_to_entity_when_what_text_empty():
-    """A "to" entity with nothing preceding it in the plan loses the
-    connective's leading space, and the capitalized first letter lands on
-    "To", not a stray leading space."""
     plan = plan_tokens(
         heading_from_parts(
             [],
@@ -339,9 +309,6 @@ def test_connective_drops_leading_separator_to_entity_when_what_text_empty():
 
 
 def test_connective_drops_leading_separator_window_only_when_what_text_empty():
-    """A window-only plan (empty what-text, no entities, no declared slots)
-    loses the window separator's leading comma, and the capitalized first
-    letter lands on the window phrase itself."""
     plan = plan_tokens(
         heading_from_parts(
             [],
@@ -356,8 +323,6 @@ def test_connective_drops_leading_separator_window_only_when_what_text_empty():
 
 
 def test_a_byline_with_no_heading_text_opens_the_sentence():
-    """A source-only plan (empty what-text, no declared slots, one resolved
-    provenance) opens on the source, with no leading space."""
     plan = plan_tokens(
         heading_from_parts(
             [],

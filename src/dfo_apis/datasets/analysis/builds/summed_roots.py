@@ -1,8 +1,5 @@
-"""Reads one version as sums, keeping each of its measures apart.
-
-`SummedRoot.summed` sums the rows. `SummedRoot.total` and `SummedRoot.check_totals` refuse a total
-that lacks a code its reporting organisation may have (`absent_codes`). They refuse it only where a
-step reads it, or in any row where the run has no room to look for the rows its steps read.
+"""Reads one version as sums, keeping each of its measures apart. A total that lacks a code is
+refused only where a step reads it, or in any row where there is no room to look.
 """
 
 from __future__ import annotations
@@ -63,43 +60,31 @@ from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 
 @dataclass(frozen=True)
 class _OfAMeasure:
-    """The rows of a stored frame that are of one measure. `variables` are the statistical
-    variables the rows are under. `resolved` has those and the ones the definition resolved to of
-    that measure, which can have no row."""
+    """`resolved` can have variables with no row."""
 
     frame: Frame
     variables: tuple[str, ...]
     resolved: tuple[str, ...]
 
 
-# The precondition a total fails that lacks a code its reporting organisation may have
-# (`reporter_checks.ReporterCheck.refuse_unknown_absence`).
 _ABSENT = "missing_members"
 
-# The most statistical variables a refusal names.
 _NAMED_VARIABLES = 5
 
 
 @dataclass(frozen=True, kw_only=True)
 class SummedRoot:
-    """The rows of one `version` read as sums, each of its measures apart
-    (`variable_measures.measures_apart`), so that no row adds two. `groupby` says how they are
-    summed. `run` and `shared` keep what later checks read.
-    """
+    """The rows of one `version` read as sums, each measure apart, so that no row adds two."""
 
     version: Version
     groupby: Mapping[str, Any]
     index: CodeIndex
     run: Run
     shared: Shared
-    # The statistical variables that the definition of the version resolved to.
     resolved: Sequence[str]
-    # What the `filter` steps over the version keep of its rows, one list of predicates for each way
-    # a step reads it, and none where a step reads them all.
+    # One list of predicates for each way a step reads the version, and none where a step reads all.
     ways: Sequence[Sequence[Mapping[str, Any]]]
-    # Predicates on the rows of a frame, each on a level of place as the places at it.
     of_members: Callable[[Iterable[Mapping[str, Any]], Frame], tuple[Mapping[str, Any], ...]]
-    # What the release holds of the codes the definition of the version selects.
     held: Callable[[], MemberCoverage | None]
     keeps_code_rows: bool
 
@@ -108,8 +93,6 @@ class SummedRoot:
         return self.held()
 
     def summed(self, frame: Frame) -> Frame:
-        """`frame`, rows of the version, summed. The rows of each measure are under a variable of
-        their own, and `Run.summed_variables` keeps those it stands for."""
         summed = []
         for part in self._by_measure(frame):
             alone = part.frame is frame
@@ -137,11 +120,9 @@ class SummedRoot:
         return stacked([part.table for part in summed], roles=roles)
 
     def total(self, frame: Frame, *, copies: bool) -> tuple[Frame, Mapping[str, Collection[str]]]:
-        """`summed`, with the variables that each name in its rows stands for. If the run has room
-        for `copies` of the rows (`copy_bytes`), a total that lacks a code is refused only where a
-        step reads it, and otherwise in any row. With copies, a line that every `filter` over the
-        version drops has a row that states no total. It is the first of the line's rows, for a
-        latest period to count, under the name of the total it would be in (`_names_beside`)."""
+        """`summed`, with the variables each name stands for. With room for `copies`, a line every
+        `filter` drops has a row that states no total, so a latest period still counts it.
+        """
         try:
             return self.summed(frame), self.run.summed_variables
         except RollupNotSummableError as missing:
@@ -165,10 +146,6 @@ class SummedRoot:
         return stacked([summed.table, lines.table], roles=roles), stands_for
 
     def _names_beside(self, kept: Frame, frame: Frame) -> dict[str, str]:
-        """The name for the rows of each statistical variable of `frame` beside the total of
-        `kept`, some of its rows: the one `summed` gives the total of its measure, or one of its
-        own where `kept` has no row of that measure."""
-
         def names(rows: Frame) -> Iterator[tuple[list[str], str]]:
             refs = distinct_cells(rows.table, STAT_VAR_WORD)
             of_each = measures_apart(refs, self.index, parts_of=rows)
@@ -191,9 +168,9 @@ class SummedRoot:
         return found
 
     def check_totals(self, frame: Frame, *, copies: bool) -> None:
-        """Refuse `frame`, whose every row is its line's total, where one that a step reads lacks a
-        code as a sum may (`_check_total`), or any where the run has no room for `copies` of its
-        rows."""
+        """Refuse `frame`, each row its line's total, where a total a step reads lacks a code, or
+        any total where there is no room for `copies`.
+        """
 
         def check(rows: Frame) -> None:
             for part in self._by_measure(rows):
@@ -211,9 +188,9 @@ class SummedRoot:
     def _rows_read(
         self, frame: Frame, missing: RollupNotSummableError
     ) -> tuple[Frame, Frame] | None:
-        """The rows of `frame` that a step reads through the `filter` steps over the version, and those
-        that none does, where the sum of all is refused as `missing` a code. `None` where it is
-        refused for anything else, or the filters are not known to drop a row."""
+        """`None` where the refusal is for anything else, or the filters are not known to drop a
+        row.
+        """
         if missing.precondition != _ABSENT or not self.ways:
             return None
         table = frame.table
@@ -235,10 +212,7 @@ class SummedRoot:
         )
 
     def _by_measure(self, frame: Frame) -> Iterator[_OfAMeasure]:
-        """The rows of `frame` for each measure they are of (`measures_apart`), with the
-        variables the definition resolved to of that measure, which can have no row. Where `frame`
-        has one measure, the rows are `frame` itself. Otherwise each measure's rows are copied as
-        they are read."""
+        """Where `frame` has more than one measure, each one's rows are copied as they are read."""
         present = distinct_cells(frame.table, STAT_VAR_WORD)
         absent = set(self.resolved).difference(present)
         told = {
@@ -250,7 +224,8 @@ class SummedRoot:
         measures = measures_apart(present, self.index, parts_of=frame)
         for number, refs in enumerate(measures):
             own = [told[ref] for ref in refs]
-            # The first has those the index lacks, as `measures_apart` places them.
+            # The first measure takes the variables the index lacks, as `measures_apart` places
+            # them.
             also = [
                 ref
                 for ref in sorted(absent)
@@ -261,10 +236,9 @@ class SummedRoot:
             del rows
 
     def _check_total(self, part: _OfAMeasure) -> None:
-        """Check `part`, whose every row is the total of its line and may lack a code as a sum may
-        (`absent_codes.check_added_codes`). Where its codes are not declared to add up, no code it
-        lacks refuses it, so its rows are kept in `Run.total_rows` until the steps tell which they
-        read."""
+        """Where codes are not declared to add up, none it lacks refuses it, so its rows are kept in
+        `Run.total_rows` until the steps tell which they read.
+        """
         added = differing_systems(part.resolved, self.index)
         if not added <= summable_axes(self.index.declarations):
             self.run.total_rows.setdefault(self.version.version_id, {})[part.variables] = CodeRows(
@@ -280,9 +254,9 @@ class SummedRoot:
         )
 
     def _summed_as(self, name: str, part: _OfAMeasure) -> Frame:
-        """The rows of `part` summed under the variable `name`. Where
-        their codes are not declared to add up and `groupby` is `TOTAL`, they are as stored, and
-        the step that reads them refuses them, as v1 reads such a root."""
+        """Rows whose codes are not declared to add up stay as stored under `TOTAL`, and the step
+        that reads them refuses them.
+        """
         frame, resolved = part.frame, part.resolved
         try:
             collapse = collapsed(
@@ -313,15 +287,13 @@ class SummedRoot:
 
 
 def summed_whole(inputs: StoredInputs, *, run: Run, shared: Shared) -> dict[str, tuple[str, ...]]:
-    """The variables with data that each dataset `run` read as one total adds, by its id. A dataset
-    read as a total of each of its measures, or whose rows do not add up, has none."""
+    """A dataset read as a total of each measure, or whose rows do not add up, has none."""
     found: dict[str, tuple[str, ...]] = {}
     for dataset_id in {row.dataset_id for row in inputs.versions.values() if row}:
         if dataset_id not in run.summed_variables or dataset_id in shared.unsummed:
             continue
         variables = tuple(map(bare_dcid, run.summed_variables[dataset_id]))
         counted = inputs.counted_in(dataset_id)
-        # All of them count where no version says which have data.
         held = tuple(each for each in variables if each in counted) or variables
         if len(held) > 1:
             found[dataset_id] = held

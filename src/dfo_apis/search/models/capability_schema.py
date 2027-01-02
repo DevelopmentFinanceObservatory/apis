@@ -1,4 +1,4 @@
-"""The document `GET /api/search/json-schema` serves, which the capability token also hashes."""
+"""The schema of the engine's resolve request and response, which the capability token hashes."""
 
 from __future__ import annotations
 
@@ -9,11 +9,10 @@ from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 
 
 def _with_declared_datasets(request_schema: dict) -> dict:
-    """List the declared datasets (`dfo_data_tools.indexes.code_index.model.declarations.DATASETS`), in rank order, as the
-    values a parsed part's `provenance` takes: one `const` per dataset, titled with its label,
-    described by its description and flagged with `x-opt-in`. The declarations are code, so
-    the schema and the capability version that hashes it are fixed per process. Reading the
-    code index would need a bound graph release."""
+    """List the declared datasets as the values of a part's `provenance`. Read from the
+    declarations, not the code index, which needs a bound graph release, so the capability
+    version is fixed per process.
+    """
     field = request_schema["$defs"]["ParsedPart"]["properties"]["provenance"]
     named = next(branch for branch in field["anyOf"] if branch.get("type") == "string")
     named["oneOf"] = [
@@ -29,8 +28,6 @@ def _with_declared_datasets(request_schema: dict) -> dict:
 
 
 def schema_payload() -> dict:
-    """The versioned, unauthenticated contract schema. Capabilities are linked by relative
-    path."""
     return {
         "schema_version": SCHEMA_VERSION,
         "request": _with_declared_datasets(ResolveRequest.model_json_schema()),

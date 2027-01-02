@@ -1,5 +1,3 @@
-"""Fixture keys carry the response schema's fingerprint."""
-
 from __future__ import annotations
 
 import json

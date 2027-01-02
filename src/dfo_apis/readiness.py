@@ -26,8 +26,6 @@ def _status(ready: bool) -> Response:
 
 
 def install_readiness_probes(app: FastAPI, graph: GraphDepsCell) -> None:
-    """Use the same bound Graph release and caches as the protected Explorer reads."""
-
     async def document(read: Callable[[GraphDeps], Awaitable[FrozenJSON]]) -> Response:
         try:
             runtime = graph.get()

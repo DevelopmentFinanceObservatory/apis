@@ -1,5 +1,3 @@
-"""Invalid calls fail before transport; rejection tests assert that no request was sent."""
-
 from __future__ import annotations
 
 import httpx
@@ -132,9 +130,6 @@ def test_invalid_entity_role_name_rejected(client_and_transport):
     assert calls == []
 
 
-# --- time_period ---------------------------------------------------------
-
-
 def test_time_period_non_latest_bare_string_rejected(client_and_transport):
     client, calls = client_and_transport
     with pytest.raises(SdmxQueryError, match="must be exactly 'LATEST'"):
@@ -191,7 +186,7 @@ def test_time_period_bare_bytes_rejected(client_and_transport):
     assert calls == []
 
 
-# `str` is a `Sequence[str]`; without validation, `_or_list` splits it into characters.
+# `str` is a `Sequence[str]`, which `or_list` would split into characters.
 
 
 def test_data_variables_bare_string_rejected(client_and_transport):
@@ -242,7 +237,7 @@ def test_data_variables_bare_bytes_rejected(client_and_transport):
     assert calls == []
 
 
-# Issue #849: repeated variables can duplicate merged rows across chunks.
+# #849: repeated variables can duplicate merged rows across chunks.
 
 
 def test_data_duplicate_variable_rejected(client_and_transport):
@@ -291,7 +286,7 @@ def test_stream_data_batches_duplicate_variable_rejected(client_and_transport):
 
 
 def test_duplicate_variable_error_counts_every_occurrence(client_and_transport):
-    # The error count includes all three occurrences.
+    # All three occurrences are counted.
     client, calls = client_and_transport
     with pytest.raises(SdmxQueryError, match=r"repeats 'Count_Person' \(3 times\)"):
         client.data(

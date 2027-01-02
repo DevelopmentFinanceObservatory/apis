@@ -1,10 +1,3 @@
-"""Every graph read of a role-class walk, and of its members' arcs after it, ends by the
-walk's bound.
-
-The reads go through the client the served app builds (`LiveGraphClient`) over a mocked
-transport that records when each request was sent and the timeout it carried.
-"""
-
 from __future__ import annotations
 
 import functools
@@ -59,9 +52,6 @@ class _Sent:
 
 
 class _Transport:
-    """Answers `/v2/node`: a reverse query in four pages, each `_PAGE_LATENCY_S` late, and
-    `->*` reads from the debt fixture."""
-
     def __init__(self) -> None:
         self.sent: list[_Sent] = []
 
@@ -118,18 +108,15 @@ def live_graph(transport: _Transport, monkeypatch: pytest.MonkeyPatch) -> Iterat
 
 
 def _assert_bounded(sent: list[_Sent], *, started: float, bound: float) -> None:
-    """Every request was sent before `bound`, with a timeout no longer than the time that
-    remained when the read began at `started`."""
     for request in sent:
         assert request.at < bound
         assert request.timeout <= bound - started
 
 
 def test_a_paginated_reverse_query_sends_no_page_past_the_walks_bound(live_graph, transport):
-    """A 200 ms bound against pages that each take 400 ms: the first page carries a timeout
-    within the bound and no later page is sent, so the walk settles nothing. A walk over the
-    double comes first, since the first walk of a process loads the group wordings, which can
-    outlast the bound."""
+    """A walk over the double comes first: a process's first walk loads the group wordings, which
+    can outlast the 200 ms bound.
+    """
     query = shape_query(debt_shape(TOTAL_GUARANTEED), [], ["destination"])
     RoleClassWalks(_walk_reader()).family(query, (), deadline=time.monotonic() + 30.0)
     started = time.monotonic()
@@ -166,8 +153,6 @@ def test_the_read_of_the_walked_familys_arcs_carries_the_walks_bound(live_graph,
 
 
 def test_a_walk_whose_bound_has_passed_reads_no_arcs_after_it(live_graph, transport):
-    """The walk settles inside its bound and is kept for the request. Asked again once the
-    bound has passed, the family's arcs are not read and the sample answers."""
     shape = debt_shape(TOTAL_GUARANTEED)
     query = shape_query(shape, [], ["destination"])
     walks = RoleClassWalks(_walk_reader())

@@ -1,33 +1,8 @@
 """The Gemini binder answering, with a second binder run beside it on a sample of calls.
 
-`ShadowBinder` serves every bind call from Gemini. On a sampled call
-(`Settings.jev_shadow_sample`) it also starts the same request as a detached task before it
-awaits Gemini: to Jev, or on the control share of sampled calls
-(`Settings.jev_shadow_control`) to Gemini again, so the comparison has Gemini's
-disagreement with itself to read Jev's against. The control call skips the LLM memo, so it
-reaches the model, and takes the detached Gemini client (`clients.llm.detached`), whose
-connections are separate, so it never takes a served call's connection. At most
-`Settings.jev_shadow_max_inflight` shadow calls run per event loop. A sampled call made
-while that many run goes unshadowed. A shadow call's tokens stay out of the answer's usage,
-and a read it swallows stays out of the served part's degraded reads (`degraded_reads`). A
-shadow call reserves its cost in the first-party tier through the request scope's
-`for_service`, at its model's price row. So a metered `/v2` answer's comparison spends none
-of the caller's share and is always reserved. Under an `UNMETERED` request it is unmetered
-too.
-
-The served path never awaits the shadow task, so the shadow does not add any wait to the answer: a
-shadow request still running when Gemini answers goes on alone, a Jev request bounded by
-its ceiling (`Settings.jev_ceiling_s`), and its failure is logged and does not propagate. The
-shadow bind call runs the house policies on its copy of the request's policy step, so
-the served call's step counts the served call alone.
-
-Once the shadow task ends, the call's ``binder_part`` line is logged with the Jev request's
-time, questions, chunks and tokens, and one ``binder_shadow`` line with a JSON object
-including what an offline replay reads: the part and pass that join it to the part's
-``bind_decision`` line, whether it is the control, the phrase and the menu's shape ids,
-both readings and whether they agree (on a bind call the shape and ask,
-the bindings and the alternates apiece), and the shadow request's time, question and chunk
-counts and tokens.
+The control share runs Gemini again, to measure its disagreement with itself. The served path never
+awaits the shadow. Shadow tokens, degraded reads and spend stay off the caller's answer. The control
+skips the LLM memo and uses a detached client, so it never takes a served connection.
 """
 
 from __future__ import annotations
@@ -56,7 +31,6 @@ from dfo_apis.search.runtime.clients.loop_local import LoopLocal
 from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE, NoSpendScope, service_scope
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
-from dfo_apis.search.runtime.durable_memo import active_request
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.bind import _UniversalBindOutput
@@ -70,15 +44,13 @@ logger = logging.getLogger(__name__)
 
 type Mode = Literal["jev", "control"]
 
-# Each event loop's shadow tasks still running, retained so the loop does not collect them
-# mid-flight and counted against `Settings.jev_shadow_max_inflight`.
+# Held so the loop does not collect tasks mid-flight, and counted against the in-flight cap.
 _RUNNING: LoopLocal[set[asyncio.Task[Any]]] = LoopLocal()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Spent:
-    """What a shadow request took: its time, questions, chunks and tokens, each None where
-    the request reports none, and the Jev request itself when Jev answered."""
+    """`None` where the request reports nothing."""
 
     ms: int
     questions: int | None = None
@@ -100,10 +72,7 @@ class _Spent:
 
 
 class ShadowBinder:
-    """`served` (Gemini) for every answer, and beside it on the share `sample` of calls
-    `shadow` (Jev), or `served` again on the share `control` of those; both shares are drawn
-    per call from `draw`. Its name and model are the served binder's, since every answer
-    is."""
+    """`served` answers every call, so its name and model are the binder's."""
 
     def __init__(
         self,
@@ -174,12 +143,9 @@ class ShadowBinder:
     async def rate_words_stated(
         self, request: StatedWordsRequest, *, llm: SupportsLLM
     ) -> tuple[Mapping[str, float], dict | None]:
-        """The served binder's rating, unshadowed."""
         return await self.served.rate_words_stated(request, llm=llm)
 
     def _mode(self) -> Mode | None:
-        """Whether this call is shadowed, and by Jev or by Gemini as the control. A call
-        made while `Settings.jev_shadow_max_inflight` shadow calls run is not."""
         if self._draw() >= self.sample:
             return None
         mode: Mode = "control" if self._draw() < self.control else "jev"
@@ -206,27 +172,20 @@ async def _control[R](call: Awaitable[tuple[R, dict | None]]) -> tuple[R, _Spent
 
 
 async def _isolated[T](call: Coroutine[Any, Any, T]) -> T:
-    """`call` with its model usage and its swallowed reads kept out of the request's
-    records, which the task's copy of the request context still points at: a comparison
-    call's tokens are not the answer's, and its failed read leaves the served part whole.
-    It reserves in the service's scope (`spend.service_scope`), the first-party tier's, since
-    no answer waits on it. Its cost is the service's, and a refusal of it fails the
-    comparison alone. A request with no scope raises
-    `NoSpendScope` before the call starts."""
+    """Keep `call`'s usage and swallowed reads out of the request's records, which the task's
+    context copy still points at. Spend is the service's. Raises `NoSpendScope` without a scope.
+    """
     try:
         scope = service_scope()
     except NoSpendScope:
         call.close()
         raise
-    # A comparison model's revision is not an input to the served answer.
-    token = active_request.set(None)
     spend_token = SPEND_SCOPE.set(scope)
     try:
         with unrecorded_llm_usage(), recording_degraded_reads(detached=True):
             return await call
     finally:
         SPEND_SCOPE.reset(spend_token)
-        active_request.reset(token)
 
 
 def _detach[T](call: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
@@ -238,7 +197,7 @@ def _detach[T](call: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
 
 
 async def _served[T](shadow: asyncio.Task[Any] | None, call: Coroutine[Any, Any, T]) -> T:
-    """The served answer. A served call that raises cancels the shadow task."""
+    """A served call that raises cancels the shadow."""
     try:
         return await call
     except BaseException:
@@ -256,11 +215,7 @@ def _log_when_done[R](
     served_by: str,
     started: float,
 ) -> None:
-    """Log the call's ``binder_part`` line and its ``binder_shadow`` line once `shadow`
-    ends: `record` with the served reading, the shadow's, whether they agree, and the
-    shadow request's cost, or why it did not give any answer. A cancelled shadow logs the
-    ``binder_part`` line alone. `started` is when both calls began, and the served call's
-    time ends when `_log_when_done` is called."""
+    """A cancelled shadow logs only the `binder_part` line."""
     call: Call = "bind"
     ms = elapsed_ms(started)
 
@@ -301,10 +256,7 @@ def _log_when_done[R](
 def _agreement(
     served: dict[str, object], shadow: dict[str, object] | None
 ) -> dict[str, bool | None]:
-    """Whether the shadow read what Gemini read, each None when the shadow did not give any answer.
-
-    ``agree`` compares the elected shape and the ask, ``agree_bindings`` the constraining
-    bindings, and ``agree_also_plausible`` the alternates in any order."""
+    """`None` when the shadow gave no answer. Alternates compare in any order."""
     if shadow is None:
         return {"agree": None, "agree_bindings": None, "agree_also_plausible": None}
     return {
@@ -316,10 +268,7 @@ def _agreement(
 
 
 def _bind_reading(output: _UniversalBindOutput, shapes: list[ShapeDraft]) -> dict[str, object]:
-    """The output canonically: the elected shape's id, whether it asks, each binding that
-    constrains the answer as its property and value ids (``*`` for every value the phrase
-    asks for), and the alternates' shape ids. A slot left open has no entry, since
-    binders differ in whether they list one."""
+    """Open slots are left out, since binders differ in whether they list one."""
     elects = not output.ask and 0 <= output.chosen_shape_index < len(shapes)
     return {
         "shape": shapes[output.chosen_shape_index].shape_id if elects else None,

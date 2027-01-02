@@ -1,5 +1,3 @@
-"""Canonical Arrow-backed frame materialisation and frame-byte serialisation."""
-
 from __future__ import annotations
 
 import math
@@ -45,24 +43,12 @@ __all__ = [
     "widen_frame_table",
 ]
 
-# The most rows one piece of `stream_canonical_frame_bytes` contains.
-#
-# Rows are keyed and serialised this many at a time across chunk boundaries,
-# whatever the chunk sizes, so one piece and the Python objects behind it never
-# cover more rows than this. `stream_canonical_frame_bytes` reads it from this
-# module when a stream starts. At this value, `frame_sha256` hashes a
-# 1,000,000-row frame within 10% of the time one slice spanning the whole frame
-# takes (0.52 s against 0.48 s), and the largest piece of that five-column frame
-# is 1.9 MiB.
+# The most rows one piece of `stream_canonical_frame_bytes` contains, which bounds the Python
+# objects alive at once.
 CANONICAL_SLICE_ROWS = 16_384
 
-# Under the "short" repr style, `repr` of a finite double prints the
-# shortest digits that round-trip, the digits ECMAScript's Number-to-String
-# picks, and lays them out positionally exactly where the exponent is from
-# -4 to 15. ECMAScript is positional from 1e-6 below 1e21, so inside
-# 1e-4 <= |x| < 1e16 the two texts differ only in repr's trailing `.0` on an
-# integral value. A build with the legacy repr style serialises every value
-# through `rfc8785.dumps`.
+# `repr` matches ECMAScript's number text for 1e-4 <= |x| < 1e16 apart from a trailing `.0`, only
+# under the "short" repr style.
 _SHORT_FLOAT_REPR = sys.float_repr_style == "short"
 
 
@@ -122,16 +108,8 @@ def _normalize_value(value: object) -> float:
 def canonical_frame_schema(
     columns: tuple[str, ...], *, recipe: bool = False
 ) -> pa.Schema:
-    """Return the physical schema of a frame table with `columns`.
-
-    The `unit` column's `request` struct contains the `recipe` and
-    `deflation_basis` children only when `recipe` is true. A frame whose
-    cells contain neither member has the default schema, the one frame grammar
-    `1.0.0` reads, and a frame with either in some cell has the schema with
-    `recipe=True`, the recipe layout. A writer that fixes its Parquet schema
-    before it has seen every chunk passes `recipe=True` when its cells may
-    contain either member, and puts each chunk's table in that layout with
-    `widen_frame_table(table, recipe=True)`.
+    """The `recipe` and `deflation_basis` children exist only when `recipe` is true. A writer that
+    fixes its Parquet schema before seeing every chunk passes `recipe=True`.
     """
     fields: list[pa.Field] = []
     for column in columns:
@@ -148,14 +126,10 @@ def canonical_frame_schema(
 
 
 def unit_cell_array(cell: grammar.UnitCell | None, length: int) -> pa.Array:
-    """`length` rows of `cell` in the canonical `unit` column type, the
-    column type for a frame with `cell` in every row. Use the recipe layout
-    when `cell` is a `grammar.UnitRequest` with a `recipe` or a
-    `deflation_basis`, the layout without them otherwise.
+    """`length` rows of `cell` in the canonical `unit` column type.
 
     Raises:
-        FrameError: `invalid_unit` when `cell` fails
-            `grammar.validate_unit_cell`.
+        FrameError: `invalid_unit` when `cell` is not a valid unit cell.
     """
     grammar.validate_unit_cell(cell)
     unit_type = _unit_type(
@@ -168,31 +142,16 @@ def unit_cell_array(cell: grammar.UnitCell | None, length: int) -> pa.Array:
 
 
 def widen_frame_table(table: pa.Table, *, recipe: bool = False) -> pa.Table:
-    """Return a canonical frame table, as built or as stored by any release,
-    with its `unit` column in the current layout.
+    """A canonical table from any release with its `unit` column in the current layout.
 
-    The `unit` column may come in any layout a release stored: the
-    two-member `struct<ref, request>`, which lacks a composed unit, or the
-    three-member struct whose `request` lacks the conversion children, includes
-    `recipe` alone (frame grammar `1.1.0`), or contains `recipe` and
-    `deflation_basis`. The result has the recipe layout,
-    `canonical_frame_schema(columns, recipe=True)`, when `recipe` is true or
-    some cell contains a recipe or a deflation basis, and
-    the default `canonical_frame_schema(columns)` otherwise. A table already
-    under that schema is returned as it is; every cell is unchanged, so the
-    canonical bytes are too. `Frame.from_table` applies this with `recipe`
-    false, so a caller need not call it first. A writer whose Parquet schema
-    is the recipe layout calls it with `recipe=True` on each chunk.
+    Every cell is unchanged, so the canonical bytes are too.
 
     Raises:
-        FrameError: `schema_violation` for a table whose column names are
-            not a derived frame column order, or whose schema differs from
-            the canonical one in anything but the `unit` layout.
+        FrameError: `schema_violation` when anything but the `unit` layout differs.
     """
     columns = tuple(table.schema.names)
     schema = canonical_frame_schema(columns)
-    # A table without the derived columns may lack `unit` (position -1), so
-    # no layout is placed for it.
+    # A table without derived columns may lack `unit`.
     position = schema.get_field_index(grammar.UNIT_COLUMN)
     if not grammar._is_derived_columns(columns) or table.schema not in [
         schema.set(position, pa.field(grammar.UNIT_COLUMN, layout))
@@ -215,8 +174,6 @@ def widen_frame_table(table: pa.Table, *, recipe: bool = False) -> pa.Table:
 
 
 def _concat_frame_tables(tables: Sequence[pa.Table]) -> pa.Table:
-    """Concatenate frame tables of one column tuple, putting every `unit`
-    column in the recipe layout when any of them has it."""
     recipe = any(
         table.schema.field(grammar.UNIT_COLUMN).type == _unit_type(recipe=True)
         for table in tables
@@ -251,7 +208,6 @@ def _table_from_rows(
 def _python_rows(
     columns: tuple[str, ...], table: pa.Table
 ) -> tuple[tuple[object, ...], ...]:
-    """`table`'s rows as tuples of Python cells in `columns` order."""
     return tuple(
         zip(
             *(
@@ -274,17 +230,11 @@ class Frame:
 
     @property
     def rows(self) -> tuple[tuple[object, ...], ...]:
-        """Every row as a tuple of Python cells in `columns` order.
-
-        Materialises the whole table as Python objects on every access, at
-        several times the table's memory. Columnar consumers read
-        `table` instead.
-        """
+        """Materialises the whole table on every access. Columnar consumers read `table`."""
         return _python_rows(self.columns, self.table)
 
     @property
     def num_rows(self) -> int:
-        """The number of rows, read from `table` without materialising them."""
         return self.table.num_rows
 
     def __eq__(self, other: object) -> bool:
@@ -295,14 +245,7 @@ class Frame:
         )
 
     def __hash__(self) -> int:
-        """Hash `columns`, the row count, and the first, middle and last
-        rows, read by position with `table.slice` and converted as `rows`
-        converts them.
-
-        Equal frames contain equal cells at every position whatever their
-        chunking, so they hash equal. Frames of one shape that differ in
-        a sampled row hash apart. Reads three rows, not the table.
-        """
+        """Hashes three sampled rows, not the table."""
         count = self.table.num_rows
         positions = sorted({0, count // 2, count - 1}) if count else []
         sample = tuple(
@@ -314,34 +257,14 @@ class Frame:
 
     @classmethod
     def from_table(cls, *, columns: tuple[str, ...], table: pa.Table) -> Frame:
-        """Wrap a table that already contains a canonical frame.
+        """Wrap a table this package built that the caller stored and has since verified.
 
-        Only for a table this package built that the caller stored and has
-        verified since, such as `frame.table` written to Parquet by the
-        same service and read back after its object checksum matched. The
-        table must contain `canonical_frame_schema(columns)` with its `unit`
-        column in any layout a release stored, and `columns` must be a
-        derived column tuple. Nothing else is checked. The frame stores the
-        table as `widen_frame_table` gives it: the recipe layout exactly
-        when some cell contains a recipe.
-        Cell contents are trusted: a null grain cell, a non-NFC string, or
-        a NaN or `-0.0` value passes here and serialises wrongly. A `unit`
-        cell outside its forms, such as a struct with no variant or more
-        than one, or a `composed` member that is not a composed unit's JSON
-        text, passes here and raises `FrameError` where the cells are read
-        (`unit_cells`, `Frame.rows`, `canonical_frame_bytes`). Rows out of
-        the order
-        `columnar.collation_sort_keys` gives, or with equal grains, make
-        `canonical_frame_bytes` and `frame_sha256` raise
-        `row_key_not_increasing`. Every other table, including any
-        from outside the service, goes through `build_frame_from_arrow`.
+        Cell contents are trusted: a null grain cell, a non-NFC string, NaN or `-0.0` serialises
+        wrongly. Bad `unit` cells and unsorted rows raise only when read or serialised. Any other
+        table goes through `build_frame_from_arrow`.
 
         Raises:
-            FrameError: `schema_violation` when `columns` is not what
-                `grammar.derive_columns` gives for its role columns, with
-                or without `reporting_organisation`, or
-                the table's schema differs from `canonical_frame_schema` in
-                anything but the `unit` layout.
+            FrameError: `schema_violation` for a wrong column tuple or schema.
         """
         if not grammar._is_derived_columns(columns):
             raise FrameError(
@@ -357,9 +280,6 @@ class Frame:
 
     @classmethod
     def _from_validated(cls, *, columns: tuple[str, ...], table: pa.Table) -> Frame:
-        """`from_table` for this package's builders, whose `columns` come
-        from `grammar.derive_columns` already, and whose `unit` column has
-        the recipe layout exactly when a cell contains a recipe."""
         recipe = _holds_recipe(table.column(grammar.UNIT_COLUMN))
         if table.schema != canonical_frame_schema(columns, recipe=recipe):
             raise ValueError("validated frame table does not have the canonical schema")
@@ -372,19 +292,12 @@ class Frame:
         role_keys: Iterable[str],
         rows: Iterable[Mapping[str, object]],
     ) -> Frame:
-        """Validate mapping rows and finish in the canonical Arrow schema.
+        """Validate mapping rows into the canonical table.
 
-        The frame includes the `reporting_organisation` column when any row
-        includes the key, with `None` in the rows that lack it. Otherwise its
-        columns are those `grammar.derive_columns(role_keys)` gives.
-
-        The rows go into one table as given, which `columnar.collation_sort_keys`
-        then sorts and checks for duplicate grains, as in
-        `build_frame_from_arrow`.
+        `reporting_organisation` is a column when any row has the key.
 
         Raises:
-            FrameError: `duplicate_row_key` when two rows share a grain, or
-                the category of the first cell that fails validation.
+            FrameError: `duplicate_row_key`, or the category of the first invalid cell.
         """
         role_keys = tuple(role_keys)
         role_columns = grammar.normalize_role_keys(role_keys)
@@ -476,77 +389,24 @@ class Frame:
 
 
 def canonical_frame_bytes(frame: Frame) -> bytes:
-    """Return the frame's canonical JCS document bytes.
-
-    Built by `stream_canonical_frame_bytes` over the one frame, so no more
-    than `CANONICAL_SLICE_ROWS` rows exist as Python objects at once and
-    `Frame.rows` is never read.
-
-    Raises:
-        FrameError: `row_key_not_increasing` when the table's rows are not
-            in strictly increasing `columnar.collation_sort_keys` order,
-            which is `row_sort_key` order. `Frame.build` and
-            `build_frame_from_arrow` sort by those keys. Only a table
-            wrapped by `Frame.from_table` or the `Frame` constructor can
-            break the order.
+    """Raises:
+    FrameError: `row_key_not_increasing`, possible only for a table wrapped by
+        `Frame.from_table` or the constructor.
     """
     return b"".join(stream_canonical_frame_bytes([frame]))
 
 
 def stream_canonical_frame_bytes(chunks: Iterable[Frame]) -> Iterator[bytes]:
-    """Yield JCS byte pieces that, concatenated in order, are the canonical
-    document ``{"columns": [...], "frame_version": ..., "rows": [...]}`` of
-    the logical frame formed by concatenating ``chunks``' rows in order.
-    `canonical_frame_bytes` is this function over a single chunk.
+    """Yield byte pieces of the canonical JCS document of the chunks' rows concatenated.
 
-    Rows are keyed and serialised in slices of `CANONICAL_SLICE_ROWS`, read
-    when the stream starts, that span chunk boundaries. The pieces are the
-    document's prefix, one piece per slice containing that slice's rows, and
-    the closing ``]}``, plus a lone ``,`` before a `value` refusal. No piece
-    contains more than `CANONICAL_SLICE_ROWS` rows, whatever the chunk sizes: a
-    chunk larger than a slice yields several pieces. Chunk tables are
-    buffered until they contain a full slice or the input ends, so at most one
-    slice of rows exists as Python objects at once, and the buffered Arrow
-    tables contain fewer than `CANONICAL_SLICE_ROWS` rows plus one chunk. A
-    chunk's rows can therefore be yielded after later chunks have been read.
-    Every row before a refused one is still checked and yielded before the
-    refusal.
+    Memory is bounded by `CANONICAL_SLICE_ROWS` rows plus one chunk. Chunks must be validated
+    `Frame`s, so each cell is normalised once. The bytes equal `rfc8785.dumps` of the rows, and rows
+    before a refused one are yielded first.
 
-    Each chunk is a fully validated `Frame`, never a raw PyArrow record
-    batch or row dict: every cell this function serialises has already
-    passed through `Frame.build`'s normalisers (NFC, `-0.0` collapse,
-    int/float convergence) exactly once, rather than a second path that
-    could drift from them.
-
-    Chunks may contain the `unit` column in either layout. The buffered
-    tables take the recipe layout together when one of them has it.
-
-    A later chunk whose `columns` differs from the first chunk's raises
-    `FrameError("column_mismatch", ...)` once the buffered rows before it
-    have streamed. Each slice's grain is keyed with
-    `columnar.collation_sort_keys`, the keys both builders sort by, which
-    order rows as `row_sort_key` does. A row whose key is not strictly
-    greater than the previous row's -- checked both within a chunk and
-    across a chunk boundary, so a chunk assembled by some means other than
-    the builders cannot silently produce out-of-order or duplicate-keyed
-    streamed bytes -- raises `FrameError("row_key_not_increasing", ...)`.
-    Equal keys fail the same check `Frame.build` applies to one frame's
-    rows, extended across the whole stream. An empty ``chunks``
-    iterable raises `FrameError("schema_violation", ...)`: with zero
-    chunks there is no frame whose `columns` this function could emit.
-
-    Relies on the canonical document's JCS shape: sorted
-    top-level keys put `rows` last, so
-    ``rfc8785.dumps({...,"rows":[]})`` minus its closing ``]}`` is exactly
-    the prefix every row byte sequence is appended after, and JCS
-    serialises each array element independently, so a row is ``[``, its
-    cells' JCS texts joined by commas, and ``]``. Each slice is
-    serialised a column at a time (`_cell_bytes`) and its rows joined with
-    Arrow string kernels, so the bytes are those `rfc8785.dumps` gives for
-    each row's list of cells as `to_pylist` reads them, the `unit` cell in
-    its JSON form. A NaN or infinite `value`, which only a table wrapped by
-    `Frame.from_table` or the `Frame` constructor can accept, raises
-    `rfc8785.FloatDomainError` once the rows before it are yielded.
+    Raises:
+        FrameError: `column_mismatch`, `row_key_not_increasing`, or `schema_violation`
+            for no chunks.
+        rfc8785.FloatDomainError: A NaN or infinite `value` in a wrapped table.
     """
     slice_rows = CANONICAL_SLICE_ROWS
     columns: tuple[str, ...] | None = None
@@ -564,15 +424,11 @@ def stream_canonical_frame_bytes(chunks: Iterable[Frame]) -> Iterator[bytes]:
                     "rows": [],
                 }
             )
-            # Sorted top-level keys put "rows" last, so the empty-rows
-            # document always ends in the two bytes `]}`. Stripping them
-            # leaves the exact prefix every row byte sequence is appended
-            # after (see this function's docstring).
+            # Sorted keys put `rows` last, so stripping `]}` leaves the prefix the rows follow.
             assert prefix.endswith(b"]}")
             yield prefix[:-2]
         elif frame.columns != columns:
-            # Stream the buffered rows first, so a disorder among them
-            # refuses as `row_key_not_increasing` before this chunk is.
+            # Stream buffered rows first, so a disorder among them refuses before this chunk does.
             if pending_rows:
                 yield from _stream_rows(
                     Frame(columns=columns, table=_concat_frame_tables(pending)),
@@ -616,18 +472,7 @@ def stream_canonical_frame_bytes(chunks: Iterable[Frame]) -> Iterator[bytes]:
 def _stream_rows(
     frame: Frame, last_key: pa.Table | None, *, slice_rows: int
 ) -> Generator[bytes, None, pa.Table | None]:
-    """Yield the bytes of `frame`'s rows for `stream_canonical_frame_bytes`,
-    one piece per slice of `slice_rows` rows, each row preceded by a comma
-    unless it is the stream's first, and return the last row's key as a
-    one-row table of `collation_sort_keys`.
-
-    Raises:
-        FrameError: `row_key_not_increasing` when a row's key is not
-            strictly greater than the one before it, starting from
-            `last_key`, after the rows before it are yielded.
-        rfc8785.FloatDomainError: For the first NaN or infinite `value`,
-            after the rows before it and its leading comma are yielded.
-    """
+    """Returns the last row's key, for the order check across chunks."""
     grain = _grain_columns(frame.columns)
     table = frame.table
     for slice_start in range(0, table.num_rows, slice_rows):
@@ -659,14 +504,7 @@ def _stream_rows(
 
 @dataclass(frozen=True, slots=True)
 class _Refusal:
-    """The first row of a slice that the per-row serialisation refuses at,
-    and the error it raises there.
-
-    `after_comma` is true for a `value` cell `rfc8785.dumps` refuses, whose
-    row's leading comma the stream yields before it raises, and false for a
-    key out of order, which refuses before the comma and first at a shared
-    row.
-    """
+    """`after_comma` is true for a refused `value`, whose leading comma is yielded first."""
 
     row: int
     error: Exception
@@ -674,21 +512,10 @@ class _Refusal:
 
 
 def _first_disorder(keys: pa.Table, last_key: pa.Table | None) -> _Refusal | None:
-    """`row_key_not_increasing` at the first row of `keys` whose key is not
-    strictly greater than the row before it, the first row compared with
-    `last_key`, or `None` when every row's is.
-
-    Compares the key columns lexicographically, as Python compares the
-    tuple of a row's cells: Arrow orders `int8` ranks numerically, and
-    string and binary payloads by bytes, which for UTF-8 is code-point
-    order.
-    """
     compared = keys if last_key is None else pa.concat_tables([last_key, keys])
     pairs = compared.num_rows - 1
     if pairs < 1:
         return None
-    # A row follows the one before it. Without `last_key` the first pair
-    # ends at the slice's second row.
     offset = 0 if last_key is not None else 1
     increasing: pa.Array = pa.repeat(pa.scalar(False), pairs)
     for column in reversed(compared.columns):
@@ -716,18 +543,10 @@ def _first_disorder(keys: pa.Table, last_key: pa.Table | None) -> _Refusal | Non
 def _cell_bytes(
     values: pa.ChunkedArray, *, unit: bool
 ) -> tuple[pa.Array, _Refusal | None]:
-    """Each row's cell of a canonical frame column as the JCS bytes
-    `rfc8785.dumps` gives for the value `to_pylist` reads, the `unit` cell
-    in its JSON form, and the first row whose cell `rfc8785.dumps` refuses.
-
-    `value` takes `_float64_cells` and `status` is `null` on every row. The
-    `unit` and string columns run `rfc8785.dumps` once per distinct value,
-    by `unit_codes` and `dictionary_encode`. Only a non-finite `value`
-    refuses. `_concat_frame_tables` has checked the column types.
+    """Only a non-finite `value` refuses.
 
     Raises:
-        FrameError: For a `unit` value outside the cell's forms, as
-            `unit_cells` raises it.
+        FrameError: For a `unit` value outside the cell's forms.
     """
     column = values.combine_chunks()
     if unit:
@@ -744,16 +563,11 @@ def _cell_bytes(
 
 
 def _distinct_cells(distinct: list[Any], codes: pa.Array) -> pa.Array:
-    """`rfc8785.dumps` of each of `distinct`, taken to each row by `codes`."""
     encoded = pa.array([rfc8785.dumps(value) for value in distinct], pa.binary())
     return array_kernel("take", encoded, codes)
 
 
 def _float64_cells(column: pa.Array) -> tuple[pa.Array, _Refusal | None]:
-    """Each `float64` cell's JCS text through `_number_text`, `null` for a
-    null cell, and the first non-finite row with the
-    `rfc8785.FloatDomainError` `rfc8785.dumps` raises for NaN and the
-    infinities."""
     finite = array_kernel("fill_null", array_kernel("is_finite", column), True)
     refusal = None
     if not scalar_kernel("all", finite).as_py():
@@ -774,9 +588,7 @@ def _float64_cells(column: pa.Array) -> tuple[pa.Array, _Refusal | None]:
 
 
 def _number_text(value: float) -> str:
-    """`rfc8785.dumps(value)` as text for a finite `value`: `0` for either
-    zero, `repr` less a trailing `.0` for 1e-4 <= |value| < 1e16 (see
-    `_SHORT_FLOAT_REPR`), and `rfc8785.dumps` for the rest."""
+    """`rfc8785.dumps(value)` as text for a finite `value`."""
     if value == 0:
         return "0"
     if _SHORT_FLOAT_REPR and 1e-4 <= abs(value) < 1e16:
@@ -787,8 +599,6 @@ def _number_text(value: float) -> str:
 def _row_bytes(
     cells: Sequence[pa.Array], count: int, *, first_of_stream: bool
 ) -> bytes:
-    """The first `count` rows of `cells` as `,[cell,...]` each, without the
-    leading comma when they open the stream."""
     joined = array_kernel("binary_join_element_wise", *cells, b",")
     framed = array_kernel(
         "binary_join_element_wise", b",[", joined.slice(0, count), b"]", b""

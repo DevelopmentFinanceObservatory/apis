@@ -1,6 +1,3 @@
-"""Pins where a catalogue version may point and that a loaded build is the
-one its pointer names."""
-
 from __future__ import annotations
 
 import json
@@ -41,7 +38,7 @@ def test_a_pointer_naming_a_build_outside_versions_loads_nothing(tmp_path: Path)
     base = tmp_path / "bucket"
     artifact = publish_catalogue(base.as_uri())
     root = base / FORMAT_ROOT
-    # A build planted beside the format root, which `../../` from `versions/` reaches.
+    # Planted beside the format root, which `../../` from `versions/` reaches.
     (base / "planted").mkdir()
     (base / "planted" / BUILD_FILE).write_text(artifact.model_dump_json())
     pointer = {"catalogue_version": "../../planted", "key": artifact.key}
@@ -61,8 +58,7 @@ def test_a_build_carrying_another_version_than_its_pointer_does_not_load(tmp_pat
 
 
 def test_an_image_reads_and_publishes_only_its_own_graph_release_formats_root(tmp_path: Path):
-    """An image built against another graph release format, at the same catalogue format, keeps
-    its own pointer: this image's publish leaves it unchanged and never loads its build."""
+    """An image built against another graph release format keeps a separate pointer."""
     uri = tmp_path.as_uri()
     other = publish_catalogue(uri, sample_catalogue("20260930T000000Z-00000001"))
     other_roots = [

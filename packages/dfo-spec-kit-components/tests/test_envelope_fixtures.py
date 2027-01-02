@@ -1,13 +1,6 @@
-"""Envelope conformance: every resolved-payload fixture this bundle ships
-must validate against `schemas/envelope.schema.json`. The envelope schema
-composes the per-member component schema
-(`schemas/component/<member>.schema.json`) through a `$ref` keyed by that
-schema's `$id`, so validating a payload against the envelope also
-covers its `component` subtree. Its `description` references
-`description.schema.json` from `dfo-spec-kit-descriptions` the same way, and
-that schema references `steps.schema.json`. A member schema references
-nothing outside itself, so it validates a component with the other member
-schemas alone behind it.
+"""Every shipped payload fixture must validate against `schemas/envelope.schema.json`, which reaches
+the member schemas and `description.schema.json` by `$id`. A member schema references nothing
+outside itself.
 """
 
 from __future__ import annotations
@@ -86,8 +79,6 @@ def test_fixture_payload_validates_against_the_envelope_schema(
 
 @pytest.mark.parametrize("relative_path", _FIXTURE_PAYLOAD_PATHS)
 def test_fixture_payload_carries_the_bundle_release(relative_path: str) -> None:
-    """A fixture payload is what this release mints, so it names this
-    release."""
     assert (
         _load(relative_path)["catalog_version"]
         == _load("manifest.json")["catalog_version"]
@@ -137,14 +128,12 @@ def test_fixture_payload_component_type_matches_its_directory(
 def test_description_freshness_admits_partial_periods(
     partial_periods: list[dict] | None,
 ) -> None:
-    """The envelope admits the optional `description.freshness.partial_periods`."""
     payload = _load(_DESCRIBED)
     payload["description"]["freshness"]["partial_periods"] = partial_periods
     _VALIDATOR.validate(payload)
 
 
 def test_description_freshness_refuses_a_member_it_does_not_define() -> None:
-    """A guard: the closed `description.freshness` stays closed."""
     payload = _load(_DESCRIBED)
     payload["description"]["freshness"]["unlisted"] = True
     with pytest.raises(ValidationError):
@@ -152,8 +141,6 @@ def test_description_freshness_refuses_a_member_it_does_not_define() -> None:
 
 
 def test_provenance_freshness_refuses_partial_periods() -> None:
-    """`provenance.freshness` stays closed: only `description.freshness` admits
-    `partial_periods`."""
     payload = _load("fixtures/line_chart/payload.json")
     payload["provenance"]["freshness"]["partial_periods"] = []
     with pytest.raises(ValidationError):
@@ -171,9 +158,7 @@ def _set_path(payload: dict, path: tuple[str | int, ...], value: object) -> None
 
 
 def _component_error_path(payload: dict) -> tuple[str | int, ...]:
-    """The envelope reports a member's failure at `component`, under its
-    `oneOf` over members, so the field that failed comes from the member's
-    schema."""
+    """The envelope reports a member's failure at `component`, so the field comes from its schema."""
     component = payload["component"]
     schema = _load(f"schemas/component/{component['type']}.schema.json")
     error = best_match(_member_validator(schema).iter_errors(component))
@@ -239,9 +224,7 @@ def test_a_span_validates_where_a_value_can_cover_several_periods(
 def test_a_span_is_rejected_where_a_period_is_a_point(
     relative_path: str, path: tuple[str | int, ...], period: str
 ) -> None:
-    """Line charts, windows and change bases plot or compare single
-    periods; a span there, or a span whose ends differ in grain, fails
-    validation."""
+    """A span, or a span whose ends differ in grain, cannot be plotted or compared as one period."""
     payload = _load(relative_path)
     _set_path(payload, path, period)
     with pytest.raises(ValidationError):
@@ -295,8 +278,6 @@ def test_a_composed_unit_validates_in_every_unit_slot(
 
 
 def _errors_with_context(errors: object) -> list[ValidationError]:
-    """Every error in the tree, including the ones a `oneOf` contains in its
-    `context` for each arm that did not match."""
     found: list[ValidationError] = []
     for error in errors:
         found.append(error)
@@ -373,9 +354,7 @@ def test_a_malformed_composed_unit_is_rejected_by_the_rule_it_breaks(
     path: tuple[str | int, ...],
     case: tuple[dict, tuple[str, ...], str, tuple[str, ...]],
 ) -> None:
-    """Each case breaks one rule. The schema reports it from the named
-    definition under `$defs`, under the named keyword, at the unit or the
-    part that broke it."""
+    """Each case breaks one rule, reported from the named `$defs` entry and keyword."""
     unit, definition, keyword, part = case
     payload = _load(relative_path)
     _set_path(payload, path, unit)
@@ -444,10 +423,7 @@ _CONSTRAINT_FIXTURES = sorted(
 def test_a_fixture_component_validates_against_its_member_schema(
     relative_path: str,
 ) -> None:
-    """A constraint case is schema-valid, positive or negative, so a
-    negative is refused by the constraint it names and by nothing earlier.
-    Every member schema resolves with the member schemas alone, without the
-    envelope or the descriptions schemas."""
+    """A constraint case is schema-valid, so a negative one is refused by its constraint alone."""
     component = _load(relative_path)["component"]
     schema = _load(f"schemas/component/{component['type']}.schema.json")
     _member_validator(schema).validate(component)
@@ -480,8 +456,7 @@ def test_comparable_units_composed_pair_differs_only_in_the_negative() -> None:
 def test_comparable_units_judge_the_deflation_basis(
     name: str, comparable: bool
 ) -> None:
-    """Two units that differ only in `deflation_basis`, or where one names
-    a basis and the other none, are two measures."""
+    """Units differing only in `deflation_basis` are two measures."""
     first, second = _series_units(
         f"fixtures/constraints/comparable_units_required/{name}.json"
     )
@@ -493,8 +468,6 @@ def test_comparable_units_judge_the_deflation_basis(
 
 
 def test_note_narration_fixture_carries_no_frame_provenance() -> None:
-    """`note_narration` resolves no frame -- its provenance names no
-    inputs and no sources."""
     payload = _load("fixtures/note_narration/payload.json")
     assert payload["provenance"]["inputs"] == []
     assert payload["provenance"]["sources"] == []
@@ -517,10 +490,7 @@ def _source_ids(payload: dict) -> set[str]:
 def test_fixture_source_refs_name_the_envelopes_own_sources(
     relative_path: str,
 ) -> None:
-    """A member's `source_ref` and `source_refs[]` name a source the same
-    envelope contains: a `description.sources[].ref` on a payload with a
-    description, a `provenance.sources[].id` otherwise. The schema cannot
-    judge this, so the writer keeps it; every fixture does."""
+    """The schema cannot judge this, so the writer must."""
     payload = _load(relative_path)
     assert _source_refs(payload["component"]) <= _source_ids(payload)
 
@@ -541,9 +511,7 @@ def test_source_card_fixture_names_at_least_one_source() -> None:
 def test_a_payload_without_a_description_holds_source_refs_to_source_ids(
     relative_path: str, path: tuple[str | int, ...]
 ) -> None:
-    """Without a description, a payload identifies sources by
-    `provenance.sources[].id`, so a provenance dcid, which a member schema
-    admits for a described payload, is refused there."""
+    """A provenance dcid, which a member schema admits on a described payload, is refused here."""
     payload = _load(relative_path)
     _set_path(payload, path, "provenance/OECDCreditorReportingSystem")
     assert any(
@@ -574,8 +542,7 @@ def test_a_payload_without_a_description_holds_source_refs_to_source_ids(
 def test_an_id_with_a_trailing_newline_is_rejected(
     relative_path: str, path: tuple[str | int, ...]
 ) -> None:
-    """Python's `re.search` lets a `$` match before a final newline, so each
-    anchored id pattern also refuses a newline."""
+    """Python's `re.search` lets `$` match before a final newline."""
     payload = _load(relative_path)
     value = payload
     for key in path:
@@ -588,9 +555,7 @@ def test_an_id_with_a_trailing_newline_is_rejected(
 
 
 def test_a_frame_bearing_payload_with_empty_inputs_is_rejected() -> None:
-    """`provenance.inputs` stays required non-empty for every member but
-    `note_narration` -- the envelope schema's `if`/`else` on `component.type`
-    only relaxes that bound for the one member with no frame to name."""
+    """Only `note_narration`, which names no frame, may have empty `provenance.inputs`."""
     payload = _load("fixtures/line_chart/payload.json")
     payload["provenance"]["inputs"] = []
     with pytest.raises(ValidationError) as excinfo:
@@ -605,9 +570,6 @@ def test_note_narration_with_empty_inputs_still_validates() -> None:
 
 
 def test_an_analysis_minted_frame_ref_validates() -> None:
-    """A frame an Analysis Toolkit verb minted contains an `ops_` spec_id and
-    an `ocv_` content_version. Both halves of that pair validate, the way
-    both halves of a Datasets `spec_`/`cv_` pair do."""
     payload = _load("fixtures/line_chart/payload.json")
     payload["provenance"]["inputs"] = [
         {
@@ -619,8 +581,6 @@ def test_an_analysis_minted_frame_ref_validates() -> None:
 
 
 def test_an_unknown_content_version_prefix_is_rejected() -> None:
-    """`cv_` and `ocv_` are the whole vocabulary. A third prefix is a
-    malformed token, not a namespace this schema has yet to hear about."""
     payload = _load("fixtures/line_chart/payload.json")
     payload["provenance"]["inputs"] = [
         {
@@ -640,15 +600,13 @@ def _payload_with_source_members(**members: object) -> dict:
 
 
 def test_a_source_item_may_omit_source_and_data_commons() -> None:
-    """Dataset versions minted before the origin catalogue keep serving as
-    minted, so the fixture's items contain neither member and still validate."""
+    """Dataset versions minted before the origin catalogue keep serving without either member."""
     payload = _load("fixtures/line_chart/payload.json")
     assert "source" not in payload["provenance"]["sources"][0]
     _VALIDATOR.validate(payload)  # must not raise
 
 
 def test_a_source_item_validates_with_and_without_ref() -> None:
-    """`ref` is the provenance dcid. Older components remain valid without it."""
     with_ref = _load("fixtures/bar_chart/payload.json")
     without_ref = _load("fixtures/line_chart/payload.json")
     assert with_ref["provenance"]["sources"][0]["ref"]
@@ -703,16 +661,13 @@ def _description_vector(name: str) -> dict:
 
 
 def test_a_described_fixture_carries_the_card_revision_vector() -> None:
-    """The fixture's `description` is the input of the descriptions suite's
-    card-revision vector, so the two cannot drift apart."""
+    """So that the two cannot drift apart."""
     vector = _description_vector("description-card-revision.json")
     assert _load(_DESCRIBED)["description"] == vector["input"]
 
 
 def test_a_described_fixture_describes_its_own_revision() -> None:
-    """The schema requires a `card_revision` description for a card.
-    The writer must also check that the card and revision match.
-    """
+    """The schema cannot check that card and revision match; the writer must."""
     payload = _load(_DESCRIBED)
     assert payload["description"]["describes"] == {
         "kind": "card_revision",
@@ -734,9 +689,7 @@ def test_a_lineage_only_fixture_carries_none_of_the_moved_members(
 def test_a_data_card_without_a_description_rejects_a_missing_moved_member(
     member: str,
 ) -> None:
-    """A data card issued without a description keeps its sources, freshness,
-    warnings and citation in `provenance`, so dropping one leaves its panel
-    with nothing to show."""
+    """Without it the card's panel has nothing to show."""
     payload = _load("fixtures/line_chart/payload.json")
     del payload["provenance"][member]
     with pytest.raises(ValidationError) as excinfo:
@@ -746,8 +699,6 @@ def test_a_data_card_without_a_description_rejects_a_missing_moved_member(
 
 
 def test_a_note_without_a_description_carries_lineage_alone() -> None:
-    """A narration note draws no data, so it needs neither a description nor
-    the moved members."""
     payload = _load("fixtures/note_narration/payload_lineage.json")
     assert "description" not in payload
     _VALIDATOR.validate(payload)  # must not raise
@@ -757,16 +708,13 @@ def test_a_note_without_a_description_carries_lineage_alone() -> None:
 def test_a_described_payload_rejects_a_moved_member_in_provenance(
     member: str,
 ) -> None:
-    """On a described card, `provenance` records only lineage.
-    Sources, freshness, warnings and citations belong in the description.
-    """
     legacy = _load("fixtures/line_chart/payload.json")["provenance"]
     payload = _load(_DESCRIBED)
     payload["provenance"][member] = legacy[member]
     with pytest.raises(ValidationError) as excinfo:
         _VALIDATOR.validate(payload)
-    # jsonschema reports a `false` subschema at its parent object, so the
-    # refused member shows as the error's instance.
+    # jsonschema reports a `false` subschema at its parent object, so the refused member shows as
+    # the instance.
     assert excinfo.value.schema is False
     assert excinfo.value.instance == legacy[member]
 
@@ -816,8 +764,6 @@ def _description_errors(payload: dict) -> list[ValidationError]:
 def test_a_description_failing_its_schema_is_rejected(
     mutate: Callable[[dict], object], keyword: str, path: list[str | int]
 ) -> None:
-    """The envelope reaches the description schema, and the step schema
-    under it, by `$id`; each case breaks one rule of theirs."""
     payload = _load(_DESCRIBED)
     mutate(payload["description"])
     with pytest.raises(ValidationError):
@@ -835,8 +781,6 @@ def test_a_description_failing_its_schema_is_rejected(
 def test_an_undescribed_stat_card_warns_of_a_left_out_change(
     kind: str, valid: bool
 ) -> None:
-    """An undescribed card contains the left-out change in `provenance.warnings`,
-    whose `kind` vocabulary is closed."""
     payload = _load("fixtures/stat_card/payload.json")
     payload["component"].pop("change", None)
     payload["provenance"]["warnings"] = [
@@ -867,10 +811,7 @@ def test_an_undescribed_stat_card_warns_of_a_left_out_change(
 def test_a_provenance_warning_may_name_its_code(
     code: str, refused_by: str | None
 ) -> None:
-    """A `provenance.warnings` item may contain the source's warning code, so a reader
-    can choose by code which warnings to show. The code is spelled as the code
-    registry spells codes. Python's `re.search` lets the pattern's `$` match before
-    a final newline, so the code also refuses a newline, as the id patterns do."""
+    """Python's `re.search` lets `$` match before a final newline, so the code refuses one."""
     payload = _load("fixtures/stat_card/payload.json")
     payload["provenance"]["warnings"] = [
         {
@@ -894,9 +835,7 @@ def test_a_provenance_warning_may_name_its_code(
 
 
 def test_a_version_description_on_a_card_is_rejected() -> None:
-    """A card contains its revision's description. The dataset version's
-    description in the `description-worked-example` vector validates against the
-    description schema and is still refused on a card."""
+    """A card takes its revision's description, not the dataset version's."""
     vector = _description_vector("description-worked-example.json")
     Draft202012Validator(description_schema(), registry=_REGISTRY).validate(
         vector["input"]

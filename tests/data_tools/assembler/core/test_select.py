@@ -1,5 +1,3 @@
-"""Tests `select` normalization and validation of arrayed dimensions."""
-
 from __future__ import annotations
 
 import pytest
@@ -89,8 +87,7 @@ def test_check_single_arrayed_dimension_refuses_two_arrays():
             select={"recipient": ["country/ETH", "country/GHA"], "prices": ["current", "constant"]}
         )
     exc = excinfo.value
-    # "prices" sorts before "recipient" -- the second offending dimension,
-    # the one the pointer names, is "recipient".
+    # "prices" sorts before "recipient", so the pointer names the second offending dimension.
     assert exc.pointer == "/select/recipient"
     assert exc.dimension == "recipient"
     assert exc.legal_values == ("prices", "recipient")

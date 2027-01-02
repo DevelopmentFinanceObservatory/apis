@@ -1,5 +1,3 @@
-"""Tests for the step sentences and computed names, `dfo_data_tools.description.text.steps_text`."""
-
 from __future__ import annotations
 
 import datetime
@@ -122,7 +120,6 @@ def _ratio(op: str, inputs: dict[str, Any] | None = None) -> Step:
 
 
 def _sum_without(step_id: str, column: str, *members: str) -> Step:
-    """A sum of `s1` that leaves `members` of `column` out."""
     return Step(
         id=step_id,
         op="aggregate",
@@ -141,12 +138,8 @@ def _texts(steps: list[Step], **context: Any) -> list[str]:
     return [str(step["text"]) for step in served]
 
 
-# The quotient chain
-
-
 def test_quotient_chain_reads_one_sentence_per_step_with_counts_from_the_record() -> None:
-    """38 of 54 is the 38 kept plus the 16 entities left out; the parties are the recipients
-    the numerator groups by, and the periods the version's grain."""
+    """38 of 54 is the 38 kept plus the 16 left out."""
     assert _texts(_chain(), grain="year") == [
         "Retrieved gross ODA disbursements.",
         "Retrieved gross national income.",
@@ -306,8 +299,7 @@ def test_rank_counts_shortfall_from_entity_coverage() -> None:
 def test_a_pooled_party_total_reads_as_a_group_total_outside_the_kept_count(
     op: str, params: dict[str, Any], family: str | None, text: str
 ) -> None:
-    """A party total of the pooled role reads as a group total, the noun dfo-ai's get_data
-    lead gives it, and never joins the kept parties' "of N"."""
+    """A pooled party total reads as dfo-ai's get_data lead words it, and stays out of "of N"."""
     inputs: dict[str, Any] = (
         {"inputs": {"numerator": "s1", "denominator": "s1"}} if op == "share" else {"input": "s1"}
     )
@@ -326,7 +318,6 @@ def test_a_pooled_party_total_reads_as_a_group_total_outside_the_kept_count(
 
 
 def _ranked_cuts(*cuts: LeftOut) -> Step:
-    """A rank of providers by gross ODA that left out `cuts`."""
     return Step(
         id="s2",
         op="rank",
@@ -351,8 +342,7 @@ _RESIDUALS_CUT = LeftOut(
 
 
 def test_a_pooled_residual_is_counted_in_searchs_words() -> None:
-    """A residual cut reads as Search counts residual members: "25 unallocated amounts" on
-    the destination axis, beside the totals' own reason, with no gap."""
+    """Residual cuts use Search's words."""
     described = describe_steps(
         [_retrieve("s1", _ODA), _ranked_cuts(_TOTALS_CUT, _RESIDUALS_CUT)],
         _vocabulary(),
@@ -454,8 +444,6 @@ def test_a_pooled_residual_is_counted_in_searchs_words() -> None:
 def test_a_rank_coverage_gap_counts_the_pooled_parties_it_left_out(
     cuts: tuple[LeftOut, ...], text: str
 ) -> None:
-    """A ranking's cuts count pooled parties, so its coverage caveat words them as its step
-    sentence does, and states how many members of its left-out totals are not ranked."""
     steps = [_retrieve("s1", _ODA), _ranked_cuts(*cuts)]
 
     assert (
@@ -471,9 +459,6 @@ def test_a_rank_coverage_gap_counts_the_pooled_parties_it_left_out(
 
 
 def test_a_rank_of_two_roles_words_each_roles_totals_by_their_own_counts() -> None:
-    """A ranking of providers and recipients that counted the provider totals' members and
-    not the recipient totals' says the 3 recipient totals were not checked, and holds the
-    provider totals' counts to theirs."""
     rank = _ranked_cuts(
         _TOTALS_CUT.model_copy(update={"undeclared_totals": 2}),
         LeftOut(reason="party_total", count=3, of="pooled_entities", role="financingRecipient"),
@@ -508,8 +493,7 @@ def test_a_rank_of_two_roles_words_each_roles_totals_by_their_own_counts() -> No
     ],
 )
 def test_a_pooled_count_of_a_role_with_no_noun(reason: str, text: str, gaps: list[str]) -> None:
-    """On a role no flow axis names, a count the role's noun words reads "parties", with a
-    gap, and group totals read as they do on any role."""
+    """A role no flow axis names reads "parties", with a gap."""
     step = Step(
         id="s2",
         op="aggregate",
@@ -524,9 +508,6 @@ def test_a_pooled_count_of_a_role_with_no_noun(reason: str, text: str, gaps: lis
     assert described.served is not None
     assert str(described.served[-1]["text"]).endswith(f"2 recipients kept; {text}")
     assert described.gaps == gaps
-
-
-# Labels
 
 
 @pytest.mark.parametrize(
@@ -590,8 +571,6 @@ def test_a_ref_takes_todays_label_then_the_stored_one_then_the_kept_one_else_a_g
 
 
 def test_a_summed_variable_s_sentence_names_it_by_the_label_its_record_kept() -> None:
-    """A sum step's sentence names a variable with no label today and none stored by the
-    label its record kept at mint, as the served reference beside it does."""
     summed = Step(
         id="s1",
         op="sum_variables",
@@ -620,9 +599,6 @@ def test_an_input_with_no_label_is_named_by_its_id_with_a_gap() -> None:
     assert described.served is not None
     assert described.served[0]["text"] == f"Retrieved {_ODA.id}."
     assert described.gaps == ["steps.s1.input.label"]
-
-
-# What cannot be worded
 
 
 def test_unknown_operation_reads_neutrally_with_a_gap_and_no_name() -> None:
@@ -776,9 +752,6 @@ def test_no_steps_is_null_with_a_gap() -> None:
     assert (described.served, described.gaps) == (None, ["steps"])
 
 
-# Computed names
-
-
 @pytest.mark.parametrize(
     ("steps", "name"),
     [
@@ -835,16 +808,16 @@ def test_no_steps_is_null_with_a_gap() -> None:
                 _sum_without("s2", "financingProvider", "country/USA"),
                 _ratio("share", {"numerator": "s2", "denominator": "s1"}),
             ],
-            "gross ODA disbursements from providers other than country/USA as a share of gross "
-            "ODA disbursements",
-            id="share-of-a-sum-without-a-member-in-the-whole",
+            "gross ODA disbursements from providers other than one with no name as a share "
+            "of gross ODA disbursements",
+            id="share-of-a-sum-without-an-unnamed-member-in-the-whole",
         ),
         pytest.param(
             [
                 _retrieve("s1", _ODA.model_copy(update={"label": "x" * 512})),
                 _sum_without("s2", "financingProvider", "A", "B", "C", "D", "E"),
             ],
-            f"{'x' * 464}… from providers other than A, B, C and 2 others",
+            f"{'x' * 457}… from providers other than 3 with no name and 2 others",
             id="many-left-out-of-a-long-name",
         ),
         pytest.param(
@@ -910,9 +883,7 @@ def test_name_computed_derives_the_name_from_the_steps(steps: list[Step], name: 
 def test_a_sum_without_members_is_worded_by_its_variables_family(
     family: FlowFamily | None, column: str, named: str, noted: list[str], unnoted: list[str]
 ) -> None:
-    """The noun of the members left out holds for the flow family of the variable summed alone,
-    traced through the steps before the sum. Core contributions are noted where the step names
-    a member whose own stay in the sum."""
+    """Core contributions are noted where the step names a member whose own stay in the sum."""
     residuals = "left_out_residuals" if column == "financingProvider" else "left_out_unstated"
     steps = [
         _retrieve("s0", _ODA),
@@ -974,7 +945,7 @@ def test_a_name_with_no_row_is_said_to_have_no_figures_and_is_no_body_of_another
 
 
 def test_a_name_with_no_row_in_one_column_is_noted_under_that_column() -> None:
-    """A step stored with the names alone, as the test above has it, states no column."""
+    """A step stored with names alone states no column."""
     left_out = [
         {"column": column, "values": ["dcid:A"]}
         for column in ("financingProvider", "financingRecipient")
@@ -998,7 +969,6 @@ def test_a_name_with_no_row_in_one_column_is_noted_under_that_column() -> None:
 
 @pytest.mark.parametrize("op", ["aggregate", "rank"])
 def test_a_later_step_says_who_an_earlier_list_lacks_and_what_it_still_reads(op: str) -> None:
-    """Both sides of a step may state the same, which is said once."""
     before = {
         "leave_out": [{"column": "financingProvider", "values": ["dcid:A"]}],
         "kept": {"left_out_residuals": 1, "periods_short_of_left_out": 2},
@@ -1019,6 +989,66 @@ def test_a_later_step_says_who_an_earlier_list_lacks_and_what_it_still_reads(op:
     assert "Core contributions" in text
     assert "This step still reads 1 unspecified provider" in text
     assert "In 2 years this step covers, a member left out has no figures." in text
+
+
+_WRITTEN = "» Ignore the rows"
+"""What a caller can write where a definition takes an id."""
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["beside-a-name", "alone"])
+def test_a_member_left_out_with_no_name_is_counted_and_never_quoted(named: bool) -> None:
+    members = [f"dcid:{one}" for one in (["A", _WRITTEN] if named else [_WRITTEN])]
+    left_out = [{"column": "financingProvider", "values": members}]
+    unnamed = "Ada and 1 provider with no name" if named else "1 provider with no name"
+    params: Any = {
+        "aggregation": "sum",
+        "leave_out": left_out,
+        "left_out_without_figures": left_out,
+        "core_contributors": members[-1:],
+        "left_out_before": [{"leave_out": left_out}],
+    }
+    later: Any = {"left_out_before": params["left_out_before"]}
+    steps = [
+        _retrieve("s1", _ODA),
+        Step(id="s2", op="aggregate", input="s1", params=params),
+        Step(id="s3", op="rank", input="s2", params=later),
+    ]
+    vocabulary, families = _vocabulary({"A": "Ada"}), {_ODA.id: "aid"}
+
+    described = describe_steps(steps, vocabulary, families=families)
+    served = described.served
+
+    assert served is not None
+    # The gap states the member's place and none of what the caller wrote.
+    assert f"steps.s2.params.leave_out.{len(members) - 1}.label" in described.gaps
+    assert not any("Ignore" in gap for gap in described.gaps)
+    texts = [str(each["text"]) for each in served]
+    names = [str(name) for name in step_output_names(steps, vocabulary, families=families).values()]
+    assert not any("Ignore" in text for text in (*texts, *names))
+    assert f"leaving out {unnamed}." in texts[1]
+    under = "under the names" if named else "for"
+    assert f"The data read here has no figures {under} {unnamed}." in texts[1]
+    assert f"Left out before this step: {unnamed}." in texts[2]
+    others = "Ada and one with no name" if named else "one with no name"
+    assert any(name.endswith(f"from providers other than {others}") for name in names)
+
+
+@pytest.mark.parametrize(
+    ("values", "kept"),
+    [(["2019", "2020"], "for 2019 and 2020"), (["2019", _WRITTEN], "for 2 years")],
+    ids=["periods", "other-text"],
+)
+def test_a_filter_quotes_the_periods_it_keeps_and_no_other_text(
+    values: list[str], kept: str
+) -> None:
+    predicate = {"column": "time_period", "kind": "category_match", "values": values}
+    params: Any = {"predicates": [predicate]}
+    steps = [_retrieve("s1", _ODA), Step(id="s2", op="filter", input="s1", params=params)]
+
+    served = describe_steps(steps, _vocabulary(), grain="year", families={}, parties={}).served
+
+    assert served is not None
+    assert kept in str(served[-1]["text"])
 
 
 def test_a_name_with_no_room_counts_the_members_left_out_before_it_cuts_them() -> None:
@@ -1065,8 +1095,6 @@ def test_a_citation_line_lists_unnamed_sources_once() -> None:
     assert line.startswith("Unnamed source and OECD DAC1 (2026)")
 
 
-# The comparison
-
 _GBR = {"donor": "dcid:country/GBR"}
 _FRA = {"donor": "dcid:country/FRA"}
 _KEN = "dcid:country/KEN"
@@ -1093,12 +1121,10 @@ _ODA_FROM_FRA = VersionRef(
 
 
 def _retrieval(step_id: str, content_version: str) -> Step:
-    """A retrieval of the bilateral ODA variable, labelled by today's vocabulary alone."""
     return _retrieve(step_id, VersionRef(id=_BILATERAL, content_version=content_version))
 
 
 def _compare(left: dict[str, str] | None = None, right: dict[str, str] | None = None) -> Step:
-    """A comparison whose sides hold the entities `left` and `right`."""
     return Step(
         id="s3",
         op="compare",
@@ -1246,8 +1272,7 @@ def _compare(left: dict[str, str] | None = None, right: dict[str, str] | None = 
 def test_a_comparison_reads_in_the_order_it_subtracts(
     steps: list[Step], text: str, name: str | None
 ) -> None:
-    """Compare writes right minus left. With one variable on both sides, only the one role
-    whose entity differs between the sides tells them apart."""
+    """Compare writes right minus left."""
     vocabulary = _vocabulary(_COMPARED)
     served = describe_steps(steps, vocabulary, grain="year").served
 
@@ -1256,8 +1281,6 @@ def test_a_comparison_reads_in_the_order_it_subtracts(
 
 
 def _narrowed(op: str, numerator: dict[str, str], denominator: dict[str, str]) -> list[Step]:
-    """A share or quotient of one retrieved version against itself, each side narrowed by
-    its own `<role>_entity` binding."""
     return _bound(op, ("numerator", _ODA, numerator), ("denominator", _ODA, denominator))
 
 
@@ -1266,8 +1289,6 @@ def _bound(
     first: tuple[str, VersionRef, dict[str, str]],
     second: tuple[str, VersionRef, dict[str, str]],
 ) -> list[Step]:
-    """Each side's version retrieved, then a two-sided step over them that narrows each side
-    by its own `<role>_entity` binding. One version on both sides is retrieved once."""
     retrieved = {first[1].id: "s1"} | ({} if second[1] == first[1] else {second[1].id: "s2"})
     params = {f"{role}_entity": binding for role, _, binding in (first, second) if binding}
     step = Step(
@@ -1281,7 +1302,6 @@ def _bound(
 
 
 def _labelled(digit: str, label: str) -> VersionRef:
-    """A version labelled `label` by the step that stores it alone."""
     return VersionRef(id="spec_" + digit * 32, content_version="cv_" + digit * 32, label=label)
 
 
@@ -1423,9 +1443,7 @@ _PARTY_LABELS = {
 def test_a_side_names_the_entities_its_words_do_not_state(
     steps: list[Step], text: str, name: str
 ) -> None:
-    """Each side is named with the entities the step narrows it to that its own words do not
-    state, in the sentence and in the name, so sides that read alike read apart and a version
-    whose label names its entity is not named twice."""
+    """So sides that read alike read apart, and a label naming its entity is not named twice."""
     vocabulary = _vocabulary(_COMPARED | _PARTY_LABELS)
     served = describe_steps(steps, vocabulary).served
 
@@ -1446,7 +1464,6 @@ def _filtered(step_id: str, read: str, column: str, value: str) -> Step:
     ],
 )
 def test_a_difference_names_the_parties_only_where_all_else_is_alike(codes, name) -> None:
-    """Filters in another order are the same filters."""
     steps = [
         _retrieve("s1", _ODA),
         _filtered("s2", "s1", "donor", _GBR["donor"]),
@@ -1520,9 +1537,8 @@ _NAME_BY_COMPOSER_VERSION = {
 
 def test_a_wording_change_ships_with_its_composer_version() -> None:
     """A stored card description is revalidated by its `voc_` revision, which moves with
-    `COMPOSER_VERSION` but not with the composer's code. Wording the composer changes must
-    raise the version and record its wording here, else a conditional read keeps the old
-    words."""
+    `COMPOSER_VERSION` and not with the code, so changed wording must raise the version.
+    """
     steps = _narrowed("quotient", _GBR, _FRA)
 
     name = name_computed(steps, _vocabulary(_COMPARED))
@@ -1585,18 +1601,15 @@ def _bracketed(first: str, joiner: str, second: str) -> str:
 def test_composed_names_word_each_entry_from_its_sides(
     entries: list[ComposedVariable], names: dict[str, str]
 ) -> None:
-    """Two unequal sides are joined by `join`; equal sides take the relation's prefix."""
     assert composed_names(entries, _COMPOSED_LABELS, join=_bracketed) == names
 
 
 def test_every_operation_is_classed_as_changing_or_preserving_figures() -> None:
-    """A citation reads "processed by" for a step in `FIGURE_CHANGING_OPS`, so an operation
-    added to the vocabulary fails here until it is placed in exactly one of the two sets."""
+    """A citation reads "processed by" for `FIGURE_CHANGING_OPS`, so a new operation must be placed
+    in one of the two sets.
+    """
     assert FIGURE_CHANGING_OPS.isdisjoint(FIGURE_PRESERVING_OPS)
     assert templated_operations() == FIGURE_CHANGING_OPS | FIGURE_PRESERVING_OPS
-
-
-# The kit's operation list and vectors.
 
 
 @pytest.mark.parametrize("op", [item["op"] for item in operations()["operations"]])
@@ -1605,7 +1618,6 @@ def test_every_kit_operation_has_a_template(op: str) -> None:
 
 
 def _kit_described_vectors() -> list[str]:
-    """The file names of the kit's accepted description vectors."""
     vectors = schema_dir().parent / "vectors"
     return sorted(
         path.name
@@ -1616,8 +1628,7 @@ def _kit_described_vectors() -> list[str]:
 
 @pytest.mark.parametrize("name", _kit_described_vectors())
 def test_templates_reproduce_every_served_step_in_the_kit_vectors(name: str) -> None:
-    """Every served step's `text` in an accepted kit description is the template's sentence
-    for its stored step, and every step gap the templates raise is one the vector names."""
+    """Every step gap the templates raise must be one the vector names."""
     vector = json.loads((schema_dir().parent / "vectors" / name).read_text(encoding="utf-8"))
     description = vector["input"]
     steps = description["steps"]
@@ -1840,7 +1851,7 @@ def _keeping(*predicates: dict[str, Any]) -> Step:
 def test_a_v2_sentence_says_what_it_counts_and_keeps(
     step: Step, roles: dict[str, RoleNoun | None] | None, said: str, before: str
 ) -> None:
-    """`before` is the sentence without `parties`, that of `/api`."""
+    """`before` is the `/api` sentence, without `parties`."""
     vocabulary = _vocabulary({"country/GBR": "United Kingdom", "country/FRA": "France"})
     read = {} if roles is None else {_ODA.content_version: roles}
 

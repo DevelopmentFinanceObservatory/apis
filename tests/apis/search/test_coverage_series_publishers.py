@@ -1,5 +1,4 @@
-"""The provenances filing a series at given places come from one read of the coverage index
-(`coverage_series._filing_provenances`), as one read per provenance would name them."""
+"""One read of the coverage index names the provenances a read per provenance would."""
 
 from __future__ import annotations
 
@@ -27,7 +26,6 @@ def _publisher(i: int) -> str:
 
 
 def _index(publishers: int) -> CoverageIndex:
-    """Publisher `i` files from donor `i` into Kenya the years 2020 + i % 3 and 2023."""
     rows = [
         (WINDOW_SV, f"facet-{i}", donor(i), KEN, [2020 + i % 3, 2023]) for i in range(publishers)
     ]
@@ -41,7 +39,6 @@ def _one_read_per_provenance(
     provenances: frozenset[str],
     window: TimeWindow | None,
 ) -> frozenset[str]:
-    """The reference: a read of the index for each provenance."""
     metadata = coverage.facet_metadata
 
     def files(provenance: str) -> bool:
@@ -86,8 +83,6 @@ def _one_read_per_provenance(
 def test_one_read_names_the_provenances_a_read_each_would(
     publishers: int, window: TimeWindow | None, bound: BoundRoles
 ) -> None:
-    """Held-back years and the window cut a provenance's rows alone, so the facets one read
-    keeps name the provenances that file. An unnamed provenance never counts."""
     coverage = _index(publishers)
     asked = frozenset(_publisher(i) for i in range(publishers + 1))
 
@@ -111,7 +106,6 @@ def test_no_provenance_asked_names_none() -> None:
 
 
 def test_the_window_leaves_the_provenances_filing_inside_it() -> None:
-    """Publishers 0 and 3 file 2020; 1 files 2021; 2 files 2022; all file 2023."""
     found = _filing_provenances(
         _index(4),
         variables=[WINDOW_SV],

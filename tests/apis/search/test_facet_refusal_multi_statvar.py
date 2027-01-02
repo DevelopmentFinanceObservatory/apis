@@ -1,19 +1,14 @@
-"""Checks per-StatVar facet enforcement through a resubmit with a two-member `how` set.
-
-A binding that only one StatVar satisfies must refuse `facet_not_available`.
-"""
-
 from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.facet_refusals import candidate_facet_refusal
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import binding_set_slot as _binding_set_slot
@@ -34,7 +29,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _ENTITY = "country/USA"
-# Mirrors _FIVE_TUPLE_ARCS below, the five-tuple the resubmit's member walk filters on.
+# Mirrors `_FIVE_TUPLE_ARCS`, which the member walk filters on.
 _SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": "TestExpenditureActivity",
@@ -81,7 +76,6 @@ _HOW_SET_SLOT = _binding_set_slot("how", _PROP, "financing source", [_VAL_A, _VA
 
 
 def _member_arcs(node_arcs: dict) -> dict[str, tuple[str, ...]]:
-    """Flatten node arcs to the tuple form read by both graph doubles."""
     return {
         prop: tuple(n.get("dcid") or n.get("value") for n in entry["nodes"])
         for prop, entry in node_arcs.items()
@@ -123,10 +117,10 @@ def _resubmit(obs: dict, facets: dict):
     }
     entities = [subject_entity(_ENTITY)]
     base_identity = make_identity(_SHAPE, slots=[_HOW_SET_SLOT], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(update={"facets": facets}),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -144,7 +138,6 @@ def _resubmit(obs: dict, facets: dict):
 
 
 def test_binding_satisfied_by_only_one_stat_var_refuses_through_resubmit():
-    """The resubmit refuses when only SV_A has the bound measurement method."""
     obs = _obs(method_a="GrossDisbursement", method_b="Commitment")
     with pytest.raises(EngineInputError) as exc_info:
         _resubmit(obs, {"measurementMethod": IdentityBindingValue(ref="GrossDisbursement")})
@@ -162,10 +155,7 @@ def test_binding_satisfied_by_only_one_stat_var_refuses_through_resubmit():
 def test_binding_satisfied_by_every_stat_var_serves_the_one_group(
     provenance_b: str, series: set[str], left_out: list[str]
 ):
-    """Both StatVars satisfy the bound method, so the resubmit answers definite with both
-    members. Under two sources the members of one Spec serve one group: SourceA's, which
-    holds more observations, so SV_A alone contributes a series and the part names SV_B in a
-    `member_unavailable` departure. Under one source both serve and none departs."""
+    """Under two sources the members serve one group, SourceA's, so SV_B departs."""
     obs = _obs(
         method_a="GrossDisbursement", method_b="GrossDisbursement", provenance_b=provenance_b
     )
@@ -179,7 +169,7 @@ def test_binding_satisfied_by_every_stat_var_serves_the_one_group(
 
 
 def test_lifetime_source_does_not_mask_windowed_method_missing_from_one_stat_var():
-    """Every StatVar must hold method pins in-window even when its source exists lifetime."""
+    """A method pin must have a facet in the window even when its source exists over the lifetime."""
     lifetime = {
         sv: [
             Facet(
@@ -208,17 +198,16 @@ def test_lifetime_source_does_not_mask_windowed_method_missing_from_one_stat_var
 
 
 def test_single_stat_var_behavior_unaffected_by_the_per_sv_check():
-    """A single-StatVar resubmit still returns a definite result."""
     graph = FakeGraph(nodes=_NODES, obs=_obs(method_a="GrossDisbursement", method_b="Commitment"))
     entities = [subject_entity(_ENTITY)]
     value_slot_a = _value_slot("how", _PROP, "financing source", _VAL_A, _VAL_A)
     base_identity = make_identity(_SHAPE, slots=[value_slot_a], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={"facets": {"measurementMethod": IdentityBindingValue(ref="GrossDisbursement")}}
         ),
     )
-    region = resolve_spec_resubmit(
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

@@ -1,10 +1,5 @@
-"""Route 7, `GET /v2/datasets/{id}/options`, over the engine and a fake dataset store.
-
-The datasets are CRS aid to Guatemala, the identity `test_served_slot_options` counts, against
-its coverage rows: gross ODA disbursements from Germany with purpose, modality and finance
-type open, and the same with the donor open. A picker opened on route 7 must show the row
-counts and parents the website's pickers show today, which come from the `slot_options`
-events a v1 resolve stream sends after its `response` when it asks for option coverage.
+"""A picker on route 7 must show the row counts and parents the website's pickers get from
+`slot_options` events.
 """
 
 from __future__ import annotations
@@ -60,7 +55,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.wire.problem import Cause
-from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region import option_coverage
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
@@ -127,7 +121,6 @@ _MEMBERS = list(dict.fromkeys(row[0] for row in _ROWS))
 
 
 def _aid_identity(entities: dict[str, list[str]]) -> dict[str, Any]:
-    """Gross ODA disbursements to `entities`, purpose, modality and finance type open."""
     return {
         "identity_version": "spec1",
         "shape": {
@@ -167,8 +160,7 @@ OPEN_DONOR_TO_GUATEMALA_TO_2020 = stored_definition(
 )
 _NO_FAMILIES = runtime.Taxonomy(families=())
 _NO_FAMILY_RULES = runtime.IdentityRules(baseline=_NO_FAMILIES, working=_NO_FAMILIES, aliases={})
-# A stored definition `describe` cannot state: a derived definition, read back through
-# `registry_projection` over rules with no families (`no_families`).
+# `describe` cannot state a derived definition over rules with no families.
 _DERIVED_ID, _DERIVED_BYTES = prepare_definition(
     {
         "identity_version": 2,
@@ -190,12 +182,11 @@ PINNED = stored_definition(
         "identity_version": "spec1",
         "shape": {"kind": "stat_var", "id": "TestDisbursements"},
         "slots": [],
-        # The names the variable declares, which only a pinned definition may key its roles by.
+        # Only a pinned definition may key its roles by declared names.
         "entities": {"financingProvider": [_DEU], "financingRecipient": [_GTM]},
         "requested_window": {"kind": "all"},
     }
 )
-"""A version 1 dataset of one named variable, its roles keyed as its caller spelled them."""
 UNKNOWN = "spec_" + "0" * 32
 
 _EDIT = jsonschema.Draft202012Validator(
@@ -208,7 +199,6 @@ _OPTION_PAGE = jsonschema.Draft202012Validator(
 
 @pytest.fixture
 def no_families(monkeypatch: pytest.MonkeyPatch):
-    """Identity rules with no families."""
     monkeypatch.setattr(runtime, "runtime_rules", lambda: _NO_FAMILY_RULES)
 
 
@@ -227,9 +217,6 @@ def _no_kept_parts():
 
 @dataclasses.dataclass
 class Rig:
-    """The fixture's graph and coverage behind a v1 Search app and a `/v2` app with route 7.
-    `describes` records the coverage flag of each describe route 7 runs."""
-
     graph: FakeGraph
     materialise_graph: Any
     cell: SearchDepsCell
@@ -242,12 +229,10 @@ class Rig:
     def v2(
         self, groups: tuple[RouteGroup, ...] = (RouteGroup.SEARCH,), *, graph: Any = None
     ) -> TestClient:
-        """The `/v2` app over the rig, its Datasets runtime reading `graph`, the rig's graph
-        when omitted."""
         services = AnswerServices(
             callers=AnswerCallers.from_env(),
             ledger=lambda: self.ledger,
-            # A frozen clock: no bucket refills while the reads run.
+            # A frozen clock: no bucket refills.
             buckets=MinuteBuckets(clock=lambda: 1_000 * 10**9),
         )
         app = build_v2_app(
@@ -290,7 +275,6 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
             resolver=make_resolver(graph),
             llm=llm,
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
             generation=generation,
             materialise_graph=materialise_graph,
             skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
@@ -325,7 +309,6 @@ def _options(client: TestClient, stored: StoredDefinition, role: str, **params: 
 
 
 def _page(response) -> list[dict]:
-    """The page's items, each without its `kind`, which every item of one page shares."""
     assert response.status_code == 200, response.text
     body = response.json()
     assert list(_OPTION_PAGE.iter_errors(body)) == []
@@ -371,7 +354,6 @@ def test_each_role_class_lists_its_options(rig: Rig):
         recipients = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "recipient"))
         sources = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "source"))
         purposes = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE))
-        # The dataset has no method or unit menu.
         empty = {
             role: _page(_options(v2, ANY_DONOR_TO_GUATEMALA, role)) for role in ("method", "unit")
         }
@@ -385,8 +367,6 @@ def test_each_role_class_lists_its_options(rig: Rig):
         "source": {"facet"},
         _PURPOSE: {"slot"},
     }
-    # Entity options carry coverage over the dataset's window, the edit that picks each and, on
-    # a provider role that binds no member, the one that adds it, and never rows or a parent.
     assert [(d["id"], d["coverage"]) for d in donors] == [
         (_DEU, {"from": 2019, "to": 2021}),
         (_FRA, {"from": 2021, "to": 2021}),
@@ -415,12 +395,10 @@ def test_each_role_class_lists_its_options(rig: Rig):
     assert all("rows" in p and "rows_exact" in p for p in purposes)
     assert any("parent" in p for p in purposes)
     assert all(items == [] for items in empty.values())
-    # The code index lists the family, so one describe serves every role of the dataset.
     assert rig.describes == [True]
     assert rig.llm.calls == []
 
 
-# Germany also gives to Kenya, and the United Kingdom gives to Kenya alone.
 _PEER_ROWS = [
     *_ROWS,
     (_PROJECT_EDUCATION, "crs", _DEU, _KEN, [2020]),
@@ -436,7 +414,7 @@ def test_a_bound_entity_role_lists_the_peers_with_data_and_the_edits_that_pick_t
     with rig.v2() as v2:
         recipients = _page(_options(v2, GERMANY_TO_GUATEMALA, "recipient"))
         providers = _page(_options(v2, GERMANY_TO_GUATEMALA, "provider"))
-    # Germany's recipients, and Guatemala's providers: the United Kingdom gives to neither.
+    # The United Kingdom gives to neither.
     assert [(r["id"], r["label"], r["coverage"]) for r in recipients] == [
         (_GTM, "Guatemala", {"from": 2019, "to": 2021}),
         (_KEN, "Kenya", {"from": 2020, "to": 2020}),
@@ -462,8 +440,7 @@ def test_an_open_entity_role_lists_the_entities_with_data_in_the_dataset_window(
     patch_coverage(monkeypatch, _PEER_ROWS, role_names=dict.fromkeys(members, _ROLE_NAMES))
     with rig.v2() as v2:
         providers = _page(_options(v2, OPEN_DONOR_TO_GUATEMALA_TO_2020, "provider"))
-    # France gives to Guatemala in 2021 alone, outside the window, and the United Kingdom
-    # gives to Kenya alone.
+    # France gives in 2021, outside the window, and the United Kingdom to Kenya alone.
     assert [(p["id"], p["coverage"]) for p in providers] == [(_DEU, {"from": 2019, "to": 2020})]
     assert edit_of(providers[0]) == {
         "base": OPEN_DONOR_TO_GUATEMALA_TO_2020.spec_id,
@@ -472,7 +449,6 @@ def test_an_open_entity_role_lists_the_entities_with_data_in_the_dataset_window(
     }
 
 
-# Germany's grant-equivalent aid to Guatemala, the identity's method bound.
 GRANT_EQUIVALENT_TO_GUATEMALA = stored_definition(
     _aid_identity({"origin": [_DEU], "destination": [_GTM]})
     | {"facets": {"measurementMethod": {"state": "value", "ref": "GrantEquivalent"}}}
@@ -482,9 +458,7 @@ GRANT_EQUIVALENT_TO_GUATEMALA = stored_definition(
 def test_a_peer_with_data_only_on_another_facet_is_not_listed(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ):
-    """The United Kingdom gives to Guatemala only under another measurement method, so the
-    edit that picks it, which keeps the bound method, would read no data, and it is not
-    listed; France gives under the bound method and is."""
+    """The edit keeps the bound method, so a provider with data only under another is not listed."""
     rows = [*_ROWS, (_PROJECT_EDUCATION, "crs-flow", _GBR, _GTM, [2020])]
     members = list(dict.fromkeys(row[0] for row in rows))
     provenance = index_provenance(_PROJECT_EDUCATION)
@@ -529,8 +503,6 @@ def test_a_provider_option_that_is_no_single_party_states_its_kind(
 def test_an_entity_role_reads_coverage_once_and_describes_nothing(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ):
-    """An entity picker reads the stored identity and runs the options door's coverage read
-    once, with no describe of the dataset."""
     index = patch_coverage(monkeypatch, _ROWS, role_names=dict.fromkeys(_MEMBERS, _ROLE_NAMES))
     reads: list[str] = []
     real = type(index).axis_years
@@ -572,15 +544,13 @@ def test_a_lost_graph_read_answers_503_and_a_fault_of_our_own_does_not(
     monkeypatch.setattr(options_module, "role_options", lost)
     with rig.v2() as v2:
         refused = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
-        # The client raises what the app answers as an unhandled 500.
         with pytest.raises(ValueError, match="a fault of our own"):
             _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
     problem = refused.json()
     assert (refused.status_code, problem["code"]) == (503, "service_unavailable")
 
 
-# Life expectancy in Sololá, a department, whose type the options door's peers scope has no
-# peers for.
+# A department, for which the peers scope has no peers.
 SOLOLA_LIFE_EXPECTANCY, GUATEMALA_LIFE_EXPECTANCY, EVERY_LIFE_EXPECTANCY = (
     stored_definition(
         {
@@ -605,7 +575,6 @@ def _serve_life_expectancy(rig: Rig) -> None:
             resolver=make_resolver(graph),
             llm=rig.llm,
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            documents=search_documents(),
             generation=rig.generation,
             materialise_graph=_materialise_graph_for(graph, arcs=_LIFE_EXPECTANCY_ARCS),
             skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
@@ -703,9 +672,6 @@ def test_an_unknown_axis_is_refused_whatever_a_role_answers(
 
 
 def test_every_read_is_admitted_as_read_heavy_by_the_minute_and_by_the_day(rig: Rig):
-    """Each read takes a token from the caller's `read-heavy` bucket and adds one to its daily
-    `read-heavy` count; past the minute's tokens the read answers `429 rate_limited`, and past
-    the day's count `429 allowance_exhausted`, each before any describe."""
     minute = contract.document()["x-limits"]["anonymous"]["read-heavy"]["minute"]
     with rig.v2() as v2:
         replies = [_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE) for _ in range(minute + 1)]
@@ -756,8 +722,7 @@ def test_pages_follow_their_token_and_refuse_another_roles(rig: Rig):
 
 
 def test_a_token_from_the_moved_to_id_on_the_old_id_answers_308(rig: Rig):
-    """A client that follows a 308 and pages with the token appended to its original URL
-    is redirected again, since the id resolves before the token is compared with it."""
+    """The id resolves before the token is compared with it."""
     rig.datasets.id_map[GERMANY_TO_GUATEMALA.spec_id] = ANY_DONOR_TO_GUATEMALA.spec_id
     with rig.v2() as v2:
         first = _options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE, page_size=1).json()
@@ -784,8 +749,6 @@ def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
 
 
 def test_a_page_checks_its_edits_against_the_graph_route_5_checks_against(rig: Rig):
-    """Route 7 reads an entity page's `typeOf` through the Datasets runtime's graph, the one
-    route 5 checks every stored edit against."""
     reads: list[list[str]] = []
     arcs = rig.graph.node_arcs_many
 
@@ -801,8 +764,6 @@ def test_a_page_checks_its_edits_against_the_graph_route_5_checks_against(rig: R
 
 
 def test_a_page_whose_edit_check_the_graph_did_not_answer_is_partial(rig, monkeypatch):
-    """A page decorated after the graph failed an edit check's `typeOf` read is partial and
-    is not cached."""
     listed = options_module.role_listing
     arcs = rig.graph.node_arcs_many
 
@@ -839,10 +800,9 @@ def test_a_page_whose_edit_check_the_graph_did_not_answer_is_partial(rig, monkey
 def test_an_entity_page_whose_type_read_the_graph_did_not_answer_is_partial(
     rig, monkeypatch, omitted: bool
 ):
-    """An entity page whose `typeOf` read the graph does not answer, for every node or for one
-    it omits, answers 200 as a partial page no cache keeps. An entity whose edit check needs
-    that node, one no code index party or membership group names, is listed with no edit,
-    `add` or `remove`, and the others keep theirs when the graph omits it alone."""
+    """An entity that no code index party or membership group names needs the graph node for its
+    edit check.
+    """
     listed = options_module.role_options
     arcs = rig.graph.node_arcs_many
 
@@ -880,9 +840,6 @@ def test_an_entity_page_whose_type_read_the_graph_did_not_answer_is_partial(
 
 
 def test_a_page_checks_the_edits_of_its_own_items_only(rig, monkeypatch):
-    """Route 7 lists a role whole and checks only the page's items: walking the provider
-    role one item a page primes each page's `typeOf` read with that page's item alone, and
-    the pages hold the whole list's items in its order."""
     primed: list[list[str]] = []
     prime = edit_checks.EditChecks.prime
 
@@ -958,7 +915,7 @@ def test_a_lost_read_marks_partial_only_the_lists_it_fills(
     with rig.v2() as v2:
         pages = {r: _options(v2, dataset, r).json() for r in (*_DESCRIBED_ROLES, _PURPOSE)}
     assert {role for role, page in pages.items() if page["partial"]} == partial
-    # A cut part is not kept, so every picker describes again.
+    # A cut part is not kept.
     assert len(rig.describes) == len(pages)
 
 
@@ -1000,8 +957,7 @@ def test_a_dataset_of_one_named_variable_says_it_has_no_options(rig: Rig, no_fam
 def test_a_code_nothing_has_leaves_the_rest_of_its_set_described(
     rig: Rig, prop: str, refs: list[str]
 ):
-    """A stored definition can name a code the graph lacks. The dataset has the rows of its
-    other codes, and is described under its own id."""
+    """A stored definition can name a code the graph lacks."""
     document = _aid_identity({"origin": [_DEU], "destination": [_GTM]})
     for slot in document["slots"]:
         if slot["property"] == prop:
@@ -1037,7 +993,7 @@ def test_a_parameter_with_the_zero_character_is_refused_before_the_store_is_read
 def test_a_definition_the_engine_refuses_states_the_reason_on_routes_7_and_4(
     rig: Rig, monkeypatch, axis: str
 ):
-    """Route 5 stores a unit no build accepts, so the reads of that dataset say why."""
+    """Route 5 stores a unit no build accepts."""
     error = EngineInputError("No recipe.", code="recipe_not_declared", status=422)
 
     async def refused(*_args, **_kwargs):
@@ -1057,7 +1013,6 @@ def test_a_definition_the_engine_refuses_states_the_reason_on_routes_7_and_4(
 
 
 def _stating_riyals(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Route 7 reads the public definition of each dataset as stating current riyals."""
     described_identity = options_module.described_identity
 
     async def stating(*args, **kwargs):
@@ -1122,9 +1077,7 @@ _NO_FACET = NoData(reason="facet_not_available", message="No facet serves this u
 def test_a_dataset_refused_as_a_part_lists_the_members_that_can_bring_data(
     rig: Rig, monkeypatch, no_data: NoData, axis: str, code: str | None
 ):
-    """The describe of a definition whose unit cannot be served is a refused part, which has
-    no menu. An entity axis lists its members unless none can serve the unit, since another
-    can have the source, the rate of its own currency or the deflator this one lacks."""
+    """Another member can have the source, rate or deflator this one lacks."""
     described_part = options_module.described_part
 
     async def refused(*args, **kwargs):
@@ -1148,9 +1101,6 @@ def test_a_dataset_refused_as_a_part_lists_the_members_that_can_bring_data(
 
 
 def test_a_failed_describe_leaves_the_members_listed(rig: Rig, monkeypatch):
-    """The describe beside an entity axis only says whether the unit can be served. Without
-    it the page may list members no build can serve, so it is partial and no cache keeps it."""
-
     async def lost(*_args, **_kwargs):
         raise GraphInfraError("the graph did not answer")
 
@@ -1212,7 +1162,6 @@ def test_parts_are_kept_per_generation_and_a_coverage_part_serves_an_ask_without
         rig.generation.advance("g2")
         _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
         assert rig.describes == [True, True]
-        # The code index lists the family, so an ask without coverage describes with it.
         rig.generation.advance("g3")
         assert v2.portal.call(ask, False).coverage is True
         assert v2.portal.call(ask, True).coverage is True
@@ -1222,8 +1171,7 @@ def test_parts_are_kept_per_generation_and_a_coverage_part_serves_an_ask_without
 def test_a_part_kept_under_one_release_is_described_again_under_another_of_one_generation(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ):
-    """Two releases of one generation stamp that serve different views, such as a coverage
-    rebuild, share no described part: each option's availability reads the bound release."""
+    """A coverage rebuild keeps the generation stamp yet serves a different view."""
     with rig.v2() as v2:
         _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
         _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
@@ -1270,9 +1218,6 @@ def test_an_entity_item_carries_the_edit_that_picks_it(rig: Rig, stored, clears)
 
 
 def test_a_facet_item_and_a_slot_item_bind_their_value(rig: Rig, monkeypatch: pytest.MonkeyPatch):
-    """A constraint-slot item carries the route 5 edit that binds the slot to its code, with
-    its rows and parent, and the edit keeps the measure and every other slot; a facet item
-    carries the one that binds its axis."""
     patch_coverage(
         monkeypatch,
         _ROWS,
@@ -1325,9 +1270,7 @@ def test_a_facet_item_and_a_slot_item_bind_their_value(rig: Rig, monkeypatch: py
 
 
 def test_an_option_with_no_counted_data_carries_no_edit(rig: Rig, monkeypatch: pytest.MonkeyPatch):
-    """A slot option the probe left uncounted, and an entity option whose coverage is
-    unknown, are listed without an edit, `add` or `remove`, since route 5 would store a
-    dataset that may hold no rows."""
+    """Route 5 would otherwise store a dataset that may have no rows."""
     counted = described_module.describe_resolution
     listed = options_module.role_options
 
@@ -1369,8 +1312,6 @@ def test_an_option_with_no_counted_data_carries_no_edit(rig: Rig, monkeypatch: p
 def test_a_counted_option_keeps_its_edit_where_the_place_check_timed_out(
     monkeypatch: pytest.MonkeyPatch, timed_out: bool
 ) -> None:
-    """The dataset names no place. A page built while its place check timed out counts the
-    countries alone, so it states no count, and each option it counted can still be picked."""
     stat_vars = (_RELAX_SEX, _RELAX_AGE)
     with admitting("spec1"):
         answered = run(llm=OpenSlotsBindLLM("gender"), **_open_gender_clients(*stat_vars))
@@ -1389,7 +1330,6 @@ def test_a_counted_option_keeps_its_edit_where_the_place_check_timed_out(
         search_deps(
             resolver=make_resolver(graph),
             llm=llm,
-            documents=search_documents(),
             generation=generation,
             **clients,
         ),
@@ -1420,15 +1360,12 @@ def test_a_counted_option_keeps_its_edit_where_the_place_check_timed_out(
 
 
 _NOWHERE = "country/NOWHERE"
-"""An entity no graph node, code index party or membership group names."""
 
 
 def test_an_option_route_5_would_refuse_carries_no_edit_and_a_page_reads_types_once(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ):
-    """Route 7 checks each edit as route 5 checks it (`edit_checks.checked_edit`): a slot
-    code the code index lacks and an entity the graph has no node for are listed with no
-    edit, `add` or `remove`, and an entity page reads `typeOf` in one batch."""
+    """Edits are checked as route 5 checks them (`checked_edit`)."""
     counted = described_module.describe_resolution
     listed = options_module.role_options
 
@@ -1514,8 +1451,7 @@ _CONVERSION = UnitConversion(
 
 @pytest.fixture
 def converting(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Describes state `_CONVERSION` as their part's unit conversion. The fixture binds no
-    conversion tables, so its describes state none."""
+    """The fixture binds no conversion tables."""
     counted = described_module.describe_resolution
 
     async def converted(definition, **asked):
@@ -1529,7 +1465,6 @@ def converting(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _applied_unit(stored: StoredDefinition, edit: dict[str, Any]) -> dict[str, Any]:
-    """The unit the definition route 5 stores for `edit` of `stored` states."""
     assert list(_EDIT.iter_errors(edit)) == []
     base = base_definition(stored)
     assert base is not None
@@ -1670,13 +1605,8 @@ def test_a_currency_the_role_cannot_take_answers_400(rig: Rig, role, params):
 def test_the_unit_the_definition_states_is_active(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, unit, served, active, base_year
 ):
-    """The unit in force is the one the definition states, a role's currency read as the
-    conversion's code for that role whatever the unit facet's currency, and where the
-    definition states none, the unit facet's currency at the price basis the part serves
-    (`served`). A natively served constant-price unit states no base year a request names."""
+    """A natively served constant-price unit states no base year."""
 
-    # The fixture binds no conversion tables, so the part is described from the definition
-    # with no unit, and the route reads the unit from the definition it is handed.
     async def stating(*args: Any, **kwargs: Any) -> described.DescribedPart:
         part = await described_part(*args, **kwargs)
         assert part.definition is not None
@@ -1710,7 +1640,7 @@ def test_the_unit_the_definition_states_is_active(
     ]
     assert marked == ([active] if active else [])
     assert [y["id"] for y in years if y["active"]] == ([base_year] if base_year else [])
-    # The base year the definition states has no edit, since route 5 refuses no change.
+    # Route 5 refuses no change.
     assert all(bool(y["edits"]) != y["active"] for y in years)
 
 
@@ -1730,8 +1660,6 @@ def test_a_dataset_with_no_unit_conversion_lists_no_currency(rig: Rig):
     ids=["closed-current", "open-current", "open-constant", "closed-constant"],
 )
 def test_a_price_basis_whose_years_lack_a_bound_is_not_offered(current, constant, offered):
-    """`ConversionPrices.coverage` states both years, so a price basis whose conversion
-    window lacks either is left off its currency item."""
     euros = _CONVERSION.currencies[0].model_copy(
         update={"current_shown": current, "constant_shown": constant}
     )
@@ -1782,8 +1710,7 @@ _GAPPED = _CONVERSION.model_copy(
     ids=["unstated", "all", "range", "range-including-partial", "latest"],
 )
 def test_the_edit_of_a_currency_without_every_rate_states_the_years_that_convert(window, sets):
-    """A build refuses a year without a rate, so an edit of the unit alone would store a
-    dataset no build serves. A latest window has no range to state, so it has no edit."""
+    """A latest window has no range to state, so it has no edit."""
     base = dict(base_definition(GERMANY_TO_GUATEMALA) or {})
     base.pop("window", None)
     base |= {"window": window} if window else {}
@@ -1809,8 +1736,6 @@ def test_the_edit_of_a_currency_without_every_rate_states_the_years_that_convert
 
 
 def test_the_base_years_of_a_currency_with_a_gap_are_every_one_that_converts():
-    """Euros lack a rate in 2020 and in the default year, 2022. The menu lists the years on
-    either side, the offer spans the same years, and it takes the latest before the default."""
     gapped = _CONVERSION.model_copy(
         update={
             "currencies": [

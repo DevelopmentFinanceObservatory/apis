@@ -1,5 +1,3 @@
-"""A complete HTTP batch remains addressable regardless of overlap and caller order."""
-
 import json
 from unittest.mock import patch
 

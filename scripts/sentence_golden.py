@@ -2,8 +2,8 @@
 """Trim a sentence panel run into the golden `tests/apis/search/render/test_sentence_golden.py` reads.
 
 The sentence panel run in process (`scripts/sentence_panel/run.py --in-process`) writes one
-`raw-<slice>.jsonl` per slice, each line a query, the full `/api/search/resolve` response and
-the sentence facts of each Spec in it (`sentence_facts`, by spec id). This script keeps what
+`raw-<slice>.jsonl` per slice, each line a query, the full response in Search's
+version 1 form and the sentence facts of each Spec in it (`sentence_facts`, by spec id). This script keeps what
 the sentence renderer reads and the plans it wrote, and writes
 `tests/fixtures/sentence_panel/<slice>.jsonl.gz`, one JSON line per query:
 
@@ -49,7 +49,7 @@ A recording keeps each part's assumptions as the answer gave them. A re-render r
 them from what the golden holds: a definite part's from its Spec and operations
 (`assumptions_for`) and a candidates part's as the items every shown Spec's list so read
 holds alike (`common_assumptions`), as `engine.assemble` does. The golden records no
-every-member axes ("all donors") and no resubmit echo, so a re-render states an open role on
+every-member axes ("all donors"), so a re-render states an open role on
 an axis the request's words asked every member of. The golden also lacks the Spec each part
 of a same-shape merge or a fold resolved to before the merge, from which that part reads its
 declared defaults. A definite part whose Spec another part of the line shares therefore
@@ -135,8 +135,7 @@ _RESOLVED_KEYS = (
     "sentence_plan",
 )
 
-# The fields of a `trace.slot_filters` entry that the assumptions read: a declared default's
-# slot, values and provenance.
+# The fields the assumptions read.
 _SLOT_FILTER_KEYS = ("key", "binding_kind", "refs", "provenance")
 
 _PARTS = TypeAdapter(list[Part])
@@ -148,8 +147,6 @@ def _pick(source: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
 
 
 def spec_dicts(part: dict[str, Any]) -> list[dict[str, Any]]:
-    """The Spec dicts a golden part carries: a definite part's Spec, a candidates part's
-    shown Specs, none otherwise."""
     match part["status"]:
         case "definite":
             return [part["spec"]]
@@ -160,8 +157,7 @@ def spec_dicts(part: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def spec_stating_facts(spec: Spec, raw: dict[str, Any]) -> Spec:
-    """`spec` stating the sentence facts stored beside its recorded form `raw`: its members'
-    facts and the code pairs its measure label names."""
+    """`spec` with the sentence facts stored beside `raw`."""
     stored = dict(raw["sentence_facts"])
     named = tuple(tuple(pair) for pair in stored.pop("measure_label_named_values", ()))
     resolved = spec.resolved.stating_sentence_facts(SentenceFacts.model_validate(stored))
@@ -185,8 +181,7 @@ def _part_stating_facts(part: Part, raw: dict[str, Any]) -> Part:
 
 
 def golden_parts(raw_parts: list[dict[str, Any]]) -> list[Part]:
-    """The parts of a golden line, each Spec stating the sentence facts stored beside it.
-    A Spec stored without them raises `KeyError`."""
+    """Raises `KeyError` for a Spec stored without its facts."""
     bare = copy.deepcopy(raw_parts)
     for part in bare:
         for spec in spec_dicts(part):
@@ -198,8 +193,6 @@ def golden_parts(raw_parts: list[dict[str, Any]]) -> list[Part]:
 
 
 def _named_values(resolved: dict[str, Any]) -> list[list[str]]:
-    """The code pairs the measure label of a wire `resolved` names, taken from the authored label
-    its `measure_axis_values` match in the bound release's measure index (`label_for_pairs`)."""
     if resolved.get("measure_label") is None:
         return []
     pairs = [(entry["axis"], entry["value"]["ref"]) for entry in resolved["measure_axis_values"]]
@@ -208,9 +201,7 @@ def _named_values(resolved: dict[str, Any]) -> list[list[str]]:
 
 
 def trim_spec(spec: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
-    """`spec` with only what the renderer reads, the sentence it recorded, and its sentence
-    facts: the member facts `facts` the in-process run recorded for it and the code pairs its
-    measure label names."""
+    """Only what the renderer reads."""
     resolved = spec["resolved"]
     trimmed = _pick(resolved, _RESOLVED_KEYS)
     trimmed["trace"] = {
@@ -222,8 +213,7 @@ def trim_spec(spec: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
         ],
     }
     if role_facts := resolved.get("role_axis_facts"):
-        # The wire omits null fields and `RoleAxisFact.member_count` is required but
-        # nullable, so an unknown count comes back as an absent key.
+        # The wire omits null fields, but `RoleAxisFact.member_count` is required and nullable.
         trimmed["role_axis_facts"] = [{"member_count": None, **fact} for fact in role_facts]
     if named := _named_values(resolved):
         facts = {**facts, "measure_label_named_values": named}
@@ -236,8 +226,6 @@ def trim_spec(spec: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]:
 
 
 def trim_part(part: dict[str, Any], facts: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """`part` with its own sentence, departures, assumptions and warnings, and the inputs
-    the renderer reads for its status, each Spec with its entry in `facts`, keyed by spec id."""
     trimmed = _pick(part, _PART_KEYS)
     match part["status"]:
         case "definite":
@@ -256,7 +244,6 @@ def trim_part(part: dict[str, Any], facts: dict[str, dict[str, Any]]) -> dict[st
 
 
 def trim_row(row: dict[str, Any]) -> dict[str, Any]:
-    """One panel row as a golden line, parsed with the response models before it returns."""
     body = row.get("body")
     if row.get("http_status") != 200 or not isinstance(body, dict):
         raise ValueError(f"{row.get('id')}: HTTP {row.get('http_status')}, no body to record")
@@ -287,15 +274,13 @@ def trim_row(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def read_golden(path: Path) -> list[dict[str, Any]]:
-    """The lines of one golden file."""
     return [json.loads(line) for line in gzip.decompress(path.read_bytes()).splitlines()]
 
 
 def changed_sentences(
     old: list[dict[str, Any]], new: list[dict[str, Any]]
 ) -> list[tuple[str, str | None, str | None]]:
-    """Each query id whose envelope sentence differs between `old` and `new`, with both
-    sentences. An id on one side only reads None on the other."""
+    """An id on one side only reads None on the other."""
     before = {line["id"]: line["rendered_sentence"] for line in old}
     after = {line["id"]: line["rendered_sentence"] for line in new}
     return [
@@ -306,13 +291,11 @@ def changed_sentences(
 
 
 def write_golden(path: Path, lines: list[dict[str, Any]]) -> None:
-    """Write golden lines to `path`, gzipped with a zero mtime."""
     text = "".join(json.dumps(line, separators=(",", ":")) + "\n" for line in lines)
     path.write_bytes(gzip.compress(text.encode(), compresslevel=9, mtime=0))
 
 
 def trim_file(raw: Path, out: Path) -> list[dict[str, Any]]:
-    """Write the golden for one `raw-<slice>.jsonl` to `out` and return its lines."""
     rows = [json.loads(text) for text in raw.read_text().splitlines() if text.strip()]
     if not rows:
         raise ValueError(f"{raw}: no rows")
@@ -322,8 +305,7 @@ def trim_file(raw: Path, out: Path) -> list[dict[str, Any]]:
 
 
 def rerendered_candidates(specs: list[Spec]) -> list[list[SentenceToken]]:
-    """Each candidate's plan as the candidates part renders it: siblings keep the how
-    properties that set them apart, and the tokens that differ are marked."""
+    """Siblings keep the how properties that set them apart."""
     declarations = declared_axis_names()
     keep = sibling_how_properties(specs)
     rendered = [
@@ -345,20 +327,16 @@ def rerendered_candidates(specs: list[Spec]) -> list[list[SentenceToken]]:
 
 
 def _set_plan(target: dict[str, Any], plan: list[SentenceToken]) -> None:
-    """Store `plan` and its sentence on `target` as the wire writes them."""
     target["sentence_plan"] = [token.model_dump(mode="json", exclude_none=True) for token in plan]
     target["rendered_sentence"] = sentence_from_plan(plan)
 
 
 def _set_assumptions(raw: dict[str, Any], assumptions: list[Assumption]) -> None:
-    """Store `assumptions` on the part `raw` as the wire writes them."""
     raw["assumptions"] = [item.model_dump(mode="json", exclude_none=True) for item in assumptions]
 
 
 def rerender_line(line: dict[str, Any]) -> dict[str, Any]:
-    """`line` with every plan the golden test compares re-rendered by the current renderer,
-    each assumptions list recomputed from the Spec but those of definite parts that share
-    one, and every other input unchanged."""
+    """Assumptions are recomputed except for definite parts that share a Spec."""
     parts = golden_parts(line["parts"])
     declarations = declared_axis_names()
     spec_ids = Counter(part.spec.spec_id for part in parts if isinstance(part, DefinitePart))
@@ -366,8 +344,8 @@ def rerender_line(line: dict[str, Any]) -> dict[str, Any]:
         if isinstance(part, DefinitePart):
             plan = render_sentence_plan(part.spec, axis_declarations=declarations)
             _set_plan(raw["spec"]["resolved"], plan)
-            # A Spec two parts share served a merge or a fold, whose parts read their
-            # declared defaults from their own pre-merge Specs, which the golden lacks.
+            # A shared Spec served a merge or fold, whose parts read defaults from Specs the golden
+            # lacks.
             if spec_ids[part.spec.spec_id] == 1:
                 _set_assumptions(raw, assumptions_for(part.spec, operations=part.operations))
         elif isinstance(part, CandidatesPart):
@@ -398,10 +376,8 @@ def rerender_line(line: dict[str, Any]) -> dict[str, Any]:
 
 @contextmanager
 def _bound_golden_release() -> Iterator[None]:
-    """Bind the release the golden test reads (`tests.data_tools.release.support.build_session_release`),
-    whose code index is the recorded index document, published to a temporary directory. The renderer
-    reads the code index."""
-    # The test support and the release reader are heavy, and only a re-render needs them.
+    """The release the golden test reads, whose code index the renderer reads."""
+    # The test support is heavy, and only a re-render needs it.
     sys.path.insert(0, str(REPO))
     from dfo_data_tools.release.serving.service import ReleaseService
     from tests.data_tools.release.support import build_session_release
@@ -418,8 +394,6 @@ def _bound_golden_release() -> Iterator[None]:
 
 
 def rerender_golden(out: Path) -> int:
-    """Re-render every golden file under `out` in place and print each changed envelope
-    sentence. Return the number of queries."""
     paths = sorted(out.glob("*.jsonl.gz"))
     if not paths:
         raise ValueError(f"no golden files under {out}")

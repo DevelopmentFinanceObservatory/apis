@@ -1,5 +1,3 @@
-"""The public fields of a saved share after checking the data it has shown."""
-
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime

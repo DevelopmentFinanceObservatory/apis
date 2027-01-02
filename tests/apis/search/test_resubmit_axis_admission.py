@@ -1,8 +1,4 @@
-"""Pins admission of posted axes against the matching five-tuple family.
-
-Unconfirmed axes stay unbound; missing graph wiring raises `EngineInfraError`.
-Tests use the recorded Person/count family and an offline graph reader.
-"""
+"""Admission of posted axes against the matching five-tuple family."""
 
 from __future__ import annotations
 
@@ -12,11 +8,11 @@ import pytest
 
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import identity_shape_for
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.runtime.errors import EngineInfraError
-from search.engine.region.promote_reread import _family_measurement_qualifier
-from search.engine.region.promote_shape import _confirm_axes_against_family
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
+from search.engine.region.definition_reread import _family_measurement_qualifier
+from search.engine.region.definition_shape import _confirm_axes_against_family
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import (
     AxisConfirmingGraphReader,
@@ -47,10 +43,8 @@ pytestmark = pytest.mark.usefixtures(
 _ENTITY_DCID = "country/IND"
 _FAMILY = ("Count_Person", "Count_Person_Male", "Count_Person_Female")
 
-# This exact-family member asserts age without a denominator.
 _EXACT_FAMILY_AGE_ASSERTER = "Count_Person_EducationalAttainment1StGrade"
 
-# This AsAFractionOf sibling asserts age but belongs to another family.
 _FOREIGN_DENOMINATOR_AGE_ASSERTER = (
     "Count_Person_20To34Years_BirthInThePast12Months_Female_AsAFractionOf_"
     "Count_Person_20To34Years_Female"
@@ -100,18 +94,16 @@ def _family_reader():
 
 
 class TestUnassertedAxisResolvesUnboundAndInapplicable:
-    """An unasserted age slot stays unbound and appears in `inapplicable_slots`."""
-
     def test_resolves_unbound_and_inapplicable_with_no_options(self):
         entities = [subject_entity(_ENTITY_DCID)]
         age_unbound = _unbound_slot("how", "age", "age")
         base_spec_id, _base_identity = make_base(
             PERSON_COUNT_SHAPE, slots=[age_unbound], entities=entities
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [age_unbound], entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -121,7 +113,6 @@ class TestUnassertedAxisResolvesUnboundAndInapplicable:
         )
         assert region.status == "definite"
         spec = region.specs[0]
-        # A no-op post (identity == base) re-mints the base's own spec_id.
         assert spec.spec_id == base_spec_id
         age_slot = next(
             s
@@ -137,18 +128,16 @@ class TestUnassertedAxisResolvesUnboundAndInapplicable:
 
 
 class TestUnassertedAxisAdmittedAndFilled:
-    """Gender is admitted from male and female family members."""
-
     def test_gender_admitted_with_both_values_and_stable_spec_id(self):
         entities = [subject_entity(_ENTITY_DCID)]
         gender_unbound = _unbound_slot("how", "gender", "gender")
         base_spec_id, _base_identity = make_base(
             PERSON_COUNT_SHAPE, slots=[gender_unbound], entities=entities
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [gender_unbound], entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -174,17 +163,15 @@ class TestUnassertedAxisAdmittedAndFilled:
 
 
 class TestBoundAssertedAxisUnaffected:
-    """A bound gender value already asserted by the StatVar skips taxonomy lookup."""
-
     def test_bound_gender_resolves_without_materialise_graph(self):
         entities = [subject_entity(_ENTITY_DCID)]
         base_spec_id, _base_identity = make_base(
             PERSON_COUNT_SHAPE, slots=[GENDER_FEMALE], entities=entities
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [GENDER_FEMALE], entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -204,17 +191,14 @@ class TestBoundAssertedAxisUnaffected:
 
 
 class TestMissingMaterialiseGraphRaises:
-    """Missing graph wiring raises `EngineInfraError`: a standard identity elects its members
-    by the walk over the materialise graph."""
-
     def test_none_materialise_graph_raises_engine_infra_error(self):
         entities = [subject_entity(_ENTITY_DCID)]
         gender_unbound = _unbound_slot("how", "gender", "gender")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [gender_unbound], entities=entities),
         )
         with pytest.raises(EngineInfraError):
-            resolve_spec_resubmit(
+            resolve_definition(
                 identity_version="spec1",
                 inp=inp,
                 graph=FakeGraph(),
@@ -224,15 +208,11 @@ class TestMissingMaterialiseGraphRaises:
             )
 
 
-# A real fixture StatVar (graph_nodes.json) whose measuredProperty arc is a
-# dcid-less ProvisionalNode -- read_five_tuple's meas_prop_dcid comes back
-# "", the grammar's own "arc absent or unresolved" spelling.
+# Its `measuredProperty` arc is a dcid-less `ProvisionalNode`, so `read_five_tuple` returns "".
 _UNANCHORED_SV_DCID = "MortalityRate_Person_Upto4Years_AsFractionOf_Count_BirthEvent_LiveBirth"
 
 
 class TestUnanchoredFiveTupleSkipsConfirmation:
-    """An unanchored five-tuple skips family lookup and issues no graph reads."""
-
     def test_no_graph_read_for_an_unconfirmable_axis(self):
         graph = FakeGraph()
         ft = read_five_tuple(graph.node_arcs(_UNANCHORED_SV_DCID))
@@ -248,11 +228,11 @@ class TestUnanchoredFiveTupleSkipsConfirmation:
         entities = [subject_entity(_ENTITY_DCID)]
         age_unbound = _unbound_slot("how", "age", "age")
         gender_unbound = _unbound_slot("how", "gender", "gender")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(shape, [age_unbound, gender_unbound], entities=entities),
         )
         reader = _CountingGraphReader(inner=_family_reader())
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -266,19 +246,17 @@ class TestUnanchoredFiveTupleSkipsConfirmation:
 
 
 class TestForeignFamilyExcluded:
-    """An age value from a different denominator family cannot admit the axis."""
-
     def test_axis_asserted_only_by_a_foreign_family_resolves_with_no_options(self):
         entities = [subject_entity(_ENTITY_DCID)]
         age_unbound = _unbound_slot("how", "age", "age")
         base_spec_id, _base_identity = make_base(
             PERSON_COUNT_SHAPE, slots=[age_unbound], entities=entities
         )
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [age_unbound], entities=entities),
         )
         reader = axis_confirming_reader(*_FAMILY, _FOREIGN_DENOMINATOR_AGE_ASSERTER)
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -298,13 +276,13 @@ class TestForeignFamilyExcluded:
     def test_foreign_family_value_absent_when_exact_family_confirms(self):
         entities = [subject_entity(_ENTITY_DCID)]
         age_unbound = _unbound_slot("how", "age", "age")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [age_unbound], entities=entities),
         )
         reader = axis_confirming_reader(
             *_FAMILY, _EXACT_FAMILY_AGE_ASSERTER, _FOREIGN_DENOMINATOR_AGE_ASSERTER
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -326,8 +304,6 @@ class TestForeignFamilyExcluded:
 
 @dataclass
 class _CountingGraphReader:
-    """Counts family lookup calls made through a graph reader."""
-
     inner: object
     node_subjects_calls: int = field(default=0)
     node_arcs_many_calls: int = field(default=0)
@@ -363,17 +339,14 @@ class _CountingGraphReader:
 
 
 class TestUnconfirmedAxisCallCount:
-    """An unconfirmed axis costs one `node_subjects` and one `node_arcs_many` call beyond the
-    mint's member walk, which a resubmit with no unconfirmed axis also runs."""
-
     @staticmethod
     def _family_reads(slots: list) -> tuple[int, int]:
         entities = [subject_entity(_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, slots, entities=entities),
         )
         reader = _CountingGraphReader(inner=_family_reader())
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),
@@ -392,12 +365,10 @@ class TestUnconfirmedAxisCallCount:
 
 
 class TestConfirmedAxisSampleNeverDecidesClassification:
-    """Sample values cannot change a confirmed constraint slot from the `how` axis."""
-
     def test_place_shaped_sample_values_keep_the_slot_on_how(self):
         entities = [subject_entity(_ENTITY_DCID)]
         gender_unbound = _unbound_slot("how", "gender", "gender")
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [gender_unbound], entities=entities),
         )
         place_shaped_member_arcs = {
@@ -407,8 +378,8 @@ class TestConfirmedAxisSampleNeverDecidesClassification:
             "constraintProperties": {"nodes": [{"dcid": "gender"}]},
             "gender": {"nodes": [{"dcid": "country/USA"}]},
         }
-        # The family holds the total population, which the walk elects, beside the
-        # place-shaped member the axis sample reads.
+        # The walk elects the total population, beside the place-shaped member the axis sample
+        # reads.
         reader = AxisConfirmingGraphReader(
             family_arcs={
                 "synthetic-place-shaped-member": place_shaped_member_arcs,
@@ -416,7 +387,7 @@ class TestConfirmedAxisSampleNeverDecidesClassification:
             },
             graph=FakeGraph(),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(),

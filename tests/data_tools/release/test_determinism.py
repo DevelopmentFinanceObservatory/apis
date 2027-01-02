@@ -1,10 +1,4 @@
-"""Pins that a release's bytes do not depend on the interpreter: the recorded slice, built and
-staged in two processes with different `PYTHONHASHSEED` values, gives the same part hashes and
-release id. A build in one process cannot catch output that follows set or dict iteration order
-of strings, since both builds share one hash seed.
-
-Each build runs in a fresh interpreter, so the test takes a few seconds.
-"""
+"""A release's bytes must not depend on `PYTHONHASHSEED`, which one process cannot test."""
 
 from __future__ import annotations
 

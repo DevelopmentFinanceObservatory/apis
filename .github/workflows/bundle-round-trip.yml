@@ -10,9 +10,8 @@ on:
       - "scripts/bundle_round_trip.R"
       - "scripts/generate_sample_bundle.py"
       - ".github/workflows/bundle-round-trip.yml"
-    # The job skips on a draft PR. Marking a draft ready emits only
-    # `ready_for_review`, so that type starts the run the draft skipped. A
-    # push runs nothing: this check is path-filtered and not required.
+    # Marking a draft ready emits only `ready_for_review`, so that type starts the run the draft
+    # skipped.
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -23,9 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Same extras `ci.yml`'s test job syncs with -- `dfo_data_tools.materialise` (this job's
-  # only import) lives under `datasets`, but syncing identically to the main
-  # suite keeps this job's environment interchangeable with the others.
+  # The same extras as ci.yml's test job.
   UV_SYNC_ARGS: --frozen --extra engine --extra eval --extra datasets --extra graph
   UV_NO_SYNC: "1"
 

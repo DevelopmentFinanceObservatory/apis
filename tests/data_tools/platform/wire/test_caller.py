@@ -1,6 +1,3 @@
-"""`resolve_caller` names the caller an allowance counts against, by the website's word or by the
-client address the trusted proxies saw, with the digest the website computes."""
-
 from __future__ import annotations
 
 import base64
@@ -30,12 +27,14 @@ _CONVERSATION = "conversation:" + "cd" * 16
 
 
 def _digest(preimage: str) -> str:
-    """The website's digest (`caller.test.ts`): HMAC-SHA-256 of the preimage, hex, 32 long."""
+    """Must match the website's digest (`caller.test.ts`): HMAC-SHA-256 of the preimage, hex, 32
+    characters.
+    """
     return "ip:" + hmac.new(_KEY.encode(), preimage.encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def _request(*headers: tuple[str, str]) -> Request:
-    # `client` is the address ProxyHeadersMiddleware would write from the leftmost entry.
+    # `client` is what ProxyHeadersMiddleware would write from the leftmost entry.
     return Request(
         {
             "type": "http",
@@ -121,20 +120,19 @@ def test_the_website_names_its_caller_under_the_principal():
         ("x-dfo-caller", _NAMED),
     )
 
-    # The named caller needs no key of this service's own.
+    # The named caller does not need this service's key.
     assert resolve_caller(request, _settings(key="")) == Caller(kind="address", key=_NAMED)
 
 
 @pytest.mark.parametrize("address", ["3.3.3.3", "4.4.4.4", "2001:db8::1"])
 def test_the_website_names_an_account_caller_under_the_principal(address: str):
-    """A request made with an API key counts against its account, whatever address it came from."""
     request = _request(
         ("x-forwarded-for", address),
         ("x-dfo-caller-principal", _PRINCIPAL),
         ("x-dfo-caller", _ACCOUNT),
     )
 
-    # The named caller needs no key of this service's own.
+    # The named caller does not need this service's key.
     assert resolve_caller(request, _settings(key="")) == Caller(kind="account", key=_ACCOUNT)
 
 
@@ -229,15 +227,14 @@ def test_a_caller_header_without_a_principal_is_ignored():
 
 
 def test_an_account_caller_without_a_principal_is_ignored_and_the_address_names_the_caller():
-    """A direct request cannot claim an account: `user:` counts only beside the website's secret."""
+    """`user:` counts only beside the website's secret."""
     request = _request(("x-forwarded-for", "3.3.3.3"), ("x-dfo-caller", _ACCOUNT))
 
     assert resolve_caller(request, _settings()) == Caller(kind="address", key=_digest("3.3.3.3"))
 
 
 def test_a_vouched_conversation_caller_is_keyed_on_the_conversation():
-    """Each Studio conversation holds its own allowances, whatever address the harness sends from,
-    and the request's address is not read."""
+    """Each Studio conversation has separate allowances, whatever address the harness sends from."""
     other = "conversation:" + "ef" * 16
 
     def resolve(named: str, *, key: str = _KEY, forwarded: list[str] | None = None) -> Caller:
@@ -249,7 +246,6 @@ def test_a_vouched_conversation_caller_is_keyed_on_the_conversation():
         kind="conversation", key=_CONVERSATION
     )
     assert resolve(other, forwarded=["3.3.3.3"]).key == other
-    # With no forwarded-for entry and no HMAC key, the address path refuses and the vouched path serves.
     assert resolve(_CONVERSATION, key="") == Caller(kind="conversation", key=_CONVERSATION)
 
 

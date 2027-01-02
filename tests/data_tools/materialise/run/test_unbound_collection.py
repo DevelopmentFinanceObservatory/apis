@@ -1,7 +1,5 @@
-"""Group members that bind no entity: each one gets the candidates, rows and
-`content_version` the same request gets alone, whatever its siblings hold and whatever the
-request order. Members are fetched at every place where any of them holds data, as availability
-reports them (`dfo_data_tools.materialise.reads.place_scope.places_with_data`).
+"""A group member binding no entity gets the candidates, rows and `content_version` it gets alone,
+whatever its siblings and order.
 """
 
 from __future__ import annotations
@@ -62,8 +60,6 @@ _ABOUT_HEADER = (
     "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
 )
 
-# `_BARE_A` is role-bearing and lives in coverage. `_BARE_B` holds data at Kenya and a
-# worldwide total. `_BARE_C` holds a worldwide total alone.
 _SUBJECT_DATA = ((BARE_B, _KEN), (BARE_B, "Earth"), (BARE_C, "Earth"))
 
 
@@ -126,8 +122,6 @@ def test_each_unbound_member_gets_the_candidates_it_gets_alone(order):
     )
 
     for index, request in enumerate(requests):
-        # The same probe: its own places, candidates and admission for a subject-only member,
-        # coverage for the role-bearing one.
         alone = _alone(request, _graph(), coverage)
         assert alone.candidates != ()
         assert probed[index] == alone
@@ -136,8 +130,6 @@ def test_each_unbound_member_gets_the_candidates_it_gets_alone(order):
         PlaceAdmission,
         PlaceAdmission,
     ]
-    # The role-bearing member has no place scope; coverage answers it. Each subject-only
-    # member is fetched at every place it holds data at.
     assert {spec_id: probed[order.index(spec_id)].places for spec_id in _MEMBERS} == {
         _ROLE_SPEC: (),
         _COUNTRY_SPEC: (_KEN, "Earth"),
@@ -163,12 +155,11 @@ def test_members_are_probed_and_admitted_at_their_own_places():
         requests, settle=True, graph=graph, availability=graph.scope_availability()
     )
 
-    # Kenya and Earth's total both stay in the first member's scope. The worldwide-total
-    # member's scope is Earth alone.
+    # The first member keeps Kenya and Earth; the worldwide-total member's scope is Earth alone.
     facet_id = SHARED_FACET.facet_id
     assert probed == (
         MemberProbe(
-            # Kenya's and Earth's counts merge under the one facet id.
+            # Kenya's and Earth's counts merge under one facet id.
             candidates=(dataclasses.replace(SHARED_FACET, obs_count=2, annual_evidence=True),),
             admission=PlaceAdmission(places_by_facet={facet_id: frozenset({_KEN, "Earth"})}),
             places=(_KEN, "Earth"),
@@ -196,8 +187,6 @@ def test_unbound_members_fetch_together_only_when_the_probe_gave_them_the_same_p
 
 
 def _sdmx() -> tuple[SdmxClient, list[httpx.Request]]:
-    """Serves one row per subject-only variable at each named place it holds data at, and
-    one role-bearing row for `_BARE_A`."""
     recorded: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -240,37 +229,7 @@ def _sdmx() -> tuple[SdmxClient, list[httpx.Request]]:
 _SERVICE = {"materialiser_build": "build-123", "capability_version": "cap-v1"}
 
 
-def _group_of_country_and_world_members(*, probe=None):
-    """A group of `_BARE_B`, with Kenya data and a worldwide total, fetched at Kenya and Earth,
-    and `_BARE_C`, a worldwide total alone, fetched at Earth."""
-    graph = _graph()
-    sdmx, _recorded = _sdmx()
-    return materialise_group(
-        [_subject_only(BARE_B), _subject_only(BARE_C)],
-        sdmx=sdmx,
-        graph=graph,
-        parties={},
-        precomputed_probe=probe,
-        **_SERVICE,
-    )
-
-
-def test_a_group_reusing_a_probe_mints_what_it_mints_fresh():
-    requests = [_subject_only(BARE_B), _subject_only(BARE_C)]
-    graph = _graph()
-    probe = probe_collection_facets(
-        requests, settle=True, graph=graph, availability=graph.scope_availability()
-    )
-
-    reused = _group_of_country_and_world_members(probe=probe)
-    fresh = _group_of_country_and_world_members()
-
-    assert reused.coverage.rows == fresh.coverage.rows == 3
-    assert reused.content_version == fresh.content_version
-
-
 def _rows_by_member(result) -> dict[str, list[tuple[object, ...]]]:
-    """Each StatVar's rows in `result`'s table, each row without its StatVar column."""
     table = ConcatenatedFrameChunks.from_chunks(result.frame_chunks())
     column = table.columns.index("stat_var")
     rows: dict[str, list[tuple[object, ...]]] = {}
@@ -294,8 +253,6 @@ def _mint(mint, requests):
 
 @pytest.mark.parametrize("order", list(itertools.permutations([BARE_B, BARE_C])))
 def test_a_member_returns_the_rows_it_returns_alone_in_a_group(order):
-    # `_BARE_B` holds Kenya data and a worldwide total; `_BARE_C` a worldwide total alone.
-    # Each returns its own places' rows whatever its companions hold.
     alone = {
         bare: _rows_by_member(_mint(materialise_spec, _subject_only(bare)))[bare] for bare in order
     }
@@ -317,9 +274,9 @@ _DFO_PROV1 = FakeCatalogue(
 def test_a_run_whose_default_scope_this_request_alone_took_keys_on_no_import(
     monkeypatch, bind_catalogue, mint, unsettled
 ):
-    """A countries fallback this request alone took (`DefaultPresence.unsettled`) is a scope a
-    later request can answer differently, so its run is keyed on no import and its head keeps
-    the day limit."""
+    """A later request can settle a countries fallback differently, so its run keys on no import and
+    keeps the day limit.
+    """
     read = facets_module.read_default_presence
 
     def _read(**kwargs):
@@ -342,8 +299,7 @@ def test_a_run_whose_default_scope_this_request_alone_took_keys_on_no_import(
     assert result.dependencies.imported_data == expected
 
 
-# Twenty StatVars, each with data at Kenya, Togo and Earth, so every place and the countries
-# fallback (Kenya and Togo) differ for each of them.
+# Each has data at Kenya, Togo and Earth, so every-place and countries fallback differ.
 _WIDE = [f"Count_Wide_{index:02d}" for index in range(20)]
 _WIDE_DATA = tuple((bare, place) for bare in _WIDE for place in (_KEN, _TGO, "Earth"))
 
@@ -380,7 +336,6 @@ def _wide_sdmx() -> SdmxClient:
 
 
 def _wide_mint(graph: FakeGraphReader) -> tuple[str, dict[str, int]]:
-    """The group's `content_version`, and each member's row count."""
     result = materialise_group(
         [_subject_only(bare) for bare in _WIDE],
         sdmx=_wide_sdmx(),
@@ -394,8 +349,7 @@ def _wide_mint(graph: FakeGraphReader) -> tuple[str, dict[str, int]]:
 
 
 def test_a_cold_mint_past_the_cold_read_cap_mints_what_a_warm_re_mint_mints(monkeypatch):
-    # Twenty cold StatVars past a cap of four probe reads. The mint settles every read
-    # whatever the cap.
+    # The mint settles every read whatever the probe cap.
     monkeypatch.setattr(default_presence, "MAX_COLD_READS_PER_REQUEST", 4)
     requests = [_subject_only(bare) for bare in _WIDE]
 
@@ -404,7 +358,7 @@ def test_a_cold_mint_past_the_cold_read_cap_mints_what_a_warm_re_mint_mints(monk
     warm = _wide_mint(graph)
 
     assert cold == warm
-    # Kenya, Togo and Earth: every member at every place it holds data at.
+    # Every member at every place it has data at.
     assert set(cold[1]) == set(_WIDE)
     assert set(cold[1].values()) == {3}
     probed = probe_collection_candidates(
@@ -416,9 +370,6 @@ def test_a_cold_mint_past_the_cold_read_cap_mints_what_a_warm_re_mint_mints(monk
 
 
 def test_a_probe_that_does_not_settle_reads_its_members_under_the_cold_read_cap(monkeypatch):
-    """A cap of one probe read. The second member's read is past it and still running, so a
-    group probe that does not settle takes its countries without waiting for it, and holds no
-    settle thread or GET slot reserved for a read a call waits on."""
     monkeypatch.setattr(default_presence, "MAX_COLD_READS_PER_REQUEST", 1)
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 30.0)
     held, other = _WIDE[:2]

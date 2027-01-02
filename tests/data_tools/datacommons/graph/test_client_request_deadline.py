@@ -1,5 +1,6 @@
-"""The bound request deadline (`dfo_data_tools.platform.runtime.request_deadline`) bounds graph reads whose caller
-passes no deadline, on the calling thread, on a worker thread, and in the client's chunk pool."""
+"""The bound request deadline bounds graph reads whose caller passes none, on worker threads and in
+the chunk pool too.
+"""
 
 from __future__ import annotations
 
@@ -18,8 +19,6 @@ _CLIENT_TIMEOUT_S = 30.0
 
 
 class _RecordingTransport(httpx.BaseTransport):
-    """Answer every POST with an empty body and record each request's read timeout."""
-
     def __init__(self) -> None:
         self.read_timeouts: list[float] = []
 
@@ -29,7 +28,7 @@ class _RecordingTransport(httpx.BaseTransport):
 
 
 def _client(transport: _RecordingTransport) -> GraphClient:
-    # A chunk of one dcid makes a two-dcid read run in the client's own chunk pool.
+    # A chunk of one dcid makes a two-dcid read use the chunk pool.
     return GraphClient(
         base_url="http://fake/core/api",
         timeout=_CLIENT_TIMEOUT_S,
@@ -62,7 +61,6 @@ _READS = pytest.mark.parametrize(
 
 @_READS
 def test_a_read_without_a_deadline_stops_at_the_passed_request_deadline(read) -> None:
-    """The read refuses before sending anything."""
     transport = _RecordingTransport()
     with request_deadline(time.monotonic() - 1), pytest.raises(GraphDeadlineExceededError):
         read(_client(transport))
@@ -114,8 +112,6 @@ _HELD_SLOT_READS = pytest.mark.parametrize(
 
 @_HELD_SLOT_READS
 def test_a_semaphore_wait_stops_at_the_request_deadline(semaphore_attr, read) -> None:
-    """A read queued behind a held slot raises the deadline error at the request deadline,
-    without waiting for the slot to free."""
     transport = _RecordingTransport()
     client = _client(transport)
     semaphore = getattr(client._nodes, semaphore_attr)

@@ -7,20 +7,11 @@ from pydantic import Field
 from dfo_apis.search.models.terms.base import StrictModel
 from dfo_apis.search.models.terms.vocab import AssumptionKind
 
-# The model is also the request type of `ResubmitIdentityEntry.assumptions`, so its strings
-# include the identity's bounds: a value dcid is an identity string (1,024 code points).
 _MAX_REF_CHARS = 1024
-# A declared default fixes one code (`DeclaredDefault.code`, `ShapeSlotDefault.value_dcid`), and
-# a name correction reads one entity.
 _MAX_REFS = 1
-# A binding ref is "how:" and a property dcid, or a role's "origin:" or "where:". The bound
-# is a dcid after the longest role-key prefix, "destination:", a cap above every ref the
-# server emits that clients validate against.
+# A dcid after the longest role-key prefix, a cap above every ref the server emits.
 _MAX_BINDING_REF_CHARS = len("destination:") + _MAX_REF_CHARS
-# The words for a declared default are one code's full label. The longest label in the
-# packaged index runs 126 characters, within the bound of a variable text
-# (`request.PARSED_MAX_VARIABLE_TEXT_CHARS`). A name correction past it is not stated
-# (`render.assumptions`).
+# Above the longest code label in the packaged index.
 MAX_ASSUMPTION_TEXT_CHARS = 200
 
 
@@ -29,8 +20,7 @@ class Assumption(StrictModel):
     in `text` and for code in `kind`, `binding_ref` and `refs`.
 
     Assumptions live on the part (`_PartBase.assumptions`), and a candidates part holds
-    each shown reading's own list as well (`CandidatesPart.reading_assumptions`), the one
-    a client echoes on a dataset_resubmit after picking that reading. The sentence that
+    each shown reading's list as well (`CandidatesPart.reading_assumptions`). The sentence that
     carries the part closes with them as one clause: "Assumed: official development
     assistance; every provider."
     """
@@ -77,9 +67,7 @@ class Assumption(StrictModel):
             "the value dcid a declared default bound its slot to, as the slot's "
             "trace.slot_filters[].refs list it (['CRSTypeOfFlow10'] for official "
             "development assistance), or the entity dcid a corrected name reads "
-            "(['country/DEU']). An open role and the place scope carry []. A "
-            "dataset_resubmit echo matches a declared default to its slot, and a "
-            "corrected name to its role's entity, by these values"
+            "(['country/DEU']). An open role and the place scope carry []"
         ),
     )
     asked: str | None = Field(
@@ -88,7 +76,6 @@ class Assumption(StrictModel):
         max_length=MAX_ASSUMPTION_TEXT_CHARS,
         description=(
             "the words the request typed for a corrected name ('Germny'), which `text` "
-            "quotes; absent on every other kind. A dataset_resubmit echo restates a "
-            "corrected name with these words, and drops one that carries none"
+            "quotes; absent on every other kind"
         ),
     )

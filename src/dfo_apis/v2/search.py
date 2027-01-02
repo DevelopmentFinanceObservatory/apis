@@ -1,11 +1,5 @@
-"""The search route group, mounted by `DFO_V2_MOUNT_SEARCH`.
-
-The group's routes read Search's dependencies from the `SearchDepsCell` the Search surface's
-lifespan fills. They bind every request through `bound_search_deps`: the surface's request scope,
-a fresh generation stamp, and the same `SearchDeps` the v1 Search routes read.
-The catalogue and the planner's scope reader run without a model.
-The group also serves route 4, `POST /v2/search/resolve`, and route 7, `GET /v2/datasets/{id}/options`, both admitted
-by the one `Admission` of route 4's services.
+"""The search route group, mounted with the Datasets surface: route 4 and route 7, both admitted by
+route 4's `Admission`, and the catalogue and planner scope reader, which run without a model.
 """
 
 from __future__ import annotations
@@ -32,19 +26,13 @@ from search.engine.deps import SearchDeps, SearchDepsCell
 from search.engine.stated_scopes import read_scopes
 
 if TYPE_CHECKING:
-    # Route 4 imports `bound_search_deps` from this module.
     from dfo_apis.v2.answer.route import AnswerServices
     from dfo_apis.v2.edit_checks import EditChecks
 
 
 @asynccontextmanager
 async def bound_search_deps(cell: SearchDepsCell) -> AsyncGenerator[SearchDeps]:
-    """Bind one `/v2` request to Search's dependencies (`SearchDepsCell.bound`).
-
-    Raises:
-        ProblemError: `service_unavailable` when the Search surface's lifespan has not set the
-            cell, or has exited.
-    """
+    """Raises `ProblemError` (`service_unavailable`) when the cell is unset or has exited."""
     if not cell.is_set:
         raise ProblemError(
             "service_unavailable", detail="Search is starting or stopping. Retry shortly."
@@ -79,13 +67,11 @@ def scope_router(principals: Callable[[], Principals]) -> APIRouter:
 
 
 def loaded_catalogue(cell: SearchDepsCell) -> CatalogueArtifact | None:
-    """The published search catalogue Search has loaded, or `None` while it has none."""
     service = cell.get().search_catalogue if cell.is_set else None
     return service.current() if service is not None else None
 
 
 def service_catalogue(cell: SearchDepsCell) -> dict[str, Any] | None:
-    """The counts and example questions `GET /v2` states of the loaded catalogue."""
     artifact = loaded_catalogue(cell)
     if artifact is None:
         return None
@@ -117,14 +103,6 @@ def search_router(
     answers: AnswerServices | None = None,
     allowed_origins: frozenset[str] = frozenset(),
 ) -> APIRouter:
-    """The search group's routes, reading Search's dependencies from `cell`: route 4
-    (`dfo_apis.v2.answer.route`) and route 7 (`dfo_apis.v2.options`). `store` returns the
-    dataset store a `base` body's and an options read's stored definition is read from.
-    `answers` is what route 4 reads besides them and the admission both routes take, its
-    callers read from the environment and its per-minute buckets `buckets`, the app's, when
-    omitted. `allowed_origins` is the first-party
-    allow-list route 4's `Origin` check reads. `checks` returns the checks route 5 stores by,
-    which both routes check every edit they offer by, unless `answers.checks` names others."""
     from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices, answer_router
     from dfo_apis.v2.options import options_router
 
@@ -136,7 +114,6 @@ def search_router(
 
     @internal.get("/internal/search/catalogue")
     async def catalogue(request: Request, place: str | None = None) -> Response:
-        """Counts and examples from one published build, optionally scoped to a country."""
         if place is not None and (
             not place.startswith("country/")
             or len(place) == len("country/")

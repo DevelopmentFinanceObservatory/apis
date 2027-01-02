@@ -1,6 +1,3 @@
-"""`verify_compatible` compares another image's manifest with the order PostgreSQL recorded,
-and runs the approval precondition of each applied file that image lacks."""
-
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -10,6 +7,7 @@ from typing import cast
 import pytest
 
 from dfo_apis.presentation.store import migrate as presentation_migrate
+from dfo_apis.stores.database.api_heads import REVOKED_BEHIND_API
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
@@ -53,14 +51,12 @@ def run_image(request, tmp_path: Path, monkeypatch):
 
     def run(image, history):
         def answer(sql, _params):
-            # Each state check counts no rows here; `_rollback_across` seeds some.
             conn.fetchall_result = [(0,)] if sql in state else history
 
         conn = RecordingConnection(fetchall_result=history, on_execute=answer)
         try:
             return _codes(
                 verify_compatible(
-                    # The recording cursor exposes a read-only description.
                     connect=lambda: cast(DBAPIConnection, conn),
                     other=dict.fromkeys(image, _HASH),
                     migrations_dir=own,
@@ -87,13 +83,12 @@ def _codes(refusals) -> list[tuple[str, str]]:
 
 
 def test_older_image_skips_a_newer_suffix_even_across_number_blocks(run_image):
-    # 0002 landed after 1000. PostgreSQL may return the rows in any order.
+    # PostgreSQL may return the rows in any order.
     history = [_row(_DEV, 2), _row(_BASE, 0), _row(_LAST, 3), _row(_V2, 1)]
     assert run_image([_BASE, _V2], history) == []
 
 
-# An empty manifest never reaches the check: `read_manifest` refuses it
-# (`test_verify_compatible.py::test_an_unreadable_manifest_is_unchecked[no-migrations]`).
+# `read_manifest` refuses an empty manifest, so it never reaches the check.
 @pytest.mark.parametrize(
     ("image", "history", "refused"),
     [
@@ -170,8 +165,7 @@ def test_review_is_scoped_to_the_datasets_table(run_image, request, name, digest
 
 
 def test_every_v2_migration_on_disk_is_approved_at_its_digest():
-    """The image before a migration approves it, so a file that drifts from the approved bytes
-    fails in the change that edits it."""
+    """The image before a migration approves it, so editing the approved bytes fails here."""
     shipped = {
         path.name: migration_content_hash(path)
         for path in discover_migrations(MIGRATIONS_DIR)
@@ -239,9 +233,6 @@ def test_a_precondition_runs_only_for_a_missing_migration(tmp_path, monkeypatch)
 def _rollback_across(
     tmp_path: Path, name: str, setup: str = "", *, table: str = _BOOKKEEPING_TABLE
 ):
-    """`verify_compatible`'s refusals, as `(code, subject)`, for an image missing `name` over a
-    store that applied it, with the migration's precondition and the state checks it unlocks
-    answered by SQLite tables built from `setup`."""
     approval = _ROLLBACK_SAFE[(table, name)]
     reads = {approval.precondition, *(check.sql for check in V2_STATE[table])}
     reads |= {f"{check.named} LIMIT {NAMED_LIMIT}" for check in V2_STATE[table]}
@@ -252,6 +243,8 @@ def _rollback_across(
 
     def answer(sql, _params):
         if sql in reads:
+            # SQLite cannot run this one; Postgres does in `test_verify_compatible_live`.
+            sql = sql.replace(REVOKED_BEHIND_API, "SELECT dataset_id FROM datasets.dataset_block")
             conn.fetchall_result = db.execute(sql).fetchall()
 
     conn = RecordingConnection(
@@ -349,10 +342,11 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1039_v2_version_facts_form.sql",
         "1040_v2_withheld_rows.sql",
         "1041_daily_count_call.sql",
+        "1043_v2_version_rows_digest_required.sql",
+        "1044_v2_takedown_search.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
-    # The state checks of 1029 and 1040 read these tables; nothing is blocked or withdrawn.
     setup = (
         "CREATE TABLE datasets.dataset_block (dataset_id text, version_id text, lifted_at text);"
         "CREATE TABLE datasets.withdrawal (version_id text);"
@@ -360,11 +354,6 @@ def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path,
         "CREATE TABLE datasets.v2_dataset (dataset_id text, latest_version text);"
         "CREATE TABLE datasets.version_revocation (subject_id text, content_version text, "
         "revoked_at text);"
-        "CREATE TABLE datasets.subject_head (subject_id text, content_version text, "
-        "materialised_at text);"
-        "CREATE TABLE datasets.spec_alias (posted_spec_id text, served_spec_id text);"
-        "CREATE TABLE datasets.version_record (subject_id text, content_version text, "
-        "base_content_version text, recorded_at text);"
         "CREATE TABLE datasets.withheld_rows (version_id text);"
     )
     assert _rollback_across(tmp_path, name, setup) == []

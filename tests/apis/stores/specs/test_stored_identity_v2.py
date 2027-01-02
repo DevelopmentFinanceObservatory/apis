@@ -1,5 +1,3 @@
-"""A stored identity version 2 definition reads back from its registry bytes alone."""
-
 from __future__ import annotations
 
 import json
@@ -47,11 +45,6 @@ def _rules(aliases: dict[str, str]) -> runtime.IdentityRules:
 
 @pytest.fixture
 def use_rules(monkeypatch, request):
-    """Enable identity version 2 and serve the rules a test passes."""
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    runtime.opens_new_definitions.cache_clear()
-    request.addfinalizer(runtime.opens_new_definitions.cache_clear)
-
     def use(aliases: dict[str, str]) -> None:
         rules = _rules(aliases)
         monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
@@ -73,6 +66,14 @@ def _store(store: FakeDatasetStore, definition: dict) -> str:
     with store.transaction() as tx:
         store_v2_definition(tx, dataset_id=dataset_id, canonical=canonical, schema_version=1)
     return dataset_id
+
+
+def test_a_definition_that_omits_its_years_is_the_one_of_every_year():
+    definition = {"identity_version": "spec2", "shape": SHAPE}
+
+    assert engine_definition(definition) == engine_definition(
+        {**definition, "window": {"kind": "all"}}
+    )
 
 
 def test_a_registry_row_whose_bytes_do_not_hash_to_its_id_is_refused(use_rules, caplog):
@@ -115,8 +116,6 @@ def test_a_definition_row_whose_bytes_do_not_hash_to_its_id_reads_as_no_row_and_
 
 
 def _reordered(public: dict) -> dict:
-    """`public` with its recipients in reverse order, a document the rules canonicalise to
-    the id of `public` while its own bytes hash to another."""
     recipients = public["roles"]["recipient"]
     return {**public, "roles": {**public["roles"], "recipient": recipients[::-1]}}
 
@@ -193,8 +192,6 @@ def test_named_put_keeps_a_version_2_row_only_in_the_form_its_id_hashes(use_rule
     ],
 )
 def test_a_stored_definition_reads_its_bytes_whatever_the_alias_table(use_rules, read):
-    """A stored read proves the bytes as stored and reads no alias table, so a table that maps
-    one of the definition's names leaves its bytes and id as they were stored."""
     use_rules({})
     store = FakeDatasetStore()
     dataset_id = _store(store, _vector_naming("country/SEN"))
@@ -217,9 +214,7 @@ _NULL_PROVENANCE = {
 
 
 def _base_projection(document: dict) -> dict:
-    """The projection `registry_projection` gave a stored definition before it stopped reading
-    the rules: the canonical projection of its engine form, or the public document where that
-    projection would drop a member."""
+    """The projection `registry_projection` gave before it stopped reading the rules."""
     if (
         "inputs" in document
         or "steps" in document
@@ -243,8 +238,6 @@ def test_the_registry_projection_of_every_published_vector_is_the_one_it_was(use
 
 
 def test_the_edit_base_of_a_stored_definition_is_its_bytes(use_rules):
-    """A described stored dataset's answer offers edits of its public definition
-    (`answer.edits.public_of`), read by its bytes."""
     use_rules({})
     store = FakeDatasetStore()
     dataset_id = _store(store, _vector_naming("country/SEN"))
@@ -289,8 +282,7 @@ def test_a_scope_over_a_stored_definition_without_an_engine_shape_is_no_fixed_po
     ],
 )
 def test_a_scope_over_a_stored_engine_form_definition_verifies_as_it_did(use_rules, scope):
-    """The verdict the recipe normal form keys a root's scope on, so its `comp_` id, is the
-    one the parent gave: the scoped identity recomputed and its id compared."""
+    """The recipe normal form keys a root's scope, so its `comp_` id, on this verdict."""
     public = _vector_naming("country/SEN")
     use_rules({})
     store = FakeDatasetStore()
@@ -307,9 +299,6 @@ def test_a_scope_over_a_stored_engine_form_definition_verifies_as_it_did(use_rul
 def test_an_answer_identity_that_is_not_the_named_definition_fails_and_names_nothing(
     use_rules, caplog
 ):
-    """An answer names a dataset by id and states its identity. An identity whose bytes hash
-    to another id is a defect: naming it raises, logged at error with the id, before route
-    4's map keeps it as that id's definition row, and its edit base raises too."""
     use_rules({})
     store = FakeDatasetStore()
     dataset_id = _store(store, _vector_naming("country/SEN"))

@@ -1,15 +1,8 @@
-"""Loads the published search catalogue for `GET /api/search/catalogue` and
-keeps it current, as `dfo_data_tools.indexes.origin_catalogue.serving.service` does for the origin
-catalogue.
+"""Loads the published search catalogue and keeps it current.
 
-`search_catalogue_service()` returns `None` when `SEARCH_CATALOGUE_URI` is
-unset. A service that cannot load a build at construction starts empty, so
-the search surface starts without a catalogue and only the catalogue route
-reports it unavailable. The service rechecks `current.json` at most once per
-`SEARCH_CATALOGUE_RECHECK_SECONDS` and reloads only when
-`catalogue_version` changes. The recheck runs on a daemon thread started by
-a request, because background loops starve under `cpu_idle=true`. A failed
-reload, or a pointer that disappears, keeps the last good build serving.
+A failed load or reload never fails the search surface, and the last good build keeps serving. The
+recheck runs on a thread started by a request, because background loops starve under
+`cpu_idle=true`.
 """
 
 from __future__ import annotations
@@ -38,7 +31,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_RECHECK_SECONDS: Final[float] = 300.0
 
-# Logs the first reload failure and each tenth consecutive failure.
 _FAILURE_LOG_EVERY_N: Final[int] = 10
 
 
@@ -61,8 +53,7 @@ class _Loaded:
 
 
 class SearchCatalogueService:
-    """Has the loaded catalogue build, or `None` before one loads, and
-    refreshes it in the background. `recheck_seconds <= 0` disables refresh."""
+    """`recheck_seconds <= 0` disables refresh."""
 
     def __init__(
         self,
@@ -81,18 +72,16 @@ class SearchCatalogueService:
         self._load_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[None] | None = None
         self._consecutive_failures = 0
-        # Read lock-free, since the GIL makes this reference's assignment and read atomic.
+        # Read lock-free, since the GIL makes assigning and reading this reference atomic.
         self._loaded = _Loaded(artifact=None, checked_at=clock())
         self._refresh()
 
     def current(self) -> CatalogueArtifact | None:
-        """The loaded build, without waiting for I/O. Starts a due recheck on
-        a daemon thread."""
+        """Never waits for I/O."""
         self._maybe_start_refresh()
         return self._loaded.artifact
 
     def close(self) -> None:
-        """Waits for an in-flight background reload to finish."""
         with self._refresh_lock:
             future = self._in_flight
         if future is not None:
@@ -160,8 +149,7 @@ class SearchCatalogueService:
         )
 
     def _record_reload_failure(self, exc: Exception) -> None:
-        """Logs the first and every tenth consecutive failure and resets the
-        check time, so a failing build is retried once per interval."""
+        """Resets the check time, so a failing build is retried once per interval."""
         self._consecutive_failures += 1
         loaded = self._loaded.artifact
         if (
@@ -180,8 +168,6 @@ class SearchCatalogueService:
 
 
 def search_catalogue_service() -> SearchCatalogueService | None:
-    """A service over `SEARCH_CATALOGUE_URI`, or `None` when it is unset.
-    Reads `SEARCH_CATALOGUE_RECHECK_SECONDS` (default 300)."""
     env = SearchCatalogueSettings()
     if env.artifact_uri is None:
         logger.info("search catalogue: SEARCH_CATALOGUE_URI is not set; the route serves 503")

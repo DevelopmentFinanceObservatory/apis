@@ -1,7 +1,3 @@
-"""Tests the options response cache through the route and its single-flight API.
-
-Covers cache keys, hits, degraded results, generation changes, deadlines, cancellation, and failures."""
-
 from __future__ import annotations
 
 import asyncio
@@ -19,9 +15,6 @@ from dfo_apis.search.models.options import (
     OptionsFor,
     OptionsRequest,
     OptionsSet,
-)
-from dfo_apis.search.models.parts.envelope import (
-    Warning,
 )
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
@@ -74,8 +67,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _READ = ReadIdentity(source="fake", generation="gen-a", catalogue="build-a", walk_current=True)
-"""The read identity every key here is built under, unless a test varies it."""
-
 _GHANA_DCID = "country/GHA"
 _KENYA_CHILD_DCID = "administrativearea1/KEN_X"
 _GHANA_CHILD_DCID = "administrativearea1/GHA_Y"
@@ -108,8 +99,6 @@ _OBS = {
 
 
 class _CountingGraph(FakeGraph):
-    """Counts graph reads used during `/options` resolution and response building."""
-
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.node_types_batch_calls = 0
@@ -138,8 +127,6 @@ def _materialise_graph() -> FakeGraphReader:
 
 
 class _FailingFacetsGraphReader(FakeGraphReader):
-    """Raises `GraphReadError` on facet reads to test that warning-bearing responses are not cached."""
-
     def observation_facets_batch_many(
         self, *, stat_vars, entities, needs_dates=False, deadline=None
     ):
@@ -173,11 +160,6 @@ def _children_request(dcid: str) -> OptionsRequest:
 
 def _body(req: OptionsRequest) -> dict:
     return req.model_dump(by_alias=True, mode="json")
-
-
-# ---------------------------------------------------------------------------
-# The coverage view's stamp participates in the key.
-# ---------------------------------------------------------------------------
 
 
 def _peers_target(*, identity: BaseIdentity | None = None) -> ResolvedOptionsTarget:
@@ -227,8 +209,6 @@ class TestCacheKeyMovesWithTheCoverageStamp:
     def test_a_release_serving_the_same_views_keeps_the_key(
         self, tmp_path: Path, second_release: dict[str, str], shared: bool
     ):
-        """The options read the release's coverage view, so a release whose coverage view reads
-        another part or build year keys apart, and one serving the same views keys alike."""
         req = _peers_request(KENYA_DCID)
         target = _peers_target()
         keys = []
@@ -288,8 +268,9 @@ class TestCacheKeyMovesWithTheOriginCatalogue:
         ids=["build", "un-system-setting"],
     )
     def test_a_catalogue_reload_changes_the_key(self, other: FakeCatalogue):
-        """A reload moves the origin catalogue build and leaves the graph generation, so the
-        build and the UN System setting it admits by are part of the key."""
+        """A reload moves the origin catalogue build and leaves the graph generation, so the build
+        and the UN System setting are part of the key.
+        """
         req = _peers_request(KENYA_DCID)
         target = _peers_target()
         coverage = empty_coverage_snapshot()
@@ -322,9 +303,6 @@ class TestCacheKeyMovesWithTheReadIdentity:
         ids=["walk-table", "generation", "catalogue", "source"],
     )
     def test_each_read_identity_field_keys_apart(self, change: dict[str, object]):
-        """The options hold the population a walk read through the reader, so each input of
-        its read identity moves the key, a release of another import turning the walk table
-        off among them, while the coverage key stays equal."""
         from dataclasses import replace
 
         req = _peers_request(KENYA_DCID)
@@ -349,9 +327,6 @@ class TestCacheKeyMovesWithTheReadIdentity:
 
 class TestCacheKeyMovesWithTheNationalCurrencies:
     def test_a_conversion_catalogue_reload_changes_a_national_currency_key(self):
-        """Under a unit bound to each place's national currency the options read each
-        place's currency off the bound conversion catalogue, so a reload that changes the
-        map moves the key."""
         from dataclasses import replace
         from types import MappingProxyType
 
@@ -395,8 +370,6 @@ class TestCacheKeyMovesWithTheNationalCurrencies:
 
 class TestCacheKeyMovesWithTheOpenedRole:
     def test_each_opened_role_keys_its_own_entry(self):
-        """The key reads the identity the population was elected from, so one posted request
-        keys apart under each flow axis the door opened."""
         req = _peers_request(KENYA_DCID)
         coverage = empty_coverage_snapshot()
         keys = {
@@ -425,8 +398,6 @@ class TestCacheKeyMovesWithTheOpenedRole:
 
 class TestCacheKeyMovesWithDirectionalCoverage:
     def test_route_7_coverage_keys_apart_from_the_version_1_door(self):
-        """Route 7's flow-axis options carry coverage the version 1 door's do not, so the
-        door never reads a route 7 entry."""
         keys = {
             options_response_cache_key(
                 _peers_request(KENYA_DCID, include_coverage=True),
@@ -446,8 +417,6 @@ class TestCacheKeyMovesWithDirectionalCoverage:
 
 class TestCacheKeyMovesWithTheDefinitionPlan:
     def test_only_a_plan_with_a_family_or_a_cut_enters_the_key(self):
-        """A plan that states neither a family nor a cut keeps the key a spec1 identity has,
-        and one that leaves party totals out keys apart."""
         plain = DefinitionPlan(
             query=MemberQuery({}),
             family=None,
@@ -470,22 +439,6 @@ class TestCacheKeyMovesWithTheDefinitionPlan:
         assert keys[0] == keys[1] != keys[2]
 
 
-# ---------------------------------------------------------------------------
-# A repeat is served with no graph calls.
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Kenya peers and Ghana peers share an entry; Kenya children and Ghana
-# children don't.
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# A degraded (coverage-probe-failed) result is never cached.
-# ---------------------------------------------------------------------------
-
-
 class TestDegradedResultsAreNeverCached:
     @pytest.mark.parametrize(
         ("profiled", "computes"),
@@ -495,9 +448,9 @@ class TestDegradedResultsAreNeverCached:
         ],
     )
     def test_a_place_tie_left_to_the_unit_is_not_cached(self, profiled, computes):
-        """At France the euro and dollar facets tie on every key before whole-variable
-        breadth. When the breadth is not read, Search leaves the tie to the unit's name and
-        notes a degraded read, so the option's coverage is not stored for the generation."""
+        """Without the breadth read, the euro/dollar tie falls to the unit's name and the read is
+        degraded.
+        """
         eur = MaterialiseFacet(
             facet_id="fEUR",
             provenance_id="P",
@@ -552,8 +505,6 @@ class TestDegradedResultsAreNeverCached:
 
     @pytest.mark.parametrize(("cut", "computes"), [(False, 1), (True, 2)], ids=["read", "cut"])
     def test_a_compute_whose_read_its_budget_cut_is_not_cached(self, cut: bool, computes: int):
-        """A read the compute's own fail-open budget cut leaves the result as it is, with no
-        warning, and keeps it out of the cache, so the repeat computes again."""
         calls: list[float] = []
 
         def compute(deadline: float) -> ComputedOptions:
@@ -586,24 +537,12 @@ def _failed_un_read() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# A refusal still fires on a warm cache.
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# get_or_compute itself: single flight through one cache-owned asyncio.Task,
-# awaited via asyncio.shield -- never a thread per follower.
-# ---------------------------------------------------------------------------
-
 _EMPTY_OPTIONS = OptionsSet(items=[], truncated=False)
-_OFFER_WARNING = Warning(code="option_coverage_probe_failed", severity="warn", message="m")
 
 
 def _blocking_compute(
     *, loop: asyncio.AbstractEventLoop, started: asyncio.Event, release: threading.Event
 ) -> tuple[Callable[[float], ComputedOptions], list[float]]:
-    """Returns a blocking compute double and the deadline each of its calls received."""
     calls: list[float] = []
 
     def compute(deadline: float) -> ComputedOptions:
@@ -616,7 +555,6 @@ def _blocking_compute(
 
 
 def _count_to_thread(monkeypatch: pytest.MonkeyPatch, calls: list[object]) -> None:
-    """Records `asyncio.to_thread` calls."""
     real = asyncio.to_thread
 
     async def _to_thread(func, /, *args, **kwargs):
@@ -628,10 +566,6 @@ def _count_to_thread(monkeypatch: pytest.MonkeyPatch, calls: list[object]) -> No
 
 class TestGetOrComputeSingleFlight:
     def test_compute_reads_by_the_flight_deadline_not_the_callers(self):
-        """The caller that starts the compute gives it the flight's deadline,
-        `request_timeout_s` from when the flight starts, so the caller's own
-        shorter deadline never cuts a result other callers reuse."""
-
         async def scenario():
             cache = OptionsResponseCache(enabled=True, max_entries=10)
             compute, calls = _immediate_compute()
@@ -646,9 +580,6 @@ class TestGetOrComputeSingleFlight:
         assert before + flight_s <= deadline <= after + flight_s
 
     def test_followers_never_use_a_worker_thread(self, monkeypatch):
-        """Only the cache-owned task's own compute runs in a thread; every
-        other concurrent caller for the same key is served by awaiting that
-        SAME task through asyncio.shield, with no thread of its own."""
         to_thread_calls: list[object] = []
         _count_to_thread(monkeypatch, to_thread_calls)
 
@@ -675,10 +606,6 @@ class TestGetOrComputeSingleFlight:
         assert results[0] == results[1]
 
     def test_a_follower_past_its_deadline_raises_promptly_while_the_leader_keeps_running(self):
-        """A follower's own deadline bounds only its own wait: it must not
-        block until the shared compute finishes, and that compute -- untouched
-        by another caller's timeout -- still lands for the leader."""
-
         async def scenario():
             loop = asyncio.get_running_loop()
             started = asyncio.Event()
@@ -707,11 +634,6 @@ class TestGetOrComputeSingleFlight:
         assert len(compute_calls) == 1, "the timed-out follower must not have retried the compute"
 
     def test_cancelling_a_follower_does_not_cancel_the_shared_compute(self):
-        """asyncio.shield keeps a follower's own cancellation off the shared
-        task: the leader's compute keeps running, publishes its result, and a
-        later caller for the same key still gets it -- with no second
-        compute."""
-
         async def scenario():
             loop = asyncio.get_running_loop()
             started = asyncio.Event()
@@ -743,22 +665,10 @@ class TestGetOrComputeSingleFlight:
         )
 
 
-# ---------------------------------------------------------------------------
-# A cache-owned task's own failure is always retrieved, even when every
-# caller awaiting it has already timed out.
-# ---------------------------------------------------------------------------
-
-
 class TestFailedTaskExceptionIsAlwaysRetrieved:
     def test_a_failure_past_every_callers_own_deadline_is_never_logged_unretrieved(self, caplog):
-        """The shared `SingleFlightCache`'s cache-owned task fails only after
-        the one caller that started it has already given up at its own
-        (short) deadline -- nobody is left awaiting the task by the time it
-        raises. asyncio logs "Task exception was never retrieved" from
-        `Task.__del__` only when a failed task is garbage-collected with its
-        exception unretrieved; this asserts that never happens, forcing
-        garbage collection after the task has had time to fail and be
-        dropped from the cache's own in-flight bookkeeping.
+        """asyncio logs "Task exception was never retrieved" from `Task.__del__`, so the test forces
+        garbage collection after the task has failed.
         """
 
         def compute(_deadline: float) -> ComputedOptions:
@@ -769,12 +679,11 @@ class TestFailedTaskExceptionIsAlwaysRetrieved:
             cache = OptionsResponseCache(enabled=True, max_entries=10)
             with pytest.raises(asyncio.TimeoutError):
                 await cache.get_or_compute("k", compute, deadline=time.monotonic() + 0.05)
-            # Let the cache-owned task actually run to its own failure --
-            # well past the deadline above -- with nobody left awaiting it.
+            # Let the task run to its failure, past the deadline, with nobody awaiting it.
             await asyncio.sleep(0.3)
             gc.collect()
-            # Give the loop a beat to run Task.__del__'s own
-            # call_exception_handler, should it (wrongly) still fire.
+            # Give the loop a beat to run `Task.__del__`'s exception handler, should it wrongly
+            # fire.
             await asyncio.sleep(0)
 
         with caplog.at_level(logging.ERROR, logger="asyncio"):
@@ -786,14 +695,7 @@ class TestFailedTaskExceptionIsAlwaysRetrieved:
         )
 
 
-# ---------------------------------------------------------------------------
-# Generation keying: every entry's own key and lifetime come from the
-# `dfo_data_tools.platform.generation.protocol.GenerationProvider` stamp captured for that call.
-# ---------------------------------------------------------------------------
-
-
 def _immediate_compute() -> tuple[Callable[[float], ComputedOptions], list[float]]:
-    """A non-blocking `compute` double recording the deadline each call received."""
     calls: list[float] = []
 
     def compute(deadline: float) -> ComputedOptions:
@@ -872,10 +774,6 @@ class TestGenerationKeying:
         assert len(calls) == 2, "past the stamp's own lifetime: must re-derive"
 
     def test_a_post_flip_caller_never_joins_a_pre_flip_in_flight_computation(self):
-        """A caller reading `generation` after a token change must never park
-        on the still-running task a pre-flip caller started. The two
-        computations run independently, keyed by their own stamp."""
-
         async def scenario():
             loop = asyncio.get_running_loop()
             started = asyncio.Event()
@@ -906,37 +804,6 @@ class TestGenerationKeying:
         assert len(follower_calls) == 1, "the post-flip caller must run its own compute"
         assert leader_result.options == _EMPTY_OPTIONS
         assert follower_result.options == _EMPTY_OPTIONS
-
-    @pytest.mark.parametrize(
-        ("advance", "transient", "occupied", "stored"),
-        [
-            (False, False, False, True),
-            (True, False, False, False),
-            (False, True, False, False),
-            (False, False, True, False),
-        ],
-        ids=["same-stamp", "stamp-moved", "transient", "live-entry"],
-    )
-    def test_an_offer_stores_only_under_the_stamp_it_was_computed_against(
-        self, advance: bool, transient: bool, occupied: bool, stored: bool
-    ):
-        """`offer` files a value computed outside the cache only when the stamp read before
-        the compute is still current, the value is cacheable and no live entry holds the
-        key."""
-        generation = FakeGeneration(token="gen-a")
-        cache = OptionsResponseCache(enabled=True, max_entries=10, generation=generation)
-        held = ComputedOptions(options=_EMPTY_OPTIONS, warnings=())
-        if occupied:
-            assert cache.offer("k", held, stamp_key=cache.stamp_key())
-        stamp_key = cache.stamp_key()
-        if advance:
-            generation.advance("gen-b")
-        offered = ComputedOptions(
-            options=_EMPTY_OPTIONS, warnings=(_OFFER_WARNING,), transient=transient
-        )
-
-        assert cache.offer("k", offered, stamp_key=stamp_key) is stored
-        assert cache.cached("k") is (offered if stored else held if occupied else None)
 
     def test_stats_counts_hits_misses_evictions_and_entries(self):
         async def scenario():

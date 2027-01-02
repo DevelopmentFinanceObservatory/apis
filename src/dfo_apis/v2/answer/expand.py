@@ -1,23 +1,7 @@
-"""Read every reading of an ambiguous name as a separate question, so the v2 answer offers the
+"""Read every reading of an ambiguous name as a separate question, so that the v2 answer offers the
 readings that answer as candidates.
 
-An `entity_ambiguous` part has one ready one-part parsed request per reading
-(`NoData.options`, grouped by `entity_choice`). `expand_candidates` runs a part's readings
-concurrently through `run`, in resolver order and at most the candidate cap of the part, and
-stops at the deadline. A reading that comes back definite becomes a candidate naming its
-dataset (`projection.project`). A refused reading is dropped. A part with no definite
-reading stays `no_data`, and its re-asks stay its alternatives.
-
-A part refused on a name that can mean several sectors (`sector_choices.sector_readings`) is read
-the same way, one question per combination of meanings, and its sentence says what the name can
-mean. Where one meaning answered and no other has figures, the part is that answer, and a
-departure names the others. Where every one was refused, the part is the refusal of the first.
-Where none answered and one did not finish, the part offers the meanings as re-asks.
-
-Two ambiguous names in one part multiply. An option settles one name and asks the other
-again with the first pick kept, so a first-name reading runs, and the re-asks it returns run
-in turn. The readings are ordered by the first name's choice, then the second's, and the
-same cap cuts the product.
+Two ambiguous names in one part multiply, and the candidate cap cuts the product.
 """
 
 from __future__ import annotations
@@ -54,27 +38,23 @@ from search.engine.withheld_options import Picks
 logger = logging.getLogger(__name__)
 
 type Run = Callable[[ParsedInput], Awaitable[ResolveResponse]]
-"""Resolves one ready parsed request with the asking request's options and dependencies,
-and returns its buffered response."""
-
 type Position = tuple[int, ...]
 """A reading's place in the product of the part's names: its choice for each name."""
 
 
 @dataclass(slots=True)
 class _Sink:
-    """What a part's runs found: the definite and the refused readings by position, and whether
-    a run failed or stands on a search that did not finish."""
-
     definite: dict[Position, DefinitePart] = field(default_factory=dict)
     refused: dict[Position, NoDataPart] = field(default_factory=dict)
     unfinished: bool = False
 
 
 async def expand_candidates(response: ResolveResponse, *, run: Run, deadline: float) -> Expanded:
-    """`response` with the readings of every part an ambiguous name refused, read by `run` before
-    `deadline` (a `time.monotonic()` value). Runs unfinished at the deadline are cancelled,
-    and every part with a run cut there is marked partial."""
+    """`response` with the readings of every part an ambiguous name refused, read by `run`.
+
+    Runs unfinished at `deadline` (a `time.monotonic()` value) are cancelled, and every part with a
+    run cut there is marked partial.
+    """
     if not isinstance(response, Resolution):
         return Expanded(response=response)
     cap = MAX_CANDIDATES_ALONE if len(response.parts) == 1 else MAX_CANDIDATES
@@ -121,8 +101,9 @@ async def expand_candidates(response: ResolveResponse, *, run: Run, deadline: fl
 
 
 def _answer_plan(parts: list[Part]) -> list[SentenceToken] | None:
-    """The sentence over `parts`. A definite reading can come from the response cache, whose Specs
-    lack what the renderer reads (`renderable`), so a lone one keeps its own sentence."""
+    """A definite reading from the response cache lacks what the renderer reads (`renderable`), so a
+    lone one keeps its sentence.
+    """
     if len(parts) == 1 and isinstance(part := parts[0], DefinitePart):
         return part_sentence_plan(
             part.spec.resolved.sentence_plan or (),
@@ -142,15 +123,11 @@ def _answer_plan(parts: list[Part]) -> list[SentenceToken] | None:
 
 @dataclass(frozen=True, slots=True)
 class _Sectors:
-    """A part refused on names that can mean several sectors, and one re-ask per combination of
-    their meanings."""
-
     part: NoDataPart
     named: tuple[NamedChoice, ...]
     options: list[NoDataOption]
 
     def settled(self, sink: _Sink, readings: PartReadings) -> tuple[Part, PartReadings]:
-        """The part the readings `sink` holds leave, with the readings to offer beside it."""
         refused = sink.refused
         every = not readings.partial and len(sink.definite) + len(refused) == len(self.options)
         empty = all(part.no_data.reason in _WITHOUT_FIGURES for part in refused.values())
@@ -203,20 +180,16 @@ class _Sectors:
 
 
 _WITHOUT_FIGURES = ("no_observations", "variable_not_resolved")
-"""The reasons of a sector no figures are held for: none at all, or none for the place or years."""
-
 _COUNTS = {1: "one sector", 2: "two sectors", 3: "three sectors"}
 
 
 def _either(labels: list[str]) -> str:
-    """`labels` as alternatives: "a", "a or b", "a, b, or c"."""
     if len(labels) < 3:
         return " or ".join(labels)
     return f"{', '.join(labels[:-1])}, or {labels[-1]}"
 
 
 def _sectors(part: Part) -> _Sectors | None:
-    """The names of several sectors `part` was refused on, None for every other part."""
     if not isinstance(part, NoDataPart) or part.no_data.reason != "qualifier_not_bound":
         return None
     named, asked = sector_readings(part.restatement) if part.restatement else ((), [])
@@ -232,8 +205,7 @@ def _sectors(part: Part) -> _Sectors | None:
 
 
 def _ambiguous_groups(part: object) -> list[list[NoDataOption]]:
-    """The re-asks of an `entity_ambiguous` part, one list per ambiguous name in query
-    order, in resolver order. Empty for every other part."""
+    """The re-asks of an `entity_ambiguous` part, one list per ambiguous name in query order."""
     if not isinstance(part, NoDataPart) or part.no_data.reason != "entity_ambiguous":
         return []
     groups: dict[int, list[NoDataOption]] = {}
@@ -250,8 +222,6 @@ async def _read(
     run: Run,
     sink: _Sink,
 ) -> None:
-    """Read the first name's choices concurrently, with as many of the later names'
-    readings as `budget` leaves it, in product order."""
     first, rest = groups[0], groups[1:]
     per_choice = math.prod(len(g) for g in rest)
     reads = []
@@ -271,8 +241,6 @@ async def _read_one(
     run: Run,
     sink: _Sink,
 ) -> None:
-    """Run one re-ask. A definite answer is a reading. An answer that asks a later name
-    again reads that name's choices in turn. Any other answer is a refused reading."""
     try:
         response = await run(option.data_query)
     except asyncio.CancelledError:
@@ -308,8 +276,8 @@ def withheld(
     rows: Rows = frozenset(),
 ) -> Expanded:
     """`expanded` without the figures of the datasets `withdrawn` and of those that can have one of
-    `rows`, or of every dataset when `withdrawn` is None (`search.engine.withheld_figures.withhold`),
-    its readings included."""
+    `rows`, or of every dataset when `withdrawn` is None.
+    """
     with Picks() as picks:
         return Expanded(
             withhold(expanded.response, withdrawn, picks, rows=rows).shown,

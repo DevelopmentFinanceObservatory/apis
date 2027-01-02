@@ -1,6 +1,3 @@
-"""`build_from_env` selects a fixed or Cloud Run source from environment settings, and every
-stamp carries the served catalogue's build id."""
-
 from __future__ import annotations
 
 import logging

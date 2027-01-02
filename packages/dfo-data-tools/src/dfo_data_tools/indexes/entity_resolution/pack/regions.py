@@ -1,8 +1,4 @@
-"""Translate resolvekit IDs to graph dcids.
-
-Custom-pack IDs include the dcid after the namespace prefix. `m49/*` and `wikidataId/*` use
-`region_ids.json`. A group whose membership has its graph node takes that node's dcid from
-`group_ids.json`, which retires the resolvekit id it replaces. Other IDs are graph dcids."""
+"""Translate resolvekit ids to graph dcids."""
 
 from __future__ import annotations
 
@@ -34,7 +30,7 @@ def _group_map() -> dict[str, str]:
 
 
 def identity_to_dcid(entity_id: str) -> str | None:
-    """Return the graph dcid, or `None` for a container ID without a non-null map entry."""
+    """`None` for a container id with no non-null map entry."""
     if entity_id.startswith(pack.NAMESPACE_PREFIX):
         return entity_id[len(pack.NAMESPACE_PREFIX) :]
     if entity_id.startswith(_CONTAINER_PREFIXES):
@@ -43,6 +39,4 @@ def identity_to_dcid(entity_id: str) -> str | None:
 
 
 def replacing_group_id(dcid: str) -> str | None:
-    """The group id that replaced `dcid` when `dcid` is a retired resolvekit group id, such as
-    `GroupOfSeven` for `groups/G7`. `None` for any other id."""
     return _group_map().get(dcid)

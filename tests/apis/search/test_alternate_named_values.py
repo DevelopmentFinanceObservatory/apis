@@ -1,11 +1,3 @@
-"""An alternate reading keeps the concept values of the elected reading.
-
-The model can list a shape of another measure as also plausible: GNI at purchasing power
-parity for a question that names GDP. A shape whose every member holds another value on a
-concept property the elected reading holds is not offered as a candidate, and a lower
-price basis of the elected measure gives way to it once the elected shape has data.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -78,9 +70,6 @@ _NODES = {
 
 
 class _NamesGdpLLM:
-    """Elects shape 0, binds the activity the query names, and lists every other shape as
-    also plausible."""
-
     def __init__(self, *, evidence: str = "mentioned") -> None:
         self._evidence = evidence
 
@@ -139,9 +128,9 @@ def test_an_alternate_of_another_measure_is_not_a_candidate():
 
 
 def test_an_alternate_differing_only_on_a_qualifier_left_at_its_default_is_no_rival():
-    """An estimate of GDP holds the named activity and differs from nominal GDP only on the
-    measurement qualifier. Nominal GDP holds the declared default reading and the question
-    names none, so that axis is closed and the nomination is no rival (status rule 2)."""
+    """Nominal GDP has the default measurement qualifier and the question names none, so the
+    estimate is no rival (status rule 2).
+    """
     result = _run([_NOMINAL_GDP, _ESTIMATED_GDP, _PPP_GNI])
 
     assert result.status == "definite"
@@ -149,8 +138,6 @@ def test_an_alternate_differing_only_on_a_qualifier_left_at_its_default_is_no_ri
 
 
 def test_a_lower_price_basis_of_the_elected_measure_is_not_a_candidate():
-    """Real GDP ranks below nominal GDP, which has data, and the query names no price
-    basis, so the default reading answers alone."""
     result = _run([_NOMINAL_GDP, _REAL_GDP, _PPP_GNI])
 
     assert result.status == "definite"
@@ -158,8 +145,6 @@ def test_a_lower_price_basis_of_the_elected_measure_is_not_a_candidate():
 
 
 def test_a_value_bound_as_the_slots_only_option_rejects_another_measure():
-    """The elected reading holds GDP whatever the binding's evidence, so GNI is another
-    concept."""
     result = _run([_NOMINAL_GDP, _PPP_GNI], llm=_NamesGdpLLM(evidence="sole_option"))
 
     assert result.status == "definite"
@@ -167,9 +152,6 @@ def test_a_value_bound_as_the_slots_only_option_rejects_another_measure():
 
 
 def test_an_alternate_passes_on_the_members_holding_the_elected_values_and_is_offered_whole():
-    """GNI holds another activity than the elected GDP and no member of it passes; real GDP
-    passes on its one member. Neither is a registry twin, so each is offered whole, as a
-    question electing it settles its bindings on the whole shape."""
     graph = FakeGraph(nodes=_NODES, obs={}, detect={}, resolve={})
     (gdp,) = derive_shapes(confirmed_svs=[_NOMINAL_GDP], graph=graph)
     (gni,) = derive_shapes(confirmed_svs=[_PPP_GNI], graph=graph)

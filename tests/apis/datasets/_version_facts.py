@@ -1,9 +1,6 @@
-"""The facts migration `0031_version_record_facts_backfill.sql` backfills from a stored version body.
-
-`facts_from_body` projects a body onto the fact columns key by key, as the migration's
-`UPDATE` does: a body holding `prepared_at` is a dataset version's, and one holding
-`input_content_versions` a published frame's. `version_facts_golden.json` holds the bodies the
-golden test projects, and the live backfill test applies the migration to the same bodies.
+"""`facts_from_body` projects a body onto the fact columns as the `UPDATE` in migration
+`0031_version_record_facts_backfill.sql` does. The golden and live backfill tests share the
+bodies in `version_facts_golden.json`.
 """
 
 from __future__ import annotations

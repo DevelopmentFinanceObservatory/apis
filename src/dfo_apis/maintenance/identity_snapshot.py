@@ -1,35 +1,10 @@
-"""`datasets-maintenance admin collect-identity-references --ai-bucket BUCKET --out PATH`: write
-the apis part of an identity snapshot (`identity_parts`).
+"""`admin collect-identity-references`: write the apis part of an identity snapshot.
 
-The part lists each version 1 `spec_` id and each `ops_` id the Datasets and Presentation
-databases and `ai`'s frame bucket store. The run writes to no database, and to a bucket only when
-`--out` names a `gs://` object.
-
-Each database is read in one read-only repeatable-read transaction whose statements time out
-before the connection's socket does (`_snapshot`). A list is read through a cursor, `FETCH_ROWS`
-or `SEARCH_ROWS` rows a statement, so neither memory nor a statement's time grows with it. Presentation is read
-first and Datasets second, so a definition registered while Presentation is read is still found.
-The bucket is read last, since no transaction covers it.
-
-The database replaces every id and version outside its grammar with null before a row leaves it
-(`_listed_sql`), so text under a `spec_id` key that is no id is never read. A second statement
-counts each source. The count of a JSON column counts the `"spec_id": "` members of its text,
-where the rows come from a path query, so a reference one of them misses shows as a difference.
-
-The run accounts for every column of both databases (`_treatments`). It lists them from the
-database's catalogue, and each one is read by a source (`TableSource.columns`), named in `UNREAD`
-with a reason, or of a type that cannot hold an id. Any other column stops the run, and so does a
-table outside the `datasets` and `presentation` schemas. Every read and unread column is then
-searched whole for ids and versions, inside the database, which returns those alone (`search_sql`).
-The run leaves out only a column of `identity_parts.UNGRANTED` that its role has no grant on. The ids of
-cached answers are counted apart (`identity_parts.CACHED_COLUMNS`).
-
-Every table of `identity_parts.EXPECTED_TABLES` must exist. A database that serves version 1 alone
-lacks those that the migrations numbered from 1000 create. The run goes on without a table only when
-the store's own record of applied migrations stops before the file that creates it, and the part
-states the table and the file. The role then needs `SELECT` on that record (`_MIGRATIONS_TABLES`).
-Any other missing table stops the run, which names it. The part names a table that is there and in
-no migration (`unlisted`).
+Each database is read in one read-only repeatable-read transaction. Presentation is read first, so a
+definition registered during that read is still found, and the bucket last. The database nulls every
+id outside its grammar before a row leaves it, and a second query counts each source by another
+route. Every column is read, declared unread or of a type that cannot hold an id, and any other
+stops the run. A table may be missing only when the store's migration record stops before it.
 """
 
 from __future__ import annotations
@@ -90,36 +65,30 @@ from dfo_data_tools.platform.telemetry.job_output import failure_text, failure_t
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 FETCH_ROWS = 200
-"""The rows one `FETCH` of a cursor reads."""
-
 SEARCH_ROWS = 20
-"""The rows one `FETCH` searches as text. Postgres takes about 70 microseconds for each id it
-finds with a version, so 20 rows with 8,000 of them each take some 12 seconds."""
+"""A row with thousands of ids takes seconds to search, so a fetch is small."""
 
 BUCKET_READS = 16
-"""The bucket objects read at a time."""
-
 type Options = dict[str, Any] | None
-"""The options a row states, empty for a plain rendering, or `None` when it does not say."""
+"""Empty for a plain rendering, `None` when the row does not say."""
 
 _NAMED = """'"spec_id": "'"""
-"""The text of a `spec_id` member with a string value, as Postgres prints a `jsonb`. A quoted
-copy inside a string value is printed with its quotes escaped, so it does not match."""
+"""A quoted copy inside a string value has its quotes escaped, so it does not match."""
 
 
 class CollectionRefused(Exception):
-    """The run stopped on a check. The message holds names, ids and counts alone."""
+    """The message has names, ids and counts alone."""
 
 
 def _stated(rendering: Mapping[str, object]) -> Options:
-    """The options a request states. One with none does not show that its pair is plain, since the
-    pair can be a derived version."""
+    """A request with no options does not show that its pair is plain, since the pair can be
+    derived.
+    """
     return options_of(rendering) or None
 
 
 def _recorded(record: Mapping[str, object]) -> Options:
-    """The options of the record `recorded_rendering.StoredRendering.to_record` writes. One
-    recorded as plain names the plain frame, whatever else shares its version."""
+    """A rendering recorded as plain names the plain frame."""
     if "minting" not in record:
         return None
     minting = record["minting"]
@@ -129,8 +98,7 @@ def _recorded(record: Mapping[str, object]) -> Options:
 
 
 def _version(row: Mapping[str, object]) -> Options:
-    """The options of a dataset version. A raw one is plain. A derived one is the first minting
-    its files record, as the frame refresh reads it, or unknown when they record none."""
+    """A derived version has the options of the first minting its files record, or unknown ones."""
     if row["derived"] is not True:
         return {} if row["derived"] is False else None
     links = cast("list[Mapping[str, object]] | None", row.get("links")) or []
@@ -147,32 +115,29 @@ def _version(row: Mapping[str, object]) -> Options:
 
 
 _MINTING = frozenset({"groupby", "without_party_totals"})
-"""The options that derive a version from its base."""
 
 
 def _over(own: dict[str, Any], version: Options) -> Options:
-    """The options of a read of a dataset version: its `own` over those of the `version`. A read of
-    `columns` alone can be of a grouped or cut version, so it is unknown when the version is."""
+    """A read of `columns` alone can be of a grouped or cut version, so it is unknown when the
+    version is.
+    """
     if version is None:
         return own if own.keys() & _MINTING else None
     return {**version, **own}
 
 
 def _file(own: dict[str, Any], version: Options) -> Options:
-    """The options of a file linked under a `version`. A file records its whole minting, so one
-    that states a grouping or a cut has its `own` options alone."""
+    """A file records its whole minting, so a grouping or cut stands alone."""
     return own if own.keys() & _MINTING else _over(own, version)
 
 
 def _name(row: Mapping[str, object]) -> Options:
-    """The options of a named rendering. A file that records no option can be linked under a
-    derived version, whose own pair it names."""
+    """A file that records no option can be linked under a derived version."""
     return _file(options_of(cast("Mapping[str, object]", row["name"])), _version(row))
 
 
 def _root(root: Mapping[str, object]) -> Options:
-    """The options a recipe's root was read with (`_ROOT_READ`). Those of one marked
-    `rendering_shared` can be another request's."""
+    """The options of a root marked `rendering_shared` can be another request's."""
     read = root["read"]
     if root["shared"] is True or not isinstance(read, Mapping):
         return None
@@ -181,8 +146,7 @@ def _root(root: Mapping[str, object]) -> Options:
 
 
 def _roots(row: Mapping[str, object]) -> Options:
-    """The options of a pair that names the recipe roots `row` lists: unknown when it names none,
-    or two that were not read alike."""
+    """Unknown when no root is named, or two that were not read alike."""
     options = [
         _root(root) for root in cast("list[Mapping[str, object]] | None", row["roots"]) or ()
     ]
@@ -191,10 +155,7 @@ def _roots(row: Mapping[str, object]) -> Options:
 
 @dataclass(frozen=True)
 class TableSource:
-    """A source read from tables. `rows` selects `spec_id`, `content_version`, `rendering` and
-    `definition`, one row per reference. The rows of `count` have an `n` each, whose sum counts
-    the references by another route. `columns` are the columns either reads, as `table.column`
-    in the schema. `options` reads a row's `rendering` when it has one."""
+    """`rows` selects one row per reference, and `count` counts them by another route."""
 
     name: str
     rows: str
@@ -211,8 +172,7 @@ def _row(spec_id: str, version: str = "NULL::text", rendering: str = "NULL::json
 
 
 def _objects(document: str, origin: str, *, rendering: str = "NULL::jsonb") -> str:
-    """One row per object `o`, at any depth of the `jsonb` expression `document` over `origin`,
-    whose `spec_id` member is a string. Strict mode visits each object once."""
+    """Strict mode visits each object once."""
     return (
         _row("o ->> 'spec_id'", "o ->> 'content_version'", rendering) + f"FROM {origin}, LATERAL "
         f"jsonb_path_query({document}, 'strict $.** ? (@.spec_id.type() == \"string\")') AS o"
@@ -220,7 +180,6 @@ def _objects(document: str, origin: str, *, rendering: str = "NULL::jsonb") -> s
 
 
 def _named(document: str) -> str:
-    """How many `spec_id` members with a string value the text of `document` has."""
     return f"(SELECT count(*) FROM regexp_matches(({document})::text, {_NAMED}, 'g'))"
 
 
@@ -233,9 +192,6 @@ _DERIVED = """'derived', v.base_content_version IS NOT NULL, 'links',
 CASE WHEN v.base_content_version IS NOT NULL THEN (SELECT jsonb_agg(a.rendering)
 FROM datasets.version_artifact a
 WHERE a.subject_id = v.subject_id AND a.content_version = v.content_version) END"""
-"""Members of a JSON object for `_version`: whether the version `v` is derived, and what the files
-of a derived one record."""
-
 
 _ROOTS = (
     "jsonb_array_elements(CASE WHEN jsonb_typeof(r.recipe -> 'roots') = 'array' "
@@ -248,16 +204,11 @@ _ROOT_READ = (
     "WHERE v.subject_id = root -> 'dataset' ->> 'spec_id' "
     "AND v.content_version = root -> 'dataset' ->> 'content_version'), '{\"derived\": null}')"
 )
-"""What `_root` reads of a recipe's root: the options its frame was read with
-(`root_options.read_options`), its mark, and the dataset version they were laid over."""
-
 _NODE_ROOTS = (
     f"jsonb_build_object('roots', (SELECT jsonb_agg({_ROOT_READ}) FROM {_ROOTS} "
     "WHERE root -> 'frame' ->> 'spec_id' = o ->> 'spec_id' "
     "AND root -> 'frame' ->> 'content_version' = o ->> 'content_version'))"
 )
-"""The roots of a recipe that the pair `o` of its tree names by their frame, or null for none."""
-
 DATASETS_SOURCES = (
     TableSource(
         "spec_registry",
@@ -276,7 +227,7 @@ DATASETS_SOURCES = (
         columns=("spec_definition.spec_id", "spec_definition.definition"),
     ),
     # An answer names a dataset before anything registers it, so this row can hold the only
-    # definition of an id a conversation stores.
+    # definition of an id.
     TableSource(
         "definition_row",
         "SELECT m.key_hash AS spec_id, NULL::text AS content_version, NULL::jsonb AS rendering, "
@@ -304,8 +255,8 @@ DATASETS_SOURCES = (
         ),
         options=_version,
     ),
-    # `/v2` builds datasets of both identity versions, so this table holds versions of both. Those
-    # of version 1 are plain. Only a version 2 dataset is built from the versions in `inputs`.
+    # This table has versions of both identity versions, and only version 2 ones are built from
+    # `inputs`.
     TableSource(
         "v2_version",
         _row("v.dataset_id", "v.id", "jsonb_build_object('derived', v.inputs <> '{}')")
@@ -314,7 +265,7 @@ DATASETS_SOURCES = (
         columns=("v2_version.id", "v2_version.dataset_id", "v2_version.inputs"),
         options=_version,
     ),
-    # A reference to a rendering names it by `frame_version`, so that is the pair's version.
+    # A reference to a rendering names it by `frame_version`.
     TableSource(
         "rendering_name",
         _row(
@@ -345,9 +296,8 @@ DATASETS_SOURCES = (
         "SELECT 2 * count(*) AS n FROM datasets.spec_alias",
         columns=("spec_alias.posted_spec_id", "spec_alias.served_spec_id"),
     ),
-    # A recipe's root names its dataset and the frame read from it, beside the options of that
-    # read (`roots.rendering.resolved_root`), which can leave out those of a grouped or cut
-    # dataset version. The tree names a root by its frame alone.
+    # A recipe's root names its dataset and frame beside the options of that read, which can leave
+    # out those of a grouped or cut version.
     TableSource(
         "frame_recipe",
         "".join(
@@ -378,8 +328,7 @@ DATASETS_SOURCES = (
 ABSENT = MappingProxyType(
     {source: CAN_BE_ABSENT[source][1] for source in ("collection_member", "collection_registry")}
 )
-"""The Datasets sources whose table a migration dropped, by the evidence. No column of either is
-declared, so a database that has the table after all stops the run."""
+"""A database that has one of these tables after all stops the run."""
 
 _FRAME_TABLES = (
     ("share_slot", "NULL::jsonb"),
@@ -387,11 +336,9 @@ _FRAME_TABLES = (
     ("served_frame", "rendering"),
     ("v2_page_item", "NULL::jsonb"),
 )
-"""Every Presentation table with a `frame_spec_id` column, and its rendering."""
 
 
 def _frames(tables: Sequence[tuple[str, str]]) -> TableSource:
-    """The source of the frames that `tables` of `_FRAME_TABLES` name."""
     return TableSource(
         "frame_spec_id",
         " UNION ALL ".join(
@@ -444,8 +391,7 @@ PRESENTATION_SOURCES = (
         _json_count("presentation.share", "payload"),
         columns=("share.payload",),
     ),
-    # A component names its dataset beside the version it is pinned to, or the one it is drawn on.
-    # The `legacy_` members of an editing state copy component_revision and share_slot rows.
+    # The `legacy_` members of an editing state copy `component_revision` and `share_slot` rows.
     TableSource(
         "v2_component",
         _row("c.source_dataset", "coalesce(c.source_version, c.drawn_on)")
@@ -491,8 +437,6 @@ _WRITE = (
 
 
 def _declared(*groups: tuple[str, str, str]) -> Mapping[str, str]:
-    """The reason of each `schema.table.column`, from groups of a table, its columns and one
-    reason."""
     return MappingProxyType(
         {
             f"{table}.{column}": reason
@@ -661,6 +605,9 @@ UNREAD = _declared(
     ("datasets.takedown_cause", "closed root", _CLOSED),
     ("datasets.takedown_cause", "why", _OWN),
     ("datasets.takedown_cause", "set_by freed_by free_reason", _OPERATOR),
+    ("datasets.takedown_search", "root", _CLOSED),
+    ("datasets.takedown_search", "replaced_by", _VERSION),
+    ("datasets.takedown_search", "reason set_by", _OPERATOR),
     ("datasets.withdrawal", "version_id replaced_by", _VERSION),
     ("datasets.withdrawal", "withdrawn_by reason", _OPERATOR),
     ("datasets.withdrawal_ended", "closed", _CLOSED),
@@ -712,9 +659,9 @@ UNREAD = _declared(
     ("presentation.v2_component_version", "comp_id role", _COMPONENT),
     ("presentation.v2_page_item", "page_id item_id", _COMPONENT),
 )
-"""Why no reference is taken from each of these columns. The reason excuses none of them from the
-search for ids. The live test compares the declared columns with a migrated database's, so a
-migration that adds a column fails it until the column is declared."""
+"""The reason excuses no column from the search. A live test compares these with a migrated
+database.
+"""
 
 COMPUTED_FRAMES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
@@ -724,10 +671,9 @@ COMPUTED_FRAMES: Mapping[str, tuple[str, ...]] = MappingProxyType(
         )
     }
 )
-"""The paths of a JSON column that hold the digest of a computed frame, by column. The digest has
-the form of a dataset version and names none: the frame's own pair is `ops_` and `ocv_`. An answer
-states it for its result and again in its summary (`requests.AnalysisResult.body`), and no step
-or root of it has one."""
+"""These digests have the form of a version and name no dataset. The second path is for answer
+format 16 and earlier.
+"""
 
 COMPONENT_FRAMES: Mapping[str, str] = MappingProxyType(
     {
@@ -736,11 +682,7 @@ COMPONENT_FRAMES: Mapping[str, str] = MappingProxyType(
         "datasets.v2_version.manifest": "{trace,components}",
     }
 )
-"""The path of the components a composite's frame was composed from, by the JSON column that has its
-trace (`composite.ComponentSummary.as_trace_entry`). The `content_version` of each is the digest of
-the frame its rows alone make. That frame is composed in memory and never stored, the entry has no
-dataset id beside the digest, and no reader of the entries takes the digest, so it is no reference.
-Every other member of an entry, and every other key of the trace, is searched."""
+"""A composite's component digests name frames that are never stored, so they are no references."""
 
 _MINTS, _ANCHORS, _FRAMES = "mints/", "anchors/", "frames/"
 _EXPORTS = ("exports/conversation-frames/", "exports/identity-references/")
@@ -763,13 +705,10 @@ BUCKET_COLUMNS = MappingProxyType(
         },
     }
 )
-"""The prefixes of `ai`'s frame bucket, accounted for as columns. An object under any other stops
-the run."""
+"""An object under any other prefix stops the run."""
 
 
 class RecordObjects(Protocol):
-    """The bucket reads the run needs (`GcsNamedObjects`)."""
-
     def names(self, prefix: str) -> list[str]: ...
 
     def read(self, object_name: str) -> bytes: ...
@@ -777,17 +716,12 @@ class RecordObjects(Protocol):
 
 @dataclass
 class _Found:
-    """The ids and versions one column's text holds."""
-
     ids: set[str] = field(default_factory=set)
     occurrences: int = 0
     versions: set[str] = field(default_factory=set)
-    """Each version, as `<id>@<version>` where it follows its id."""
     expires: dict[str, datetime] = field(default_factory=dict)
-    """When the last row holding each id and version expires, for the rows of a cache."""
 
     def add(self, matches: Sequence[str], *, expires: datetime | None = None) -> None:
-        """Add matches of `IN_TEXT`."""
         for match in matches:
             spec_id, version = split_match(match)
             named = [entry := "@".join(filter(None, (spec_id, version)))]
@@ -803,8 +737,6 @@ class _Found:
 
 @dataclass
 class _Collected:
-    """What the run has written so far, for its trailer."""
-
     out: TextIO
     counts: dict[str, int] = field(default_factory=dict)
     collections: Counter[str] = field(default_factory=Counter)
@@ -812,16 +744,11 @@ class _Collected:
     written: Counter[str] = field(default_factory=Counter)
     absent: dict[str, str] = field(default_factory=lambda: dict(ABSENT))
     uncreated: dict[str, str] = field(default_factory=dict)
-    """The tables of `EXPECTED_TABLES` the databases lack, each with its migration."""
     unlisted: set[str] = field(default_factory=set)
     named: set[str] = field(default_factory=set)
-    """The ids lines name, the versions they name, and each id and version of one line as
-    `<id>@<version>`."""
     identity_v2: set[str] = field(default_factory=set)
     v2_versions: dict[str, str] = field(default_factory=dict)
-    """The dataset of each version of an identity version 2 dataset (`_V2_VERSIONS_SQL`)."""
     versions: dict[tuple[str, str], Options] = field(default_factory=dict)
-    """The options of each version a `version_record` row holds."""
     rendered: int = 0
     schemas: set[str] = field(default_factory=set)
     columns: dict[str, Column] = field(default_factory=dict)
@@ -843,7 +770,6 @@ class _Collected:
         options: Options = None,
         definition: dict[str, Any] | None = None,
     ) -> None:
-        """Write one reference, or count a row whose id is outside the grammar."""
         if spec_id is None:
             (self.collections if is_collection else self.other_ids)[source] += 1
             return
@@ -882,7 +808,6 @@ class _Collected:
         self.read_at[store] = (started, datetime.now(UTC))
 
     def unnamed_versions(self, found: _Found) -> list[str]:
-        """The versions of `found` that no line names."""
         return sorted(found.versions - self.named)
 
     def trailer(self) -> Trailer:
@@ -940,7 +865,6 @@ class _Collected:
 
 
 def _listed_sql(rows: str) -> str:
-    """`rows` with each id and version outside its grammar replaced by null in the database."""
     return (
         f"SELECT CASE WHEN q.spec_id ~ '{VERSION_ID_PATTERN}' THEN q.spec_id END AS spec_id, "
         f"CASE WHEN q.content_version ~ '{CONTENT_VERSION_PATTERN}' THEN q.content_version END "
@@ -954,11 +878,9 @@ _DIGEST = "^cv_[0-9a-f]{32}$"
 
 
 def search_sql(table: str, columns: Sequence[str], *, also: Sequence[str] = ()) -> str:
-    """One row per row of `table`: for each of `columns`, the ids and versions in the text of the
-    whole value (`IN_TEXT`), repeats included, as `c0`, `c1` and so on, then the columns `also` as
-    they are. The text of a column of `COMPUTED_FRAMES` or `COMPONENT_FRAMES` is without the digests
-    at its paths, and `computed0` and so on count them. No other text is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
-    also inside an array, a domain or a row."""
+    """`_snapshot` makes `::text` print the printable bytes of a `bytea` as they are. No other text
+    is returned.
+    """
     texts, counts = [f't."{name}"' for name in columns], ""
     for i, name in enumerate(columns):
         if paths := COMPUTED_FRAMES.get(f"{table}.{name}"):
@@ -1007,13 +929,11 @@ _COLUMNS_SQL = (
     "AND c.relkind IN ('r', 'p', 'f', 'm', 'v') "
     "AND a.attnum > 0 AND NOT a.attisdropped ORDER BY n.nspname, c.relname, a.attnum"
 )
-"""Every column of the database outside the system schemas. `information_schema` would leave out
-those the role cannot read."""
+"""`information_schema` would leave out the columns that the role cannot read."""
 
 _CACHE = "datasets.memo"
 _CACHED_KINDS = ("answer", "extraction", "model")
-"""The kinds of a memo row that expire 168 hours after they are written. A `definition` row lives a
-year from its last use, and a kind not listed here is searched as any other row."""
+"""A `definition` row lives a year from its last use, so it is searched like any other."""
 
 _FILES_SQL = (
     "SELECT a.subject_id AS spec_id, a.content_version, a.artifact_digest, CASE WHEN EXISTS ("
@@ -1021,8 +941,7 @@ _FILES_SQL = (
     "n.content_version = a.content_version AND n.artifact_digest = a.artifact_digest) "
     "THEN NULL ELSE a.rendering END AS rendering FROM datasets.version_artifact a"
 )
-"""Each linked file, with its rendering unless a `rendering_name` row names the frame read from
-it. A file linked before that table existed has no row until a mint lists it again."""
+"""A file linked before `rendering_name` existed has no row there."""
 
 _REGISTERED_V2_SQL = "SELECT spec_id AS id FROM datasets.spec_registry WHERE identity_version = '2'"
 _DEFINED_V2_SQL = (
@@ -1035,28 +954,25 @@ _V2_VERSIONS_SQL = (
     "SELECT v.id, v.dataset_id FROM datasets.v2_version v JOIN datasets.v2_dataset d "
     "ON d.dataset_id = v.dataset_id WHERE d.identity_version = '2'"
 )
-"""The versions of identity version 2 datasets. `datasets.v2_version` holds those of version 1
-datasets too, and one whose dataset has no row counts as version 1."""
+"""A version whose dataset has no row counts as version 1."""
 
 
 @contextmanager
 def _snapshot(store: DatasetStore) -> Generator[Transaction]:
-    """A read-only repeatable-read transaction of `store`. Each statement times out after five
-    sixths of the socket's bound, so the database ends a slow one before the client gives up on
-    the connection. `DATASET_STORE_CONNECT_TIMEOUT` raises the bound of the Datasets store. Bytes
-    cast to text keep their printable characters, so the search finds an id in them. A row
-    policy that would hide a row makes the read fail."""
+    """Statements time out before the socket does, so the database ends a slow one first. A row
+    policy that would hide a row makes the read fail.
+    """
     timeout_ms = int(store.bounds.connect * 1000 * 5 / 6)
     with store.transaction() as tx:
         tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         tx.execute(f"SET LOCAL statement_timeout = '{timeout_ms}ms'")
+        # Prints bytes as the text they hold, so the id search finds ids in them.
         tx.execute("SET LOCAL bytea_output = 'escape'")
         tx.execute("SET LOCAL row_security = off")
         yield tx
 
 
 def _stream(tx: Transaction, sql: str, *, rows: int) -> Iterator[Mapping[str, object]]:
-    """The rows of `sql`, `rows` at a time."""
     tx.execute(f"DECLARE identity_rows NO SCROLL CURSOR FOR {sql}")
     while fetched := tx.fetch_all(f"FETCH {rows} FROM identity_rows"):
         yield from fetched
@@ -1066,12 +982,8 @@ def _stream(tx: Transaction, sql: str, *, rows: int) -> Iterator[Mapping[str, ob
 def _treatments(
     tx: Transaction, collected: _Collected, schema: str, sources: Sequence[TableSource]
 ) -> dict[str, dict[str, Column]]:
-    """The treatment of each column of the database, by table.
-
-    Raises:
-        CollectionRefused: The database has a table outside `schema`, or a column that is neither
-            read nor declared and whose type can hold an id, or that the role has no grant on and
-            `UNGRANTED` does not list.
+    """Raises:
+    CollectionRefused: a table or column is not accounted for, or cannot be read.
     """
     readers: dict[str, list[str]] = {}
     for source in sources:
@@ -1123,22 +1035,16 @@ _MIGRATIONS_TABLES = MappingProxyType(
         "presentation": "presentation.presentation_store_schema_migrations",
     }
 )
-"""The store's own record of applied migrations, by schema."""
 
 
 def _uncreated(
     tx: Transaction, schema: str, tables: Mapping[str, Mapping[str, Column]]
 ) -> dict[str, str]:
-    """The tables of `EXPECTED_TABLES` that `schema` lacks, `tables` being those it has, each with
-    the migration that creates it.
-
-    Migrations are applied in file order, each in one transaction with its record. So a table is
-    not created yet only when the record stops before its migration, and has every migration that
-    created a table the database has.
+    """Migrations apply in file order, so a table is not created yet only when the record stops
+    before it.
 
     Raises:
-        CollectionRefused: A table is missing in any other case, or the store's record of applied
-            migrations is missing, empty, or out of the role's reach.
+        CollectionRefused: A table is missing otherwise, or the record cannot be read.
     """
     record = _MIGRATIONS_TABLES[schema]
     if record not in tables:
@@ -1184,15 +1090,12 @@ _TABLE = re.compile(r"\b(?:datasets|presentation)\.[a-z_0-9]+")
 
 
 def _lacks(sql: str, uncreated: Collection[str]) -> list[str]:
-    """The tables of `uncreated` that `sql` reads."""
     return sorted(set(_TABLE.findall(sql)).intersection(uncreated))
 
 
 def _readable(source: TableSource, schema: str, uncreated: Collection[str]) -> TableSource | None:
-    """`source` without its tables of `uncreated`, or `None` when its own table is one of them.
-
-    Raises:
-        CollectionRefused: The source of a table that version 1 has cannot be read without them.
+    """Raises:
+    CollectionRefused: A version 1 source cannot be read without the uncreated tables.
     """
     if source.name == "frame_spec_id" and (
         tables := [t for t in _FRAME_TABLES if f"{schema}.{t[0]}" not in uncreated]
@@ -1245,7 +1148,6 @@ def _collect_schema(
 
 
 def _search(tx: Transaction, collected: _Collected, table: str, columns: Sequence[str]) -> None:
-    """Count the ids and versions in the text of `columns`, those of cached answers apart."""
     names = [f"{table}.{column}" for column in columns]
     found = [collected.found.setdefault(name, _Found()) for name in names]
     cached = [
@@ -1267,10 +1169,7 @@ def _search(tx: Transaction, collected: _Collected, table: str, columns: Sequenc
 
 
 def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
-    """Write the options of each frame whose file has options and no `rendering_name` row, under
-    the names `ai` can have given it: `groupby.by` sorted or as given, and the file's digest in the
-    name or not. A name that took an enrichment stamp cannot be computed, since a file does not
-    record the stamp, so the assembler counts a reference to it as `options_unknown`."""
+    """A name with an enrichment stamp cannot be computed, since a file does not record it."""
     if lacked := _lacks(_FILES_SQL, collected.uncreated):
         raise CollectionRefused(f"linked files are read from tables not created yet: {lacked}")
     for row in _stream(tx, _FILES_SQL, rows=FETCH_ROWS):
@@ -1296,9 +1195,8 @@ def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
                 for as_given in (False, True)
             }
         except (KeyError, TypeError):
-            # `frame_name.link_name` gives such a rendering no name.
             continue
-        # The name is of the file's own options, and its frame can also have those of its version.
+        # The name is of the file's options, and its frame can also have those of its version.
         stated = _file(options, collected.versions.get((spec_id, version)))
         if stated is None:
             continue
@@ -1309,7 +1207,6 @@ def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
 def collect_databases(
     collected: _Collected, *, datasets: DatasetStore, presentation: DatasetStore
 ) -> None:
-    """Read both databases, each in one snapshot, Presentation first."""
     with collected.timed("presentation"), _snapshot(presentation) as tx:
         _collect_schema(tx, collected, "presentation", PRESENTATION_SOURCES)
     with collected.timed("datasets"), _snapshot(datasets) as tx:
@@ -1335,7 +1232,6 @@ _NAMED_IN_RECORD = re.compile(rb'"spec_id"\s*:\s*"')
 def _note_pair(
     collected: _Collected, source: str, pair: Mapping[str, object], options: Options
 ) -> None:
-    """Write the reference `pair` makes, an id or version outside its grammar left out."""
     spec_id, version = pair.get("spec_id"), pair.get("content_version")
     named = isinstance(version, str) and _CONTENT_VERSION.fullmatch(version) is not None
     collected.note(
@@ -1351,8 +1247,6 @@ def _note_pair(
 def _minted(
     collected: _Collected, record: Mapping[str, object], stated: Mapping[str, object]
 ) -> Options:
-    """The options of the pairs of a mint record that states `stated`, over those of the dataset
-    version it names."""
     own = _stated(stated)
     dataset = cast("Mapping[str, object]", record["dataset"])
     match dataset.get("spec_id"), dataset.get("content_version"):
@@ -1363,7 +1257,6 @@ def _minted(
 
 
 def _pairs(value: object) -> Iterator[Mapping[str, object]]:
-    """Each object, at any depth of `value`, whose `spec_id` member is a string."""
     if isinstance(value, Mapping):
         if isinstance(value.get("spec_id"), str):
             yield cast("Mapping[str, object]", value)
@@ -1375,22 +1268,10 @@ def _pairs(value: object) -> Iterator[Mapping[str, object]]:
 
 
 def collect_records(collected: _Collected, objects: RecordObjects) -> None:
-    """Read `ai`'s mint records (`mints/<layout>/<spec_id>/<content_version>.json`) and anchor
-    records (`anchors/<layout>/<key>.json`), of every layout version the bucket has, and the names
-    of its frame objects.
-
-    A mint record is two references, each with the record's options over those of its dataset
-    version (`_minted`): the dataset pair it was minted from, and the frame pair it names. An
-    anchor record is one per root and per population.
-    The count of mint references is two for each object listed and not gone, and that of anchors is
-    of the `spec_id` members in the bytes read. No lifecycle rule deletes from this bucket, so a
-    record missing at its read was deleted by hand or replaced by a tombstone after the listing.
-    It is counted as gone (`Objects`), and the ids and versions in its name are kept. The name of
-    an anchor record holds none.
+    """A record missing at its read is counted as gone, and the ids in its name are kept.
 
     Raises:
-        CollectionRefused: The bucket has an object outside the prefixes of `BUCKET_COLUMNS`, or an
-            object is not a record of its kind. The message names the prefix or the object.
+        CollectionRefused: an object has an unknown prefix or is not a record of its kind.
     """
     collected.columns |= BUCKET_COLUMNS
     with collected.timed("ai_bucket"), ThreadPoolExecutor(BUCKET_READS) as reads:
@@ -1445,9 +1326,9 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
 
 
 def _undeclared(names: Iterable[str]) -> dict[str, int]:
-    """How many of the objects `names` are outside every prefix of `BUCKET_COLUMNS`, by the
-    shortest prefix that no declared one is under. An object with no such prefix counts under an
-    empty one, since its name could hold any text."""
+    """An object with no declared prefix counts under the empty one, since its name could hold any
+    text.
+    """
     declared = tuple(column.removeprefix("ai_bucket.") for column in BUCKET_COLUMNS)
     outside: Counter[str] = Counter()
     for name in names:
@@ -1491,13 +1372,8 @@ def collect_part(
     presentation: DatasetStore,
     objects: RecordObjects,
 ) -> Trailer:
-    """Write the apis part to `out` and return its trailer. `release` is the graph release of the
-    cutover taxonomy.
-
-    Raises:
-        CollectionRefused: A source's count differs from its rows, a column is not declared, a
-            table is missing that the store's record does not show uncreated, or a bucket
-            object is no record. The part has no trailer then.
+    """Raises:
+    CollectionRefused: the run cannot account for a source. The part then has no trailer.
     """
     out.write(encode(Header(store="apis", release=release, started_at=datetime.now(UTC))))
     collected = _Collected(out)
@@ -1521,13 +1397,9 @@ def collect_part(
 
 
 def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
-    """Write the part to the new local file or new `gs://` object `out`. The part is written to a
-    scratch file first, so a failed run leaves nothing at `out`. It writes one
-    `datasets_identity_references_collected` line with the counts, a `WARNING` when a column's
-    text holds an id or a version no line names or a row's id is damaged, and exits 0. Any failure exits 1 with one
-    `datasets_maintenance_failed` line. Once the run reads, an error of the database or a parser
-    can quote a stored value, so the line has the message of a
-    `CollectionRefused` or a failed connection alone, and the SQLSTATE."""
+    """A failed run leaves nothing at `out`. A database or parser error can quote a stored value, so
+    no such message is logged.
+    """
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
 

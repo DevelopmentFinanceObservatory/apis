@@ -1,5 +1,3 @@
-"""Facet elections must select a combination present on a probed facet."""
-
 from __future__ import annotations
 
 import httpx
@@ -41,8 +39,7 @@ _SUBJECT_HEADER = (
     "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
 )
 
-# EUR outranks USD by obs_count (1000 vs 1), but a native USD request
-# must select the USD facet on every axis.
+# EUR outranks USD by count, but a native USD request must select the USD facet on every axis.
 _FACET_USD = Facet(
     facet_id="f_usd",
     provenance_id=_USD_PROVENANCE,
@@ -110,10 +107,8 @@ def _router_sdmx(bodies_by_stat_var: dict[str, str]) -> tuple[SdmxClient, list[h
 
 
 def test_generate_member_recovers_the_native_currency_facet_over_a_higher_ranked_disagreeing_alternative():
-    """The EUR facet leads with 1000 observations, while the USD/current
-    request selects USD. Every axis must resolve to the facet with the real
-    USD observation. Axes once ranked independently, elected a combination no facet carries,
-    and the member returned a silent empty result.
+    """Axes once ranked independently elected a combination no facet has, and the member returned a
+    silent empty result.
     """
     graph = FakeGraphReader(
         facets={(_BARE_STAT_VAR, _ENTITY): [_FACET_USD, _FACET_EUR]}, arcs=_arcs()
@@ -145,10 +140,6 @@ def test_generate_member_recovers_the_native_currency_facet_over_a_higher_ranked
 
 
 def test_select_facet_elects_a_coherent_combination_directly():
-    """The same reproduction at `facets.select_facet`'s own level, matching
-    `verify-p1-facet-tuple.md`'s own repro script: all three axes elect
-    `f_usd`, and `joint_matches` finds it.
-    """
     all_bindings = {"unit": FacetBinding(state="request", request=UnitRequest("USD", "current"))}
     candidates = [_FACET_USD, _FACET_EUR]
     selections = {
@@ -174,9 +165,6 @@ def test_select_facet_elects_a_coherent_combination_directly():
 
 
 def test_no_currency_match_falls_through_to_the_ordinary_disagreeing_ranking():
-    """Without a USD candidate, all axes rank the same pool and choose the
-    higher-count EUR facet.
-    """
     facet_gbp = Facet(
         facet_id="f_gbp",
         provenance_id=_USD_PROVENANCE,
@@ -206,8 +194,8 @@ def test_no_currency_match_falls_through_to_the_ordinary_disagreeing_ranking():
 
 
 def test_select_member_facets_refuses_rather_than_degrading_when_a_declared_policy_still_diverges():
-    """A declared provenance policy can select EUR while the unit request
-    selects USD. The incoherent selection must raise `FacetNotAvailableError`.
+    """A declared policy can select EUR while the request selects USD, which must raise
+    `FacetNotAvailableError`.
     """
     policy = FacetDefaultPolicy(
         resolved_ref=_EUR_PROVENANCE,

@@ -1,9 +1,5 @@
-"""`dfo_analysis_engine.vocabulary.place_type`: the levels of every place typed Country beside another type, and
-whether several places sit at one level.
-
-The cells are the `typeOf` values the development mixer lists for the places GDP
-(`Amount_EconomicActivity_GrossDomesticProduction_Nominal`, 1,996 places) and female life
-expectancy (`LifeExpectancy_Person_Female`, 1,885) have data at.
+"""The cells are `typeOf` values the development mixer lists for places with GDP or female life
+expectancy data.
 """
 
 from __future__ import annotations
@@ -25,7 +21,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
     party_roles_on,
 )
 
-# Territories each sovereign state's numbers leave out: countries.
+# Countries, whose sovereign state's numbers leave them out.
 _TERRITORIES = {
     "country/ASM": "AdministrativeArea1,Country",
     "country/BMU": "AdministrativeArea1,Country",
@@ -54,7 +50,7 @@ def test_a_place_typed_country_with_no_nuts_level_is_a_country(cell: str) -> Non
 
 
 def test_a_nuts_region_typed_country_is_not_one() -> None:
-    # Åland: Finland's numbers include it.
+    # Åland, which Finland's numbers include.
     assert levels_of("AdministrativeArea1,Country,EurostatNUTS1,Region") == {
         "AdministrativeArea1",
         "EurostatNUTS1",
@@ -140,8 +136,7 @@ def test_a_party_kind_cell_names_one_of_three_kinds(cell: str, accepted: bool) -
 
 
 def test_the_extending_agency_is_a_party_on_the_origin_beside_the_provider() -> None:
-    """IATI's `financingExtender` includes a kind and sits on the origin axis, so its whole side
-    is every provider, as the provider's is."""
+    """IATI's `financingExtender` includes a kind and sits on the origin axis."""
     assert party_roles_on("origin") == ("financingExtender", "financingProvider")
     assert party_roles_on("destination") == ("financingRecipient",)
     assert {role: IDENTITY_KEY_AXES[role] for role in PARTY_ROLES} == {

@@ -1,5 +1,3 @@
-"""Tests `materialise_spec` success, empty results, ceiling refusals, and coverage warnings."""
-
 from __future__ import annotations
 
 import io
@@ -65,8 +63,6 @@ from tests.data_tools.materialise.conftest import FakeGraphReader, only_chunk
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
-# The graph wire keys on the bare dcid; `FakeGraphReader` fixtures below
-# use that bare form to match what `generation.py` sends.
 _BARE_STAT_VAR = "MalariaGrantDisbursements"
 
 _CSV_HEADER = (
@@ -102,8 +98,6 @@ def _csv_row(*, recipient: str, year: str, value: str) -> str:
 def _sdmx_client(
     csv_body: str, *, availability: ScopeAvailability | None = None
 ) -> tuple[SdmxClient, list[httpx.Request]]:
-    """Serves `csv_body` to every data read, and the default place scope's availability reads
-    from `availability`. Records the data reads."""
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -120,7 +114,6 @@ def _sdmx_client(
 
 
 def _coverage_for(facets: list[Facet], *, entities: list[str], year: int = 2015) -> CoverageIndex:
-    """Builds coverage for each facet and recipient; the request binds only recipient."""
     role_names = {_BARE_STAT_VAR: RoleNames(donor="donor", recipient="recipient")}
     facet_metadata = {
         facet.facet_id: FacetMetadata(
@@ -177,8 +170,6 @@ def test_happy_path_bound_facets_all_three_axes_non_empty_result():
         coverage=coverage,
     )
 
-    # The one dispatched fetch: candidates come from `coverage`, an
-    # in-memory lookup, so no SDMX probe call precedes it.
     assert len(requests) == 1
     assert len(only_chunk(result).rows) == 2
     assert result.coverage.rows == 2
@@ -200,7 +191,6 @@ def test_happy_path_bound_facets_all_three_axes_non_empty_result():
 
 
 def test_progress_counter_ends_equal_to_the_frame_row_count():
-    """Progress counts surviving rows on the single-member path."""
     csv_body = (
         _CSV_HEADER
         + _csv_row(recipient="country/TGO", year="2015", value="1000")
@@ -229,7 +219,6 @@ def test_progress_counter_ends_equal_to_the_frame_row_count():
 
 
 def test_a_cancelled_progress_stops_the_spec_at_its_first_chunk_boundary():
-    """A cancelled progress counter stops materialisation at the next chunk boundary."""
     csv_body = _CSV_HEADER + _csv_row(recipient="country/TGO", year="2015", value="1000")
     sdmx, _requests = _sdmx_client(csv_body)
     graph = FakeGraphReader(facets={(_BARE_STAT_VAR, "country/TGO"): [_FACET]})
@@ -255,7 +244,6 @@ def test_a_cancelled_progress_stops_the_spec_at_its_first_chunk_boundary():
 
 
 def test_output_profile_seconds_measures_only_the_profile_call(monkeypatch: pytest.MonkeyPatch):
-    """The reported duration includes the profile call's 20 ms sleep."""
     real_measure = finish_module.measure_output_profile_from_chunks
 
     def _slow_measure(*args: object, **kwargs: object):
@@ -286,8 +274,7 @@ def test_output_profile_seconds_measures_only_the_profile_call(monkeypatch: pyte
 
 
 def test_role_set_divergence_between_declared_roles_and_the_sdmx_response_refuses():
-    """If the SDMX header reports `donor` after shape resolution declared `recipient`,
-    streaming raises `SdmxResponseError` before yielding a batch or building a frame."""
+    """The SDMX header reports `donor` after shape resolution declared `recipient`."""
     diverged_header = (
         "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,donor,unit,measurementMethod,"
         "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
@@ -375,9 +362,7 @@ def test_subject_only_request_with_no_bound_entity_mints_every_place_that_holds_
 
     result = _spec(_subject_request(), sdmx=sdmx, graph=graph)
 
-    # The fetch names every place availability lists, Earth's total among them. Uganda holds
-    # no data. The graph reads no containment, and the answer covers every place with data, so
-    # it carries no countries warning.
+    # Uganda has no data, yet the answer covers every place with data, so no countries warning.
     assert result.coverage.rows == 3
     (fetch,) = requests
     assert fetch.url.params["c[observationAbout]"] == "country/KEN,country/TGO,Earth"
@@ -409,15 +394,14 @@ def test_subject_only_request_over_more_places_than_one_request_carries_fetches_
 
     result = _spec(_subject_request(), sdmx=sdmx, graph=graph)
 
-    # Every place is fetched once, across several requests, and every row serves.
     assert len(named) > 1
     assert [place for slice_places in named for place in slice_places] == places
     assert result.coverage.rows == len(places)
 
 
 def test_subject_only_request_with_no_bound_entity_over_the_row_ceiling_refuses_over_ceiling():
-    # Admission has no price for a subject-only request, so this ceiling is what bounds a
-    # mint of every country.
+    # Admission has no price for a subject-only request, so this ceiling bounds an every-country
+    # mint.
     graph = FakeGraphReader(
         facets={
             ("Count_Person", "country/KEN"): [_FACET],
@@ -441,12 +425,11 @@ def test_subject_only_request_with_no_bound_entity_over_the_row_ceiling_refuses_
             ceiling=1,
         )
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
 
 
 def test_subject_only_request_past_the_availability_cap_mints_its_countries_and_says_so():
-    # Availability lists more places than `place_scope.MAX_EVERY_PLACE`, so the scope falls
-    # back to the countries with data, and the mint warns that it covers those alone.
+    # Past `place_scope.MAX_EVERY_PLACE` the scope falls back to the countries with data and warns.
     graph = FakeGraphReader(
         facets={
             ("Count_Person", "country/KEN"): [_FACET],
@@ -503,7 +486,6 @@ def test_a_countries_scope_is_stated_once_and_never_beside_an_empty_result(
         default_scope=DefaultPlaceScope(places=("country/KEN",), every_place=every_place),
     )
 
-    # A preview-shaped stand-in carries only the fields `_build_warnings` reads.
     warnings = finish_module.build_warnings(_subject_request(), outcome)  # ty: ignore[invalid-argument-type]
 
     assert [warning["code"] for warning in warnings] == codes
@@ -534,7 +516,6 @@ def test_subject_only_request_with_a_worldwide_total_alone_mints_earth():
     [
         {},
         _BOUND_FACETS,
-        # No rate cache is supplied, so planning this conversion would raise.
         {
             "unit": FacetBinding(
                 state="request", request=UnitRequest(currency="USD", prices="current")
@@ -544,8 +525,7 @@ def test_subject_only_request_with_a_worldwide_total_alone_mints_earth():
     ids=["unbound_facets", "bound_facets", "unit_request"],
 )
 def test_a_member_whose_probe_returns_no_candidate_is_the_empty_result(places, facet_bindings):
-    # Neither a country nor Earth holds an observation, so the probe is empty whichever places
-    # the request covers. The result selects no facet and plans no conversion.
+    # No country nor Earth has an observation, so the probe is empty.
     graph = FakeGraphReader(child_places=_EARTH_COUNTRIES)
     sdmx, requests = _sdmx_client(_SUBJECT_CSV_HEADER, availability=graph.scope_availability())
     request = replace(
@@ -565,8 +545,6 @@ def test_a_member_whose_probe_returns_no_candidate_is_the_empty_result(places, f
 
 
 def test_role_bearing_request_with_no_bound_entity_fetches_every_covered_entity():
-    """An unbound role means every entity: coverage supplies the candidates and the fetch
-    filters on every covered dcid of the smaller role axis."""
     csv_body = (
         _CSV_HEADER
         + _csv_row(recipient="country/TGO", year="2015", value="1000")
@@ -596,8 +574,6 @@ def test_role_bearing_request_with_no_bound_entity_fetches_every_covered_entity(
 
 
 def test_unbound_role_bearing_request_with_a_window_outside_coverage_materialises_no_rows():
-    """Coverage holds 2015 only. A 1990 to 1995 window still fetches on every covered donor,
-    and the window drops each returned row."""
     csv_body = _CSV_HEADER + _csv_row(recipient="country/TGO", year="2015", value="1000")
     sdmx, requests = _sdmx_client(csv_body)
     graph = FakeGraphReader()
@@ -651,7 +627,6 @@ def test_series_statistics_populated_and_content_version_is_independent_of_them(
     assert series["observations"] == 2
     assert series["entities"] == [{"role": "recipient", "ref": "country/TGO"}]
 
-    # Series statistics are outside the content-version preimage.
     assert mint_version(only_chunk(result)) == result.content_version
 
 
@@ -678,17 +653,15 @@ def test_empty_result_zero_rows_survive_window_filter():
     assert only_chunk(result).rows == ()
     assert result.trace.applied_window is None
     assert result.coverage.rows == 0
-    # A zero-row result reports only `empty_result`.
     assert len(result.warnings) == 1
     assert result.warnings[0]["code"] == "empty_result"
     assert result.warnings[0]["severity"] == "warn"  # the shared severity vocabulary, not "warning"
-    # The probe held a candidate, so the facets it selected stay in the trace.
     assert not result.probe_empty
     assert result.trace.facets
 
 
 def test_blank_obs_value_row_surviving_filters_is_empty_result_not_a_stale_window():
-    # Blank values are dropped before window, coverage, and ceiling calculations.
+    # Blank values are dropped before window, coverage and ceiling.
     csv_body = _CSV_HEADER + _csv_row(recipient="country/TGO", year="2015", value="")
     sdmx, _requests = _sdmx_client(csv_body)
     graph = FakeGraphReader(facets={(_BARE_STAT_VAR, "country/TGO"): [_FACET]})
@@ -715,8 +688,7 @@ def test_blank_obs_value_row_surviving_filters_is_empty_result_not_a_stale_windo
 
 
 def test_over_ceiling_raises_with_real_coverage_named_in_detail():
-    # `latest` is a post-fetch max reduction. Both rows use 2016, so both survive and exceed
-    # the ceiling of 1 after coverage is measured.
+    # `latest` is a post-fetch max reduction, so both 2016 rows survive and exceed the ceiling.
     csv_body = (
         _CSV_HEADER
         + _csv_row(recipient="country/TGO", year="2016", value="1000")
@@ -742,15 +714,14 @@ def test_over_ceiling_raises_with_real_coverage_named_in_detail():
         )
 
     assert isinstance(excinfo.value, OverCeilingError)
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert "2" in excinfo.value.detail
     assert "1" in excinfo.value.detail
 
 
 def test_narrow_window_over_a_raw_response_past_the_ceiling_still_succeeds():
-    # SDMX returns full history; the 2025 window keeps one of 50 rows, below `ceiling=10`.
-    # The raw fetch therefore needs a guard wider than `ceiling + 1`.
+    # One of 50 rows survives the window, so the raw guard must be wider than `ceiling + 1`.
     ceiling = 10
     csv_body = _CSV_HEADER + "".join(
         _csv_row(recipient="country/TGO", year=str(year), value="1000")
@@ -780,8 +751,7 @@ def test_narrow_window_over_a_raw_response_past_the_ceiling_still_succeeds():
 
 
 def test_raw_fetch_guard_trip_refuses_over_ceiling_naming_the_raw_abort():
-    # With `ceiling=5`, the raw guard is 100; only one of 150 rows matches the window.
-    # The refusal names the raw guard, and the batch count may exceed 100 by one batch.
+    # The raw guard is 100, and the batch count may exceed it by one batch.
     ceiling = 5
     raw_guard = 20 * ceiling
     csv_body = _CSV_HEADER + "".join(
@@ -809,14 +779,13 @@ def test_raw_fetch_guard_trip_refuses_over_ceiling_naming_the_raw_abort():
         )
 
     assert isinstance(excinfo.value, OverCeilingError)
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert f"raw fetch guard of {raw_guard} rows" in excinfo.value.detail
     assert "was not measured" in excinfo.value.detail
 
 
 def test_counted_early_refusal_aborts_the_stream_before_reading_every_chunk():
-    # Every row matches; the survivor count crosses 5 before the raw guard of 100.
     # The 80-block body exceeds Arrow read-ahead, so `chunks_yielded` proves reading stops early.
     from dfo_data_tools.datacommons.sdmx.response import STREAM_BATCH_BLOCK_SIZE
     from tests.data_tools.datacommons.sdmx.conftest import StreamingTransport
@@ -845,14 +814,14 @@ def test_counted_early_refusal_aborts_the_stream_before_reading_every_chunk():
             coverage=coverage,
         )
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert "was not measured" in excinfo.value.detail
     assert stream.chunks_yielded < stream.total_chunks
 
 
 def test_latest_window_over_a_huge_raw_response_does_not_early_refuse_and_succeeds():
-    # `latest` reduces all 90 raw rows to one survivor before applying the ceiling of 5.
+    # `latest` reduces 90 raw rows to one before the ceiling applies.
     ceiling = 5
     csv_body = _CSV_HEADER + "".join(
         _csv_row(recipient="country/TGO", year=str(2000 + i), value="1000") for i in range(90)
@@ -1050,8 +1019,7 @@ def _coverage_warning(
     )
 
 
-# The writer of each counted field `MaterialisationWarning` declares, given the refs, bare
-# entity dcids or member `dcid:` refs, that it is to count.
+# The writer of each counted field of `MaterialisationWarning`.
 _COUNTED_FIELD_WRITERS: dict[str, Callable[[Sequence[str]], MaterialisationWarning]] = {
     "unserved_entities": lambda refs: _coverage_warning(unserved=refs),
     "off_cadence_members": lambda refs: _coverage_warning(off_cadence=refs),
@@ -1075,15 +1043,15 @@ _PIN_REFS = {
 
 
 def test_every_counted_warning_field_has_a_pinned_writer():
-    """A new counted field on `MaterialisationWarning` fails here until its writer joins
-    `test_a_stored_warning_message_names_none_of_its_refs`."""
+    """A new counted field fails here until it has a writer."""
     assert set(_COUNTED_FIELD_WRITERS) == _COUNTED_FIELDS
 
 
 @pytest.mark.parametrize("field", sorted(_COUNTED_FIELD_WRITERS))
 def test_a_stored_warning_message_names_none_of_its_refs(field: str):
-    """A stored message that names a ref keeps that name after the label changes, so each
-    writer of a counted field counts its refs in the message and carries them in the field."""
+    """A stored message naming a ref would keep the old name after a label change, so it counts
+    them.
+    """
     refs = _PIN_REFS.get(field, ["africaRegion", "country/PSE"])
 
     warning = _COUNTED_FIELD_WRITERS[field](refs)
@@ -1093,7 +1061,6 @@ def test_a_stored_warning_message_names_none_of_its_refs(field: str):
 
 
 def test_a_deflator_warning_carries_the_first_ten_entities_with_their_years_as_runs():
-    """The ten entities the old message named survive, each with its years as runs."""
     omitted = [("country/TWN", year) for year in (2004, 1990, 1991, 1992)]
     omitted += [(f"country/C{i:02d}", 2022) for i in range(11)]
 
@@ -1147,7 +1114,6 @@ def test_as_issue_truncated_is_true_above_the_cap():
 
 
 def test_as_issue_reports_truncated_end_to_end_when_select_facet_dedups_over_the_cap():
-    # `select_facet` sees more dispatchable unit values than the cap and sets `truncated`.
     candidates = [
         Facet(
             facet_id=f"facet{i}",
@@ -1183,13 +1149,9 @@ def test_as_issue_reports_truncated_end_to_end_when_select_facet_dedups_over_the
     assert issue.truncated is True
 
 
-# --- `MaterialisationRequest.__post_init__`'s own axis rule ---------------
-
-
 def test_materialisation_request_rejects_a_request_binding_under_a_non_unit_key():
-    # The axis lives in exactly one place, the `facet_bindings` key --
-    # `FacetBinding` itself carries no axis of its own -- so this is the one
-    # place a request binding stored under the wrong key can be caught.
+    # The axis lives only in the `facet_bindings` key, so this is the one place a wrong key is
+    # caught.
     with pytest.raises(MaterialisationUsageError):
         MaterialisationRequest(
             stat_var=_STAT_VAR,

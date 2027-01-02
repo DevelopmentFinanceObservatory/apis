@@ -1,5 +1,3 @@
-"""The HTTP eval runner: request building, retries, degraded and rejected samples, the vote."""
-
 from __future__ import annotations
 
 import asyncio
@@ -9,21 +7,20 @@ from collections import Counter
 import httpx
 import pytest
 
+from dfo_apis.datasets.admission.principals import Grant
 from search.eval import runner
-from search.eval.apis_auth import ApisAuth, ApisAuthError, apis_auth
+from search.eval.apis_auth import SERVICE_TOKEN_HEADER, ApisAuth, apis_auth, auth_error
 from search.eval.cases import Case, validate_case
-from search.eval.checks.base import MembersRefused
 from search.eval.runner import (
-    DEGRADED_LEG_HEADER,
     CaseRun,
     Sample,
     build_request,
     extend_run,
     fetch_schema,
-    members_door_reader,
     modal_sample,
     run_cases,
 )
+from tests.service_accounts import accepting_test_tokens, principal_environment, service_headers
 
 _RESUBMIT = {
     "variable_text": "debt disbursements from the IMF, 2015 to 2024",
@@ -68,26 +65,27 @@ def _case(case_id: str = "case-1", **fields) -> Case:
 
 
 def _definite(
+    dataset: str = "spec_a",
     *,
-    spec_id: str = "s1",
-    served_count: int = 1,
-    member_digest: str | None = None,
-    entities: tuple[tuple[str, str], ...] = (("country/KEN", "observationAbout"),),
-    operations: list[dict] | None = None,
-    twins: list[str] | None = None,
-    timed_out: bool = False,
+    count: int = 1,
+    digest: str = "sha256:a",
+    entity: str = "country/KEN",
+    kind: str = "recipient",
+    steps: list[dict] | None = None,
+    partial: bool = False,
 ) -> dict:
-    resolved: dict = {
-        "shape": {"member_digest": member_digest},
-        "stat_vars": {"served_count": served_count},
-        "entities": [{"ref": ref, "role": role} for ref, role in entities],
+    part: dict = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": dataset, "href": "/v2/datasets/" + dataset},
+        "members": {"count": count, "served": count, "digest": digest},
+        "names": [{"kind": kind, "node": entity, "label": "Kenya", "origin": "asked"}],
     }
-    if twins is not None:
-        resolved["equivalent_readings"] = [{"spec_id": twin} for twin in twins]
-    part: dict = {"status": "definite", "spec": {"spec_id": spec_id, "resolved": resolved}}
-    if operations is not None:
-        part["operations"] = operations
-    return {"kind": "resolution", "diagnostics": {"timed_out": timed_out}, "parts": [part]}
+    if steps is not None:
+        part["steps"] = steps
+    if partial:
+        part["partial"] = True
+    return {"status": "definite", "parts": [part]}
 
 
 def _sample(body: dict, status: int = 200) -> Sample:
@@ -97,8 +95,6 @@ def _sample(body: dict, status: int = 200) -> Sample:
 
 
 class _Script:
-    """Replay one scripted reply per post and record each posted body."""
-
     def __init__(self, *replies: httpx.Response | Exception) -> None:
         self.replies = list(replies)
         self.posted: list[dict] = []
@@ -132,9 +128,6 @@ def _run(
             )
 
     return asyncio.run(go())
-
-
-# Requests
 
 
 @pytest.mark.parametrize(
@@ -189,7 +182,7 @@ def test_a_resubmit_request_carries_one_identity_entry_without_null_fields():
     assert "schema_version" not in request
 
 
-def test_the_runner_posts_the_built_request_to_the_resolve_route():
+def test_the_runner_posts_the_cases_question_to_the_resolve_route():
     case = _case()
     seen: list[httpx.Request] = []
 
@@ -199,11 +192,8 @@ def test_the_runner_posts_the_built_request_to_the_resolve_route():
 
     _run([case], handler)
 
-    assert [str(r.url) for r in seen] == ["http://app/api/search/resolve"]
-    assert json.loads(seen[0].content) == build_request(case)
-
-
-# Retries and sample flags
+    assert [str(r.url) for r in seen] == ["http://app/v2/search/resolve"]
+    assert json.loads(seen[0].content) == {"question": "population of Kenya"}
 
 
 @pytest.mark.parametrize(
@@ -288,7 +278,6 @@ def test_the_apps_own_request_timeout_is_infra_and_is_not_retried():
 
 
 def test_an_app_error_after_its_retries_is_kept_as_the_sample():
-    """A 500 is the app's own crash, so the checks score it; 502, 503 and 504 are infra."""
     script = _Script(*[httpx.Response(500, json={"code": "internal_error", "status": 500})] * 3)
 
     run = _run([_case()], script)["case-1"]
@@ -311,20 +300,13 @@ def test_an_infra_failure_after_an_app_error_marks_the_case_infra():
     assert (run.infra_error, run.modal) == ("HTTP 503", None)
 
 
-@pytest.mark.parametrize(
-    ("body", "headers"),
-    [
-        (_definite(timed_out=True), {}),
-        (_definite(), {DEGRADED_LEG_HEADER: "1"}),
-    ],
-    ids=["timed_out", "header"],
-)
-def test_a_degraded_answer_is_retried_twice_then_kept_and_marked(body, headers, caplog):
+def test_a_degraded_answer_is_retried_twice_then_kept_and_marked(caplog):
+    body = _definite(partial=True)
     last = {**body, "marker": "third"}
     script = _Script(
-        httpx.Response(200, json=body, headers=headers),
-        httpx.Response(200, json=body, headers=headers),
-        httpx.Response(200, json=last, headers=headers),
+        httpx.Response(200, json=body),
+        httpx.Response(200, json=body),
+        httpx.Response(200, json=last),
     )
 
     with caplog.at_level("WARNING", logger="search.eval.runner"):
@@ -334,14 +316,23 @@ def test_a_degraded_answer_is_retried_twice_then_kept_and_marked(body, headers, 
     assert (run.modal.degraded, run.modal.attempts) == (True, 3)
     assert run.modal.body["marker"] == "third"
     assert len(script.posted) == 3
-    cause = "timed_out" if headers == {} else f"{DEGRADED_LEG_HEADER} header"
+    cause = "partial answer in parts [0]"
     retries = [r.getMessage() for r in caplog.records if "eval retry" in r.getMessage()]
     assert retries == [f"eval retry: case=case-1 attempt={n} cause={cause}" for n in (1, 2, 3)]
 
 
+def test_a_sample_keeps_the_trace_id_of_its_response():
+    reply = httpx.Response(200, json=_definite(), headers={"x-dfo-trace-id": "t-1"})
+
+    run = _run([_case()], _Script(reply))["case-1"]
+
+    assert run.modal is not None
+    assert run.modal.trace_id == "t-1"
+
+
 def test_a_degraded_answer_followed_by_a_clean_one_is_not_degraded():
     script = _Script(
-        httpx.Response(200, json=_definite(), headers={DEGRADED_LEG_HEADER: "1"}),
+        httpx.Response(200, json=_definite(partial=True)),
         httpx.Response(200, json=_definite()),
     )
 
@@ -358,7 +349,7 @@ def test_a_degraded_answer_followed_by_a_clean_one_is_not_degraded():
         (422, "unsupported_schema_version", True),
         (422, "query_too_long", False),
         (422, "facet_not_available", False),
-        (501, "door_not_implemented", False),
+        (501, "capability_unavailable", False),
     ],
 )
 def test_a_problem_answer_is_scored_once_and_flags_a_rejected_request(status, code, rejected):
@@ -396,8 +387,7 @@ def test_posts_in_flight_never_exceed_the_concurrency_bound():
 
 @pytest.mark.parametrize(("samples", "posted"), [(1, 4), (6, 12)])
 def test_a_repeated_case_takes_at_least_its_repeat_in_samples(samples: int, posted: int):
-    """A case that sets `repeat` runs that many times where the run asks fewer samples, and
-    the asked samples where it asks more; a case without `repeat` runs the asked samples."""
+    """`repeat` raises the sample count but never lowers it."""
 
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_definite())
@@ -408,8 +398,6 @@ def test_a_repeated_case_takes_at_least_its_repeat_in_samples(samples: int, post
 
 
 def test_a_run_that_does_not_honour_repeat_posts_exactly_the_asked_samples():
-    """An extension asks for the samples a run still needs, so `repeat` does not raise it."""
-
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_definite())
 
@@ -423,12 +411,9 @@ def test_samples_below_one_are_refused():
         _run([_case()], _Script(), samples=0)
 
 
-# The modal vote
-
-
 def test_extending_a_run_votes_again_over_every_sample():
     first = _run([_case()], _Script(httpx.Response(200, json=_definite())))["case-1"]
-    nodata = {"kind": "resolution", "parts": [{"status": "no_data"}]}
+    nodata = {"status": "no_data", "parts": [{"status": "no_data"}]}
     more = _run(
         [_case()],
         _Script(httpx.Response(200, json=nodata), httpx.Response(200, json=nodata)),
@@ -442,61 +427,52 @@ def test_extending_a_run_votes_again_over_every_sample():
 
 
 def test_the_majority_answer_wins_over_an_earlier_minority():
-    samples = [_sample(_definite(spec_id=spec_id)) for spec_id in ("a", "b", "b")]
+    samples = [_sample(_definite(dataset)) for dataset in ("a", "b", "b")]
     assert modal_sample(samples) == (1, 2)
 
 
 def test_a_three_way_tie_picks_the_first_sample():
-    samples = [_sample(_definite(spec_id=s)) for s in ("a", "b", "c")]
+    samples = [_sample(_definite(s)) for s in ("a", "b", "c")]
     assert modal_sample(samples) == (0, 1)
 
 
 @pytest.mark.parametrize(
     ("first", "second", "same"),
     [
-        (_definite(), _definite(entities=(("country/KEN", "destination"),)), False),
-        (_definite(served_count=2), _definite(served_count=3), False),
-        (_definite(member_digest="a"), _definite(member_digest="b"), False),
+        (_definite(), _definite(), True),
+        (_definite(), _definite("spec_b"), False),
+        (_definite(), _definite(entity="country/UGA"), False),
+        (_definite(), _definite(kind="provider"), False),
+        (_definite(count=2), _definite(count=3), False),
+        (_definite(digest="sha256:a"), _definite(digest="sha256:b"), False),
         (
-            _definite(operations=[{"verb": "rank", "over": "entity", "phrase": "top 5"}]),
+            _definite(steps=[{"verb": "rank", "over": "place", "phrase": "top 5"}]),
             _definite(
-                operations=[
-                    {
-                        "verb": "rank",
-                        "over": "entity",
-                        "phrase": "top 5 donors",
-                        "target_year": None,
-                    }
-                ]
+                steps=[{"verb": "rank", "over": "place", "phrase": "top 5 donors", "period": None}]
             ),
             True,
         ),
         (
-            _definite(operations=[{"verb": "rank", "over": "entity"}]),
-            _definite(operations=[{"verb": "rank", "over": "time"}]),
+            _definite(steps=[{"verb": "rank", "over": "place"}]),
+            _definite(steps=[{"verb": "rank", "over": "year"}]),
             False,
         ),
         (
-            {"kind": "declined", "reason": "out_of_scope"},
-            {"kind": "declined", "reason": "requires_analysis"},
+            {"status": "declined", "parts": [], "refusal": {"code": "out_of_scope"}},
+            {"status": "declined", "parts": [], "refusal": {"code": "requires_analysis"}},
             False,
         ),
-        (
-            {"kind": "catalogue", "scope": {"place": {"dcid": "country/KEN"}}},
-            {"kind": "catalogue", "scope": {"place": {"dcid": "country/KEN"}}},
-            True,
-        ),
-        (_definite(twins=["X"]), _definite(twins=["Y"]), True),
     ],
     ids=[
-        "entity-role",
+        "equal",
+        "dataset",
+        "entity",
+        "entity-kind",
         "served-count",
         "member-digest",
-        "operation-phrase",
-        "operation-axis",
+        "step-phrase",
+        "step-axis",
         "declined-reason",
-        "catalogue-place",
-        "twins-outside-key",
     ],
 )
 def test_the_vote_groups_answers_by_what_a_client_reads(first, second, same):
@@ -509,28 +485,16 @@ def test_the_http_status_separates_otherwise_equal_bodies():
     assert modal_sample([_sample(problem, 422), _sample(problem, 400)]) == (0, 1)
 
 
-def test_the_modal_twin_set_picks_the_representative_within_the_winning_group():
-    samples = [
-        _sample(_definite(twins=["X"])),
-        _sample(_definite(twins=["Y"])),
-        _sample(_definite(twins=["Y"])),
-    ]
-    assert modal_sample(samples) == (1, 3)
-
-
 def test_the_vote_refuses_no_samples():
     with pytest.raises(ValueError, match="at least one"):
         modal_sample([])
 
 
-# Schema
-
-
 def test_fetch_schema_returns_the_app_document():
-    document = {"schema_version": 1, "request": {}, "response": {"type": "object"}}
+    document = {"components": {"schemas": {"Answer": {"type": "object"}}}}
 
     async def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == "http://app/api/search/json-schema"
+        assert str(request.url) == "http://app/v2/openapi.json"
         return httpx.Response(200, json=document)
 
     async def go() -> dict:
@@ -540,24 +504,8 @@ def test_fetch_schema_returns_the_app_document():
     assert asyncio.run(go()) == document
 
 
-def test_fetch_native_schema_uses_public_openapi():
-    document = {"components": {"schemas": {"Answer": {"type": "object"}}}}
-
-    async def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == "http://app/v2/openapi.json"
-        return httpx.Response(200, json=document)
-
-    async def go() -> dict:
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await fetch_schema("http://app/", client=client, api_version=2)
-
-    assert asyncio.run(go()) == document
-
-
 def _observed(answer, *cases: str, forwards: bool = True) -> tuple[dict, int]:
-    """The v2 runs of `cases` on an app that parses each post once, and the most posts it
-    had in flight. `answer` gives the status and body of the nth post, and an app that does
-    not forward the request id leaves its parser calls unattributed."""
+    """An app that does not forward the request id leaves parser calls unattributed."""
     calls: Counter[str | None] = Counter()
     posts = in_flight = most = 0
 
@@ -577,7 +525,7 @@ def _observed(answer, *cases: str, forwards: bool = True) -> tuple[dict, int]:
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await runner.run_v2_cases(
+            return await run_cases(
                 [_case(case) for case in cases],
                 url="http://app",
                 samples=1,
@@ -622,11 +570,10 @@ def test_a_partial_native_part_is_degraded_and_retried_with_its_cause(caplog):
 
 
 def test_native_runner_never_observes_a_nonloopback_service():
-    from search.eval import runner
 
     async def go():
         with pytest.raises(ValueError, match="loopback"):
-            await runner.run_v2_cases(
+            await run_cases(
                 [_case()],
                 url="http://app",
                 samples=1,
@@ -650,8 +597,9 @@ def test_fetch_schema_raises_when_the_app_fails():
 
 
 def test_the_runner_names_the_eval_and_sends_the_apis_token():
-    """Request logs and analytics tell eval traffic apart by its User-Agent, and every
-    client the runner owns shares the process's one ID token source."""
+    """Request logs and analytics tell eval traffic apart by User-Agent, and all clients share one
+    token source.
+    """
 
     async def identity() -> tuple[str, httpx.Auth]:
         async with runner._client_scope(None) as client:
@@ -661,12 +609,23 @@ def test_the_runner_names_the_eval_and_sends_the_apis_token():
 
 
 @pytest.mark.parametrize("status", [401, 403])
-def test_a_service_refusing_the_token_fails_the_run_rather_than_counting_as_infra(status):
-    """Cloud Run's refusal is an HTML page, which the runner would otherwise score as an
-    infrastructure failure. It has to stop the run."""
+@pytest.mark.parametrize(
+    ("url", "refusal", "proof"),
+    [
+        ("https://apis.example", {"text": "<html>Forbidden</html>"}, "token"),
+        ("http://localhost:8080", {"json": {"code": "service_token_invalid"}}, None),
+    ],
+    ids=["cloud-run", "proxied"],
+)
+def test_a_service_refusing_the_caller_stops_the_run_unscored(url, refusal, proof, status):
+    """Cloud Run's HTML page would otherwise score as infrastructure, and the local proxy's problem
+    document as a wrong answer.
+    """
+    proofs = []
 
     def refuse(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, text="<html>Forbidden</html>")
+        proofs.append(request.headers.get(SERVICE_TOKEN_HEADER))
+        return httpx.Response(status, **refusal)
 
     async def go() -> None:
         auth = ApisAuth(static_token="token")
@@ -674,7 +633,7 @@ def test_a_service_refusing_the_token_fails_the_run_rather_than_counting_as_infr
         async with httpx.AsyncClient(transport=transport, auth=auth) as client:
             await run_cases(
                 [_case()],
-                url="https://apis.example",
+                url=url,
                 samples=1,
                 concurrency=1,
                 client=client,
@@ -683,131 +642,11 @@ def test_a_service_refusing_the_token_fails_the_run_rather_than_counting_as_infr
 
     with pytest.raises(ExceptionGroup) as raised:
         asyncio.run(go())
-    assert raised.group_contains(ApisAuthError)
+    assert auth_error(raised.value) is not None
+    assert proofs == [proof]
 
 
-# Members door
-
-
-def test_the_members_door_reader_posts_each_definition_once():
-    """A Spec's served StatVars come from the app's members door, read once per spec id
-    with the Spec's definition, as bare dcids."""
-    posts = []
-
-    def post(url, *, json, headers, timeout, auth):
-        assert auth is apis_auth()
-        posts.append((url, json))
-        body = {"members": [{"ref": "dcid:Count_Person"}, {"ref": "dcid:Count_Person_Female"}]}
-        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
-
-    read = members_door_reader("http://app/")
-    definition = {"schema_version": 1, "spec_id": "spec_1", "identity": {}}
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(runner.httpx, "post", post)
-        first, again = read("spec_1", definition), read("spec_1", definition)
-
-    assert first == again == ["Count_Person", "Count_Person_Female"]
-    assert posts == [("http://app/api/datasets/spec_1/members", {"definition": definition})]
-
-
-def _problem(status: int, code: str, *, retryable: bool = False) -> tuple[int, dict]:
-    return status, {"code": code, "detail": f"{code} detail", "retryable": retryable}
-
-
-@pytest.mark.parametrize(
-    ("status", "problem"),
-    [
-        (404, {}),
-        _problem(400, "request_invalid"),
-        _problem(422, "unsupported_schema_version"),
-        _problem(503, "service_unavailable", retryable=True),
-        _problem(422, "member_not_resolvable", retryable=True),
-    ],
-    ids=["no_door", "request_invalid", "schema_version", "unavailable", "unsettled_member"],
-)
-def test_a_failed_members_read_raises_for_the_check_to_score_as_infrastructure(
-    status: int, problem: dict
-):
-    """A read that does not refuse the definition itself is infrastructure, among them a
-    member refusal the app marks retryable, and its error names the problem's code and
-    detail."""
-
-    def post(url, *, json, headers, timeout, auth):
-        return httpx.Response(status, json=problem, request=httpx.Request("POST", url))
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(runner.httpx, "post", post)
-        with pytest.raises(httpx.HTTPStatusError) as raised:
-            members_door_reader("http://app")("spec_1", {})
-
-    assert f"code={problem.get('code')!r}" in str(raised.value)
-    assert f"detail={problem.get('detail')!r}" in str(raised.value)
-
-
-@pytest.mark.parametrize(
-    ("status", "problem"),
-    [_problem(422, "member_not_resolvable"), _problem(409, "spec_not_exportable")],
-    ids=["member_not_resolvable", "spec_not_exportable"],
-)
-def test_a_refused_definition_raises_its_problem_once_per_spec(status: int, problem: dict):
-    """The door refusing the definition the answer carries is a verdict on the answer: the
-    reader raises ``MembersRefused`` with the problem's code and detail, and reads the Spec
-    once."""
-    posts = []
-
-    def post(url, *, json, headers, timeout, auth):
-        posts.append(url)
-        return httpx.Response(status, json=problem, request=httpx.Request("POST", url))
-
-    read = members_door_reader("http://app")
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(runner.httpx, "post", post)
-        for _ in range(2):
-            with pytest.raises(MembersRefused) as raised:
-                read("spec_1", {})
-            assert (raised.value.code, raised.value.detail) == (
-                problem["code"],
-                problem["detail"],
-            )
-
-    assert len(posts) == 1
-
-
-def _v2_answer(dataset="spec_a", *, count=1, digest="sha256:a", entity="country/KEN"):
-    return {
-        "status": "definite",
-        "parts": [
-            {
-                "index": 0,
-                "status": "definite",
-                "dataset": {"id": dataset, "href": "/v2/datasets/" + dataset},
-                "members": {"count": count, "served": count, "digest": digest},
-                "names": [
-                    {"kind": "recipient", "node": entity, "label": "Kenya", "origin": "asked"}
-                ],
-            }
-        ],
-    }
-
-
-@pytest.mark.parametrize(
-    "other",
-    [
-        _v2_answer("spec_b"),
-        _v2_answer(count=2),
-        _v2_answer(digest="sha256:b"),
-        _v2_answer(entity="country/UGA"),
-    ],
-)
-def test_v2_modal_vote_distinguishes_the_actual_answer(other):
-    assert modal_sample([_sample(_v2_answer()), _sample(other)]) == (0, 1)
-
-
-def test_v2_modal_vote_keeps_equal_answers_together():
-    assert modal_sample([_sample(_v2_answer()), _sample(_v2_answer())]) == (0, 2)
-
-
-def test_v2_modal_vote_distinguishes_candidate_sets_refusals_and_steps():
+def test_the_vote_distinguishes_candidate_sets_refusals_and_steps():
     candidates = {
         "status": "candidates",
         "parts": [
@@ -835,45 +674,40 @@ def test_v2_modal_vote_distinguishes_candidate_sets_refusals_and_steps():
         "parts": [{"status": "no_data", "refusal": {"code": "source_unavailable"}}],
     }
     assert modal_sample([_sample(first), _sample(second)]) == (0, 1)
-    first, second = _v2_answer(), _v2_answer()
-    first["parts"][0]["steps"] = [{"verb": "rank", "over": "place", "phrase": "top"}]
-    second["parts"][0]["steps"] = [{"verb": "rank", "over": "year", "phrase": "top"}]
-    assert modal_sample([_sample(first), _sample(second)]) == (0, 1)
 
 
-@pytest.mark.parametrize(
-    ("setting", "tier"),
-    [("DATASETS_FIRST_PARTY_PRINCIPAL", "first-party"), ("RECORDS_PRINCIPAL", "anonymous")],
-)
+@pytest.mark.parametrize(("grant", "tier"), [("publish", "first-party"), ("records", "anonymous")])
 def test_the_app_under_measure_counts_the_question_at_the_credentials_rate(
-    setting, tier, monkeypatch
+    grant, tier, monkeypatch
 ):
-    """The credential the gate gives its apps is one they read as a first-party caller's."""
+    """The gate's apps must read its credential as a first-party caller's."""
     from starlette.requests import Request
 
     from dfo_apis.v2.answer.route import AnswerCallers
 
-    monkeypatch.setenv(setting, "test-credential")
+    for name, value in principal_environment({"caller": Grant(grant)}).items():
+        monkeypatch.setenv(name, value)
     callers = AnswerCallers.from_env()
     tiers = []
 
     async def handler(request):
         scope = {"type": "http", "headers": request.headers.raw, "client": ("127.0.0.1", 1)}
         tiers.append(callers.caller_of(Request(scope)).tier.value)
-        return httpx.Response(200, json=_v2_answer())
+        return httpx.Response(200, json=_definite())
 
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            await runner.run_v2_cases(
+            await run_cases(
                 [_case()],
                 url="http://app",
                 samples=1,
                 concurrency=1,
-                principal="test-credential",
+                headers=service_headers("caller"),
                 client=client,
             )
 
-    asyncio.run(exercise())
+    with accepting_test_tokens():
+        asyncio.run(exercise())
     assert tiers == [tier]
 
 
@@ -882,24 +716,24 @@ def test_v2_runner_posts_the_public_question_and_reads_its_actual_answer():
 
     async def handler(request):
         seen.append(request)
-        return httpx.Response(200, json=_v2_answer())
+        return httpx.Response(200, json=_definite())
 
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await runner.run_v2_cases(
+            return await run_cases(
                 [_case()],
                 url="http://app",
                 samples=1,
                 concurrency=1,
-                principal="test-first-party",
+                headers={"x-dfo-service-token": "test-first-party"},
                 client=client,
             )
 
     runs = asyncio.run(exercise())
     assert [str(request.url) for request in seen] == ["http://app/v2/search/resolve"]
-    assert seen[0].headers["x-dfo-principal"] == "test-first-party"
+    assert seen[0].headers["x-dfo-service-token"] == "test-first-party"
     assert json.loads(seen[0].content) == {"question": "population of Kenya"}
-    assert runs["case-1"].modal.body == _v2_answer()
+    assert runs["case-1"].modal.body == _definite()
 
 
 def test_v2_runner_rejects_an_unrepresentable_edit_before_any_post(monkeypatch):
@@ -912,7 +746,7 @@ def test_v2_runner_rejects_an_unrepresentable_edit_before_any_post(monkeypatch):
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(lambda _: pytest.fail("posted"))
         ) as client:
-            return await runner.run_v2_cases(
+            return await run_cases(
                 [_case()],
                 url="http://app",
                 samples=1,
@@ -932,11 +766,11 @@ def test_v2_runner_posts_parsed_fields_without_changing_their_meaning():
 
     async def handler(request):
         seen.append(json.loads(request.content))
-        return httpx.Response(200, json=_v2_answer())
+        return httpx.Response(200, json=_definite())
 
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await runner.run_v2_cases(
+            return await run_cases(
                 [case],
                 url="http://app",
                 samples=1,

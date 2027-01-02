@@ -1,19 +1,7 @@
 """`GET /v/{cv}` and `GET /v/{cv}/data`, the citation link of a v2 version.
 
-- `GET /v/{cv}` answers a request whose `Accept` prefers `text/html` (`prefers_html`) with the
-  version's landing page (`landing_page`), which for an expired version gives the expiry date and
-  the request that rebuilds it in place of its links, and any other request `303` to the version
-  under its dataset (`/v2/datasets/{id}/versions/{cv}`).
-- `GET /v/{cv}/data?format=` answers `303` to the version's data link in that format.
-
-A withdrawn version answers `410 version_withdrawn`, or `version_replaced` when a successor
-replaced it (`versions.withdrawal_problem`), and `GET /v/{cv}` gives a request that prefers
-`text/html` a page that says so (`withdrawn_page`) with the same status. An id with no version row `404 version_unknown`,
-and one outside the `cv_` grammar `404 not_found`.
-The `200` and the `303` are served in the `short` class, and the `410` page and the problems
-`no-store`. Each of
-these answers varies on `Accept`. A `format` outside `CitedFormat` answers `400
-request_invalid` naming the parameter. Neither route reads `If-None-Match` or sends an `ETag`.
+A reader who prefers HTML gets a landing page, and any other request is redirected to the version
+under its dataset. Every answer varies on `Accept`.
 """
 
 from __future__ import annotations
@@ -45,7 +33,6 @@ from dfo_apis.v2.versions import (
     withdrawal_problem,
 )
 from dfo_apis.v2.work import page_handler
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 _VERSION_ID = re.compile(r"cv_[0-9a-f]{32}")
 
@@ -53,9 +40,7 @@ CitedFormat = Literal["csv", "parquet", "frame", "xlsx", "bundle", "json"]
 
 
 def prefers_html(accept: str | None) -> bool:
-    """Whether the `Accept` value `accept` ranks `text/html` at a quality above zero and at
-    least as high as every other media range it names, a browser's navigation among them. No
-    header, `*/*` alone or a JSON client is no."""
+    """No header, `*/*` alone or a JSON client is no."""
     best_html = 0.0
     best_other = 0.0
     for part in (accept or "").split(","):
@@ -79,9 +64,6 @@ def prefers_html(accept: str | None) -> bool:
 
 @dataclass(frozen=True)
 class CitedVersion:
-    """The version row a citation link names, when its data were built
-    (`v2_versions.data_built_at`), and whether it has expired on the database clock."""
-
     version: Version
     data_built_at: datetime | None
     expired: bool
@@ -90,10 +72,8 @@ class CitedVersion:
 def cited_version(cell: RuntimeCell, version_id: str) -> CitedVersion:
     """The version of `version_id`, expired or not.
 
-    Raises:
-        ProblemError: `410` for a withdrawn or replaced version, `404 version_unknown` for
-            an id with no row, and `404 not_found` for one outside the `cv_` grammar, each
-            with `Vary: Accept`.
+    Raises `ProblemError` (`410`, `404 version_unknown`, or `404 not_found` outside the `cv_`
+    grammar), each with `Vary: Accept`.
     """
     try:
         return _cited_version(cell, version_id)
@@ -105,7 +85,7 @@ def cited_version(cell: RuntimeCell, version_id: str) -> CitedVersion:
 def _cited_version(cell: RuntimeCell, version_id: str) -> CitedVersion:
     if not _VERSION_ID.fullmatch(version_id):
         raise ProblemError("not_found", detail=f"No version {version_id}.")
-    with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:
+    with cell.get().store.transaction() as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         if withdrawal is not None:
             raise withdrawal_problem(tx, withdrawal)
@@ -121,8 +101,6 @@ def _cited_version(cell: RuntimeCell, version_id: str) -> CitedVersion:
 
 
 def _sources(facts: Mapping[str, object]) -> str:
-    """Each source the `facts` cite, with its page, publisher, the text the publisher asks to be
-    cited by, and licence. Empty where they cite none."""
     items: list[str] = []
     for entry in cast("Sequence[Mapping[str, str]]", facts.get("citation") or ()):
         name, url = html.escape(entry["source"]), entry.get("url", "")
@@ -142,11 +120,9 @@ def _sources(facts: Mapping[str, object]) -> str:
 
 
 def landing_page(cited: CitedVersion, *, site: str) -> str:
-    """The HTML landing page of the version `cited`: its title, sentence, dataset, build time, for
-    a calculation when its data were built where that is known, what a reader of its figures should
-    know (`reader_warnings`), citation, sources (`_sources`), the date until which it is kept and the
-    links of its facts and its CSV and Parquet files. An expired version's page has the date it expired and the
-    request that rebuilds it instead of those links, which answer `410`."""
+    """An expired version's page gives the rebuild request instead of the data links, which answer
+    `410`.
+    """
     version, data_built_at = cited.version, cited.data_built_at
     title = v2_versions.version_title(version.facts) or version.version_id
     sentence = version.facts.get("sentence")
@@ -197,8 +173,6 @@ def landing_page(cited: CitedVersion, *, site: str) -> str:
 
 
 def withdrawn_page(version_id: str, problem: ProblemError) -> str:
-    """The HTML page of the withdrawn or replaced `version_id`, from the `410` its JSON reader gets:
-    what that says, and a link to the facts of the version that replaced it where one can be read."""
     title = "Version replaced" if problem.code == "version_replaced" else "Version withdrawn"
     following = "".join(
         f'<p><a href="{html.escape(item["href"])}">Facts of the version that replaced it</a></p>'
@@ -218,8 +192,6 @@ def _headers(**extra: str) -> dict[str, str]:
 
 
 def citation_router(cell: RuntimeCell, *, site: str) -> APIRouter:
-    """`GET /v/{cv}` and `GET /v/{cv}/data`, reading versions through the runtime in `cell`,
-    with landing pages that cite under the public site origin `site`."""
     router = APIRouter()
 
     @router.get(CITE_PREFIX + "/{version_id}")

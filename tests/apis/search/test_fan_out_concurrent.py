@@ -1,5 +1,3 @@
-"""Checks concurrent fan-out with a rendezvous that sequential dispatch cannot satisfy."""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,9 +31,8 @@ _PAST_ANY_DEADLINE_S = 1e6  # a clock offset that outruns every request budget
 
 
 class _LegRendezvous:
-    """Holds each leg until all expected legs arrive. `peak` records overlap.
-
-    `settle` bounds a run whose concurrency is below `expected`.
+    """Holds each leg until all expected legs arrive, so sequential dispatch cannot pass. `settle`
+    bounds a run that never gets there.
     """
 
     def __init__(self, expected: int, *, settle: float = 0.5) -> None:
@@ -57,14 +54,11 @@ class _LegRendezvous:
         self._active -= 1
 
     async def wait_for_peers(self) -> None:
-        """Wait at most `settle` for all legs."""
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._held.wait(), timeout=self._settle)
 
 
 def _leg_stub(legs: _LegRendezvous):
-    """Return a `no_data` region after the rendezvous opens."""
-
     async def _resolve_variable(variable: str, **_kwargs: object) -> RegionResult:
         legs.arrive()
         try:
@@ -84,10 +78,6 @@ def _leg_stub(legs: _LegRendezvous):
 
 
 def _run(request, graph, llm, sdmx=EMPTY_SDMX, resolver=None):
-    """Run `resolve_async` with injected fakes.
-
-    Untyped parameters avoid ty errors on the fakes.
-    """
     return asyncio.run(
         resolve_async(
             request, identity_version="spec1", graph=graph, llm=llm, sdmx=sdmx, resolver=resolver
@@ -96,7 +86,6 @@ def _run(request, graph, llm, sdmx=EMPTY_SDMX, resolver=None):
 
 
 def test_fan_out_runs_concurrently():
-    """A rendezvous proves that both resolve legs overlap and return one part each."""
     legs = _LegRendezvous(N)
     fake_extraction = fallback_read(target(measures=["v1", "v2"]))
 
@@ -119,10 +108,7 @@ def test_fan_out_runs_concurrently():
 
 
 def test_semaphore_caps_max_concurrent_legs(search_settings):
-    """Four legs with a cap of two should reach a peak concurrency of two.
-
-    Fake extraction bypasses `max_variables`. The override also satisfies settings validation.
-    """
+    """Fake extraction bypasses `max_variables`."""
     _N = 4  # number of variables (> cap so semaphore is tested)
     _CAP = 2  # semaphore value to enforce
 
@@ -152,7 +138,6 @@ def test_semaphore_caps_max_concurrent_legs(search_settings):
 
 
 def test_entity_pre_resolution_precedes_fan_out_with_deduplicated_entities():
-    """Raw-text fan-out resolves deduplicated entities once before starting variable legs."""
     fake_graph = FakeGraph(nodes={}, obs={}, detect={}, resolve={})
     resolver = make_resolver(fake_graph)
     order: list[str] = []
@@ -161,7 +146,6 @@ def test_entity_pre_resolution_precedes_fan_out_with_deduplicated_entities():
     _original_resolve = resolver.resolve
 
     async def _tracked_resolve(texts: list[str], **kwargs) -> list[Resolution]:
-        # The parser path's name-correction read (`near_matches`) is a read of its own.
         if not kwargs.get("near_matches"):
             resolve_calls.append(list(texts))
             order.append("resolve")
@@ -180,7 +164,6 @@ def test_entity_pre_resolution_precedes_fan_out_with_deduplicated_entities():
             timing_by_step={},
         )
 
-    # "Kenya" repeats across the two variables -- pre-resolution dedupes it.
     fake_extraction = fallback_read(
         target(measures=["v0", "v1"], entities=["Kenya", "Uganda", "Kenya"])
     )
@@ -201,11 +184,9 @@ def test_entity_pre_resolution_precedes_fan_out_with_deduplicated_entities():
 
 
 def test_soft_deadline_logs_the_phase_of_each_unfinished_leg(caplog):
-    """A leg still running at the soft deadline gets one WARNING naming its step.
-
-    The fan-out reads a clock that jumps past the soft deadline once the second leg is in
-    its phase, and the first leg finishes only after that, so the deadline fires with one
-    leg done and one running on any runner."""
+    """The clock jumps past the soft deadline once the second leg is in its phase, so one leg is
+    done and one running on any runner.
+    """
     in_phase = asyncio.Event()
 
     def _clock() -> float:

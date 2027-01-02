@@ -1,10 +1,5 @@
-"""Test the constraint-property axes: an alternate whose members hold another concept value
-than the elected reading, or a value on a property the elected reading leaves open, is
-refused.
-
-Unit cases build shapes from member arcs. The pipeline pair runs the GDP and GNI per
-capita shapes of gdp-per-capita-vietnam-2023 through ``resolve_variable``, once with the
-activitySource binding marked ``mentioned`` and once marked ``sole_option``; both refuse GNI.
+"""An alternate is refused when its members have another concept value than the elected reading, or
+a value on a property the elected reading leaves open.
 """
 
 from __future__ import annotations
@@ -121,12 +116,6 @@ def _code(reason: str) -> str:
 def test_alternate_contradicting_the_elected_concept_is_refused(
     variable, elected, alternate, bindings
 ):
-    """GDP and GNI per capita hold different activitySource values, so each is another
-    concept beside the other, whether or not the query's words bound activitySource.
-
-    Normalisation cannot separate the pair: both carry the per-capita denominator and
-    differ only in qualifier and activitySource.
-    """
     for pins in (
         query_pins(variable, quantity=quantity_requirement([variable])),
         query_pins(variable, quantity=quantity_requirement([variable]), bindings=bindings),
@@ -137,7 +126,6 @@ def test_alternate_contradicting_the_elected_concept_is_refused(
 
 
 def test_alternate_holding_the_mentioned_value_is_kept():
-    """A PPP reading of GDP itself shares the mentioned value and stays a reading of the query."""
     gdp_ppp = _shape(
         "Gross domestic product based on purchasing power parity per capita",
         "PurchasingPowerParity",
@@ -158,8 +146,6 @@ def test_alternate_holding_the_mentioned_value_is_kept():
 
 
 def test_alternate_holding_a_property_the_elected_reading_leaves_open_is_refused():
-    """A value on a property neither the query nor the elected reading names specialises
-    the reading, since GDP of manufacturing is not GDP."""
     gdp_by_sector = _shape(
         "Gross domestic product per capita, manufacturing",
         "PurchasingPowerParity",
@@ -184,8 +170,6 @@ def test_alternate_holding_a_property_the_elected_reading_leaves_open_is_refused
 
 @pytest.mark.parametrize("evidence", ["mentioned", "sole_option"])
 def test_alternate_refused_on_member_values_whatever_the_binding_evidence(evidence):
-    """The elected reading's member values decide, so a sole-option binding refuses GNI
-    as a mentioned one does."""
     pins = query_pins(
         "GDP per capita",
         quantity=quantity_requirement(["GDP per capita"]),
@@ -196,7 +180,6 @@ def test_alternate_refused_on_member_values_whatever_the_binding_evidence(eviden
 
 
 def test_alternate_with_a_member_silent_on_the_mentioned_property_is_kept():
-    """One member that asserts no activitySource leaves the alternate a possible reading."""
     mixed = _shape(
         "Gross national income per capita",
         "PurchasingPowerParity",
@@ -264,9 +247,6 @@ _GDP_BY_GENDER = _shape(
     ],
 )
 def test_a_property_named_by_the_query_admits_its_specialisation(binding, engine_authored, refused):
-    """A mentioned value or set, or a request for every value, names a property.
-    A sole-option or unbound draft and a property the engine authored (a measure election or
-    a declared default) name nothing, so a member holding it specialises the reading."""
     pins = query_pins(
         "GDP per capita",
         quantity=quantity_requirement(["GDP per capita"]),
@@ -277,7 +257,6 @@ def test_a_property_named_by_the_query_admits_its_specialisation(binding, engine
     assert (_code(result[1]) if result else None) == ("specialisation:gender" if refused else None)
 
 
-# The dataset the gender-specific alternate is served from, for the scope rows.
 _GENDER_DATASET = "dc/d/GenderSpecificGdp"
 _GDP_BY_GENDER_SERVED = dataclasses.replace(_GDP_BY_GENDER, datasets=(_GENDER_DATASET,))
 _FEMALE = _binding("gender", ["Female"])
@@ -293,9 +272,6 @@ def _judged_on_its_own_reading(
     provenance: dict[str, BindingProvenance],
     scope: SourceScope | None = None,
 ) -> AlternateJudge:
-    """A judge of `alternate` beside `_ELECTED` under `elected_bindings`, deriving
-    `alternate`'s reading from `bindings` with each property named as `provenance` gives it
-    under `scope` (`phase_place_materialise._named_properties`)."""
     reading = DerivedReading(
         shape=alternate,
         bindings=tuple(bindings),
@@ -350,13 +326,6 @@ def _judged_on_its_own_reading(
 def test_an_alternates_own_bindings_decide_what_it_names(
     elected_bindings, bindings, provenance, scope, refused
 ):
-    """A property the elected reading leaves open is named on an alternate where its own
-    binding came from the question: the reply's mention, a request for every value ("GDP
-    per capita by gender"), a default its words fire, or a default fired on the open slot
-    where the part's sources name the alternate's dataset. A tie that leaves the slot open,
-    a sole option, a pin and a default the scope does not name leave it unnamed, so the
-    gender-specific member specialises the reading, whatever the elected reading's own
-    bindings name."""
     judge = _judged_on_its_own_reading(
         elected_bindings, _GDP_BY_GENDER_SERVED, bindings, provenance, scope
     )
@@ -367,9 +336,6 @@ def test_an_alternates_own_bindings_decide_what_it_names(
 
 
 def test_an_alternate_is_judged_on_the_members_its_own_bindings_select():
-    """The elected reading holds Female. An alternate of a female and a male member whose
-    own bindings bind Male serves the male member alone, as a question electing it does, so
-    it is another concept; judged on every member, its female member would pass it."""
     elected = _shape(
         "GDP per capita, women",
         "Nominal",
@@ -452,12 +418,9 @@ _GDP_PPP_BY_GENDER = _shape(
     ],
 )
 def test_an_alternates_own_bindings_select_the_members_judged(binding, complete, code, passing):
-    """Beside a reading of women's GDP, an alternate of a female and a male member is judged
-    on the members its own bindings select. A claim resting on a recall sample selects none
-    until the walk confirms it, so the female member passes. Bindings that select no member
-    of the whole family leave the alternate nothing to offer, and it is refused. On a recall
-    sample a value no sampled member holds reads open, as a member the sample missed may
-    hold it, so the walk decides and the female member passes."""
+    """A claim resting on a recall sample selects no members until the walk confirms it, and a value
+    no sampled member has reads open, as a member the sample missed may have it.
+    """
     shape = dataclasses.replace(_GDP_PPP_BY_GENDER, sv_arc_facts_complete=complete)
     reading = DerivedReading(
         shape=shape,
@@ -474,9 +437,6 @@ def test_an_alternates_own_bindings_select_the_members_judged(binding, complete,
 
 
 def test_offering_an_alternate_that_is_no_twin_derives_nothing():
-    """An alternate that is no registry twin of the elected reading is offered whole, and
-    offering it derives no reading (`AlternateJudge.offered`), since a derivation settles
-    the reply on the alternate's shape."""
     derived: list[ShapeDraft] = []
 
     def derive(shape: ShapeDraft) -> DerivedReading | None:
@@ -491,7 +451,6 @@ def test_offering_an_alternate_that_is_no_twin_derives_nothing():
 
 
 def test_elected_values_widen_to_code_index_descendants():
-    """A CRS sector admits an alternate whose members hold one of its sub-sectors."""
     basic_health = _shape(
         "Aid to basic health",
         "Nominal",
@@ -516,8 +475,6 @@ def test_elected_values_widen_to_code_index_descendants():
     )
 
 
-# The pipeline pair runs the recorded bind output of gdp-per-capita-vietnam-2023.
-
 _VNM = "country/VNM"
 
 
@@ -541,8 +498,6 @@ def _node(name: str, qual: str, activity_source: str) -> dict:
 
 
 class _GdpBindLLM:
-    """Elect the GDP shape, bind activitySource with the given evidence, nominate GNI."""
-
     def __init__(self, evidence: DraftBindingEvidence):
         self._evidence = evidence
 
@@ -606,17 +561,15 @@ def test_pipeline_mentioned_gdp_refuses_the_gni_nomination():
 
 
 def test_pipeline_sole_option_gdp_refuses_the_gni_nomination():
-    """The elected reading's member values decide, so a sole-option binding refuses GNI as
-    a mentioned one does."""
     result = _resolve_gdp_per_capita("sole_option")
     assert result.status == "definite"
     assert _served(result) == [{_GDP_PC}]
 
 
 def test_a_registry_twin_in_another_vocabulary_survives_a_mentioned_value():
-    """The registry pairs vocabularies, and the constraint axes compare value dcids. The
-    under-five mortality twins bind age as `age: YearsUpto4` and
-    `undataAge: undata/AGE-Y0T4`, so a twin passes the guard whole."""
+    """The under-five mortality twins bind age in two vocabularies, `age: YearsUpto4` and
+    `undataAge: undata/AGE-Y0T4`.
+    """
     elected = _shape(
         "Under-five mortality rate",
         "Nominal",

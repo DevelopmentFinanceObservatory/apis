@@ -1,5 +1,3 @@
-"""Tests content-version minting and recomputation against grammar vectors."""
-
 from __future__ import annotations
 
 import importlib.resources
@@ -37,7 +35,6 @@ def test_mint_version_and_recompute_match_installed_golden_vector():
 
 
 def test_mint_version_from_chunks_matches_mint_version_over_the_concatenated_frame():
-    """Hashing sorted, validated chunks matches the whole frame across a chunk boundary."""
     row_a = {
         "stat_var": "dcid:MalariaGrantDisbursements",
         "recipient": "country/AAA",
@@ -111,8 +108,6 @@ def _mixed_rows(count: int) -> list[dict[str, object]]:
 
 
 def _chunks_of(frame: Frame, sizes: list[int]) -> list[Frame]:
-    """`frame` cut into chunks of `sizes` rows, every other chunk in the recipe unit layout and the
-    rest in the narrowest layout their cells allow."""
     chunks, start = [], 0
     for index, size in enumerate(sizes):
         table = widen_frame_table(frame.table.slice(start, size), recipe=index % 2 == 1)
@@ -124,8 +119,6 @@ def _chunks_of(frame: Frame, sizes: list[int]) -> list[Frame]:
 
 @pytest.mark.parametrize("slice_rows", [1, 2, 7, 65_536])
 def test_stream_frame_sha256_matches_the_grammar_across_chunks_and_slices(monkeypatch, slice_rows):
-    """Escapes, non-ASCII text, sparse facets, every unit variant, float spellings, unit layouts
-    that differ by chunk, and slices that cross chunk boundaries hash as the grammar hashes."""
     monkeypatch.setattr(content_version, "HASH_SLICE_ROWS", slice_rows)
     frame = build_frame(role_keys=("recipient",), rows=_mixed_rows(40))
     chunks = _chunks_of(frame, [1, 12, 0, 20, 7])
@@ -135,9 +128,7 @@ def test_stream_frame_sha256_matches_the_grammar_across_chunks_and_slices(monkey
 
 
 def test_stream_frame_sha256_serialises_each_distinct_cell_once(monkeypatch):
-    """Cell bytes come from one `rfc8785.dumps` per distinct cell of each column other than
-    `value`, so a row adds no call of its own. `float64` values take Arrow's text, and only
-    zero among them reaches `rfc8785.dumps`."""
+    """Only zero among `float64` values reaches `rfc8785.dumps`."""
     rows = [
         {
             "stat_var": f"dcid:Var{index % 2}",
@@ -162,15 +153,15 @@ def test_stream_frame_sha256_serialises_each_distinct_cell_once(monkeypatch):
     monkeypatch.undo()
 
     assert digest == grammar_stream_frame_sha256([frame])
-    # prefix + stat_var 2 + recipient 1,000 + time_period 1 + value 1 (0.0) + unit 1
-    # + measurementMethod, provenance and status 1 each
+    # prefix + stat_var 2 + recipient 1,000 + time_period 1 + value 1 (0.0) + unit 1 +
+    # measurementMethod, provenance and status 1 each
     assert calls == 1 + 2 + 1_000 + 1 + 1 + 1 + 3
 
 
 def _float_sample() -> list[float | None]:
-    """Seeded float64 values for the cell differential: random bit patterns (every exponent and
-    the subnormals), log-uniform magnitudes, integral values, and the 64 neighbours each side of
-    every power of ten and of the layout thresholds 1e-7, 1e-4, 1e10, 1e16 and 1e21."""
+    """Random bit patterns, log-uniform and integral values, and the neighbours of every power of
+    ten and of the layout thresholds.
+    """
     rng = np.random.default_rng(20261128)
     bits = rng.integers(0, 2**63, size=50_000, dtype=np.uint64).view(np.float64)
     magnitudes = 10.0 ** rng.uniform(-12, 25, 50_000)
@@ -189,9 +180,7 @@ def _float_sample() -> list[float | None]:
 
 
 def test_float_cells_match_rfc8785_dumps_value_for_value():
-    """Every `float64` cell's bytes are `rfc8785.dumps` of its value, read 65,536 rows at a time
-    as `_hash_rows` reads them. It takes about 0.7 s, spent in `rfc8785.dumps` over
-    about 450,000 values."""
+    """Read 65,536 rows at a time, as `_hash_rows` does."""
     sample = _float_sample()
     values = pa.array(sample, type=pa.float64())
     cells = []

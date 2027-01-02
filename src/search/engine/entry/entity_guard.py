@@ -1,41 +1,9 @@
 """Match the countries and regions a query names with the ones its parser reading names.
 
-`with_english_names` runs before the parser and writes each country and region the query names in
-another language under its English name, the form the parser reads best. Two checks run on the
-reading, against the query as the user wrote it: `unsupported_entities` finds the countries and
-regions it names that the query does not, and `drops_every_place` a reading with no place for a
-query that names one.
-
-The parser writes every place under its English name with the spelling fixed, so a badly misspelt
-name can come back as a confident, wrong country: a GNI question with "bangladseh" read as Canada.
-An entity text that is a name resolvekit's geo modules (`GEO_MODULE_IDS`) store for a country, or
-a name in `region_names`, is checked; anything else ("World", "ASEAN", "World Bank") passes. The
-query is split into words, and every run of words that is a country's stored name (in any
-language), its ISO3 code or an English adjective or people form (`country_adjectives`: "German",
-"Germans"), or a region's name or adjective, is a match. Matches are taken longest first without
-overlap, so "Papua New Guinea" claims "Guinea" and "West Africa" claims "Africa". No match crosses
-a comma or other list mark (`_LIST_BREAK`), so "Korea, South Africa" names two countries. A place
-passes when a taken match is one of its names. Matching ignores casing, accents and punctuation,
-except that a name of three letters or fewer ("US", "KEN") counts only in capitals, since many are
-everyday words ("can", "per", "us"). The few in `_ANY_CASING` count in any casing.
-
-A misspelt word is first replaced by the word of a country's name closest to it (`_spelt`), so
-"bangladseh" names Bangladesh and "Republic of Kennya" names Kenya alone. A word some name uses is
-never replaced, so "Austria" does not name Australia.
-
-`with_english_names` leaves a name that is already English as typed, adjectives and codes
-included, and a name two countries share ("Congo"). It leaves a misspelt name too, since a word
-`_spelt` corrects can be an ordinary one: "salmon" is one letter from "Salomon". "DRC" is the one
-abbreviation it writes out (`_WRITTEN_OUT`): the parser reads "DRC's debt" as debt data from a
-source called DRC. In a query that names a body, such as a bank or a union (`_BODIES`), it leaves
-the regions as typed, since one may be part of the body's name.
-
-Known and accepted: distant typos, typos in words of five letters or fewer, lower-case codes,
-shared names ("North and South Sudan", "East and Southern Africa"), a name with a comma ("Bonaire,
-Sint Eustatius and Saba"), a misspelt region ("Sub-Sahran Africa") and unspaced scripts send a
-correct reading to the fallback. A word outside the names that is one letter from one passes that
-country unless `_NOT_TYPOS` lists it, and a longer phrase passes the country inside it: "Indian
-Ocean" names India, "French-speaking" and "French Guiana" France.
+The parser can turn a badly misspelt name into a confident wrong country ("bangladseh" as Canada),
+so its reading is checked against the query as typed. Matches are whole words, longest first, never
+across a list mark. A name of three letters or fewer counts only in capitals, since many are
+everyday words. Missed matches only send a correct reading to the fallback.
 """
 
 from __future__ import annotations
@@ -61,22 +29,19 @@ from search.engine.entry.region_names import REGIONS
 
 _SHORT_NAME = 3
 
-# Short names people write in lower case ("uk aid") that are not everyday words in a query.
+# Written in lower case ("uk aid") and not everyday words.
 _ANY_CASING = frozenset({"drc", "eua", "lao", "rdc", "uae", "uk", "usa"})
 
-# Iceland's name in German, which an English query writes for any island.
+# Iceland's name in German, which English queries use for any island.
 _EVERYDAY = frozenset({"island"})
 
-# Abbreviations `with_english_names` writes out.
 _WRITTEN_OUT = frozenset({"drc", "rdc"})
-# The English name where resolvekit's has a bracket ("Congo [DRC]"), by ISO3 code.
 _ENGLISH_NAME = {"COD": "DR Congo", "COG": "Republic of Congo", "MKD": "North Macedonia"}
 
-# `_spelt` leaves a word shorter than this alone, since one letter turns many into a name's word
-# ("women" into "Aomen", Macau). A word of `_LONG_WORD` letters may differ by two letters.
+# One letter turns many shorter words into a name's ("women" into "Aomen", Macau).
 _SHORTEST_TYPO = 6
 _LONG_WORD = 9
-# Words spelt right that are one or two letters from a name, as "malaria" is from "Malasia".
+# Correctly spelt words close to a name, as "malaria" is to "Malasia".
 _NOT_TYPOS = frozenset(
     {
         "americanas",  # codespell:ignore
@@ -107,13 +72,11 @@ _NOT_TYPOS = frozenset(
         "vienna",
     }
 )
-# Country names in another language that `with_english_names` leaves as typed, since each is also
-# an English word, part of another name or a name two territories share ("Marshall Plan",
-# "Columbia University", "Islas Vírgenes").
+# Foreign-language names left as typed: also an English word, part of another name or shared.
 _LEFT_AS_TYPED = frozenset(
     {"chili", "columbia", "granada", "grenade", "islas virgenes", "marshall"}
 )
-# Longer names, folded, whose country or region words `with_english_names` leaves as typed.
+# Longer names whose country or region words are left as typed.
 _LONGER_NAMES = (
     "africa del sur",
     "afrika kusini",
@@ -125,8 +88,7 @@ _LONGER_NAMES = (
     "jamhuri ya afrika ya kati",
 )
 
-# Words, folded, for a body often named after a region ("Jumuiya ya Afrika Mashariki", the East
-# African Community). `with_english_names` leaves every region of a query with one as typed.
+# Bodies often named after a region. A query naming one keeps its regions as typed.
 _BODIES = frozenset(
     {
         "asociacion",
@@ -158,7 +120,6 @@ _BODIES = frozenset(
     }
 )
 
-# What separates the places of a list.
 _LIST_BREAK = re.compile(r"[,;:/|()\n\uff0c\u3001\u060c]")
 _WORD = re.compile(rf"{_LIST_BREAK.pattern}|(?:(?!{_LIST_BREAK.pattern})\S)+")
 _DOTTED = re.compile(r"\b(?:[A-Za-z]\.){2,}")
@@ -166,9 +127,6 @@ _DOTTED = re.compile(r"\b(?:[A-Za-z]\.){2,}")
 
 @dataclass(frozen=True, slots=True)
 class Place:
-    """A country's or region's English name as the parser should read it, all its folded names,
-    and the English ones among them, a country's code and adjective forms included."""
-
     name: str
     names: frozenset[str]
     english: frozenset[str]
@@ -176,9 +134,6 @@ class Place:
 
 @dataclass(frozen=True, slots=True)
 class _Written:
-    """A country or region name in a query: its key in `place_names`, the folded words as typed,
-    and the characters they span."""
-
     key: str
     typed: str
     start: int
@@ -186,8 +141,6 @@ class _Written:
 
 
 def _fold(text: str, *, casefold: bool = True) -> str:
-    """`text` with dotted initials joined ("U.S." as "US"), accents dropped and punctuation
-    read as spaces, casefolded if `casefold`."""
     text = _DOTTED.sub(lambda m: m[0].replace(".", ""), text)
     kept = (
         " " if unicodedata.category(char)[0] in "PZS" else char
@@ -200,8 +153,7 @@ def _fold(text: str, *, casefold: bool = True) -> str:
 
 @cache
 def country_names() -> dict[str, tuple[Place, ...]]:
-    """Every folded country name, ISO3 code or adjective form, with the countries it names.
-    The app builds it at startup, so a failure stops startup."""
+    """Built at startup, so a failure stops startup."""
     os.environ["RESOLVEKIT_OFFLINE"] = "1"
     resolver = Resolver.lite(
         module_ids=list(GEO_MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, warm=False
@@ -229,8 +181,6 @@ def country_names() -> dict[str, tuple[Place, ...]]:
 
 @cache
 def place_names() -> dict[str, tuple[Place, ...]]:
-    """`country_names` and every folded region name, with the places it names: "Central Africa"
-    names the region and the Central African Republic. The app builds it at startup."""
     table = dict(country_names())
     for region in REGIONS:
         english = _folded([region.name, *region.english, *region.forms])
@@ -242,7 +192,6 @@ def place_names() -> dict[str, tuple[Place, ...]]:
 
 @cache
 def _region_words() -> frozenset[str]:
-    """Every word of a region's name, none of them a misspelt country."""
     return frozenset(
         word for name in place_names().keys() - country_names().keys() for word in name.split()
     )
@@ -254,28 +203,23 @@ def _folded(texts: Iterable[str]) -> frozenset[str]:
 
 @cache
 def _adjectives() -> frozenset[str]:
-    """Every folded form in `country_adjectives` and `region_names`."""
     regions = (form for region in REGIONS for form in region.forms)
     return _folded([*(form for forms in ADJECTIVES.values() for form in forms), *regions])
 
 
 @cache
 def _longest_name() -> int:
-    """The word count of the longest key of `place_names`, which bounds the runs to try."""
     return max(len(name.split()) for name in place_names())
 
 
 @cache
 def _long_name_words() -> tuple[str, ...]:
-    """The words of the `country_names` keys that `_spelt` corrects to."""
     words = {word for name in country_names() for word in name.split()}
     return tuple(sorted(word for word in words if len(word) >= _SHORTEST_TYPO))
 
 
 def _spelt(word: str) -> str:
-    """`word`, or the word of a country's name it misspells: the closest one, at most one letter
-    added, dropped, changed or swapped away (two in a word of `_LONG_WORD` letters). Where several
-    are as close, each must be a name of the same country."""
+    """Where several names are as close, all must be of one country, else the word stays."""
     folded = word.casefold()
     if (
         len(folded) < _SHORTEST_TYPO
@@ -302,8 +246,7 @@ def _spelt(word: str) -> str:
 
 
 def _words(query: str) -> list[tuple[str, int, int]]:
-    """`query`'s words, folded but for their casing, with the characters each spans. A list
-    mark is the word ",", which no country name contains, so no name is matched across one."""
+    """A list mark is the word ",", which no country name contains, so no name matches across one."""
     spaced = "".join(
         " " if unicodedata.category(char)[0] in "PZS" and not _LIST_BREAK.match(char) else char
         for char in query
@@ -321,9 +264,6 @@ def _words(query: str) -> list[tuple[str, int, int]]:
 
 
 def _places_in(query: str) -> list[_Written]:
-    """The countries and regions `query` writes: every run of whole words that is a
-    `place_names` key, taken longest first and never overlapping a run already taken, so "Papua
-    New Guinea" claims "Guinea"."""
     table = place_names()
     words = _words(query)
     written = [_spelt(word) for word, _, _ in words]
@@ -351,9 +291,6 @@ def _places_in(query: str) -> list[_Written]:
 
 
 class WrittenPlace(NamedTuple):
-    """A country or region where a query writes it: its English name, the words that name it as
-    `_fold` gives them, the characters they span, and whether they are an adjective ("Kenyan")."""
-
     name: str
     key: str
     start: int
@@ -362,9 +299,7 @@ class WrittenPlace(NamedTuple):
 
 
 def written_places(query: str) -> list[WrittenPlace]:
-    """The countries and regions `query` writes, in order. One whose words name two places
-    ("Congo") has its words as its name. One that is an everyday word (`_EVERYDAY`)
-    is none."""
+    """A name shared by two places keeps its words as its name, and an everyday word is none."""
     written = []
     for found in _places_in(query):
         places = place_names()[found.key]
@@ -377,7 +312,6 @@ def written_places(query: str) -> list[WrittenPlace]:
 
 
 def same_place(written: WrittenPlace, text: str) -> bool:
-    """Whether `text`, an entity a reader gave, may name the place `written`."""
     key = _fold(text)
     if key == _fold(written.key) or key == _fold(written.name):
         return True
@@ -385,9 +319,9 @@ def same_place(written: WrittenPlace, text: str) -> bool:
 
 
 def with_english_names(query: str) -> str:
-    """`query` with each country and region it names in another language under its English name
-    ("dette du Tchad" as "dette du Chad"), and "DRC" written out unless "Congo" is written
-    too."""
+    """`query` with foreign country and region names in English, and "DRC" written out unless
+    "Congo" is there, since the parser reads "DRC's debt" as a source called DRC.
+    """
     table = place_names()
     found = _places_in(query)
     folded = _fold(query)
@@ -413,14 +347,11 @@ def with_english_names(query: str) -> str:
 
 
 def drops_every_place(target: Target, query: str) -> bool:
-    """Whether `target` asks for data with no place at all though `query` names a country or region.
+    """Whether the reading has no place though the query names one.
 
-    An entity that holds an axis word ("destination", `parser_contract.names_axis`) is no place.
-    An adjective does not count, since it can name a currency ("GDP in Kenyan shillings"), except
-    beside such an entity, which may stand where the adjective's country belongs ("Kenyan debt by
-    creditor"). An organisation is not in the table ("World Bank loans by recipient"). Nor
-    does a name of three letters or fewer outside `_ANY_CASING`, since the parts of an indicator
-    code ("NY.GSR.NFCY.KN") are ISO codes too."""
+    Adjectives do not count (they can name a currency) unless an entity has an axis word. Short
+    names outside `_ANY_CASING` do not either, since parts of indicator codes are ISO codes.
+    """
     entities = [*target.entities, *(e for part in target.parts for e in part.entities)]
     if target.kind != "resolution" or not all(names_axis(e) for e in entities):
         return False
@@ -432,9 +363,7 @@ def drops_every_place(target: Target, query: str) -> bool:
 
 
 def unsupported_entities(target: Target, query: str) -> list[str]:
-    """Where `target` names a country or region `query` does not, as JSON-style pointers into the
-    reading (``entities/0``, ``parts/1/entities/0``), excluded entities included. The
-    pointers give only positions, so a log line can name them."""
+    """Returns pointers, which give only positions, so a log line can name them."""
     entries = [(f"entities/{i}", e.text) for i, e in enumerate(target.entities)]
     for p, part in enumerate(target.parts):
         entries.extend((f"parts/{p}/entities/{i}", e.text) for i, e in enumerate(part.entities))

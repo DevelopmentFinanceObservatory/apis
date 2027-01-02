@@ -1,29 +1,12 @@
-"""What the service checks of each request while its public address is open.
+"""Request checks while `DFO_PUBLIC_EDGE` opens the service to anyone through Cloudflare.
 
-`DFO_PUBLIC_EDGE` says that anyone can reach this service through Cloudflare and the load
-balancer, with no Google check of the caller in front of it. The checks Cloud Run made then
-move here:
-
-- The client's address is the one `CF-Connecting-IP` names. Cloudflare writes that header on every
-  request it forwards, and the load balancer refuses a request that did not come through
-  Cloudflare. The service itself cannot tell who wrote the header, so its ingress must accept
-  the load balancer alone. Every `X-Forwarded-For` entry is dropped for it, so no entry a client
-  wrote can name the caller. A request without one well-formed `CF-Connecting-IP` has no address
-  and shares the bucket of callers that cannot be told apart.
-- A header that names a caller for somebody else (`x-dfo-caller`, `x-dfo-caller-principal` and
-  `x-dfo-end-caller`) is taken off the request before any layer reads it, and put back once a
-  verified service account with a grant is known to have sent it. A leaked relay secret then
-  names nobody, in the logs and the capacity classes included.
-- Every path outside `/v2`, `/v` and the probes needs such a service account. A request that
-  shows none is answered as an unknown path, and so is a probe that came through Cloudflare. A
-  service token this service does not admit answers 401 on every path.
-- Every response has `X-Robots-Tag: noindex`, errors, redirects and preflights included. No
-  `/robots.txt` is served, since a crawler kept from a page never sees the header.
-- The request log leaves out the `email` and `aud` of the caller's ID token, which nothing has
-  checked. `service_account` names the verified account.
-
-The service refuses to start with the setting on and without what those checks need
-(`check_settings`). Off, the default, nothing here is installed.
+- The client address is `CF-Connecting-IP` alone and `X-Forwarded-For` is dropped. The service
+  cannot tell who wrote the header, so ingress must accept the load balancer alone.
+- Relay headers naming a caller are removed before any layer reads them, and restored only for a
+  verified service account with a grant, so a leaked relay secret names nobody.
+- Paths outside `/v2`, `/v` and the probes need that account; others answer as unknown paths.
+- Every response is `noindex`. No `/robots.txt`, as a blocked crawler never sees the header.
+- The request log omits the ID token's unchecked `email` and `aud`.
 """
 
 from __future__ import annotations
@@ -37,8 +20,12 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from dfo_apis.datasets.admission.principals import SERVICE_TOKEN_HEADER, Principals
-from dfo_apis.datasets.runtime.config import PrincipalSettings, PrincipalSource
+from dfo_apis.datasets.admission.principals import (
+    SERVICE_TOKEN_HEADER,
+    Principals,
+    check_first_party_callers,
+)
+from dfo_apis.datasets.runtime.config import PrincipalSettings
 from dfo_apis.serving_refresh import REFRESH_PATH
 from dfo_apis.v2.callers import END_CALLER_HEADER
 from dfo_apis.v2.problems import problem_response
@@ -56,23 +43,14 @@ from dfo_data_tools.platform.wire.caller import (
 
 CLIENT_ADDRESS_HEADER = "cf-connecting-ip"
 RELAY_HEADERS = frozenset({CALLER_HEADER, CALLER_PRINCIPAL_HEADER, END_CALLER_HEADER})
-"""The headers that name a caller other than the sender."""
 _RELAY_STATE = "relay_headers"
-"""Request state for the relay headers `ClientAddress` took off the request."""
 PUBLIC_PREFIXES = ("/v2", "/v")
 ROBOTS_HEADER = "X-Robots-Tag"
 
 
-def check_settings(*, principals: PrincipalSettings | None, caller: CallerSettings) -> None:
-    """Refuse a public address that could not tell its callers apart.
-
-    Raises:
-        RuntimeError: naming the setting at fault.
-    """
-    if principals is None or principals.principal_source is not PrincipalSource.ACCOUNT:
-        raise RuntimeError("DFO_PUBLIC_EDGE needs DATASETS_PRINCIPAL_SOURCE=account")
-    if not any(principals.principal_accounts.values()):
-        raise RuntimeError("DFO_PUBLIC_EDGE needs an account in DATASETS_PRINCIPAL_ACCOUNTS")
+def check_settings(*, principals: PrincipalSettings, caller: CallerSettings) -> None:
+    """Raises `RuntimeError`, naming the setting, when callers could not be told apart."""
+    check_first_party_callers(principals, needed_by="DFO_PUBLIC_EDGE", record_reads=True)
     if not caller.caller_hmac_key.get_secret_value():
         raise RuntimeError("DFO_PUBLIC_EDGE needs DFO_CALLER_HMAC_KEY")
     if caller.trusted_proxy_hops:
@@ -82,8 +60,7 @@ def check_settings(*, principals: PrincipalSettings | None, caller: CallerSettin
 
 
 def _is_probe(path: str) -> bool:
-    """Whether Cloud Run probes `path`. The probe is made without a credential, and no probe path
-    answers with data."""
+    """Cloud Run probes without a credential, and no probe path answers with data."""
     return path == REFRESH_PATH or within_prefix(path, "/readyz")
 
 
@@ -92,8 +69,7 @@ def _is_relay_header(name: bytes) -> bool:
 
 
 class ClientAddress:
-    """Name each request's client by `CF-Connecting-IP`, set its relay headers aside for
-    `RequireServiceAccount`, and mark each response `noindex`, outside every other layer."""
+    """Outermost layer, so no other layer sees a client-written address or relay header."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -130,16 +106,12 @@ def _is_address(value: str) -> bool:
 
 
 class RequireServiceAccount:
-    """Refuse first-party paths without a verified service account that has a grant, and give
-    the requests of one that has it their relay headers back. Installed inside
-    `ObserveServiceAccount`, which verifies the account, and `ClientAddress`, which set the
-    relay headers aside.
+    """Refuse first-party paths without a verified service account that has a grant.
 
-    `principals` counts every grant, `records` included (`Principals.resolve` with
-    `record_reads`). The routes resolve the caller themselves, so admission here makes nobody
-    first-party there. `caller` is the settings the platform names each request's delivery identity under.
-    That identity is bound again here, since the platform's layer runs before the account is
-    known."""
+    Install inside `ObserveServiceAccount`, which verifies the account, and `ClientAddress`. Any
+    grant admits, `records` included, but routes resolve the caller themselves. `caller` is bound
+    again because the platform binds delivery identity before the account is known.
+    """
 
     def __init__(self, app: ASGIApp, *, principals: Principals, caller: CallerSettings) -> None:
         self.app = app
@@ -169,14 +141,12 @@ class RequireServiceAccount:
 
 
 def _refusal(request: Request) -> Response | None:
-    """What a request without an admitted service account is refused with, if it is."""
     if SERVICE_TOKEN_HEADER in request.headers:
         return problem_response(
             "unauthenticated", detail="The service account is not one this service admits."
         )
     path = request.scope["path"]
-    # Cloud Run's probes come to the container directly, so one that came through Cloudflare is
-    # somebody else asking for work.
+    # Cloud Run probes the container directly, so a probe through Cloudflare is somebody else.
     probe = _is_probe(path) and CLIENT_ADDRESS_HEADER not in request.headers
     if probe or any(within_prefix(path, prefix) for prefix in PUBLIC_PREFIXES):
         return None
@@ -184,8 +154,7 @@ def _refusal(request: Request) -> Response | None:
 
 
 def install_client_address(app: FastAPI) -> None:
-    """Put `ClientAddress` outside the platform's stack, whose outermost layer names each
-    request's caller for its logs. Call before the first request, while the stack is unbuilt."""
+    """Call before the first request, while the middleware stack is unbuilt."""
     build = app.build_middleware_stack
     app.build_middleware_stack = lambda: ClientAddress(build())  # type: ignore[method-assign]
 

@@ -1,5 +1,3 @@
-"""Pins case-file validation and `score()` metrics using scanner doubles."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -58,9 +56,7 @@ def test_case_file_is_well_formed():
 
 
 def test_case_file_has_unspecified_cases():
-    """The false-confident-rate metric needs a nonzero unspecified-truth
-    population to be meaningful; guard against the set drifting to
-    all-confident labels."""
+    """The false-confident rate needs some unspecified-truth cases."""
     cases = load_cases()
     unspecified = sum(
         1
@@ -82,10 +78,6 @@ def _always_origin(
 
 
 def _perfect(cases):
-    """Builds a scanner that always returns each case's own expected_axis
-    (mapping "unspecified" to None, since that is the scanner's own way of
-    expressing no evidence) -- used to prove score() reports 100% accuracy
-    and 0% false-confident rate when the scanner is exactly right."""
     by_query = {}
     for case in cases:
         by_query[case["query"]] = [
@@ -126,10 +118,8 @@ def test_score_always_none_scanner_matches_only_unspecified_truth():
 
 
 def test_score_always_origin_scanner_reports_confident_errors():
-    """Origin predictions are confidently wrong for unspecified and destination truth.
-
-    A prediction of "unspecified" against a directional truth is a miss, not
-    confidently wrong; a prediction of the opposite directional axis is.
+    """ "unspecified" against a directional truth is a miss; the opposite direction is confidently
+    wrong.
     """
     cases = load_cases()
     result = score(cases, _always_origin)

@@ -1,6 +1,4 @@
-"""The `source_codes` block loads into `CodeIndex` lookups from a publisher's series code to
-the StatVars it names, and back, and the loader refuses a code row the StatVar rows
-contradict."""
+"""The `source_codes` block, and the loader's refusal of rows that contradict the StatVar rows."""
 
 from __future__ import annotations
 
@@ -34,8 +32,7 @@ def _listed(dcid: str, *provenances: str) -> dict:
 
 
 def _document(source_codes: list[dict]) -> dict:
-    """The CRS fixture plus four listed StatVars: an IDS aggregate and its by-creditor
-    variant, a WEO StatVar, and one StatVar of a third publisher."""
+    """Adds an IDS aggregate and its by-creditor variant, a WEO StatVar and a third publisher's."""
     payload = json.loads(FIXTURE_PATH.read_text())
     payload["listed_statvars"] = [
         _listed("Ids_Aggregate", _IDS),
@@ -109,20 +106,20 @@ def test_a_code_row_loads_its_unit_pin_and_a_row_without_one_pins_nothing():
     assert index.source_code_unit(_WEO, "NOT.HELD") is None
     assert index.source_code_unit(_OTHER, "NGDP") is None
     assert [row.unit for row in parse_index(_document(_ROWS)).source_codes] == [None] * 5
-    # `shared_codes` keeps naming every co-held code, whatever the pins.
+    # Whatever the pins.
     assert index.shared_codes(_WEO, "NGDP") == ("NGDPD",)
 
 
 _NATIONAL = NationalCurrency(role="observationAbout")
-# NGDPD pinned to US dollars beside an unpinned sibling, which the release refuses
-# (`SOURCE_CODE_UNIT_PINS_INCOMPLETE`) and the index still reads as not standing alone.
+# One code pinned and its sibling not: the release refuses this (`SOURCE_CODE_UNIT_PINS_INCOMPLETE`)
+# and the index still reads it as not standing alone.
 _HALF_PINNED_ROWS = [
     {"provenance": _WEO, "code": "NGDP", "dcids": ["Weo_Gdp"]},
     {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
 ]
 
 
-# NGDPD pinned to US dollars with no sibling code sharing its StatVar.
+# A pinned code with no sibling.
 _LONE_PINNED_ROWS = [
     {"provenance": _WEO, "code": "NGDPD", "dcids": ["Weo_Gdp"], "unit": "CurrencyUSD"},
 ]
@@ -244,8 +241,7 @@ _NORTH = "provenance/LedgerNorth"
 
 
 def _ledger_document(provenance: str) -> dict:
-    """`_document` with `dataset/Ledger` declared of two member provenances, one StatVar it
-    holds, and a code for that StatVar under `provenance`."""
+    """A dataset of two member provenances."""
     payload = _document([{"provenance": provenance, "code": "LEDGER.CD", "dcids": ["Ledger_Flow"]}])
     crs = payload["datasets"][0]
     payload["datasets"].append(
@@ -264,9 +260,7 @@ def _ledger_document(provenance: str) -> dict:
 
 
 def test_a_code_a_member_provenance_asserts_names_a_statvar_its_dataset_holds():
-    """A code row carries the provenance asserting the code's arc, a member, and a StatVar
-    row the dataset holding it, so the loader compares them through the member map, and
-    the index reads the code under the dataset."""
+    """The code row names a member provenance and the StatVar row the dataset."""
     index = parse_index(_ledger_document(_NORTH))
 
     assert index.source_code_members("LEDGER.CD") == {_LEDGER: ("Ledger_Flow",)}

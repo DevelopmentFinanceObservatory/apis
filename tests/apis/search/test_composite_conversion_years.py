@@ -1,7 +1,6 @@
-"""The years a composite answer counts under a constant-price unit request: those with a row
-left once each component's missing deflators leave theirs out
-(`download.composite_facts`), and what the answer states of the rest
-(`convertibility.composite_omission_departure`)."""
+"""The years a composite answer counts under a constant-price unit request once missing deflators
+leave rows out, and what the answer states of the rest.
+"""
 
 from __future__ import annotations
 
@@ -93,9 +92,7 @@ _CATALOGUE = ConversionCatalogue(
 def _headline(
     *donors: str, base_year: int | None = 2020, window: tuple[int, int] = (2015, 2024)
 ) -> CompositeMint:
-    """The OECD headline of `donors` over `window`, each with net flows and grant equivalents
-    in every year its component serves, in constant dollars of `base_year`, or in current
-    dollars with None."""
+    """`base_year` None is current dollars."""
     facts = provider._dac1_facts(
         extra=[
             (member, d, range(2015, 2025)) for member in (_NET, _GRANT_EQUIVALENT) for d in donors
@@ -150,7 +147,6 @@ def test_a_composite_counts_the_years_its_deflators_leave_a_row_in(
 
 
 def test_a_conversion_leaving_no_row_out_counts_as_none_does():
-    """The counts read group by group agree with those of the coverage index."""
     converted, plain = (
         _headline(_GERMANY, _TAIWAN, base_year=2020),
         _headline(_GERMANY, _TAIWAN, base_year=None),
@@ -165,12 +161,10 @@ def test_a_conversion_leaving_no_row_out_counts_as_none_does():
 
 
 def _beside(mint: CompositeMint) -> dict[int, dict[str, int]] | None:
-    """The counts `build_spec` states beside `mint`'s headline."""
     return composite_recent_parties(mint, conversion=None, catalogue=_CATALOGUE)
 
 
 def test_a_composite_of_one_year_counts_the_parties_of_the_years_before_it():
-    """Taiwan keeps no row in 2022, so a dollar answer counts Germany alone there."""
     for base_year, counts in ((2020, [2, 1, 2]), (None, [2, 2, 2])):
         beside = _beside(_headline(_GERMANY, _TAIWAN, base_year=base_year, window=(2023, 2023)))
         assert beside is not None
@@ -179,8 +173,6 @@ def test_a_composite_of_one_year_counts_the_parties_of_the_years_before_it():
 
 
 def _held_from(first: int, *, window: tuple[int, int] | None) -> CompositeMint:
-    """The OECD headline of three donors with data from `first`, of which Germany alone has
-    2025."""
     donors = (_GERMANY, _TAIWAN, _AZERBAIJAN)
     facts = provider._dac1_facts(
         extra=[
@@ -236,7 +228,6 @@ def test_a_composite_with_a_component_of_unknown_members_counts_no_year_beside_i
 
 @pytest.mark.parametrize("axis", ["unit", "measurementMethod"])
 def test_a_composite_of_a_named_unit_or_method_counts_no_year_beside_its_own(axis):
-    """The components' counts read every unit and method."""
     mint = _held_from(2015, window=(2024, 2024))
     facets = {**(mint.identity.facets or {}), axis: IdentityBindingValue(ref="named")}
     named = replace(mint, identity=mint.identity.model_copy(update={"facets": facets}))
@@ -245,8 +236,6 @@ def test_a_composite_of_a_named_unit_or_method_counts_no_year_beside_its_own(axi
 
 
 def test_a_composite_s_year_counts_a_party_of_two_reads_once():
-    """Two components read apart share Germany, counted once. The recipients come first in the
-    answer's JSON."""
     coverage = build_coverage_index(
         [
             ("V1", "f1", _GERMANY, "country/KEN", [2024]),
@@ -266,7 +255,6 @@ def test_a_composite_s_year_counts_a_party_of_two_reads_once():
 
 
 def test_an_entity_left_no_row_names_the_years_its_deflators_lack():
-    """Taiwan in 2022 alone keeps no row, though its deflators cover the years around it."""
     departure = composite_omission_departure(
         _headline(_TAIWAN, window=(2022, 2022)), catalogue=_CATALOGUE
     )
@@ -277,7 +265,6 @@ def test_an_entity_left_no_row_names_the_years_its_deflators_lack():
 
 
 def _constant_dollars(mint: CompositeMint) -> CountedConversion:
-    """The conversion of `mint`'s unit request over the table identity's roles."""
     unit = (mint.identity.facets or {})["unit"]
     assert isinstance(unit, IdentityFacetValueRequest)
     recipe = _CATALOGUE.recipe(provider._DAC1)
@@ -349,8 +336,7 @@ _KENYA, _ETHIOPIA = "country/KEN", "country/ETH"
 def test_a_year_stated_in_each_party_s_own_currency_is_one_the_definition_answers(
     role, prices, monkeypatch
 ):
-    """Kenya is in the imputed line alone, so the table the answer reads has no row to it, and its
-    currency has no rate in 2019. A year is stated exactly where a request for it alone answers."""
+    """Kenya is in the imputed line alone, and its currency has no rate in 2019."""
     party = _KENYA if role == "destination" else "country/FRA"
     held = {
         (DAC2A_MEMBER, "country/FRA", _ETHIOPIA): 100,
@@ -419,7 +405,7 @@ def test_a_year_stated_in_each_party_s_own_currency_is_one_the_definition_answer
     def answered(year: int) -> DefinitePart | None:
         window = {"kind": "range", "start_year": year, "end_year": year}
         posted = BaseIdentity.model_validate({**document, "requested_window": window})
-        response = offline_resolve(dac2a.resubmit_request(posted), **clients)
+        response = offline_resolve(dac2a.definition_request(posted), **clients)
         (part,) = response.parts
         return part if isinstance(part, DefinitePart) else None
 

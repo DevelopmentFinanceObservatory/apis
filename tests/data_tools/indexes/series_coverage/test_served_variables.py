@@ -1,7 +1,3 @@
-"""`served_variables` and `variable_rows` over the origin catalogue sample build and the coverage
-fixture: the served set agrees with the catalogue counts, each row's label, origins, datasets
-and sources, and each Dataset's rows hold what the members route lists for it."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -118,7 +114,6 @@ def test_each_row_carries_its_label_origins_datasets_and_sources(tmp_path):
     )
 
     assert out.rows == (
-        # Named in the base arc table, held by WDI under its Dataset and by Eurostat.
         VariableRow(
             ref=GDP,
             label="Gross domestic product",
@@ -126,8 +121,6 @@ def test_each_row_carries_its_label_origins_datasets_and_sources(tmp_path):
             datasets=(EUROSTAT_GDP, WDI_DATASET),
             sources=(_SOURCE_A, _SOURCE_B),
         ),
-        # A DFO variable the bound release does not hold, and the code index lists under no
-        # dataset.
         VariableRow(ref=CRS_VARIABLE, label=None, origins=("dfo",), datasets=(), sources=()),
         # Held and empty: no name, though no graph read could give one.
         VariableRow(
@@ -137,7 +130,7 @@ def test_each_row_carries_its_label_origins_datasets_and_sources(tmp_path):
             datasets=(WDI_DATASET,),
             sources=(_SOURCE_B,),
         ),
-        # Coverage variables on the CRS facets, which no arc table holds.
+        # Coverage variables on the CRS facets, which no arc table has.
         *(
             VariableRow(ref=dcid, label=None, origins=("dfo",), datasets=(CRS,), sources=())
             for dcid in sorted((V1, V2, V3, V5))
@@ -182,7 +175,6 @@ def test_a_dfo_variable_the_release_holds_takes_the_release_s_name(tmp_path):
 
 
 def test_a_withheld_coverage_variable_has_no_row(tmp_path):
-    """V1 is withheld, so its coverage rows serve it in no group and it has no row."""
     snapshot = _snapshot(tmp_path)
     withheld = snapshot.tables.withheld_variables | {V1}
     catalogue = replace(snapshot, tables=replace(snapshot.tables, withheld_variables=withheld))
@@ -195,15 +187,12 @@ def test_a_withheld_coverage_variable_has_no_row(tmp_path):
 
 
 _UNLISTED = "dataset/Unlisted"
-"""A provenance the code index lists variables under but declares no dataset for, and
-the catalogue holds no row of."""
+"""The code index lists variables under it but declares no dataset, and the catalogue has no row."""
 
 _PLAIN_PARENT = "dc/d/PlainParent"
-"""The catalogue's Dataset of the plain table."""
 
 
 def ledger_code_index() -> CodeIndex:
-    """`ledger_index` with variables under each of its datasets and under `_UNLISTED`."""
     index = ledger_index()
     base = get_index().statvars[0]
     held = {
@@ -228,9 +217,7 @@ def ledger_code_index() -> CodeIndex:
 def ledger_catalogue(
     base: Path, index: CodeIndex, *, north: str = LEDGER, south: str = LEDGER
 ) -> CatalogueSnapshot:
-    """The sample build with the Ledger's members under the Datasets `north` and `south`, the
-    graph Dataset by default, the plain table under `_PLAIN_PARENT`, a Dataset the code index
-    does not declare, all DFO's, and every variable of `index` a DFO variable."""
+    """`_PLAIN_PARENT` is a Dataset the code index does not declare."""
     snapshot = _snapshot(base)
     rows = [
         *(
@@ -272,7 +259,6 @@ def test_each_dataset_s_rows_hold_what_the_members_route_lists(tmp_path):
         out = variable_rows(
             catalogue=catalogue, coverage=build_test_index(), index=index, dataset_sources={}
         )
-        # Each source-index entry, and each code index dataset the catalogue holds no row of.
         datasets = {
             *members.catalogue_lists(catalogue.build_id).provenances_by_dataset,
             *(d for d in index.variables_by_provenance if catalogue.provenance(d) is None),
@@ -280,7 +266,6 @@ def test_each_dataset_s_rows_hold_what_the_members_route_lists(tmp_path):
         listed = {dataset: members.variables(dataset, index).rows for dataset in datasets}
 
     rows = {row.ref: row for row in out.rows}
-    # Each Dataset holds every member of each declared dataset it holds one of.
     assert out.split_entries == {}
     assert listed[LEDGER] == ("Ledger_A", "Ledger_B")
     assert listed[_PLAIN_PARENT] == ("Plain_A",)
@@ -300,10 +285,7 @@ def test_each_dataset_s_rows_hold_what_the_members_route_lists(tmp_path):
 def test_a_dataset_holding_some_members_of_a_declared_dataset_takes_none_of_its_variables(
     tmp_path, source_of, ledger_sources
 ):
-    """The catalogue splits the Ledger's members across two Datasets. The code index holds the
-    Ledger's variables and not which member holds each, so neither Dataset takes them, as
-    the members route refuses both. They are listed under the Ledger's own id, where the
-    members route lists them. The id takes the sources every member sits under."""
+    """The code index does not say which member has each variable, so neither Dataset takes them."""
     index = ledger_code_index()
     north, south = "dc/d/LedgerNorthOnly", "dc/d/LedgerSouthOnly"
     catalogue = ledger_catalogue(tmp_path, index, north=north, south=south)
@@ -323,8 +305,6 @@ def test_a_dataset_holding_some_members_of_a_declared_dataset_takes_none_of_its_
 
 
 def test_a_un_variable_also_in_the_base_tables_takes_its_agency_s_entries(tmp_path):
-    """`UN_VARIABLE` is a base variable of WDI and a WHO variable, and its sibling is WHO's only.
-    The agency's entries come from the UN provenance rows."""
     out = variable_rows(
         catalogue=_with_un_variable_as_base(_snapshot(tmp_path)),
         coverage=build_test_index(),

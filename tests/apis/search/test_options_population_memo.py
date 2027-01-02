@@ -1,5 +1,3 @@
-"""Tests caching, expiry, and single-flight behaviour in `OptionsPopulationMemo`."""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +35,6 @@ from search.engine.options import population as population_module
 from search.engine.options.population import OptionsPopulation
 from search.engine.options.population_memo import (
     OptionsPopulationMemo,
-    PopulationInFlight,
     _population_key,
 )
 from search.engine.options.resolve import resolve_options_target
@@ -72,15 +69,13 @@ pytestmark = pytest.mark.usefixtures(
 
 @pytest.fixture
 def _walks_store_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each derivation walks the graph, so a graph read counts a derivation the memo ran.
-    The shared enumerator's own group and page caches would otherwise answer a repeat walk."""
+    """The enumerator's group and page caches would answer a repeat walk, hiding whether the memo
+    derived.
+    """
     enumerator = MemberEnumerator(max_weight=0, max_page_weight=0)
     monkeypatch.setattr(population_module, "shared_enumerator", lambda: enumerator)
 
 
-# Mirrors test_options_population.py's own _NON_INDEX_SHAPE: a five-tuple the
-# fixture index carries no row for, so options_population sources it through the
-# shared enumerator -- the one branch that reads `graph`.
 _NON_INDEX_SHAPE = IdentityShapeSchema(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"
 )
@@ -100,10 +95,7 @@ def _graph_calls(graph: FakeMemberArcReader) -> int:
 
 
 class _CountingReader:
-    """Counts `node_subjects` calls and can block the first call for single-flight tests.
-
-    With `generation`, the reader reports that provider's stamp, as a production reader does,
-    so a flip changes the member enumerator's flight key along with the memo's."""
+    """With `generation`, a flip changes the enumerator's flight key along with the memo's."""
 
     def __init__(
         self,
@@ -139,8 +131,6 @@ class _CountingReader:
 
 
 class _FailFirstReader:
-    """Raises on the first `node_subjects` call, then delegates."""
-
     def __init__(self, inner: FakeMemberArcReader) -> None:
         self._inner = inner
         self.node_subjects_calls = 0
@@ -189,7 +179,6 @@ def test_hit_within_ttl_makes_no_second_derivation():
 
 
 def test_entry_lifetime_with_injected_clock_forces_a_fresh_derivation():
-    """Without a generation provider, entries use the unknown stamp's `max_age_s`."""
     clock = [0.0]
     memo = OptionsPopulationMemo(enabled=True, max_entries=10, clock=lambda: clock[0])
     graph = kenya_reader()
@@ -236,7 +225,6 @@ def test_concurrent_callers_for_the_same_key_single_flight_to_one_derivation():
 
 
 def test_a_follower_past_its_deadline_raises_promptly_while_the_owner_keeps_deriving():
-    """A follower timeout leaves the owner's derivation running for later callers."""
     memo = OptionsPopulationMemo(enabled=True, max_entries=10)
     reader = _CountingReader(kenya_reader(), block_first=True)
     identity = _identity()
@@ -256,37 +244,6 @@ def test_a_follower_past_its_deadline_raises_promptly_while_the_owner_keeps_deri
     reader.release.set()
     t.join(timeout=5)
 
-    # The owner's own result landed regardless of the timed-out follower: a
-    # later call is a hit, not a fresh derivation.
-    calls_after_owner = reader.node_subjects_calls
-    result = memo.get_or_derive(identity, reader)
-    assert result.stat_var_dcids == ("LifeExpectancy_Person",)
-    assert reader.node_subjects_calls == calls_after_owner, "a later call must hit, not re-derive"
-
-
-def test_join_inflight_false_raises_at_once_without_affecting_the_owner():
-    """`join_inflight=False` raises `PopulationInFlight` immediately and leaves the owner running."""
-    memo = OptionsPopulationMemo(enabled=True, max_entries=10)
-    reader = _CountingReader(kenya_reader(), block_first=True)
-    identity = _identity()
-
-    def owner():
-        memo.get_or_derive(identity, reader)
-
-    t = threading.Thread(target=contextvars.copy_context().run, args=(owner,))
-    t.start()
-    assert reader.started.wait(timeout=5), "owner never reached the fake reader"
-
-    before = time.monotonic()
-    with pytest.raises(PopulationInFlight):
-        memo.get_or_derive(identity, reader, join_inflight=False)
-    assert time.monotonic() - before < 1, "a non-joining caller must never wait on the owner"
-
-    reader.release.set()
-    t.join(timeout=5)
-
-    # The owner's own result landed regardless of the non-joining caller: a
-    # later (joining) call is a hit, not a fresh derivation.
     calls_after_owner = reader.node_subjects_calls
     result = memo.get_or_derive(identity, reader)
     assert result.stat_var_dcids == ("LifeExpectancy_Person",)
@@ -351,7 +308,6 @@ def test_a_waiter_on_a_failing_inflight_derivation_gets_the_same_failure():
 
 
 def test_same_shape_and_slots_share_a_key_across_different_anchors():
-    """Anchors do not affect the key because population derivation ignores `identity.entities`."""
     kenya = _identity(entities={"observationAbout": ["country/KEN"]})
     ghana = _identity(entities={"observationAbout": ["country/GHA"]})
 
@@ -368,8 +324,6 @@ def test_same_shape_and_slots_share_a_key_across_different_anchors():
 
 
 def test_plans_differing_only_in_party_totals_derive_one_population():
-    """Party totals cut rows, and a population holds variables, so two definition plans that
-    differ only in whether they leave party totals out read one memo entry."""
     query = _identity().model_dump(mode="json", exclude_none=True)
     kept, left_out = (
         DefinitionPlan(
@@ -407,8 +361,6 @@ def test_a_different_slot_binding_is_a_different_key():
     ("changed", "shared"), KEYED_ALIKE_CHANGES.values(), ids=KEYED_ALIKE_CHANGES
 )
 def test_the_bound_release_keys_the_population(changed: tuple[str, ...], shared: bool):
-    """A member walk reads the bound release's DFO variables, so two releases whose views
-    differ key apart, and two releases serving the same views key alike."""
     identity = _identity()
     first = release_keyed_alike("rev-1")
     second = release_keyed_alike("rev-2", changed=changed)
@@ -423,8 +375,6 @@ def test_the_bound_release_keys_the_population(changed: tuple[str, ...], shared:
 
 
 def _walk_table_catalogue(build_id: str) -> CatalogueSnapshot:
-    """A catalogue build `build_id` whose walk table, empty, was read for the bound release's
-    import, so it answers for that release alone (`Catalogue.walk_current`)."""
     ingestion = Ingestion(
         workflow_execution_id=current_release().manifest.import_execution_id,
         creation_timestamp="2026-12-02",
@@ -437,10 +387,6 @@ def _walk_table_catalogue(build_id: str) -> CatalogueSnapshot:
 
 @pytest.mark.parametrize("change", ["none", "import", "generation", "catalogue", "source"])
 def test_a_population_serves_only_under_the_read_identity_it_was_derived_under(change: str):
-    """A stored population serves a later call under the same release views only while every
-    input of the read identity stays equal: a release of another import turns the catalogue's
-    walk table off, and a new generation, catalogue build or backend derives afresh. The memo
-    and the reader share one generation provider, as they do in a served surface."""
     identity = _identity()
     generation = FakeGeneration(token="gen-a")
     memo = OptionsPopulationMemo(enabled=True, max_entries=10, generation=generation)
@@ -511,7 +457,6 @@ def test_max_entries_evicts_the_least_recently_used_key():
 
 
 def test_two_memos_over_different_readers_never_share_a_population():
-    """Separate memo instances keep results from different readers isolated, even for one identity."""
     identity = _identity(entities={"observationAbout": ["country/KEN"]})
     req = OptionsRequest(identity=identity, **{"for": OptionsFor(role="observationAbout")})
     graph = FakeGraph(nodes={"country/KEN": {"label": "Kenya", "type": "Country"}})
@@ -544,9 +489,6 @@ def test_two_memos_over_different_readers_never_share_a_population():
     assert target_a.population.stat_var_dcids == ("LifeExpectancy_Person",)
     assert target_b.population.stat_var_dcids == ("LifeExpectancy_Person_Alt",)
 
-    # Each memo's own cache now holds only its own reader's result: a repeat
-    # call against a reader that raises on any further call still hits,
-    # proving memo_a never absorbed memo_b's entry (or vice versa).
     class _PoisonedReader:
         def node_subjects(self, *args, **kwargs):
             raise AssertionError("must not be called again: this key is already cached")
@@ -569,12 +511,6 @@ def test_two_memos_over_different_readers_never_share_a_population():
     )
     assert repeat_a.population.stat_var_dcids == target_a.population.stat_var_dcids
     assert repeat_b.population.stat_var_dcids == target_b.population.stat_var_dcids
-
-
-# ---------------------------------------------------------------------------
-# Generation keying: every entry's own key and lifetime come from the
-# `dfo_data_tools.platform.generation.protocol.GenerationProvider` stamp captured for that call.
-# ---------------------------------------------------------------------------
 
 
 def test_a_repeat_call_under_the_same_token_is_a_hit():
@@ -621,7 +557,6 @@ def test_unknown_and_known_never_share_an_entry():
 
 
 def test_a_post_flip_caller_never_joins_a_pre_flip_in_flight_derivation():
-    """Calls under different generation stamps derive independently."""
     generation = FakeGeneration(token="gen-a")
     memo = OptionsPopulationMemo(enabled=True, max_entries=10, generation=generation)
     identity = _identity()
@@ -636,10 +571,8 @@ def test_a_post_flip_caller_never_joins_a_pre_flip_in_flight_derivation():
 
     generation.advance("gen-b")
     follower_reader = _CountingReader(kenya_reader(), generation=generation)
-    # join_inflight=False, so this caller must not park behind the pre-flip
-    # owner at all. Its own (post-flip) key has no owner of its own yet, and its
-    # reader's post-flip stamp keeps it off the owner's member enumerator flight.
-    result = memo.get_or_derive(identity, follower_reader, join_inflight=False)
+    # This caller must not park behind the pre-flip owner.
+    result = memo.get_or_derive(identity, follower_reader, deadline=time.monotonic() + 5)
     assert result.stat_var_dcids == ("LifeExpectancy_Person",)
 
     owner_reader.release.set()
@@ -683,9 +616,6 @@ def test_clear_drops_every_stored_entry():
 
 @pytest.mark.parametrize("first_bound", [True, False], ids=["bound-first", "unbound-first"])
 def test_an_identity_posted_with_or_without_its_pins_derives_one_population(first_bound: bool):
-    """The options door reads a posted identity in canonical form, so the imputed identity
-    naming its table and binding its invariants and the one leaving them unbound share one
-    memo entry and one population."""
     bound = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     unbound = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     for slot in unbound["slots"]:

@@ -1,112 +1,44 @@
 #!/usr/bin/env bash
-# Probes one named apis revision at its tagged URL before traffic moves to it,
-# so a revision that answers an error never serves, and the builds that run
-# beside serving finish before readers arrive. The Search and Skills surfaces
-# build the skills index, and the Graph surface builds the schema document and
-# the UN terms body, after the lifespan returns. Cloud Run throttles the CPU of
-# an instance with no request in flight, so a revision nobody calls stalls
-# those builds until the first readers arrive and pay for them. The probes:
+# Probes one apis revision at its tagged URL before traffic moves to it, so a revision that
+# answers an error never serves. Cloud Run throttles the CPU of an instance with no request in
+# flight, which stalls the startup builds of a revision nobody calls. A waiting request keeps the
+# CPU, so a 503 the script retries means the build runs on. Each route has its own deadline.
 #
-#   /v2                                the v2 service document, in place of
-#                                      /api/skills, when the revision mounts
-#                                      it (DFO_V2_MOUNT_SERVICE on, read as
-#                                      the app reads it); it must answer 200
-#                                      in every environment, and a probe that
-#                                      cannot authenticate is then an error
-#   /readyz/v2/schema                  the Graph schema build, when v2 Search
-#   /readyz/v2/un-terms                and Graph are both mounted with the
-#   /readyz/v2/stated-scope            service; these replace the v1 probes
-#                                      and each must answer 200
-#   /api/skills                        the skills index's first build (up to
-#                                      30 s, then 503), when it does not
-#   /api/graph/schema                  the schema document (up to 10 s, then
-#                                      503 `schema_building`)
-#   /api/graph/schema/terms/un_system  the UN terms body (up to 10 s, then
-#                                      503 `schema_building`)
-#   POST /api/search/stated-scope      the stated-scope route, which runs
-#                                      regex reads only
+# The routes depend on what the revision's image mounts, which is read from its environment by the
+# rule of the checked-out source (revision_flag.py). An image with src/dfo_apis/app.py's setting
+# `v2_mount_service` mounts by the DFO_V2_MOUNT_* settings, and one with only
+# src/dfo_apis/readiness.py always mounts the service. An image without /v2 gets its /api routes.
 #
-# An image without the /api routes is recognised by its checkout, which has
-# src/dfo_apis/readiness.py and no src/dfo_apis/skills. It gets `/v2` alone, or
-# `/v2` and the /readyz routes with Search and Graph mounted, and it must mount
-# the service, since it serves nothing else.
+# Only the traffic entry with PROBE_TAG on REVISION reaches the revision, so without it the script
+# ends as `error`. The token's audience is the service URL, which Cloud Run requires for a tagged
+# URL too. A 401 or 403 after the audience matched means Cloud Run refused the token on the tagged
+# URL or the deployer lacks roles/run.invoker. Minting the token needs
+# roles/iam.serviceAccountOpenIdTokenCreator on the deployer itself.
 #
-# A request keeps its instance's CPU allocated, so the builds run while the
-# script waits, and a 503 the script retries means the build runs on. Each
-# route has its own deadline, so a slow route leaves the next one its full
-# budget.
-#
-# The revision is reached at the URL of the traffic entry that carries
-# PROBE_TAG and names REVISION, the revision this run staged, which
-# is the one the traffic step moves traffic to. Without that entry, for example
-# when the tag sits on another revision, the script ends as `error` and probes
-# nothing, since any other URL reaches a different revision. The
-# token's audience is the service URL, which Cloud Run requires for a tagged
-# URL too. The script decodes the minted token's `aud` claim, ends as `error`
-# when it is not the service URL that describe returned, and logs the match.
-# A 401 or 403 from a route after that match means Cloud Run refused the token
-# on the tagged URL or the deployer lacks roles/run.invoker.
-#
-# The UN terms route answers 404 with `cause.code` `origin_not_served` when the
-# deployment turns the UN origin off (`ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED`).
-# That answer from that route means the route is not served here, so the
-# script logs a skip and goes on. Any other 404 is an error.
-#
-# Runs after gcloud is authenticated as the deployer service account. The
-# deployer mints an ID token for the service URL through the IAM Credentials
-# generateIdToken call on itself, which needs roles/run.invoker on the service
-# and roles/iam.serviceAccountOpenIdTokenCreator on itself (both granted in
-# the infra repository's apis stack, main.tf).
+# The UN terms route answers 404 `origin_not_served` where the UN origin is off, and the script
+# skips it.
 #
 # Env:
-#   SERVICE      Cloud Run service name (vars.SERVICE_APIS) -- required
-#   REGION       Cloud Run region (vars.REGION) -- required
-#   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
-#   DEPLOYER     email of the deployer service account (secrets.WIF_SA) --
-#                required
-#   REVISION     the revision to probe -- required
-#   PROBE_TAG    the Cloud Run traffic tag on REVISION -- required
-#   REQUIRE_PROBE
-#                `true` in production and v2. Each required route must answer 200 within its
-#                deadline, so `slow`, `forbidden` and `unavailable` end as
-#                `error` and the deploy stops before traffic moves. Optional,
-#                defaults to `false`, where those outcomes warn and the
-#                deploy goes on.
-#   ROLLBACK     `true` only for an explicit rollback. When the checked-out
-#                target predates src/dfo_apis/readiness.py, retain its earlier
-#                probes even if all v2 mounts are on. Defaults to `false`.
-#   ROUTE_DEADLINE_SECONDS
-#                how long each route may take, retries included. Optional,
-#                defaults to 300.
-#   IAM_CREDENTIALS_BASE
-#                IAM Credentials API root. Optional; tests point it at a
-#                local server.
+#   SERVICE, REGION, PROJECT_ID, REVISION, PROBE_TAG -- required
+#   DEPLOYER                email of the deployer service account -- required
+#   REQUIRE_PROBE           `true` in production and v2: `slow`, `forbidden` and `unavailable`
+#                           end as `error`. By default they warn, except that `forbidden` and
+#                           `unavailable` are errors when the revision mounts /v2
+#   ROLLBACK                `true` for an explicit rollback: a target from before
+#                           src/dfo_apis/readiness.py keeps its earlier probes even with all
+#                           v2 mounts on
+#   ROUTE_DEADLINE_SECONDS  per route, retries included (default 300)
+#   IAM_CREDENTIALS_BASE    tests point it at a local server
 #
-# Writes `status=<outcome>` to $GITHUB_OUTPUT (or stdout, when $GITHUB_OUTPUT
-# is unset, so this runs the same way under a test):
-#
+# Writes `status=<outcome>` to $GITHUB_OUTPUT, or stdout:
 #   warm         every route answered 200
-#   slow         a route still answered 502, 503, 504 or 429 at its
-#                deadline. A warning, since the builds run on for the next
-#                request, or `error` under REQUIRE_PROBE
-#   forbidden    the token mint or the revision answered 401 or 403, as it
-#                does until the infra grants apply. A warning, or `error`
-#                under REQUIRE_PROBE. Probing stops at the first 401 or 403,
-#                and the status is `error` when an earlier route answered an
-#                error.
-#   unavailable  the service URL or the access token could not be read, or
-#                the token mint answered another status than 200, 401 or
-#                403, after up to 4 attempts for a 429, a 5xx or no answer.
-#                A warning, or `error`
-#                under REQUIRE_PROBE
-#   error        the revision answered a route with any other status, a
-#                route never answered at all within its deadline (probing
-#                stops there), no traffic entry carries PROBE_TAG on
-#                REVISION, or the token's audience is not the service URL
+#   slow         a route still answered 502, 503, 504 or 429 at its deadline
+#   forbidden    the token mint or the revision answered 401 or 403
+#   unavailable  the service URL, the access token or the ID token could not be had
+#   error        any other answer, no answer at all, no tagged URL, or a wrong audience
 #
-# Exits 0 for every outcome, and deploy.yml's next step fails the job on
-# `error`.
-# Exits non-zero only on a missing required variable.
+# Exits 0 for every outcome, and deploy.yml's next step fails the job on `error`. Exits non-zero
+# only on a missing required variable.
 
 set -euo pipefail
 
@@ -148,8 +80,7 @@ finish() {
   exit 0
 }
 
-# Waits out a retry: the Retry-After seconds in the given headers file, or 5,
-# and no later than the given deadline.
+# Waits the Retry-After seconds in the given headers file, or 5, up to the given deadline.
 pause() {
   local headers="$1" until="$2" wait_seconds retry_after
   retry_after="$(tr -d '\r' <"$headers" 2>/dev/null | awk -F': *' 'tolower($1) == "retry-after" && $2 ~ /^[0-9]+$/ { print $2; exit }')"
@@ -162,21 +93,37 @@ pause() {
   fi
 }
 
-# The revision's own environment decides whether it serves the v2 service
-# document, read as the app reads DFO_V2_MOUNT_SERVICE (revision_flag.py), so
-# a deploy with the mount off never reads `/v2`. What the script cannot
-# settle, such as a value from a secret, is an error, never off.
-mount_service=""
-if revision_json="$(gcloud run revisions describe "$REVISION" \
+# What the script cannot settle, such as a value from a secret, is an error and never off.
+service_setting=DFO_V2_MOUNT_SERVICE
+search_setting=DFO_V2_MOUNT_SEARCH
+graph_setting=DFO_V2_MOUNT_GRAPH
+if [ -f src/dfo_apis/readiness.py ] && [ -f src/dfo_apis/app.py ] \
+  && ! grep -q "v2_mount_service" src/dfo_apis/app.py; then
+  service_setting=""
+  search_setting=DFO_DATASETS_SURFACE
+  graph_setting=DFO_GRAPH_SURFACE
+fi
+
+revision_json="$(gcloud run revisions describe "$REVISION" \
   --region="$REGION" \
   --project="$PROJECT_ID" \
-  --format=json 2>"$work/revision.err")"; then
-  mount_service="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_SERVICE \
-    <<<"$revision_json" 2>"$work/revision.err")" || mount_service=""
-fi
-if [ -z "$mount_service" ]; then
-  echo "::error::Could not settle DFO_V2_MOUNT_SERVICE on revision $REVISION, so the probe cannot tell whether it serves /v2: $(head -c 500 "$work/revision.err")"
-  finish error
+  --format=json 2>"$work/revision.err")" || revision_json=""
+
+# Prints nothing when that cannot be settled, with the reason in revision.err.
+setting_is_on() {
+  if [ -n "$revision_json" ]; then
+    python3 "$(dirname "$0")/revision_flag.py" "$1" \
+      <<<"$revision_json" 2>"$work/revision.err" || true
+  fi
+}
+
+mount_service=true
+if [ -n "$service_setting" ]; then
+  mount_service="$(setting_is_on "$service_setting")"
+  if [ -z "$mount_service" ]; then
+    echo "::error::Could not settle $service_setting on revision $REVISION, so the probe cannot tell whether it serves /v2: $(head -c 500 "$work/revision.err")"
+    finish error
+  fi
 fi
 serves_v1=true
 if [ -f src/dfo_apis/readiness.py ] && [ ! -d src/dfo_apis/skills ]; then
@@ -190,7 +137,7 @@ service_probe=/api/skills
 if [ "$mount_service" = true ]; then
   service_probe=/v2
 fi
-echo "DFO_V2_MOUNT_SERVICE is $mount_service on revision $REVISION, so the first probe reads $service_probe."
+echo "The v2 service is mounted: $mount_service on revision $REVISION, so the first probe reads $service_probe."
 probes=("GET $service_probe")
 if [ "$serves_v1" = true ]; then
   probes+=(
@@ -200,18 +147,14 @@ if [ "$serves_v1" = true ]; then
   )
 fi
 if [ "$mount_service" = true ]; then
-  mount_search=""
-  mount_graph=""
-  mount_search="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_SEARCH \
-    <<<"$revision_json" 2>"$work/revision.err")" || mount_search=""
+  mount_search="$(setting_is_on "$search_setting")"
   if [ -z "$mount_search" ]; then
-    echo "::error::Could not settle DFO_V2_MOUNT_SEARCH on revision $REVISION: $(head -c 500 "$work/revision.err")"
+    echo "::error::Could not settle $search_setting on revision $REVISION: $(head -c 500 "$work/revision.err")"
     finish error
   fi
-  mount_graph="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_GRAPH \
-    <<<"$revision_json" 2>"$work/revision.err")" || mount_graph=""
+  mount_graph="$(setting_is_on "$graph_setting")"
   if [ -z "$mount_graph" ]; then
-    echo "::error::Could not settle DFO_V2_MOUNT_GRAPH on revision $REVISION: $(head -c 500 "$work/revision.err")"
+    echo "::error::Could not settle $graph_setting on revision $REVISION: $(head -c 500 "$work/revision.err")"
     finish error
   fi
   if [ "$mount_search" = true ] && [ "$mount_graph" = true ]; then
@@ -263,7 +206,6 @@ if [ -z "$access_token" ]; then
   finish unavailable
 fi
 
-# generateIdToken retries an answer of 429 or 5xx, or none, up to 4 attempts.
 mint_attempts=0
 while :; do
   mint_attempts=$((mint_attempts + 1))
@@ -348,8 +290,8 @@ for probe in "${probes[@]}"; do
         ;;
       401 | 403)
         echo "::warning::$path answered $status to a token whose aud claim is the service URL, so Cloud Run refused the token on the tagged URL, or the deployer lacks roles/run.invoker on '$SERVICE' (infra apis stack). Revision $REVISION was not probed."
-        # The remaining routes would answer the same, so probing ends here,
-        # and an error an earlier route answered still fails the deploy.
+        # The remaining routes would answer the same. An error an earlier route answered still
+        # fails the deploy.
         if [ "$outcome" = error ]; then
           finish error
         fi

@@ -1,18 +1,6 @@
 """Refusal codes raised by the mint and definition doors.
 
-Materialise and format codes reuse their source catalogues' text. Shared platform codes cover
-facet, role, and currency-conversion refusals. Redeclaring them would raise
-`CodeCollision`. `SpecNotFound` and reshape refusals are registered here because this package
-raises their exception classes.
-
-`spec_not_exportable` covers described-arm asks with no graph member matching their shape.
-`definition_not_reproducible` covers stored identities that fail to reproduce against the graph.
-`role_signature_incompatible` covers enumerated members whose `declared_roles` differ.
-`rollup_not_summable` and pivot/column refusals come from the reshape paths wired by this surface.
-`excluded_by_registry` replaces `default_facet_undefined` when the only data for the requested
-`series` is under provenances the origin registry does not admit (`dfo_apis.datasets.versions.manifests.origin`).
-`UnSystemUnavailable` replaces it with the shared `upstream_error` when the UN could not serve a
-given `series` at some locations.
+Shared platform codes are not redeclared, since that would raise `CodeCollision`.
 """
 
 from __future__ import annotations
@@ -132,10 +120,7 @@ class UnSystemUnavailable(MaterialisationError):
 
 
 def _role_keys(declared_roles: tuple[str, ...]) -> list[str]:
-    """Every `scope.entities` key that binds one of `declared_roles`.
-
-    The `origin` and `destination` aliases come first, in declared order, for each role an
-    alias resolves to alone. The declared role names follow."""
+    """The `origin` and `destination` aliases come first, then the declared role names."""
     aliases = [
         axis
         for role in declared_roles
@@ -146,8 +131,6 @@ def _role_keys(declared_roles: tuple[str, ...]) -> list[str]:
 
 
 def _currency_role_keys(declared_roles: tuple[str, ...]) -> list[str]:
-    """The `_role_keys` a unit request's role-shaped `currency` accepts for `declared_roles`:
-    those `graph_role_for_spec_role` maps to one declared role."""
     keys: list[str] = []
     for key in _role_keys(declared_roles):
         try:
@@ -157,17 +140,6 @@ def _currency_role_keys(declared_roles: tuple[str, ...]) -> list[str]:
             continue
         keys.append(key)
     return keys
-
-
-def _scope_role_issue(role: str, declared_roles: tuple[str, ...]) -> ProblemIssue:
-    """The issue for a `scope.entities` role, listing the keys that bind a declared role."""
-    return ProblemIssue(
-        pointer=f"/input/scope/entities/{role}",
-        member=role,
-        axis=role,
-        alternatives=[Alternative(ref=key, label=key) for key in _role_keys(declared_roles)],
-        truncated=False,
-    )
 
 
 class MemberNotResolvable(Refusal):
@@ -209,7 +181,7 @@ class DefinitionNotReproducible(Refusal):
     role-level cause. One issue names each spec, and one more each spec and undeclared role.
     """
 
-    code = "definition_not_reproducible"
+    code = "role_signature_incompatible"
 
     def __init__(
         self,
@@ -235,81 +207,12 @@ class DefinitionNotReproducible(Refusal):
 class SpecNotExportable(Refusal):
     """A described-arm identity lacks the pinned `StatVar` needed for export."""
 
-    code = "spec_not_exportable"
+    code = "population_empty"
 
     def __init__(self, *, spec_id: str, detail: str) -> None:
         super().__init__(detail)
         self.spec_id = spec_id
         self.detail = detail
-
-
-class InvalidRoleRef(Refusal):
-    """`scope.entities` names a role absent from the shape or a graph node whose type differs from
-    `Property`. This maps to `invalid_role_ref`, 422, with one issue per role.
-
-    `declared_roles` includes the shape's role list, or is empty when no shape is available. A
-    custom `message` can describe an ambiguous-axis binding. `role` and `declared_roles` remain
-    available to the wire mapper. The issue's alternatives are the keys that bind a declared
-    role: the `origin` and `destination` aliases, then the declared role names.
-    """
-
-    code = "invalid_role_ref"
-
-    def __init__(
-        self,
-        *,
-        stat_var: str,
-        role: str,
-        declared_roles: tuple[str, ...] = (),
-        message: str | None = None,
-    ) -> None:
-        self.stat_var = stat_var
-        self.role = role
-        self.declared_roles = declared_roles
-        self.issues = (_scope_role_issue(role, declared_roles),)
-        super().__init__(
-            message
-            if message is not None
-            else f"stat_var {stat_var!r} does not declare role {role!r}"
-        )
-
-
-class RoleIncompatible(Refusal):
-    """A runtime binding is refused when `slots` pins the role, even if the binding repeats that
-    value. This also covers `observationAbout` on shapes with other roles and graph properties
-    absent from the shape. It maps to `role_incompatible`, 422, with one issue per role.
-
-    `declared_roles` includes the shape's roles. A custom `message` describes colliding spellings
-    or ambiguous axes. The wire fields remain set. The issue's alternatives are the keys that
-    bind a declared role: the `origin` and `destination` aliases, then the declared role names.
-    """
-
-    code = "role_incompatible"
-
-    def __init__(
-        self,
-        *,
-        stat_var: str,
-        role: str,
-        pinned_value: str | None = None,
-        declared_roles: tuple[str, ...] = (),
-        message: str | None = None,
-    ) -> None:
-        self.stat_var = stat_var
-        self.role = role
-        self.pinned_value = pinned_value
-        self.declared_roles = declared_roles
-        self.issues = (_scope_role_issue(role, declared_roles),)
-        if message is not None:
-            pass
-        elif pinned_value is not None:
-            message = (
-                f"stat_var {stat_var!r} pins role {role!r} to {pinned_value!r}; "
-                "scope.entities cannot rebind it"
-            )
-        else:
-            message = f"stat_var {stat_var!r} does not declare role {role!r}"
-        super().__init__(message)
 
 
 class CurrencyRoleUndeclared(Refusal):
@@ -318,11 +221,9 @@ class CurrencyRoleUndeclared(Refusal):
     which this exception maps to `request_invalid`, 400.
 
     Request kinds attach `pointer`. Stored-spec retrieval leaves `pointer` unset. A custom message
-    can name conflicting roles. This concerns a role inside the unit value. `InvalidRoleRef` and
-    `RoleIncompatible` cover `scope.entities`. Roles outside `_CURRENCY_ROLES` fail identity
-    validation first. The top-level alternatives are the currency roles that bind a declared
-    role (`origin`, `destination`, `observationAbout`).
-    """
+    can name conflicting roles. This concerns a role inside the unit value. Roles outside
+    `_CURRENCY_ROLES` fail identity validation first. The top-level alternatives are the currency
+    roles that bind a declared role (`origin`, `destination`, `observationAbout`)."""
 
     code = "request_invalid"
 
@@ -411,60 +312,3 @@ class CapabilityUnavailable(Refusal):
         self.detail = detail
         self.pointer = pointer
         super().__init__(detail)
-
-
-class SpecNotFound(Refusal):
-    """The registry and request sidecar lack this definition. It maps to `spec_not_found`.
-
-    The raising kind sets `pointer` to `/input/spec_id`.
-    """
-
-    code = "spec_not_found"
-
-    def __init__(self, *, subject_id: str, pointer: str) -> None:
-        self.subject_id = subject_id
-        self.pointer = pointer
-        super().__init__(f"{subject_id!r} is not registered, and nothing was supplied to mint it")
-
-
-class MalformedSidecarIdentity(Refusal):
-    """A sidecar fails identity-core validation. It maps to `request_invalid` with a request
-    pointer, which the raising kind sets.
-    """
-
-    code = "request_invalid"
-
-    def __init__(self, *, detail: str, pointer: str) -> None:
-        self.pointer = pointer
-        super().__init__(detail)
-
-
-# Match recorded exception class names. Credential/certificate defects are permanent.
-# `RefreshError` and `DefaultCredentialsError` stay transient because google-auth also uses them
-# for metadata-server outages with no distinguishing status.
-PERMANENT_SIGNING_FAILURE_CLASS_NAMES = frozenset(
-    {
-        "MalformedError",
-        "InvalidValue",
-        "InvalidType",
-        "InvalidOperation",
-        "InvalidResource",
-        "ClientCertError",
-    }
-)
-
-
-def signing_failure_is_permanent(*, error_class_name: str | None, status_code: int | None) -> bool:
-    """Identify permission and malformed-credential failures that an operator can fix.
-
-    `401` and `403` are permanent. GCS `403` can also mean `rateLimitExceeded`, but the signing
-    error exposes no reason, so the classifier fails closed on broken IAM. Listed malformed
-    credential classes are permanent without a status. Other statuses, unknown class/status pairs,
-    and `RefreshError` or `DefaultCredentialsError` without a status are transient.
-
-    Artifact bytes and inventory are already committed here. A false transient costs a retry. A
-    false permanent refusal could block a request that would succeed on retry.
-    """
-    if status_code in (401, 403):
-        return True
-    return error_class_name in PERMANENT_SIGNING_FAILURE_CLASS_NAMES

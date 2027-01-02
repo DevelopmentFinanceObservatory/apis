@@ -1,9 +1,8 @@
 """What a derived build says when one of its steps refuses the data it reads.
 
-The analysis engine words a refusal for a caller of its own operations, by frame references and
-parameters a v2 definition does not have. `step_refusal_detail` words each refusal a build can
-reach by the definition's steps, columns and inputs, with a change to the definition that
-settles it.
+The analysis engine words a refusal in frame references and parameters that a v2 definition does not
+have, so each one a build can reach is worded again by the definition's steps, columns and inputs,
+with a change that settles it.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from typing import Any
 
 from dfo_frame_grammar.grammar import unit_cell_from_json
 
-from dfo_analysis_engine.definition.lines import Lines, party_word
+from dfo_analysis_engine.definition.lines import Lines, column_word, party_word
 from dfo_analysis_engine.definition.periods import relative_periods, stated_period, years_operation
 from dfo_analysis_engine.paired_verbs.paired import DATA_SIDE
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode, deflated_apart
@@ -30,10 +29,9 @@ from dfo_apis.datasets.analysis.builds.reader_words import period_word
 from dfo_apis.datasets.analysis.builds.tree import side_of, step_at, steps_running
 from dfo_apis.datasets.shared_amounts import GROUP_TOTAL_REASON
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
+from dfo_data_tools.materialise.vocabulary.named_members import UNNAMED
 
-# The verbs that name the column they group by in `by`.
 _AGGREGATE = "aggregate"
-# The verbs whose step has an `operation` that takes a mean.
 _REDUCING = frozenset({_AGGREGATE, "rank"})
 
 _OR_A_MEAN = ", or set the step's operation to mean"
@@ -43,7 +41,7 @@ _NO_ROWS = (
     "the input's window."
 )
 
-# What each refusal found and the change that settles it, by code. `{step}` names the step.
+# By code. `{step}` names the step.
 _DETAILS: Mapping[RefusalCode, str] = {
     # `dfo_analysis_engine.refusal.PeriodReversed`. A sum with no member left has its own words.
     RefusalCode.OP_SPEC_INVALID: (
@@ -184,26 +182,24 @@ _DETAILS: Mapping[RefusalCode, str] = {
 
 
 type Labels = Callable[[Collection[str]], Mapping[str, str]]
-"""The name of each place or party asked for that has one, by its id."""
-
 # The entries of a refusal's `fix` that name places or parties.
 _REF_KEYS = (
     "example_members",
     "totals_left_out",
-    "member",
-    "group",
     "held_by",
 )
-# Encloses an id in a detail until its name is put beside it.
 _MARK = "\x00"
-# Encloses the id of a statistical variable, which gives way to its name.
 _VARIABLE_MARK = "\x01"
 
 
-# What the engine adds to the two units of a refusal.
-_MOST_NAMED = 3
-"""The most places that a sentence names. It counts them where there are more."""
+# Encloses ids that a definition states, with their places in `leave_out`. A definition can state
+# any text as an id, so one with no name is written by its place and never by its id.
+_STATED_MARK = "\x02"
+_STATED_BETWEEN = "\x03"
+_STATED_PLACE = "\x04"
 
+
+_MOST_NAMED = 3
 _SAID_OF_SIDES = (
     "sides",
     "places_apart",
@@ -219,7 +215,6 @@ def _no_labels(_refs: Collection[str]) -> Mapping[str, str]:
 
 
 def none_left(refused: AnalysisRefused) -> bool:
-    """Whether the step of `refused` leaves out every member it reads."""
     return isinstance(refused.__cause__, NoMemberLeftError)
 
 
@@ -231,11 +226,11 @@ def step_refusal_detail(
     labels: Labels = _no_labels,
     at_one_date: Collection[str] = (),
 ) -> str:
-    """What the step of `definition` that raised `refused` found, and a change to the definition
-    that settles it. `lines` are the lines of the definition's inputs by name, which say the
-    columns a step can filter on, and `at_one_date` the inputs whose amounts are held at one date,
-    whose years do not add up. A place or party has its name from `labels` with its id after
-    it, since a filter step reads the id, and its name alone from then on."""
+    """What the step that refused found, and a change to the definition that settles it.
+
+    `at_one_date` names the inputs whose amounts are held at one date, whose years do not add up. A
+    place or party is given with its id the first time, since a filter step reads the id.
+    """
     refusal = _marked(refused.refusal)
     step = None if refused.path is None else step_at(definition, refused.path)
     name = None if step is None else str(step["as"])
@@ -263,9 +258,9 @@ def ratio_of_totals(
     at_one_date: Collection[str],
     most_steps: int,
 ) -> dict[str, Any] | None:
-    """The `inputs` and `steps` that settle the `refused` sum of several years of a ratio in
-    `definition` (`divided_totals`), or `None` for any other refusal, where the definition does not
-    say how, and where a side reads an input `at_one_date`, whose years do not add up."""
+    """The `inputs` and `steps` that settle a refused sum of a ratio over several years, or `None`
+    where they cannot be derived.
+    """
     periods = refused.refusal.fix.get("periods")
     if refused.code is not RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED or not periods:
         return None
@@ -284,14 +279,10 @@ def levels_mixed_detail(
     lines: Mapping[str, Lines],
     labels: Labels = _no_labels,
 ) -> str:
-    """What a `place_levels_mixed` refusal of `verb` found, and the change that settles it, with
-    names as `step_refusal_detail` gives them."""
     return _named(_levels_mixed(_marked(refusal), verb=verb, lines=lines), labels)
 
 
 def _marked(refusal: Refusal) -> Refusal:
-    """`refusal` with a mark on each side of every id its `fix` names."""
-
     def marked(value: Any) -> Any:
         if isinstance(value, str):
             return f"{_MARK}{value}{_MARK}"
@@ -302,8 +293,6 @@ def _marked(refusal: Refusal) -> Refusal:
 
 
 def _named(detail: str, labels: Labels) -> str:
-    """`detail` with a name for each marked id that has one. Statistical variables are one and
-    another where their names do not tell them apart."""
     parts = detail.split(_VARIABLE_MARK)
     if variables := list(dict.fromkeys(parts[1::2])):
         named = labels(sorted(variables))
@@ -313,7 +302,9 @@ def _named(detail: str, labels: Labels) -> str:
         called = dict(zip(variables, words, strict=False))
         parts[1::2] = [called[ref] for ref in parts[1::2]]
         detail = "".join(parts)
-    pieces = detail.split(_MARK)
+    parts = detail.split(_STATED_MARK)
+    parts[1::2] = [_stated_words(stated, labels) for stated in parts[1::2]]
+    pieces = "".join(parts).split(_MARK)
     refs = set(pieces[1::2])
     names = labels(sorted(refs)) if refs else {}
     met: set[str] = set()
@@ -347,10 +338,10 @@ def _step_detail(
             "Leave strict out to drop such a place, or name the places to keep with in."
         )
     if "held" in refusal.fix:
-        asked, held = _listed(refusal.fix["values"]), refusal.fix["held"]
+        held = ", ".join(map(repr, refusal.fix["held"])) or "none that is known"
         return _sentence(
-            f"{step} keeps {refusal.fix['column']} {asked}, which no row it reads has. The rows "
-            f"have {', '.join(map(repr, held)) or 'none that is known'}."
+            f"{step} keeps {refusal.fix['column']} by {_absent(refusal, name, definition)} that no "
+            f"row it reads has. The rows have {held}."
         )
     if totals := refusal.fix.get("totals_left_out"):
         return _sentence(_total_not_divided_by(totals, step=step))
@@ -377,6 +368,10 @@ def _step_detail(
             "{step} cannot use the rows it reads. Add a filter step before it that keeps fewer.",
         )
     present, expected = _cells(refusal)
+    column = refusal.fix.get("column", "")
+    left_out = [
+        _placed(member, of_column, name, definition) for of_column, member in _left_out(refusal)
+    ]
     detail = words.format(
         step=step,
         present=present,
@@ -384,32 +379,110 @@ def _step_detail(
         period=refusal.fix.get("time_period", "one period"),
         pooled=_pooled_edit(name, definition),
         mean=_OR_A_MEAN if verb in _REDUCING else "",
-        member=refusal.fix.get("member", ""),
-        members=_with_no_row([each["member"] for each in refusal.fix.get("members", ())]),
-        group=refusal.fix.get("group", ""),
+        member=_stated([left_out[0] if left_out else ""]),
+        members=_with_no_row(left_out),
+        group=_stated([_placed(refusal.fix.get("group", ""), column, name, definition)]),
         held_by=_some_of(refusal.fix.get("held_by", ()), count=refusal.fix.get("held_by_count", 0)),
     )
     return detail[0].upper() + detail[1:]
 
 
 def _some_of(refs: Sequence[str], *, count: int) -> str:
-    """The first of `refs`, and how many more of the `count` there are."""
     if count > _MOST_NAMED:
         return f"{', '.join(refs[:_MOST_NAMED])} and {count - _MOST_NAMED} more"
     return " and ".join(filter(None, (", ".join(refs[:-1]), *refs[-1:])))
 
 
 def _with_no_row(members: Sequence[str]) -> str:
-    """Who has no row, `members`, as a clause that ends in the row."""
-    if len(members) == 1:
-        return f"{_MARK}{members[0]}{_MARK}, which has no row"
-    named = _some_of([f"{_MARK}{ref}{_MARK}" for ref in members], count=len(members))
-    return f"{named}, none of which has a row"
+    clause = "which has no row" if len(members) == 1 else "none of which has a row"
+    return f"{_stated(members)}, {clause}"
+
+
+def _left_out(refusal: Refusal) -> list[tuple[str, str]]:
+    if members := refusal.fix.get("members"):
+        return [(each["column"], each["member"]) for each in members]
+    fix = refusal.fix
+    return [(fix["column"], fix["member"])] if {"column", "member"} <= fix.keys() else []
+
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """Where a definition leaves a member out, with indices from 0."""
+
+    step: int
+    entry: int
+    column: str
+    value: int
+
+
+def _place_of(
+    member: str, column: str, name: str | None, definition: Mapping[str, Any]
+) -> _Place | None:
+    """Searches the step `name`, then the steps it reads, since a step can be refused for what an
+    earlier one left out.
+    """
+    word = column_word(column)
+    steps = {step["as"]: (number, step) for number, step in enumerate(definition["steps"])}
+    reads = [name]
+    for read in reads:
+        if read not in steps:
+            continue
+        number, step = steps[read]
+        for at, entry in enumerate(step.get("leave_out", ())):
+            if entry["column"] == word and member in entry["values"]:
+                return _Place(number, at, word, entry["values"].index(member))
+        reads += (step[side] for side in ("input", "of") if step.get(side) not in (None, *reads))
+    return None
+
+
+def left_out_pointer(refused: AnalysisRefused, definition: Mapping[str, Any]) -> str | None:
+    step = None if refused.path is None else step_at(definition, refused.path)
+    name = None if step is None else step["as"]
+    members = _left_out(refused.refusal)
+    if refused.refusal.fix.get("parameter") != "leave_out" or not members:
+        return None
+    column, member = members[0]
+    if (place := _place_of(member, column, name, definition)) is None:
+        return None
+    at = f"/derive/steps/{place.step}/leave_out"
+    return f"{at}/{place.entry}/values/{place.value}" if len(members) == 1 else at
+
+
+def _placed(member: str, column: str, name: str | None, definition: Mapping[str, Any]) -> str:
+    """The place counts in the stored order, as the pointer of `left_out_pointer` does."""
+    if (place := _place_of(member, column, name, definition)) is None:
+        return member
+    return f"{member}{_STATED_PLACE}{place.column} {place.value + 1} in the stored leave_out"
+
+
+def _absent(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str:
+    """A caller can write any text in `in`, so no value is quoted."""
+    step = next((each for each in definition["steps"] if each["as"] == name), {})
+    stated = step.get("where", {}).get("in", ())
+    places = [str(at) for at, value in enumerate(stated, 1) if value in refusal.fix["values"]]
+    if not places:
+        return "a value"
+    return f"value{'s' * (len(places) > 1)} {_listed(places)} of the stored in"
+
+
+def _stated(refs: Sequence[str]) -> str:
+    return f"{_STATED_MARK}{_STATED_BETWEEN.join(refs)}{_STATED_MARK}"
+
+
+def _stated_words(stated: str, labels: Labels) -> str:
+    refs = [each.partition(_STATED_PLACE)[::2] for each in stated.split(_STATED_BETWEEN)]
+    first = refs[:_MOST_NAMED]
+    names = labels(sorted({ref for ref, _ in first}))
+    words = [
+        f"{_MARK}{ref}{_MARK}" if names.get(ref) else f"{UNNAMED} ({place})" if place else UNNAMED
+        for ref, place in first
+    ]
+    if more := len(refs) - len(first):
+        return f"{', '.join(words)} and {more} more"
+    return " and ".join(filter(None, (", ".join(words[:-1]), *words[-1:])))
 
 
 def ratio_detail(code: RefusalCode, step: Mapping[str, Any]) -> str:
-    """Why the `step` of a definition cannot use the ratios it reads: it adds them up
-    (`composed_unit_sum_unsupported`) or divides them (`quotient_of_side_unit_unsupported`)."""
     mean = _OR_A_MEAN if step["op"] in _REDUCING else ""
     return _sentence(_DETAILS[code].format(step=f"the step {step['as']}", mean=mean))
 
@@ -417,8 +490,6 @@ def ratio_detail(code: RefusalCode, step: Mapping[str, Any]) -> str:
 def ratio_years_detail(
     name: str, definition: Mapping[str, Any], *, at_one_date: Collection[str]
 ) -> str:
-    """Why the step `name` cannot add several years of a ratio, and how to get the ratio of the
-    years together. `at_one_date` are the inputs whose years do not add up either."""
     why = (
         f"The step {name} adds up a ratio over several years, and the sum is not the ratio of "
         "those years together."
@@ -437,7 +508,6 @@ def ratio_years_detail(
 
 
 def ratio_wholes_detail(name: str, definition: Mapping[str, Any]) -> str:
-    """Why the step `name` cannot add ratios of different wholes, and how to get one ratio of them."""
     step = next(each for each in definition["steps"] if each["as"] == name)
     why = (
         f"The step {name} adds up ratios of different wholes, such as the percentages of several "
@@ -464,8 +534,7 @@ def _amounts_apart(
     *,
     step: str,
 ) -> str | None:
-    """What each of the `sides` of `step`, amounts of money by slot (`compared_units`), is in, and
-    the edits that put them in one unit. `None` where a unit that both definitions state does."""
+    """`None` where a unit that both definitions state settles it."""
     at = next((each for each in definition["steps"] if each["as"] == name), None)
     read = {"its input": next(iter(sides.values()))}
     if at is not None:
@@ -553,10 +622,7 @@ def _amounts_apart(
 def _no_one_base_year(
     read: Mapping[str, Mapping[str, Any]], places: Sequence[str], *, elsewhere: bool, step: str
 ) -> str:
-    """Why `step` cannot take the sides it `read` together at `places`, in constant prices of no one
-    base year there, and the edits: to leave those places out where the sides have others
-    (`elsewhere`), and the series to read in their place. Constant US dollars are named only where
-    both sides have them at each of `places`."""
+    """Constant US dollars are offered only where both sides have them at each of `places`."""
     named = _listed([f"{_MARK}{place}{_MARK}" for place in places])
     dollars = [
         None
@@ -579,7 +645,6 @@ def _no_one_base_year(
 
 
 def _without_the_place(definition: Mapping[str, Any], read: Iterable[str]) -> list[str]:
-    """The aggregates under the inputs or steps `read` whose rows have no place."""
     steps = {step["as"]: step for step in definition["steps"]}
     found: dict[str, None] = {}
     left = [name for name in read if name in steps]
@@ -592,19 +657,16 @@ def _without_the_place(definition: Mapping[str, Any], read: Iterable[str]) -> li
 
 
 def _in_dollars(side: str, about: Mapping[str, Any]) -> str | None:
-    """The series to read in place of `side`, for its measure in current US dollars."""
     return _named_for(side, about, "in_dollars")
 
 
 def _named_for(side: str, about: Mapping[str, Any], key: str) -> str | None:
-    """The series that `about` has under `key`, to read in place of `side`."""
     series = about.get(key)
     of = f"the amounts of {side}" if about.get("quotient") else side
     return f"{_MARK}{series}{_MARK} for {of}" if series else None
 
 
 def _in_words(about: Mapping[str, Any]) -> str:
-    """The currency and prices of an amount of money, "in US dollars at current prices"."""
     currency = {
         "USD": "US dollars",
         "international": "purchasing-power dollars",
@@ -621,8 +683,7 @@ def _in_words(about: Mapping[str, Any]) -> str:
 
 
 def _deflated_apart(refusal: Refusal) -> bool:
-    """Whether the sides of a `cross_frame_unit_mismatch` differ by nothing but whose prices
-    deflated them, which no unit stated in constant prices settles."""
+    """Differing only in deflator, which no unit stated in constant prices settles."""
     if refusal.code is not RefusalCode.CROSS_FRAME_UNIT_MISMATCH:
         return False
     units = (unit for key, unit in refusal.fix.items() if key not in _SAID_OF_SIDES)
@@ -631,8 +692,6 @@ def _deflated_apart(refusal: Refusal) -> bool:
 
 
 def _cells(refusal: Refusal) -> tuple[int, int]:
-    """The cells present and expected in the grid of a `coverage_insufficient` refusal, whose `fix`
-    states the share present, under half, and the count missing. Zeros for any other."""
     if refusal.code is not RefusalCode.COVERAGE_INSUFFICIENT:
         return 0, 0
     missing = refusal.fix["skipped_cell_count"]
@@ -645,10 +704,6 @@ type _Stated = tuple[list[tuple[bool, str]], list[tuple[bool, str]]]
 
 @dataclass(frozen=True, slots=True)
 class _Apart:
-    """The `periods` of each side of a pair that matches in none, `shared` where the sides have one
-    in common all the same, for unlike members, the years each side alone has no row in, and what each
-    input measures, by its `label` or its `variable`."""
-
     periods: tuple[Sequence[str], Sequence[str]]
     shared: bool
     missing: tuple[Sequence[int], Sequence[int]] = ((), ())
@@ -657,9 +712,9 @@ class _Apart:
 
 @dataclass(frozen=True, slots=True)
 class _Side:
-    """One side of a pair: its `name`, its `periods` as its rows have them, whether each line has
-    one value for several years (`covers`), whether its periods are the years of each line's
-    highest or lowest value (`peak`), and whether a stored calculation made it so (`stored`)."""
+    """`covers` means each line has one value for several years, `peak` that the periods are the
+    years of each line's highest or lowest value.
+    """
 
     name: str
     periods: Sequence[str]
@@ -679,7 +734,6 @@ def _side(
     *,
     lines: Mapping[str, Lines],
 ) -> _Side:
-    """The side `name` of a step of `definition`, by the step or input that gave its `periods`."""
     steps = {each["as"]: each for each in definition["steps"]}
     at = name
     while (step := steps.get(at)) and step["op"] != "growth" and years_operation(step) is None:
@@ -703,8 +757,6 @@ def _sides_words(
     verb: str | None,
     lines: Mapping[str, Lines],
 ) -> str:
-    """Why the sides of `step`, the step `found` of `definition`, match in no period, and the edit
-    that gives them one."""
     names = ["one side", "the other"]
     if found is not None:
         names = [found["input"], found["of"]]
@@ -767,7 +819,6 @@ def _sides_words(
 
 
 def _measure_of(name: str, apart: _Apart, definition: Mapping[str, Any]) -> str:
-    """The measure of the one input that the side `name` of `definition` reads, where it is known."""
     steps = {each["as"]: each for each in definition["steps"]}
     while (step := steps.get(name)) and "of" not in step:
         name = step["input"]
@@ -779,8 +830,6 @@ def _measure_of(name: str, apart: _Apart, definition: Mapping[str, Any]) -> str:
 
 
 def _one_span(first: _Side, second: _Side, stated: _Stated, *, word: str) -> str:
-    """The edit that gives two sides of one value each the same years, those both cover where they
-    have some in common."""
     spans = [max(side.periods).split("/") for side in (first, second)]
     start, end = max(span[0] for span in spans), min(span[-1] for span in spans)
     both = None
@@ -803,8 +852,6 @@ def _one_span(first: _Side, second: _Side, stated: _Stated, *, word: str) -> str
 
 
 def _periods_of_sides(definition: Mapping[str, Any], step: Mapping[str, Any]) -> _Stated:
-    """The periods that the steps under each side of the two-sided `step` state, each with whether
-    it counts from the latest one."""
     steps = {each["as"]: each for each in definition["steps"]}
 
     def under(name: str) -> set[tuple[bool, str]]:
@@ -818,9 +865,9 @@ def _periods_of_sides(definition: Mapping[str, Any], step: Mapping[str, Any]) ->
 
 
 def _sides_apart(refusal: Refusal) -> _Apart | None:
-    """The sides of a pair that matches in no period. `None` for any other refusal, and where a
-    side has no rows. A refusal of a latest period is raised before any step runs, so it names no
-    step, and gives the latest period of the inputs under each side."""
+    """A latest-period refusal is raised before any step runs, so it names no step and gives the
+    latest period of the inputs under each side.
+    """
     fix = refusal.fix
     match refusal.code:
         case RefusalCode.ROLLING_ANCHOR_UNRESOLVED:
@@ -844,9 +891,7 @@ def _sides_apart(refusal: Refusal) -> _Apart | None:
 
 
 def _why_unsummed(refusal: Refusal, name: str | None, definition: Mapping[str, Any]) -> str | None:
-    """Why the variables of an input that the step `name` reads do not add up, as the build found
-    (`stored_versions.StoredVersions.explains`), and the datasets to make in its place. With no `name`, the
-    build met it as it read the input, for the first step over it that is no filter."""
+    """With no `name`, the build met the refusal as it read the input."""
     found: Mapping[str, Mapping[str, Any]] = refusal.fix.get("unsummed") or {}
     if not found:
         return None
@@ -878,14 +923,11 @@ def _two_measures(
     *,
     lines: Mapping[str, Lines],
 ) -> str | None:
-    """The two measures that the step `name` reads from one input, as the build found
-    (`row_measures.RowMeasures.refusal`), and the datasets to make in its place. `None` where the
-    two are the sides of a join under it, each a dataset of its own already."""
+    """`None` where the two measures are the sides of a join under the step, each already a dataset."""
     why: Mapping[str, Any] | None = refusal.fix.get("two_measures")
     if why is None or name is None:
         return None
     steps = {str(step["as"]): step for step in definition["steps"]}
-    # Every step but a filter and a join gives rows of one variable.
     source = str(steps[name][side_of(steps[name], str(refusal.fix["slot"]))])
     while source in steps:
         if steps[source]["op"] == "join":
@@ -909,8 +951,7 @@ def _two_measures(
 
 
 def _pooled_edit(name: str | None, definition: Mapping[str, Any]) -> str:
-    """The edit that makes the share `name` of `definition`, or any where it names none, pooled.
-    A share by a map is keyed, so its `by` changes as well."""
+    """A share by a map is keyed, so its `by` changes as well."""
     mapped = any(
         isinstance(step.get("by"), Mapping)
         for step in definition["steps"]
@@ -924,7 +965,6 @@ def _pooled_edit(name: str | None, definition: Mapping[str, Any]) -> str:
 
 
 def _step_words(verb: str | None, definition: Mapping[str, Any]) -> str:
-    """The step that runs `verb`, by its name where one step alone does."""
     names = [] if verb is None else steps_running(definition, verb)
     return f"the step {names[0]}" if len(names) == 1 else "a step"
 
@@ -934,7 +974,6 @@ def _levels_mixed(refusal: Refusal, *, verb: str | None, lines: Mapping[str, Lin
     role = enrichment_role(str(fix["column"]), roles=TYPED_ROLES)
     word = "place" if role is None else party_word(role)
     is_party = role in PARTY_ROLES
-    # A step cannot filter on a flow role its input's definition does not name.
     unnamed = [name for name, line in lines.items() if is_party and word not in line.names]
     opening = f"add {word} to open_roles in the definition of {_inputs(unnamed)}"
     first = f"{opening}, then " if unnamed else ""
@@ -988,6 +1027,7 @@ def _sentence(text: str) -> str:
 
 __all__ = [
     "Labels",
+    "left_out_pointer",
     "levels_mixed_detail",
     "ratio_detail",
     "ratio_of_totals",

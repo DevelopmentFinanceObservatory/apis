@@ -39,7 +39,7 @@ class _Entry(NamedTuple):
 
 
 class CacheRegistry:
-    """One provider's cache table. Duplicate registration names raise `ValueError`."""
+    """Duplicate registration names raise `ValueError`."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -67,10 +67,7 @@ class CacheRegistry:
     def clear_all(
         self, *, catalogue_swap: bool = False, after_release_serve: bool | None = None
     ) -> None:
-        """Clear a snapshot of registrations outside the lock. `after_release_serve`, when
-        given, clears only the registrations made with that value.
-
-        Log callback errors and continue with the remaining caches."""
+        """Runs outside the lock, and a failing callback is logged without stopping the rest."""
         with self._lock:
             entries = [
                 (name, entry.clear)

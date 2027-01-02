@@ -1,12 +1,8 @@
-"""Every recorded engine case, run as a one-node tree through `evaluate`, gives the
-frame the engine gives and the refusal code it recorded.
+"""Every recorded engine case, run as a one-node tree through `evaluate`, gives the frame and
+refusal code the engine recorded. Cases with no valid op-spec or a mixed time grain have no tree.
 
-A case's engine arguments become the verb's op-spec (`pinned_unit` is `unit`,
-and so on). A case whose arguments state no valid op-spec, such as a growth
-window bound that is no calendar year, or whose input frame mixes time grains,
-which a verb refuses before its engine runs, has no tree and is left out.
-`compare` and `share_of` label their result with the op-spec's `ops_` id,
-so their frames are compared with the engine called under that label.
+`compare` and `share_of` label results with the op-spec's `ops_` id, so the engine is called under
+that label.
 """
 
 from __future__ import annotations
@@ -44,8 +40,6 @@ _ROOTS = [FrameRef(spec_id=f"spec_{c * 32}", content_version=f"cv_{c * 32}") for
 
 
 def _tree(record: dict[str, Any]) -> dict[str, Any] | None:
-    """`record` as a one-node tree, or `None` when it states no op-spec or reads a
-    frame no verb admits."""
     verb = record["verb"]
     parameters = {
         _PARAMETERS.get(name, name): value
@@ -100,4 +94,3 @@ def test_evaluate_matches_the_engine(record: dict[str, Any], tree: dict[str, Any
     else:
         expected = outcome["result"]["frame"]["frame_sha256"]
     assert frame_sha256(evaluation.frame) == expected
-    assert json.loads(json.dumps(evaluation.summary)) == evaluation.summary

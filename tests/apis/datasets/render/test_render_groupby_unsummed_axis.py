@@ -1,10 +1,3 @@
-"""Tests how `reshape_frame` sums a family whose members carry a code system not declared summable.
-
-A sum never collapses such a decoded code system. A family holding one value of it sums to a
-grammar frame without the constant column. A family holding several values sums per value and
-keeps the column.
-"""
-
 from __future__ import annotations
 
 from dfo_frame_grammar import Frame

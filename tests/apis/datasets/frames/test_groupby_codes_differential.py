@@ -1,13 +1,5 @@
-"""A render's collapse of frame slices, folded over integer codes
-(`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`), answers and refuses as the whole-table row engine
-does, through `render._reshape`.
-
-Each seed draws an index, a frame and a groupby: which StatVars hold rows and in which cells,
-distinct real values with some that overflow or cancel, a unit or method that varies within a
-group, an absent member read as zero or unknown, a level roll-up, a `groupby.codes` selection.
-The oracle reads the frame as one table (`frame_chunks=None`). The candidate reads it as frame
-slices of a few rows, the path a mint's render takes. An answer must give the same frame hash,
-rows and warnings; a refusal the same type, axis, precondition and text.
+"""The collapse folded over integer codes (`groupby_codes.collapse_codes`) over frame slices answers
+and refuses as the whole-table row engine does.
 """
 
 from __future__ import annotations
@@ -67,9 +59,6 @@ def reshape(
     provenance_refs: Sequence[str] = (CRS,),
     fold_max_rows: int | None = None,
 ) -> ReshapeResult:
-    """`render._reshape` over `data`, a frame or a canonical frame table: as one table with no
-    `slice_rows`, else as frame slices of `slice_rows` rows, read through the fold ceiling
-    `fold_max_rows` when it is given (`render._within_fold_ceiling`)."""
     table = data.table if isinstance(data, Frame) else data
     columns = tuple(table.column_names)
     if slice_rows is None:
@@ -106,8 +95,6 @@ type Outcome = tuple[object, ...]
 
 
 def outcome(run: Callable[[], ReshapeResult]) -> Outcome:
-    """What a reshape gives: its collapse frame's hash, its rows and its warnings, or its
-    refusal's type, axis, precondition and text."""
     try:
         result = run()
     except (MaterialisationError, ValueError, TypeError) as refusal:
@@ -138,9 +125,6 @@ def both(
     provenance_refs: Sequence[str] = (CRS,),
     mutate: Callable[[], None] | None = None,
 ) -> tuple[Outcome, Outcome]:
-    """The outcome of `data` read as one table and as frame slices, `mutate` applied between
-    them."""
-
     def run(slices: int | None) -> Outcome:
         return outcome(
             lambda: reshape(
@@ -164,8 +148,7 @@ _ROLES = ("financingProvider", "financingRecipient")
 _COLUMNS = ("stat_var", *_ROLES, "time_period", "value", "unit", "measurementMethod", "provenance")
 _PURPOSE_PARENTS = {"100": None, "101": "100", "102": "100", "103": None, "104": "103"}
 _FINANCES = ("110", "421", "520")
-# `crsTypeOfFlow` is decoded but not summable: a sum keeps it, and a frame whose StatVars hold
-# both flows is left a table grouped by it.
+# `crsTypeOfFlow` is decoded but not summable, so a frame with both flows stays grouped by it.
 _FLOWS = ("10", "20")
 _USD = "dcid:USDollar"
 _CONVERTED = {
@@ -222,7 +205,6 @@ STAT_VARS = tuple(
 
 
 def code_index(*, absent_zero: bool, extra: Sequence[StatVarRow] = ()) -> CodeIndex:
-    """The fixture index, its CRS dataset reading an absent member as zero or unknown."""
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://example.test/core/api",
@@ -260,7 +242,6 @@ def code_index(*, absent_zero: bool, extra: Sequence[StatVarRow] = ()) -> CodeIn
 
 
 def frame(rows: Sequence[Sequence[object]], columns: Sequence[str] = _COLUMNS) -> Frame:
-    """The frame of `rows`, tuples of cells in `columns` order, a null cell left out."""
     return Frame.build(
         role_keys=_ROLES,
         rows=[
@@ -383,9 +364,7 @@ def test_the_folded_collapse_matches_the_whole_table_collapse(
 
 
 def crs_random_rows(rows: int, *, seed: int = 11) -> list[tuple[object, ...]]:
-    """`rows` cells drawn at random, in frame order, from the grid of every flow-10 StatVar,
-    four recipients, three providers and four years, each with a distinct real value: the
-    profile's `crs_random` shape, whose cells mostly lack some purpose."""
+    """The profile's `crs_random` shape, whose cells mostly lack some purpose."""
     rng = random.Random(seed)
     stat_vars = STAT_VARS[::2]
     recipients = ("country/GHA", "country/KEN", "country/TZA", "country/UGA")
@@ -417,8 +396,6 @@ def crs_random_rows(rows: int, *, seed: int = 11) -> list[tuple[object, ...]]:
 def test_a_randomly_drawn_crs_frame_folds_as_the_whole_table_does(
     monkeypatch: pytest.MonkeyPatch, absent_zero: bool, by: list[str]
 ):
-    """Absent purposes refuse `missing_members` when absence reads unknown and sum to the
-    whole-table totals when it reads zero."""
     resolved = tuple(f"dcid:{row.dcid}" for row in STAT_VARS[::2])
 
     whole, folded = both(
@@ -440,16 +417,13 @@ def test_a_randomly_drawn_crs_frame_folds_as_the_whole_table_does(
     ("cap", "code"),
     [
         pytest.param(300, "rollup_not_summable", id="at-the-ceiling"),
-        pytest.param(299, "over_ceiling", id="past-it-on-the-last-slice"),
+        pytest.param(299, "too_many_rows", id="past-it-on-the-last-slice"),
     ],
 )
 def test_a_frame_past_the_fold_ceiling_on_its_last_slice_refuses_the_ceiling_first(
     cap: int, code: str
 ):
-    """The fold codes each slice as it arrives and checks nothing until the last, so a frame
-    that crosses the ceiling on its last slice refuses `over_ceiling`, though every slice
-    before it holds cells that miss a purpose, which refuse `missing_members` at the
-    ceiling."""
+    """The fold checks nothing until the last slice, and the ceiling must still refuse first."""
     with pytest.raises(MaterialisationError) as refused:
         reshape(
             frame(crs_random_rows(300)),
@@ -469,14 +443,11 @@ def test_a_frame_past_the_fold_ceiling_on_its_last_slice_refuses_the_ceiling_fir
 @pytest.mark.parametrize(
     ("cap", "code"),
     [
-        pytest.param(3, "over_ceiling", id="past-the-ceiling"),
+        pytest.param(3, "too_many_rows", id="past-the-ceiling"),
         pytest.param(4, "schema_violation", id="at-the-ceiling"),
     ],
 )
 def test_a_malformed_slice_before_the_crossing_slice_refuses_the_ceiling_first(cap: int, code: str):
-    """A slice the grammar refuses stops the coding, and the slices are read to their
-    end, so a frame past the fold ceiling refuses `over_ceiling` though its second slice holds
-    `measurementMethod` in another type. Within the ceiling that slice's refusal is raised."""
     rows = [
         (
             f"dcid:SV_{purpose}_110_10",
@@ -528,8 +499,6 @@ def test_a_malformed_slice_before_the_crossing_slice_refuses_the_ceiling_first(c
 
 
 class _NotingSplice:
-    """A splice whose checks pass, noting each slice's recipient cells."""
-
     cell_columns = ("financingRecipient",)
 
     def note(self, stat_vars: object, cells: pa.Table) -> None:
@@ -552,9 +521,6 @@ class _NotingSplice:
 def test_a_slice_lacking_a_splice_cell_column_refuses_the_ceiling_first(
     cap: int, refusal: type[Exception]
 ):
-    """A spliced collapse notes each slice's cells as the slice is coded, so a frame whose
-    slices lack a column of the splice's cells stops the coding at its first, and a frame past
-    the fold ceiling refuses `over_ceiling` before that slice's `KeyError`."""
     rows = [
         (
             f"dcid:SV_{purpose}_110_10",
@@ -590,7 +556,6 @@ def test_a_slice_lacking_a_splice_cell_column_refuses_the_ceiling_first(
 
 
 def _one_cell(values: Sequence[tuple[str, float]]) -> Frame:
-    """One provider-recipient-year cell holding each `(stat_var dcid, value)` of `values`."""
     return frame(
         [
             (f"dcid:{dcid}", "country/FRA", "country/KEN", "2021", value, _USD, "OECD_DAC", CRS)
@@ -599,8 +564,8 @@ def _one_cell(values: Sequence[tuple[str, float]]) -> Frame:
     )
 
 
-# Three addends whose correctly rounded sum differs from Python's compensated `sum`, and three
-# whose running sum leaves the float range in frame order though their sum does not.
+# Three addends whose correctly rounded sum differs from Python's compensated `sum`, and three whose
+# running sum leaves the float range in frame order though their sum does not.
 _ROUNDING = (5.926880003233989e17, 1.4414813738793696e17, -3.6632918424475025e-20)
 _OVERFLOWING = (1e308, 1e308, -1e308)
 
@@ -618,9 +583,6 @@ _STAGES = [
 def test_a_total_of_three_values_is_their_correctly_rounded_sum(
     stage: MintOptions, values: tuple[float, ...]
 ):
-    """Three sectors' values in one cell, added at the `stat_var` stage rolled up to sector
-    100, or at the sector stage. Their total is `math.fsum`'s, which no order of the rows
-    changes, and a running sum past the float range on the way leaves it finite."""
     assert math.fsum(sorted(values)) != sum(values) or not math.isfinite(sum(values))
     members = tuple(
         (f"SV_{purpose}_110_10", value)
@@ -647,9 +609,6 @@ _SOUTH = "provenance/LedgerSouth"
 
 
 def test_a_total_keeps_the_reporter_its_rows_share_and_no_other():
-    """`reporting_organisation` is no group key: Kenya's total, whose rows North reports
-    alone, keeps North, and Tanzania's, which sums North's row and South's, names no
-    reporter. The folded collapse gives the whole table's totals."""
     members = ("SV_101_110_10", "SV_102_110_10")
     rows = [
         (f"dcid:{dcid}", "country/FRA", recipient, "2021", value, _USD, "OECD_DAC", CRS, reporter)
@@ -684,15 +643,11 @@ def test_a_total_keeps_the_reporter_its_rows_share_and_no_other():
 
 
 def _flipped(value: float) -> float:
-    """`value` with the last bit of its significand flipped."""
     (bits,) = struct.unpack("<q", struct.pack("<d", value))
     return struct.unpack("<d", struct.pack("<q", bits ^ 1))[0]
 
 
 def _collapsed_totals(stage: MintOptions) -> Callable[[], list[list[float]]]:
-    """The totals of a groupby collapse of one cell of three values at `stage`, read whole
-    (the row engine) and as frame slices (the codes kernel)."""
-
     def run() -> list[list[float]]:
         members = tuple(
             (f"SV_{purpose}_110_10", value)
@@ -768,9 +723,9 @@ def _pooled_private_value() -> list[list[float]]:
 def test_every_fold_totals_three_values_by_summed_total(
     monkeypatch: pytest.MonkeyPatch, fold: Callable[[], list[list[float]]]
 ):
-    """With `summed_total` moved off `math.fsum` by one bit for three or more values, in every
-    module that holds it, each fold serves the moved total: the row engine, the codes kernel,
-    and the analysis verbs' sums. So none totals a group of three by a rule of its own."""
+    """`summed_total` is moved by one bit in every module that has it, so a fold that totals by a
+    separate rule is caught.
+    """
     rule = sums.summed_total
 
     def moved(values: Sequence[float]) -> float:
@@ -810,9 +765,6 @@ def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
     values: list[float],
     reads_value: bool,
 ):
-    """Two groups, the first in the later year and holding the smaller value. Sorted on the
-    group key first, the years order them and `value` is never turned into a sort key; with
-    `value` first, it orders them."""
     codes = groupby_codes.Codes(
         columns={
             "time_period": groupby_codes.Column(

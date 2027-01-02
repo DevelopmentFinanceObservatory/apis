@@ -1,9 +1,5 @@
-"""Versioned checks for resolved-payload constraints beyond JSON Schema.
-
-Checks receive `component` and, when needed, the binding-time `unit_keys`. Their
-pointers address the component subtree. The pipeline translates failures to
-intent-relative pointers. Bar baseline checks bind by component type because only
-bars encode magnitude from zero.
+"""Versioned checks on a resolved payload beyond JSON Schema. Their pointers address the component
+subtree.
 """
 
 from __future__ import annotations
@@ -17,9 +13,7 @@ from dfo_data_tools.materialise.output.unit_cells import unit_identity
 
 @dataclass(frozen=True)
 class ConstraintFailure:
-    """One constraint's refusal: enough to build a `ConstraintViolation`
-    (`dfo_data_tools.assembler.core.errors`) without this module knowing that type exists.
-    """
+    """Keeps this module from knowing `ConstraintViolation`."""
 
     pointer: str
     detail: str
@@ -28,8 +22,6 @@ class ConstraintFailure:
 
 @dataclass(frozen=True)
 class ConstraintSpec:
-    """Registry entry bound by encoding class, component type, or both."""
-
     constraint_id: str
     encoding_classes: tuple[str, ...]
     component_types: tuple[str, ...]
@@ -37,27 +29,19 @@ class ConstraintSpec:
 
 
 def _mapping(obj: Mapping[str, object], key: str) -> Mapping[str, object]:
-    """`obj[key]` narrowed to `Mapping[str, object]`, treating an absent key
-    or an explicit `null` the same as an empty object -- every mapping-typed
-    field these checks read is itself optional or nullable on the wire.
-    """
+    """Treats an explicit `null` like an absent key."""
     return cast("Mapping[str, object]", obj.get(key) or {})
 
 
 def _sequence(obj: Mapping[str, object], key: str) -> Sequence[Mapping[str, object]]:
-    """`obj[key]` narrowed to a sequence of mappings, treating an absent key
-    as empty.
-    """
     return cast("Sequence[Mapping[str, object]]", obj.get(key) or ())
 
 
 def _value_axis_key(component: Mapping[str, object]) -> str:
-    """Returns `value_axis` for bars and `y_axis` for other value-axis components."""
     return "value_axis" if component.get("type") == "bar_chart" else "y_axis"
 
 
 def _log_scale_requires_positive_values(context: Mapping[str, object]) -> ConstraintFailure | None:
-    """Log scale requires every visible value and authored lower bound to be positive."""
     component = _mapping(context, "component")
     axis_key = _value_axis_key(component)
     value_axis = _mapping(component, axis_key)
@@ -84,8 +68,7 @@ def _log_scale_requires_positive_values(context: Mapping[str, object]) -> Constr
 
 
 def _range_contains_visible_data(context: Mapping[str, object]) -> ConstraintFailure | None:
-    """Authored bounds must contain visible points. Use `select` or `window` to exclude data
-    and disclose that exclusion."""
+    """Data is excluded with `select` or `window`, which discloses it."""
     component = _mapping(context, "component")
     axis_key = _value_axis_key(component)
     value_axis = _mapping(component, axis_key)
@@ -121,13 +104,11 @@ def _range_contains_visible_data(context: Mapping[str, object]) -> ConstraintFai
 
 
 def _comparable_units_required(context: Mapping[str, object]) -> ConstraintFailure | None:
-    """Observation group sharing a value axis need identical units, including price basis and base year.
+    """Series on one value axis need identical units, price basis and base year included, as
+    presentation converts none.
 
-    Presentation performs no unit conversion, so units compare exactly.
-    `null` and populated units differ. Currency-aware equivalence belongs to
-    the structured-unit design. Binding supplies `unit_keys`, each observation group's frame
-    `unit` key by observation group id, and the observation groups compare by those (`unit_identity`),
-    so two units whose labels read alike differ."""
+    Units compare by `unit_keys`, since two units can have the same label.
+    """
     component = _mapping(context, "component")
     series_list = _sequence(component, "series")
     if len(series_list) < 2:
@@ -155,10 +136,7 @@ def _comparable_units_required(context: Mapping[str, object]) -> ConstraintFailu
 
 
 def _bar_zero_in_domain(context: Mapping[str, object]) -> ConstraintFailure | None:
-    """Bars encode magnitude from zero. Log scales lack a zero value.
-
-    Bounded linear ranges must include zero or bar lengths misstate ratios.
-    Unbounded ranges render from zero, so single-sign data is valid."""
+    """A bounded linear range without zero misstates bar ratios, and a log scale has no zero."""
     component = _mapping(context, "component")
     value_axis = _mapping(component, "value_axis")
     if value_axis.get("scale") == "log":
@@ -210,8 +188,4 @@ CONSTRAINT_REGISTRY: tuple[ConstraintSpec, ...] = (
         check=_bar_zero_in_domain,
     ),
 )
-"""Blocking set for the launch catalogue (line_chart, bar_chart, table,
-stat_card). The three axis-shaped constraints key on the `"position"`
-encoding class and auto-attach to any member that carries it.
-`bar_zero_in_domain` keys on its one component type, since it reasons about
-a property specific to bars."""
+"""`bar_zero_in_domain` is keyed by component type because only bars encode magnitude from zero."""

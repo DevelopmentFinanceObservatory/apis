@@ -1,6 +1,3 @@
-"""Whether a frame's values add across its entities and whether its unit is a pure number
-(`dfo_data_tools.indexes.code_index.views.additivity`), over StatVars of the recorded code index."""
-
 from __future__ import annotations
 
 import pytest
@@ -26,7 +23,6 @@ _ODA_SHARE_OF_GNI = (
     "_PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal"
 )
 _MEAN_GRACE_PERIOD = "dcid:Mean_GracePeriod_FinancialObligation_Commitment_IDSCreditorTypeOFFT"
-# A StatVar the index holds no row of.
 _OFF_INDEX = "dcid:Count_Person"
 
 
@@ -68,11 +64,11 @@ def _described(**shape: object) -> dict[str, object]:
             True,
             id="percent_of_gni",
         ),
-        # The index holds no row of a pinned StatVar off it, so its statType is unknown.
+        # Off the index, so its statType is unknown.
         pytest.param(
             (_OFF_INDEX,), _pinned(_OFF_INDEX), ("SDG_NUMBER",), None, False, id="unknown"
         ),
-        # A known non-additive member outranks an unknown one.
+        # Known non-additive outranks unknown.
         pytest.param(
             (_CRS_ODA, _MEAN_GRACE_PERIOD, _OFF_INDEX),
             {},
@@ -81,7 +77,7 @@ def _described(**shape: object) -> dict[str, object]:
             False,
             id="mixed",
         ),
-        # A described identity states the arcs of every member off the index.
+        # A described identity states the arcs of members off the index.
         pytest.param(
             (_OFF_INDEX,),
             _described(stat_type="measuredValue"),
@@ -102,7 +98,7 @@ def _described(**shape: object) -> dict[str, object]:
         pytest.param(
             (_CRS_ODA,), _pinned(_CRS_ODA), ("Per1000Persons",), False, True, id="rate_unit"
         ),
-        # A growth of ODA is a fraction of its start value: no total adds over its entities.
+        # A growth is a fraction of its start value, so it does not add over entities.
         pytest.param(
             (_CRS_ODA,), _pinned(_CRS_ODA), ("RelativeChange",), False, True, id="growth_rate"
         ),
@@ -125,8 +121,7 @@ def test_additivity_reads_stat_type_denominator_and_unit(
 
 
 def test_a_trace_s_arcs_state_a_stat_var_off_the_index(recorded: CodeIndex) -> None:
-    """A trace entry's arcs answer for a StatVar the index holds no row of, before a described
-    identity's, and an index row answers before both."""
+    """An index row answers first, then a trace entry's arcs, then a described identity's."""
     stated = {
         _OFF_INDEX: FiveTuple(stat_type="measuredValue", measurement_denominator="Count_Person"),
         _CRS_ODA: FiveTuple(stat_type="meanValue"),

@@ -1,7 +1,4 @@
-"""The word "headline" is read where the answer is the OECD's headline, and refuses elsewhere.
-
-The world is `test_basis`'s: the United States' DAC1 lines, and its DAC2a and CRS aid to Kenya.
-"""
+"""The word "headline" is read where the answer is the OECD's headline, and refuses elsewhere."""
 
 from __future__ import annotations
 
@@ -54,8 +51,6 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _UnplacingLLM(basis._PickingLLM):
-    """Lists `phrase` among the words its pick leaves unplaced."""
-
     def __init__(self, phrase: str) -> None:
         super().__init__()
         self.phrase = phrase
@@ -105,7 +100,6 @@ def _unread(part: DefinitePart | NoDataPart) -> list[str]:
 @pytest.mark.parametrize("word", ["headline", "Headline"])
 @pytest.mark.parametrize("time", ["2022", "2015", "2015-2020", "latest", None])
 def test_headline_oda_is_the_dataset_oda_is(word: str, time: str) -> None:
-    """Grant equivalents from 2018, net flows before, and each on its years across 2018."""
     part, plain = _answer(f"{word} ODA", time), _answer("ODA", time)
     assert isinstance(part, DefinitePart), part
     assert isinstance(plain, DefinitePart), plain
@@ -140,7 +134,6 @@ def test_one_line_of_the_total_is_no_headline(monkeypatch: pytest.MonkeyPatch) -
 def test_a_provider_with_no_grant_equivalents_has_no_headline_across_2018(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Its net flows answer every year, and from 2018 they are not the headline."""
     basis._cover(monkeypatch, _NO_GRANT_EQUIVALENTS)
     assert isinstance(_answer("ODA", "2015-2020"), DefinitePart)
     assert _unread(_answer("headline ODA", "2015-2020")) == ["headline"]
@@ -150,8 +143,7 @@ def test_a_provider_with_no_grant_equivalents_has_no_headline_across_2018(
 def test_an_answer_left_alone_among_readings_is_judged_by_the_rule(
     monkeypatch: pytest.MonkeyPatch, unstated: bool
 ) -> None:
-    """Another reading, read without data, sends the part through the candidates path, whose
-    one survivor is the net series over years on both sides of 2018."""
+    """Another reading without data sends the part through the candidates path."""
     admit = candidate_admission.admit_alternates
 
     async def admit_beside_one_without_data(state: ResolveState) -> _AlternatesAdmission:
@@ -235,8 +227,6 @@ def test_a_multilateral_is_offered_the_providers_with_a_headline(
     label: str | None,
     pinned: bool,
 ) -> None:
-    """The offer is a request that answers with the headline of the donors named beside the
-    multilaterals, or of the DAC countries' total where none is, and keeps the operation."""
     donors = (basis._USA, providers._DAC_MULTILATERALS, providers._DAC_COUNTRIES)
     basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=donors)
     entities = [
@@ -281,8 +271,6 @@ def test_a_multilateral_without_data_leaves_the_headline_of_the_donors(
     operation: tuple[OperationVerb, OperationAxis | None] | None,
     answers: bool,
 ) -> None:
-    """The answer notes the party it holds no values for. A share, a total or a ranking that
-    the missing party would change refuses and offers the donors."""
     basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=(basis._USA,))
     asked = (
         []
@@ -333,8 +321,6 @@ def test_the_word_beside_the_measure_is_dropped_only_where_the_figures_are_anoth
     covered: tuple[str, ...],
     dropped: list[str],
 ) -> None:
-    """The reader posts "headline" as a phrase of its own. A party with no data keeps its own
-    departure whichever figure answers."""
     basis._cover(monkeypatch, basis._DAC1_MEMBERS, donors=covered)
     entities = [ParsedEntity(text=name, dcid=dcid, role_text="from") for name, dcid in _POOL]
     part = _ask(
@@ -451,7 +437,6 @@ def test_a_list_of_every_provider_is_the_headline_without_the_multilaterals(
 
 @pytest.mark.parametrize("window", [(2019, 2019), _YEARS_ACROSS], ids=["from-2018", "across"])
 def test_a_pool_with_a_member_off_the_basis_is_no_headline(window: tuple[int, int]) -> None:
-    """France publishes net flows alone in 2019, so the pool's sum leaves its headline out."""
     france = "country/FRA"
     (net,) = (
         m for m in providers._members_on(providers._DAC1_TOTAL_ODA, "Amount_") if "_Net_" in m
@@ -479,8 +464,7 @@ def test_a_pool_with_a_member_off_the_basis_is_no_headline(window: tuple[int, in
 def test_the_latest_headline_is_judged_on_the_year_it_serves(
     gap: int, expected: bool, named: bool
 ) -> None:
-    """France publishes net flows alone in `gap`, and both bases in 2023. The answer serves
-    2024, the latest year of the grant equivalents."""
+    """The latest year served is that of the grant equivalents, 2024."""
     france = "country/FRA"
     net, grant_equivalent = (
         next(m for m in providers._members_on(providers._DAC1_TOTAL_ODA, start) if part in m)

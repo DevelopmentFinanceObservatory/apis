@@ -1,7 +1,3 @@
-"""`versions.version_facts`: the one body routes 8 and 10 serve, with the members rendered at
-read from the version row, the version request's body (`datasets.version_request`), and the
-citation links' refusals (`citation_links`)."""
-
 from __future__ import annotations
 
 import json
@@ -31,7 +27,7 @@ from dfo_apis.stores.database.stored_facts import (
     build_facts,
     stored_facts,
 )
-from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionSource
+from dfo_apis.stores.database.v2_versions import AnsweredVersion, RecordedFile, VersionSource
 from dfo_apis.v2.citation_links import CitedVersion, citation_router, landing_page, prefers_html
 from dfo_apis.v2.datasets import version_request
 from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
@@ -50,7 +46,7 @@ _MANIFEST_TRACE = {
 }
 
 
-def _version(**changes: object) -> Version:
+def _version(**changes: object) -> AnsweredVersion:
     fields: dict[str, object] = {
         "version_id": _CV,
         "dataset_id": _DATASET,
@@ -61,11 +57,12 @@ def _version(**changes: object) -> Version:
         "facts": facts_of(rows_sha256="0" * 64, series=[], series_total=0),
         "files": {"csv": RecordedFile(object_name="x/data.csv", bytes=3, sha256="a" * 64)},
         "manifest": {"trace": _MANIFEST_TRACE},
+        "set_aside": False,
     }
-    return Version(**{**fields, **changes})  # ty: ignore[invalid-argument-type]
+    return AnsweredVersion(**{**fields, **changes})  # ty: ignore[invalid-argument-type]
 
 
-def _body(version: Version) -> dict[str, object]:
+def _body(version: AnsweredVersion) -> dict[str, object]:
     return version_facts(
         version,
         sources=[VersionSource(source="crs", revision="r9", known_by="release")],

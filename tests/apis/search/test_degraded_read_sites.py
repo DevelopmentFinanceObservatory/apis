@@ -1,8 +1,6 @@
-"""Each read an answer swallows notes the lost read (`degraded_reads.note_degraded_read`), so
-the region is marked degraded and no response cache stores it. One row per site, each driven
-to the failure it swallows. A site bounded by `degraded_reads.fail_open_reads` swallows every
-way a read is lost under its budget, and its reads, in whichever thread they run, see the
-budget as the request deadline."""
+"""Each read an answer swallows must note the lost read, so no cache stores the region. One row per
+site; a `fail_open_reads` site's reads see its budget as the request deadline in every thread.
+"""
 
 from __future__ import annotations
 
@@ -107,7 +105,6 @@ _LOST_READS = {
         "the response ran past its cap", cap_kind="bytes", cap=1, observed=2
     ),
 }
-"""Each way a read is lost under a fail-open budget, by id."""
 
 
 def _validation_error() -> pydantic.ValidationError:
@@ -241,8 +238,7 @@ _STRAY = SlotBindingDraft(
 
 
 def _stray_value_labels(error: Exception) -> None:
-    """A stray value no menu shape or code index labels, named in words from its dcid when
-    the graph's label read fails, so no dcid reaches the prose that discloses it."""
+    """No dcid may reach the prose that discloses a stray value."""
     state = _stray_state(_raising(error))
     (requirement,) = asyncio.run(_stray_requirements(cast(ResolveState, state), [_STRAY]))
     assert requirement.term.text == "sex female"
@@ -282,7 +278,6 @@ def test_a_swallowed_read_is_noted(
     error: Exception,
     monkeypatch,
 ) -> None:
-    """Each site answers with its fallback, which the row asserts, and notes the read."""
     with recording_degraded_reads() as lost:
         swallow(monkeypatch, error)
     assert lost.reads == [read]
@@ -299,8 +294,6 @@ def test_a_swallowed_read_is_noted(
 def test_a_lost_read_is_logged_with_what_it_covered(
     site: str, about: dict[str, object], monkeypatch, caplog
 ) -> None:
-    """The warning's arguments hold the identifiers the read was to cover, so a degraded
-    region can be traced to the variables, places or values it lost."""
     swallow, read = _SCOPED_SITES[site]
     with caplog.at_level(logging.WARNING, logger="dfo_apis.search.runtime.degraded_reads"):
         swallow(monkeypatch, _LOST_READS["graph"])
@@ -325,8 +318,6 @@ def test_a_lost_read_keeps_its_traceback_unless_it_ran_past_a_deadline(
 
 
 def test_a_refused_relaxation_walk_notes_nothing(monkeypatch) -> None:
-    """A walk the mint refuses is deterministic, so the answer without it can be stored."""
-
     def _refused(*_args, **_kwargs):
         raise RoleSignatureError("role sets the election cannot order")
 
@@ -339,8 +330,6 @@ def test_a_refused_relaxation_walk_notes_nothing(monkeypatch) -> None:
 
 
 class _FacetGraph:
-    """Records the deadline each facet read it serves is bound by, and answers none."""
-
     def __init__(self) -> None:
         self.deadlines: list[float | None] = []
 
@@ -369,8 +358,9 @@ def test_the_place_availability_probe_reads_under_the_fail_open_budget(request_i
 
 
 def test_a_probe_read_past_its_deadline_is_a_lost_read_and_no_request_timeout() -> None:
-    """The client's deadline error is an `Exception` the probe catches. Its class sits outside
-    `TimeoutError`, which the request-level classifiers read as the request's 504."""
+    """The client's deadline error sits outside `TimeoutError`, which request-level classifiers read
+    as the request's 504.
+    """
     assert not issubclass(GraphDeadlineFailure, TimeoutError)
 
     def expired(*_args, **_kwargs):
@@ -389,18 +379,11 @@ def test_a_probe_read_past_its_deadline_is_a_lost_read_and_no_request_timeout() 
     assert lost.reads == ["place-availability probe"]
 
 
-# ---------------------------------------------------------------------------
-# The scope itself
-
-
 def _within_budget(bound: float | None, *, started: float, budget_s: float) -> bool:
-    """`bound` is `budget_s` from a moment between `started` and now."""
     return bound is not None and started + budget_s <= bound <= time.monotonic() + budget_s
 
 
 def test_a_scope_bounds_its_reads_by_its_budget_and_never_widens_the_request_deadline() -> None:
-    """Under a far request deadline the budget binds; under a near one, and inside a scope
-    already bound, the nearer bound stands. The bound ends with the block."""
     started = time.monotonic()
     with request_deadline(started + 60), fail_open_reads("read", budget_s=2.0) as bound:
         assert bounded_deadline(None) == bound
@@ -506,9 +489,7 @@ def test_a_scope_lets_a_fault_in_the_code_through_unnoted(error: Exception) -> N
     ids=["deadline", "timeout", "wait"],
 )
 def test_a_scope_whose_own_budget_ran_out_notes_the_read_cut(error: Exception) -> None:
-    """A read that is healthy but slower than the budget leaves an answer that is not
-    degraded, so the user is told nothing, and that no cache stores. The scope's deadline, a
-    budget earlier than the request's, has passed when it raises."""
+    """A read cut by the scope's budget is not degraded, yet no cache may store the answer."""
     with (
         request_deadline(time.monotonic() + 60),
         recording_degraded_reads() as lost,
@@ -521,7 +502,6 @@ def test_a_scope_whose_own_budget_ran_out_notes_the_read_cut(error: Exception) -
 
 
 def test_a_scope_inside_a_spent_scope_is_cut_by_a_budget_too() -> None:
-    """The inner scope's deadline is the outer scope's budget, not the request's."""
     with (
         request_deadline(time.monotonic() + 60),
         recording_degraded_reads() as lost,
@@ -538,8 +518,7 @@ def _cut(read: str) -> None:
 
 
 def test_a_note_made_after_its_record_closed_reaches_the_record_around_it() -> None:
-    """A trailing preview starts inside its region's record and reads after the region's
-    resolution closed it, so its notes pass on as they are made."""
+    """A trailing preview reads after its region's record closed."""
     with recording_degraded_reads() as request:
         with recording_degraded_reads() as region:
             started = contextvars.copy_context()
@@ -548,8 +527,6 @@ def test_a_note_made_after_its_record_closed_reaches_the_record_around_it() -> N
 
 
 def test_a_detached_record_keeps_its_cut_reads_and_carry_hands_them_on() -> None:
-    """A cut read follows a lost read's rule: a detached record keeps it, and its owner
-    hands it on whether or not the outcome compared the reading."""
     passed_over = DegradedReads()
     with recording_degraded_reads() as request:
         with recording_degraded_reads(detached=True):
@@ -573,8 +550,6 @@ def test_a_detached_record_keeps_its_cut_reads_and_carry_hands_them_on() -> None
 def test_a_scope_notes_a_read_lost_any_other_way(
     request_in_s: float | None, budget_s: float, error: Exception
 ) -> None:
-    """A deadline at the request's own bound, a deadline error raised before the budget
-    passed, and a failure, even once the budget has passed, each note the read."""
     requested = _fail_open_deadline.request_deadline(request_in_s)
     with (
         request_deadline(requested) if requested is not None else nullcontext(),
@@ -588,9 +563,7 @@ def test_a_scope_notes_a_read_lost_any_other_way(
 def test_a_wait_on_another_request_s_held_family_decode_ends_at_the_scope_s_bound(
     monkeypatch,
 ) -> None:
-    """A reader joining a held family's decode another request runs waits until the ambient
-    deadline a fail-open scope binds at most, and the scope drops it once its budget ran
-    out."""
+    """A reader joining a decode another request runs must stop at the scope's bound."""
     key = (
         "build",
         "origin",
@@ -598,7 +571,7 @@ def test_a_wait_on_another_request_s_held_family_decode_ends_at_the_scope_s_boun
     )
     decode: Future[object] = Future()
     monkeypatch.setitem(walked_members.held_flights, key, decode)
-    # The decode ends after 2 s, so a wait the scope does not bound still returns.
+    # The decode ends after 2 s, so an unbounded wait still returns.
     ends = threading.Timer(2.0, decode.set_result, args=(None,))
     ends.start()
     started = time.monotonic()
@@ -655,8 +628,7 @@ def _provenance_names_timed_out() -> None:
 
 
 def _related_join_timed_out(budget: ReadBudget) -> None:
-    """A resubmit door's related read still running when its budget's deadline passes, so
-    the join itself times out (`related_read.joined_related`)."""
+    """The join itself times out."""
     pending = PendingRelated(stat_var="X", future=Future(), budget=budget)
     assert related_read.joined_related(pending) is None
 
@@ -687,10 +659,6 @@ _BUDGETED_SITES: dict[str, tuple[Callable[[pytest.MonkeyPatch, ReadBudget], None
 
 @pytest.mark.parametrize("site", list(_BUDGETED_SITES))
 def test_a_site_whose_budget_ran_out_notes_the_read_cut(site: str, monkeypatch) -> None:
-    """Each site that notes a read lost to a deadline notes it through
-    `degraded_reads.note_lost_read`, so a read cut by its budget, a fail-open scope's or the
-    related read's own, with the request's deadline still ahead, leaves an answer that is
-    not degraded and that no cache stores."""
     swallow, read = _BUDGETED_SITES[site]
     now = time.monotonic()
     spent = ReadBudget(deadline=now, request_deadline=now + 60)
@@ -704,9 +672,7 @@ def test_a_site_whose_budget_ran_out_notes_the_read_cut(site: str, monkeypatch) 
 
 
 class _RelatedClock:
-    """The clock `degraded_reads` weighs a related read's budget by. It starts at the real
-    time and passes the budget's deadline as the read raises when the budget cut the read,
-    else only once the answer joins the read."""
+    """Passes the budget's deadline as the read raises when the budget cut it, else once joined."""
 
     def __init__(self, *, cut_by_budget: bool) -> None:
         self.now = time.monotonic()
@@ -770,10 +736,7 @@ def _related_thread(clock: _RelatedClock) -> None:
 def test_a_related_read_is_classed_by_when_it_ended_not_when_it_was_joined(
     door: Callable[[_RelatedClock], None], cut_by_budget: bool, monkeypatch
 ) -> None:
-    """A related read that failed on its own deadline error before its budget ran out is a
-    lost read, however late the answer joins it, and one that ended once its budget ran out,
-    with no request deadline, is cut: the budget is weighed as the read ends
-    (`related_read.LostRelated`)."""
+    """The budget is weighed as the read ends, not when it is joined (`related_read.LostRelated`)."""
     clock = _RelatedClock(cut_by_budget=cut_by_budget)
     monkeypatch.setattr(degraded_reads, "time", clock)
     monkeypatch.setattr(related_read, "read_related", clock.read)
@@ -785,13 +748,10 @@ def test_a_related_read_is_classed_by_when_it_ended_not_when_it_was_joined(
     assert (lost.reads, lost.cut) == (([], noted) if cut_by_budget else (noted, []))
 
 
-# ---------------------------------------------------------------------------
-# Where each new site enters the scope, relative to the threads its reads run in
-
-
 def test_the_stray_value_label_read_sees_the_fail_open_budget_in_its_thread() -> None:
-    """The label read takes no deadline and runs in a worker thread, so the budget reaches it
-    only as the ambient request deadline the scope binds before the thread starts."""
+    """The label read runs in a worker thread, so the budget reaches it only as the ambient deadline
+    bound before the thread starts.
+    """
     seen: list[float | None] = []
 
     def label_dcids(dcids: list[str]) -> list[str]:
@@ -809,9 +769,7 @@ def test_the_stray_value_label_read_sees_the_fail_open_budget_in_its_thread() ->
 
 
 class _NearestRealRecorder:
-    """Stands in for the nearest-real probe and the previews of its suggestions. Each records
-    the deadline its reads would be bound by, in the probe's thread, in a pool thread the
-    probe starts as a relaxation walk does, and in each preview's thread."""
+    """Records the deadline each probe and preview thread would be bound by."""
 
     def __init__(
         self,
@@ -889,7 +847,6 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch, recorder: _NearestRealRecorde
         unsettled_place=None,
         pin_scope=None,
         include_observations=True,
-        stream_observations=False,
         rate_cache=None,
         warnings=[],
         departure_facts={},
@@ -900,9 +857,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch, recorder: _NearestRealRecorde
 def test_the_nearest_real_probe_and_each_preview_read_under_their_own_budget(
     monkeypatch,
 ) -> None:
-    """The probe runs in a worker thread and walks in pool threads, all under the nearest-real
-    budget taken as the probe starts. A buffered request's previews run after it, in threads
-    of their own, under the fail-open budget taken as each starts."""
+    """The probe and each preview run under budgets taken as each starts."""
     recorder = _NearestRealRecorder()
     started = time.monotonic()
 
@@ -939,10 +894,7 @@ def _timed_out_preview() -> tuple[object, Warning]:
 def test_a_timed_out_preview_is_stated_without_its_warning(
     lost: str, budget_s: float, noted: list[str], cut: list[str], monkeypatch
 ) -> None:
-    """A preview read that raises past a deadline, or that `_build_observations` omits as
-    `observations_timed_out`, leaves its suggestion an omission with that reason and no
-    warning. It is noted lost, or cut when the preview's own budget ran out first, which
-    leaves an answer that is not degraded and that no cache stores."""
+    """A preview cut by its budget is not degraded, and no cache stores it."""
     monkeypatch.setattr(settings(), "fail_open_read_budget_s", budget_s)
     recorder = (
         _NearestRealRecorder(preview_error=TimeoutError("the preview ran out"))
@@ -960,8 +912,6 @@ def test_a_timed_out_preview_is_stated_without_its_warning(
 
 
 def test_a_failed_preview_is_stated_as_failed(monkeypatch) -> None:
-    """A preview read an upstream failure ends leaves its suggestion an omission that says
-    the read failed, and is noted lost."""
     recorder = _NearestRealRecorder(preview_error=GraphInfraError("the graph is down"))
 
     with recording_degraded_reads() as record:
@@ -981,7 +931,6 @@ def _names_deadlines_alone(expression: ast.expr | None, names: dict[str, Any]) -
 
 
 def _classes(expression: ast.expr | None, names: dict[str, Any]) -> tuple[type, ...]:
-    """The exception classes an `except` or an `isinstance` names, under a module's `names`."""
     if expression is None:
         return (BaseException,)
     named = eval(compile(ast.Expression(expression), "<caught>", "eval"), names)
@@ -1001,7 +950,6 @@ def _tells_a_deadline_apart(function: object) -> bool:
 
 
 def _hands_on(handler: ast.ExceptHandler, names: dict[str, Any]) -> bool:
-    """Whether `handler` passes its exception to a function that tells a deadline apart."""
     return any(
         isinstance(call, ast.Call)
         and isinstance(call.func, ast.Name)
@@ -1013,9 +961,9 @@ def _hands_on(handler: ast.ExceptHandler, names: dict[str, Any]) -> bool:
 
 
 def test_a_preview_read_cut_by_a_deadline_is_never_caught_as_a_failed_one() -> None:
-    """A graph deadline is a `GraphReadError` and a `GraphInfraError` too, so an `except` of the
-    observations package that catches either stands after one for the deadline in its `try`, or
-    hands the exception to a function that tells the two apart."""
+    """A graph deadline is a `GraphReadError` and `GraphInfraError` too, so an `except` of either
+    must follow one for the deadline or tell them apart.
+    """
     mixed: list[str] = []
     met = 0
     for found in pkgutil.iter_modules(observations.__path__, f"{observations.__name__}."):

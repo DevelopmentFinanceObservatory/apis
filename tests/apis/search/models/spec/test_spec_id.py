@@ -1,5 +1,3 @@
-"""Test spec1 identity mapping, canonicalisation, and pinned hashes."""
-
 from __future__ import annotations
 
 import hashlib
@@ -62,11 +60,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Shared helpers
-# ---------------------------------------------------------------------------
-
-
 def _slot_key(axis: Axis, prop_dcid: str | None, label: str = "") -> SlotKey:
     return SlotKey(
         axis=axis,
@@ -104,15 +97,10 @@ def _unbound_slot(axis: Axis, prop_dcid: str | None) -> Slot:
 
 
 def _absent_slot(axis: Axis, prop_dcid: str | None) -> Slot:
-    """Build the unbound wire form for an inapplicable slot.
-
-    spec1 has no separate absent state.
-    """
     return Slot(key=_slot_key(axis, prop_dcid), binding=BindingUnbound())
 
 
 def _when_slot_value(start: int | None, end: int | None) -> Slot:
-    """Build a time slot; requested_window alone contributes time to the hash."""
     tw = TimeWindow(start_year=start, end_year=end)
     return Slot(
         key=_slot_key("when", None, "time window"),
@@ -125,17 +113,12 @@ def _subject_entity(dcid: str) -> Entity:
 
 
 def _directional_entity(dcid: str, axis: RoleAxis, role_dcid: str = "irrelevant") -> Entity:
-    """The role property is provenance; the axis determines identity."""
     return Entity(
         ref=GraphRef(ref=dcid, label=dcid),
         entity_type=None,
         role=EntityRoleDirectional(role=GraphRef(ref=role_dcid, label=role_dcid), axis=axis),
     )
 
-
-# ---------------------------------------------------------------------------
-# spec_ ids use a 32-character SHA-256 prefix.
-# ---------------------------------------------------------------------------
 
 _PIN_SLOTS = [
     _value_slot("what", "DevelopmentFinanceScheme", "ODAGrants"),
@@ -148,20 +131,13 @@ _PIN_ENTITIES = [
 
 
 def test_pin_known_input_exact_hash() -> None:
-    """The hash changes only when spec1's normalization, JCS, or SHA-256 rules rotate."""
     result = compute_spec_id(
         DECLARING_SHAPE, _PIN_SLOTS, identity_version="spec1", entities=_PIN_ENTITIES, open_roles=()
     )
     assert result == "spec_ecd79c14914a8d66bbf557969cdf3fa2"
 
 
-# ---------------------------------------------------------------------------
-# Slot order and set-member order independence
-# ---------------------------------------------------------------------------
-
-
 def test_slot_order_independence() -> None:
-    """Slots in different orders must produce the same spec_id."""
     a = _value_slot("what", "PropA", "ValA")
     b = _value_slot("how", "PropB", "ValB")
     c = _value_slot("how", "PropC", "ValC")
@@ -172,9 +148,8 @@ def test_slot_order_independence() -> None:
 
 
 def test_served_document_rfc8785_hash_reproduces_spec_id() -> None:
-    """#572. The kit's internal sort masks unsorted served slots.
-
-    Hash the served RFC 8785 document directly; input order is Z before A.
+    """The kit's internal sort masks unsorted served slots (#572), so hash the served RFC 8785
+    document directly, with Z before A.
     """
     z_first = _value_slot("what", "ZLastProp", "ValZ")
     a_second = _value_slot("how", "AFirstProp", "ValA")
@@ -190,14 +165,12 @@ def test_served_document_rfc8785_hash_reproduces_spec_id() -> None:
 
 
 def _assert_served_document_reproduces_spec_id(spec_id: str, base_identity) -> None:
-    """Hash the served BaseIdentity directly to verify its spec id."""
     canonical = rfc8785.dumps(base_identity.model_dump(exclude_none=True))
     digest = hashlib.sha256(canonical).hexdigest()
     assert spec_id == f"spec_{digest[:32]}"
 
 
 def test_served_multi_dcid_entity_bucket_reproduces_spec_id() -> None:
-    """#572. A multi-DCID role bucket reproduces its id from the served document."""
     slots = [_value_slot("what", "DevelopmentFinanceScheme", "ODAGrants")]
     entities = [
         _directional_entity("country/USA", "destination", "DevelopmentFinanceRecipient"),
@@ -216,7 +189,6 @@ def test_served_multi_dcid_entity_bucket_reproduces_spec_id() -> None:
 
 
 def test_served_multi_entity_request_reproduces_spec_id() -> None:
-    """#572. An origin-and-destination request reproduces its id from the served document."""
     entities = [
         _directional_entity("country/USA", "destination", "DevelopmentFinanceRecipient"),
         _directional_entity("country/KEN", "origin", "observationAbout"),
@@ -236,8 +208,6 @@ def test_served_multi_entity_request_reproduces_spec_id() -> None:
 
 @pytest.mark.parametrize("open_roles", [["origin"], ["origin", "origin"], []])
 def test_open_roles_round_trip_to_the_identity_cores_spec_id(open_roles: list[RoleAxis]) -> None:
-    """An identity with open roles hashes to the id the identity core gives its document, and
-    an empty list mints the id of an identity without the member."""
     entities = [_directional_entity("country/NGA", "destination", "debtor")]
     shape = shape_for("directional_roles")
     spec_id, base_identity = build_spec_identity(
@@ -286,7 +256,6 @@ def test_entity_group_label_is_bounded() -> None:
 
 
 def test_served_multi_value_slot_reproduces_spec_id() -> None:
-    """#572. A multi-value slot reproduces its id from the served document."""
     slots = [
         _value_slot("what", "AFirstProp", "ValA"),
         _set_slot(
@@ -305,7 +274,6 @@ def test_served_multi_value_slot_reproduces_spec_id() -> None:
 
 
 def test_served_facet_set_reproduces_spec_id() -> None:
-    """#572. An out-of-order measurementMethod set reproduces its served id."""
     common = [_value_slot("what", "SomeProp", "SomeValue")]
     spec_id, base_identity = build_spec_identity(
         shape_for("shape"),
@@ -345,10 +313,9 @@ def test_served_facet_set_reproduces_spec_id() -> None:
 def test_a_facet_value_pin_mints_its_own_id_matching_the_spec_kit_vector(
     axis: str, binding: IdentityFacetBinding, vector_id: str
 ) -> None:
-    """A null measurementMethod ref pins the facets that declare no method; a national-currency
-    unit pins each entity's own currency. Each is a pin, not an unbound axis: the id differs from
-    the unpinned identity's, the served document carries the binding, and the id equals the
-    `spec-kit` vector named by the row's id."""
+    """A null measurementMethod ref and a national-currency unit are pins, not unbound axes, so the
+    id differs from the unpinned identity's.
+    """
     shape = {"kind": "statvar_schema", "measured_property": "developmentFinanceFlow"}
     slots = [_value_slot("how", "DevelopmentFinancePurpose", "Malaria")]
     entities = [_directional_entity("country/FRA", "origin")]
@@ -373,7 +340,6 @@ def test_a_facet_value_pin_mints_its_own_id_matching_the_spec_kit_vector(
 
 
 def test_served_duplicate_set_members_reproduce_spec_id() -> None:
-    """#572. Served set bindings deduplicate duplicate DCIDs before hashing."""
     common = [_value_slot("what", "SomeProp", "SomeValue")]
     slots = [*common, _set_slot("source", None, ["OECD_DAC1", "OECD_DAC2A", "OECD_DAC1"])]
     spec_id, base_identity = build_spec_identity(
@@ -387,7 +353,6 @@ def test_served_duplicate_set_members_reproduce_spec_id() -> None:
 
 
 def test_served_singleton_set_collapses_and_reproduces_spec_id() -> None:
-    """#572. A singleton set is served as a value before hashing."""
     common = [_value_slot("what", "SomeProp", "SomeValue")]
     slots = [*common, _set_slot("source", None, ["OECD_DAC1", "OECD_DAC1"])]
     spec_id, base_identity = build_spec_identity(
@@ -401,8 +366,6 @@ def test_served_singleton_set_collapses_and_reproduces_spec_id() -> None:
 
 
 def test_set_binding_order_independent() -> None:
-    """Two set-bound slots with the same dcids in different order must hash
-    identically."""
     set_ab = _set_slot(
         "how", "DevelopmentFinancePurpose", ["DAC/Healtheducation", "DAC/Medicaleducationtraining"]
     )
@@ -425,11 +388,7 @@ def test_different_shape_ids_produce_different_spec_ids() -> None:
     assert id_a != id_b
 
 
-# Direct identity minting from a projection.
-
-
 def test_mint_identity_matches_build_spec_identity_for_the_equivalent_slots() -> None:
-    """Minting the same projection directly reproduces the spec id and definition."""
     slots = [
         _value_slot("what", "AFirstProp", "ValA"),
         _set_slot(
@@ -451,11 +410,7 @@ def test_mint_identity_matches_build_spec_identity_for_the_equivalent_slots() ->
     assert definition == expected_definition
 
 
-# Inapplicable slots appear as unbound in identity.
-
-
 def test_unbound_and_absent_converge() -> None:
-    """An absent helper and an unbound helper produce the same wire state."""
     base = [_value_slot("how", "DevelopmentFinancePurpose", "DAC/Health")]
     unbound_id = compute_spec_id(
         shape_for("directional_roles"),
@@ -473,7 +428,6 @@ def test_unbound_and_absent_converge() -> None:
 
 
 def test_unbound_sentinel_stable_across_other_changes() -> None:
-    """Changing another slot leaves the unbound slot's hash contribution unchanged."""
     id_a = compute_spec_id(
         shape_for("directional_roles"),
         [
@@ -495,14 +449,8 @@ def test_unbound_sentinel_stable_across_other_changes() -> None:
     assert id_a != id_b
 
 
-# Entities carry recipient identity. Where slots carry binding details.
-
-
 class TestWhereSlotNeverAffectsIdentity:
     def test_property_backed_where_slot_binding_ignored_when_entities_equal(self) -> None:
-        """Two different recipient dcids bound on the where-slot, but the
-        SAME entities list, must hash identically -- the where-slot's own
-        value carries no identity weight at all."""
         common = [_value_slot("what", "DevelopmentFinanceScheme", "ODAGrants")]
         entities = [
             _directional_entity("country/ETH", "destination", "DevelopmentFinanceRecipient")
@@ -524,9 +472,6 @@ class TestWhereSlotNeverAffectsIdentity:
         assert id_a == id_b
 
     def test_property_less_where_slot_binding_ignored(self) -> None:
-        """The self-describing subject where-slot (property=None) is equally
-        excluded -- present or absent from the slots list, bound to any
-        dcid, the id is unaffected when entities stay the same."""
         entities = [_subject_entity("country/IND")]
         slots_no_where = [_value_slot("how", "activitySource", "GrossDomesticProduction")]
         slots_with_where = [
@@ -557,7 +502,6 @@ class TestWhereSlotNeverAffectsIdentity:
         assert id_a == id_b
 
     def test_different_recipients_are_distinguished_via_entities_only(self) -> None:
-        """Recipient values distinguish ids through the entities field."""
         slots = [
             _value_slot("what", "DevelopmentFinanceScheme", "ODAGrants"),
             _value_slot("how", "DevelopmentFinancePurpose", "DAC/Health"),
@@ -583,9 +527,6 @@ class TestWhereSlotNeverAffectsIdentity:
         assert id_eth != id_ken
 
 
-# requested_window carries time. When slots are excluded from identity.
-
-
 class TestWhenSlotNeverAffectsIdentity:
     def test_when_slot_binding_ignored_regardless_of_value(self) -> None:
         slots_a = [_when_slot_value(2010, 2020)]
@@ -606,9 +547,6 @@ class TestWhenSlotNeverAffectsIdentity:
             open_roles=(),
         )
         assert id_without == id_with
-
-
-# Source slots map to provenance facets.
 
 
 class TestSourceSlotMapsToProvenanceFacet:
@@ -647,7 +585,6 @@ class TestSourceSlotMapsToProvenanceFacet:
         ],
     )
     def test_omitted_source_forms_converge(self, slots_a: list[Slot], slots_b: list[Slot]) -> None:
-        """An inapplicable, omitted, or unbound source slot hashes identically."""
         common = [_value_slot("what", "SomeProp", "SomeValue")]
         assert compute_spec_id(
             shape_for("shape"), [*common, *slots_a], identity_version="spec1", open_roles=()
@@ -672,7 +609,6 @@ class TestSourceSlotMapsToProvenanceFacet:
         assert id_ab == id_ba
 
     def test_duplicate_source_axis_slots_raise(self) -> None:
-        """Duplicate source slots raise instead of losing a binding."""
         common = [_value_slot("what", "SomeProp", "SomeValue")]
         slots = [
             *common,
@@ -681,9 +617,6 @@ class TestSourceSlotMapsToProvenanceFacet:
         ]
         with pytest.raises(ValueError, match="at most one source-axis slot"):
             compute_spec_id(shape_for("shape"), slots, identity_version="spec1", open_roles=())
-
-
-# Explicit measurementMethod and unit facets.
 
 
 class TestExplicitFacetBindings:
@@ -734,10 +667,6 @@ class TestExplicitFacetBindings:
         assert id_unbound != id_bound
 
     def test_provenance_key_in_explicit_facets_is_ignored(self) -> None:
-        """The source slot alone maps provenance into identity.
-
-        Ignore explicit provenance to avoid hashing the same source twice.
-        """
         common = [_value_slot("what", "SomeProp", "SomeValue")]
         id_no_explicit = compute_spec_id(
             shape_for("shape"), common, identity_version="spec1", open_roles=()
@@ -779,16 +708,11 @@ class TestExplicitFacetBindings:
         assert axes == frozenset({"provenance", "measurementMethod", "unit"})
 
     def test_bound_facet_axes_defaults_to_slot_only_derivation(self) -> None:
-        """Omitting explicit facets derives bound axes from slots alone."""
         common = [_value_slot("what", "SomeProp", "SomeValue")]
         slots_with_source = [*common, _value_slot("source", None, "OECD_DAC1")]
         assert bound_facet_axes(slots_with_source) == frozenset({"provenance"})
 
     def test_measurement_method_and_unit_round_trip_through_identity_core(self) -> None:
-        """The identity core rehashes measurementMethod and unit refs to the same id.
-
-        Both bindings survive model validation unchanged.
-        """
         common = [_value_slot("what", "SomeProp", "SomeValue")]
         spec_id, base_identity = build_spec_identity(
             shape_for("shape"),
@@ -807,7 +731,6 @@ class TestExplicitFacetBindings:
         assert base_identity.facets["unit"] == IdentityBindingValue(ref="USD")
         rehashed = _identity_core.spec_id_from_value(base_identity.model_dump(exclude_none=True))
         assert rehashed == spec_id
-        # Repeated minting reproduces the same id.
         spec_id_again, _ = build_spec_identity(
             shape_for("shape"),
             common,
@@ -821,10 +744,6 @@ class TestExplicitFacetBindings:
         assert spec_id_again == spec_id
 
     def test_unbound_slot_is_identity_bearing(self) -> None:
-        """A declared unbound slot contributes to identity and survives rehashing.
-
-        Omitting it produces a different spec id.
-        """
         slots = [
             _value_slot("what", "BoundProp", "BoundValue"),
             _unbound_slot("how", "UnboundProp"),
@@ -845,12 +764,8 @@ class TestExplicitFacetBindings:
         assert spec_id_without_unbound != spec_id
 
 
-# Malformed inputs raise before minting.
-
-
 class TestFailLoudOnMalformedInput:
     def test_binding_value_with_no_ref_raises(self) -> None:
-        """A BindingValue without a ref raises ValueError."""
         literal_slot = Slot(
             key=_slot_key("what", "SomeProp"),
             binding=BindingValue(value=SlotValue(ref=None, value_kind="literal", literal="foo")),
@@ -881,19 +796,11 @@ class TestFailLoudOnMalformedInput:
             )
 
     def test_unknown_binding_type_raises_value_error(self) -> None:
-        """An unknown binding type raises ValueError from the adapter helper."""
         with pytest.raises(ValueError, match="Unknown binding type"):
             slot_binding_member(object())
 
 
-# ---------------------------------------------------------------------------
-# Entities keyed by role fold into the id
-# ---------------------------------------------------------------------------
-
-
 def test_entities_absent_none_and_empty_list_all_agree() -> None:
-    """entities=None, entities=[], and omitting the kwarg entirely must all
-    map to the same `{}` entities member."""
     slots = [_value_slot("what", "SomeProp", "SomeValue")]
     assert compute_spec_id(
         shape_for("shape"), slots, identity_version="spec1", open_roles=()
@@ -908,8 +815,6 @@ def test_entities_absent_none_and_empty_list_all_agree() -> None:
 
 
 def test_entities_same_role_bucket_order_independent() -> None:
-    """Two entities in the SAME role bucket, in different input order, must
-    hash identically."""
     slots = [_value_slot("what", "DevelopmentFinanceScheme", "ODAGrants")]
     e1 = _directional_entity("country/ETH", "destination", "DevelopmentFinanceRecipient")
     e2 = _directional_entity("country/KEN", "destination", "DevelopmentFinanceRecipient")
@@ -962,7 +867,6 @@ def test_entity_role_buckets_remain_distinct(
     entities_a: list[Entity],
     entities_b: list[Entity],
 ) -> None:
-    """Entity identity distinguishes entity values and their role buckets."""
     assert compute_spec_id(
         shape_for(shape_name), slots, identity_version="spec1", entities=entities_a, open_roles=()
     ) != compute_spec_id(
@@ -971,7 +875,6 @@ def test_entity_role_buckets_remain_distinct(
 
 
 def test_directional_role_dcid_does_not_affect_identity() -> None:
-    """Directional role GraphRefs are provenance; changing one leaves the id unchanged."""
     slots: list[Slot] = []
     id_a = compute_spec_id(
         shape_for("directional_roles"),
@@ -992,9 +895,6 @@ def test_directional_role_dcid_does_not_affect_identity() -> None:
         open_roles=(),
     )
     assert id_a == id_b
-
-
-# requested_window carries time into identity.
 
 
 class TestRequestedWindow:
@@ -1072,10 +972,7 @@ class TestRequestedWindow:
 
 
 def test_reversed_requested_window_raises_identity_error() -> None:
-    """The adapter raises IdentityError for reversed bounds; request doors reject them earlier.
-
-    TimeWindow permits a reversed range, so identity validation catches it here.
-    """
+    """`TimeWindow` permits a reversed range, so identity validation catches it."""
     slots = [_value_slot("what", "SomeProp", "SomeValue")]
     with pytest.raises(IdentityError) as exc_info:
         compute_spec_id(
@@ -1088,17 +985,13 @@ def test_reversed_requested_window_raises_identity_error() -> None:
     assert exc_info.value.category == "reversed_range"
 
 
-def test_mid_stream_and_final_ids_agree_despite_differing_when_slot_binding() -> None:
-    """Sentence events and final specs can carry different when slots yet share an id.
-
-    Both use the same requested_window, the time field hashed by spec1.
-    """
+def test_ids_agree_despite_differing_when_slot_binding() -> None:
     requested = TimeWindow(start_year=2010, end_year=2020)
     coverage = TimeWindow(start_year=2015, end_year=2018)
     entities = [_subject_entity("country/IND")]
     slots = [_value_slot("how", "activitySource", "GrossDomesticProduction")]
 
-    mid_stream_id = compute_spec_id(
+    asked_id = compute_spec_id(
         shape_for("shape"),
         [*slots, _when_slot_value(requested.start_year, requested.end_year)],
         identity_version="spec1",
@@ -1106,7 +999,7 @@ def test_mid_stream_and_final_ids_agree_despite_differing_when_slot_binding() ->
         requested_window=requested,
         open_roles=(),
     )
-    final_id = compute_spec_id(
+    covered_id = compute_spec_id(
         shape_for("shape"),
         [*slots, _when_slot_value(coverage.start_year, coverage.end_year)],
         identity_version="spec1",
@@ -1114,66 +1007,4 @@ def test_mid_stream_and_final_ids_agree_despite_differing_when_slot_binding() ->
         requested_window=requested,
         open_roles=(),
     )
-    assert mid_stream_id == final_id
-
-
-class TestMidStreamAndFinalIdsAgreeAcrossPlaceConstraintModes:
-    """End-to-end calls verify sentence and final spec ids match in both modes.
-
-    The test catches argument errors at resolve_events call sites.
-    """
-
-    _QUERY = "fertility rate in Kenya"
-
-    @staticmethod
-    def _stream_place_constraint_off(
-        query: str, search_settings, place_constraint_off: bool = True
-    ) -> tuple[list[str], str]:
-        """Return sentence and final ids, setting place-as-constraint through seam_default."""
-        import asyncio
-
-        from dfo_apis.search.models.request import RawTextInput, ResolveRequest
-        from search.engine.core import resolve_events
-        from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-        from tests.fixtures import FakeGraph, FakeLLM
-
-        async def _body() -> tuple[list[str], str]:
-            sentence_ids: list[str] = []
-            final_id = ""
-            async for ev in resolve_events(
-                ResolveRequest(input=RawTextInput(query=query)),
-                identity_version="spec1",
-                graph=FakeGraph(),
-                llm=FakeLLM(),
-                sdmx=FakeSdmxClient(),
-            ):
-                if ev.kind == "sentence":
-                    sentence_ids.append(ev.spec_id)
-                elif ev.kind == "response":
-                    final_id = ev.response.parts[0].spec.spec_id
-            return sentence_ids, final_id
-
-        search_settings(seam_default=not place_constraint_off)
-        return asyncio.run(_body())
-
-    def test_mid_stream_id_matches_the_final_spec(self, search_settings) -> None:
-        sentence_ids, final_id = self._stream_place_constraint_off(self._QUERY, search_settings)
-
-        assert sentence_ids, "expected at least one sentence event"
-        assert final_id, "expected a definite response carrying a Spec"
-        assert sentence_ids[0] == final_id, (
-            "the FIRST sentence event's spec_id must equal the final Spec's -- "
-            "a consumer joining on the mid-stream id joins nothing otherwise"
-        )
-        assert len(set(sentence_ids)) == 1, (
-            f"every sentence event for one variable must carry one id, got {sentence_ids}"
-        )
-
-    def test_place_constraint_on_is_unaffected(self, search_settings) -> None:
-        """Place-as-constraint mode also yields matching event and spec ids."""
-        sentence_ids, final_id = self._stream_place_constraint_off(
-            self._QUERY, search_settings, place_constraint_off=False
-        )
-
-        assert sentence_ids and final_id
-        assert sentence_ids[0] == final_id
+    assert asked_id == covered_id

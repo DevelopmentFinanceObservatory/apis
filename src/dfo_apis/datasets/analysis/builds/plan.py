@@ -1,7 +1,6 @@
-"""The plan of a calculation: each step as one engine call, over the input versions it reads.
-
-`tree.calculation_plan` compiles a definition to it, and `compute_plan` runs it. Its columns are
-words such as `origin`: only the frames say which column a word names (`bound`)."""
+"""The plan of a calculation: each step as one engine call. Its columns are words such as `origin`,
+and only the frames say which column a word names (`bound`).
+"""
 
 from __future__ import annotations
 
@@ -47,8 +46,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 
 @dataclass(frozen=True)
 class Read:
-    """An input version, read summed by `groupby` where it has one. `one_variable` says that a step
-    above it takes one statistical variable, so several are read as their sum."""
+    """`one_variable` says a step above takes one variable, so several are read as their sum."""
 
     dataset_id: str
     version_id: str
@@ -57,15 +55,11 @@ class Read:
 
 
 class ReadSource[Known](RootSource[Known], Protocol):
-    """The input versions that a plan reads."""
-
     def resolve_read(self, read: Read) -> ResolvedRoot: ...
 
 
 @dataclass(frozen=True)
 class Call:
-    """One engine verb over what its frame slots read."""
-
     verb: Verb
     parameters: Mapping[str, Any]
     inputs: Mapping[str, Call | Read]
@@ -73,16 +67,12 @@ class Call:
 
 @dataclass(frozen=True)
 class CalculationPlan:
-    """The call that gives a calculation's rows, and the reads its latest period is taken over."""
-
     top: Call
     anchors: tuple[Read, ...] = ()
 
     def numbered(self, *, max_nodes: int) -> tuple[dict[str, Any], list[Read]]:
-        """The engine's tree, its reads numbered by first reach.
-
-        Raises:
-            AnalysisTooLarge: The tree has more than `max_nodes` nodes.
+        """Raises:
+        AnalysisTooLarge: The tree has more than `max_nodes` nodes.
         """
         reads: dict[str, int] = {}
         kept: list[Read] = []
@@ -117,8 +107,6 @@ _LISTS = ("group_by", "entity_by", "rank_by", "partition_by", "numerator_by", "j
 def named(
     parameters: Mapping[str, Any], columns: Sequence[str], other: Sequence[str]
 ) -> dict[str, Any]:
-    """`parameters` with each word as the column it names, of `columns` on a verb's first side and
-    of `other` on its second."""
     out = dict(parameters)
 
     def column(word: str, parameter: str, side: Sequence[str] = columns) -> str:
@@ -147,8 +135,6 @@ def named(
 
 
 def bound(tree: Mapping[str, Any], frames: Sequence[Frame]) -> dict[str, Any]:
-    """`tree` with each column named as `frames` have it, and each relative period in the overlay
-    that the engine fills."""
     if "root" in tree:
         return dict(tree)
     first, *second = (_columns(child, frames) for child in tree["inputs"].values())
@@ -163,7 +149,6 @@ def bound(tree: Mapping[str, Any], frames: Sequence[Frame]) -> dict[str, Any]:
 
 
 def _columns(tree: Mapping[str, Any], frames: Sequence[Frame]) -> Sequence[str]:
-    """The role columns of the read that the first input of each call leads to."""
     while "root" not in tree:
         tree = next(iter(tree["inputs"].values()))
     return role_columns(frames[tree["root"]])
@@ -210,16 +195,12 @@ def compute_plan[Known](
     beside: int = 0,
     then: Callable[[Computed[Known]], object] | None = None,
 ) -> object:
-    """Compute `plan` over `source` under a `permit` of its price, and store nothing. The price
-    counts the `beside` bytes the caller has in memory. `then` runs on the result inside the permit, so
-    that its frame is freed before the reservation ends.
-
-    `memberships` gives the parties inside each group total, and `overlapping` the reporting
-    organisations whose rows a value counts when it adds them.
+    """Compute `plan` under a `permit` of its price, storing nothing. `then` runs inside the permit,
+    so the frame is freed before the reservation ends.
 
     Raises:
         AnalysisRefused: The engine refuses a step.
-        AnalysisTooLarge: The plan, or what it reads, is over `bounds` or the cap of `ledger`.
+        AnalysisTooLarge: Over `bounds` or the cap of `ledger`.
     """
     tree, reads = plan.numbered(max_nodes=bounds.max_nodes)
     resolved = [source.resolve_read(read) for read in reads]

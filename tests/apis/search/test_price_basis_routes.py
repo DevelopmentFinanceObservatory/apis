@@ -1,10 +1,6 @@
-"""Each route `ResolvedSpec.price_bases` lists reaches its basis, and a unit request at a basis
-the list leaves out refuses. The fixture is a convertible pair of series under the DAC
-recipe (`test_resubmit_promote_elected_unit_narrowing`), the control a known-convertible DAC
-answer: with Kenya's deflator loaded it reaches constant prices by unit request, and with a
-deflator for Uganda alone it lists current prices alone and a constant-price request
-refuses. The fixture's members, republished in real terms, give the unit option a series to
-serve."""
+"""Each route `ResolvedSpec.price_bases` lists reaches its basis, and a unit request at an unlisted
+basis refuses.
+"""
 
 from __future__ import annotations
 
@@ -16,9 +12,6 @@ import search.engine.spec_build as spec_build_module
 import tests.apis.search.test_resubmit_promote_elected_unit_narrowing as narrowing
 from dfo_apis.search.binding.price_bases import served_prices
 from dfo_apis.search.families.values.measure_families import MeasurePartition
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.spec.resolved_facts import (
     PriceBasisRoute,
 )
@@ -33,6 +26,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     MeasurePartitionLabel,
     MeasureValueRow,
 )
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.result import RegionResult
 from search.engine.spec_build import _measure_alternatives
 from tests.apis.search.test_resubmit_promote_elected_unit_narrowing import (
@@ -58,12 +52,9 @@ pytestmark = pytest.mark.usefixtures(
 _BASE_YEAR = int(YEAR)
 _DEFLATORS = {ENTITY: {_BASE_YEAR: 100.0}}
 _ELSEWHERE = {UGANDA: {_BASE_YEAR: 100.0}}
-"""A deflator table holding Uganda alone, so Kenya's rows convert to no constant price."""
 
 
 def _resolve(prices: Literal["current", "constant"] | None, *, deflated: bool) -> RegionResult:
-    """The fixture resubmitted with no unit request (`prices` None) or with a US dollar
-    request at `prices`, under a catalogue holding deflators when `deflated`."""
     fixture = conversion_resubmit(currency="USD", deflators=_DEFLATORS if deflated else _ELSEWHERE)
     facets = (
         None
@@ -79,9 +70,7 @@ def _resolve(prices: Literal["current", "constant"] | None, *, deflated: bool) -
         }
     )
     resubmit = fixture.__class__(
-        inp=ResubmitIdentityPayload(
-            identity=fixture.inp.identity.model_copy(update={"facets": facets})
-        ),
+        inp=DefinitionPayload(identity=fixture.inp.identity.model_copy(update={"facets": facets})),
         graph=fixture.graph,
         sdmx=fixture.sdmx,
         coverage=fixture.coverage,
@@ -109,7 +98,6 @@ def test_each_listed_route_reaches_its_basis_and_an_omitted_basis_refuses(
     routes = _routes(_resolve(None, deflated=deflated))
     listed = {route.prices for route in routes}
 
-    # The control: deflators make constant prices reachable by unit request.
     assert (PriceBasisRoute(prices="constant", via="unit_request") in routes) == deflated
     for route in routes:
         if route.via == "served":
@@ -148,7 +136,6 @@ _PRICED_INDEX = MeasureIndex(
         MeasurePartitionLabel(axis_values=(("measuredProperty", _MEASURED),), label="expenditure"),
     ),
 )
-"""A measure index whose one measure the fixture publishes at current and constant prices."""
 
 
 def _partition(qualifier: str) -> MeasurePartition:
@@ -161,9 +148,6 @@ def _partition(qualifier: str) -> MeasurePartition:
 def test_the_unit_option_beside_a_unit_request_serves_the_basis_it_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A Spec serving current prices by unit request lists constant prices by its unit
-    option. Resubmitting the option's definition, as Search emits it, serves constant
-    prices from the fixture's members published in real terms."""
     monkeypatch.setattr(spec_build_module, "get_measure_index", lambda: _PRICED_INDEX)
     elected = conversion_resubmit(currency="USD").inp.identity
     alternatives, _ = _measure_alternatives(
@@ -197,7 +181,7 @@ def test_the_unit_option_beside_a_unit_request_serves_the_basis_it_names(
     )
     fixture = conversion_resubmit(currency="USD")
     resubmit = fixture.__class__(
-        inp=ResubmitIdentityPayload(identity=option.definition.identity),
+        inp=DefinitionPayload(identity=option.definition.identity),
         graph=fixture.graph,
         sdmx=fixture.sdmx,
         coverage=fixture.coverage,

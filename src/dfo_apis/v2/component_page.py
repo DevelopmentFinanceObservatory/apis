@@ -1,21 +1,15 @@
-"""Read the items of a component, then draw them: one path for a card and for a page of cards.
+"""Read the items of a component, then draw them, one path for a card and a page of cards.
 
-`read_component` reads the component and, for an expanded page, what each item shows, and
-`draw_component` draws the versions they stand on. Each reads its store in a number of statements
-that does not grow with the items. A single component is a page of one card, read and drawn the same
-way.
-
-An item that cannot be shown does not fail the page. Its id stands in its place, and
-`Drawing.problems` gives, by place, the problem that a reader of that component alone would get. So
-an item the reader may not see has the problem of an unknown one. A store that does not answer
-(`component_render.StoreOutage`, or an error that is no problem) says nothing of an item and fails
-the page.
+Each store is read in a number of statements that does not grow with the items. An item that cannot
+be shown keeps its id and gets the problem its reader would get alone, so an unseen item looks
+unknown. A store that does not answer fails the whole page.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import Any
 
 from dfo_apis.presentation.components.selection import counted_row
@@ -46,6 +40,7 @@ from dfo_apis.v2.component_render import (
     limited,
     read_drawings,
 )
+from dfo_apis.v2.known import set_aside_datasets
 from dfo_apis.v2.problems import ProblemError, problem_body
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import dataset_ref, wire_time
@@ -53,15 +48,11 @@ from dfo_apis.v2.versions import dataset_ref, wire_time
 EDITING_MEMBERS = ("view", "title", "text", "source", "select")
 
 PAGE_DRAWING_BYTES = 8 * 1024 * 1024
-"""The most bytes the items of a page have together in one read of them."""
-
 
 _ITEM_PROBLEM = ("code", "action", "cause", "detail", "params", "next")
 
 
 def item_problem(problem: ProblemError, pointer: str) -> dict[str, Any]:
-    """The contract's `ItemProblem` for the `problem` of the page item at `pointer`: the members
-    of the problem that the item alone would answer (`problem_body`)."""
     stated = problem_body(
         problem.code,
         detail=problem.detail,
@@ -82,8 +73,8 @@ def public_history(read: StoredComponent) -> list[dict[str, Any]]:
         if revision in visible:
             history.append(drawing)
         elif revision < newer:
-            # Several switches can occur during one private revision. Only the
-            # last can still be active when the owner publishes the component.
+            # Several switches can occur during one private revision. Only the last can still be
+            # active when the owner publishes.
             first = next((entry for key, entry in visible.items() if revision < key <= newer), None)
             if first is not None and first.drawn_version == drawing["version"]:
                 history.append(
@@ -98,8 +89,7 @@ def public_history(read: StoredComponent) -> list[dict[str, Any]]:
 
 
 def _states_code(page: ComponentRevision) -> bool:
-    """Whether the page's code leads to it. The code of a page made from a v1 share is the share's
-    id, which stays with the share where the page would show less."""
+    """A page from a v1 share leaves its code with the share when the page would show less."""
     if page.share_code is None or page.share_code_behind:
         return False
     share = page.code_share
@@ -159,15 +149,13 @@ class PageItem:
 
 @dataclass(frozen=True, slots=True)
 class ComponentRead:
-    """A component as the Presentation store has it, and the items of an expanded page. `timelines`
-    are the frames that each fixed item served while the page was live, by its place from one."""
+    """`timelines` are the frames each fixed item served while the page was live, by place."""
 
     component: StoredComponent
     items: Sequence[PageItem] = ()
     timelines: Mapping[int, Sequence[SavedDrawing]] = field(default_factory=dict)
 
     def titled(self, *, presentation: DatasetStore, datasets: DatasetStore) -> ComponentRead:
-        """The same read without the titles that may not be shown (`without_withdrawn_titles`)."""
         shown = [each.shown for each in self.items if isinstance(each.shown, StoredComponent)]
         reads = [self.component, *shown]
         titled = without_withdrawn_titles(
@@ -191,7 +179,7 @@ class ComponentRead:
 def read_component(
     tx: Transaction, selected: ComponentRevision, *, expand: bool = False
 ) -> ComponentRead:
-    """`selected`, which the reader may read, and with `expand` the items of a page."""
+    """`selected`, which the reader may read."""
     (read,) = stored_revisions(tx, [selected])
     if not expand or selected.kind != "page":
         return ComponentRead(read)
@@ -218,19 +206,15 @@ def read_component(
 
 @dataclass(slots=True)
 class _Room:
-    """The room for the items of a page: 2 MiB each, as a component read by itself, and
-    `PAGE_DRAWING_BYTES` together. An item that does not fit stays an id, and the items after it are
-    drawn."""
+    """2 MiB an item, as a component read alone, and `PAGE_DRAWING_BYTES` together. An item that
+    does not fit stays an id, and later ones are still drawn.
+    """
 
     chart: bool
     drawn_bytes: int = 0
 
     def take(self, item: Mapping[str, Any]) -> None:
-        """Take the room of `item` as it is served, with its drawn chart where `chart` says so.
-
-        Raises:
-            ProblemError: `select_limit_exceeded` when it does not fit.
-        """
+        """Raises `ProblemError` (`select_limit_exceeded`) when it does not fit."""
         payload = item.get("payload")
         if not self.chart and isinstance(payload, dict):
             item = {**item, "payload": {k: v for k, v in payload.items() if k != "chart"}}
@@ -242,13 +226,17 @@ class _Room:
 
 @dataclass(slots=True)
 class Drawing:
-    """The body of a component and its cache tags. `problems` has, by place, the problem of each
-    item that stays an id. `live` has those bodies, of the component and its items, that follow the
-    current state of their component."""
+    """The body of a component and its cache tags.
+
+    `problems` has, by place, the problem of each item left as an id. `live` has the bodies that
+    follow the current state of their component.
+    """
 
     body: dict[str, Any]
     tags: list[str]
     live: list[dict[str, Any]]
+    set_aside: set[str] = field(default_factory=set)
+    drawn_datasets: dict[str, str] = field(default_factory=dict)
     problems: dict[int, ProblemError] = field(default_factory=dict)
 
 
@@ -263,11 +251,9 @@ def draw_component(
     chart: bool = False,
     preview: ComponentPreview | None = None,
 ) -> Drawing:
-    """Draw `read`: the component, and with `expand` the items of a page. `chart` says that the
-    response has the drawn charts, whose bytes then count.
+    """`chart` says that the response has the drawn charts, whose bytes then count.
 
-    Raises:
-        ProblemError: the component itself cannot be drawn, or a store did not answer.
+    Raises `ProblemError` when the component cannot be drawn or a store did not answer.
     """
     selected = read.component.revision
     shown = [
@@ -304,12 +290,36 @@ def draw_component(
         )
 
     body = revision_body(read.component, private=not selected.public)
+    drawings = [
+        (card, each.version)
+        for card, each in zip(cards, (own, *others), strict=True)
+        if isinstance(each, Drawn)
+    ]
+    versions = [version for _, version in drawings if version is not None]
+    set_aside = {version.dataset_id for version in versions if version.set_aside}
+    # A card can have no version of its source's dataset, as with an older revision or one mapped
+    # from v1, so the version its revision records is linked.
+    set_aside |= set_aside_datasets(
+        runtime.store,
+        {
+            card.dataset
+            for card, version in drawings
+            if (version is None or version.dataset_id != card.dataset)
+            and card.component.drawn_version is not None
+        },
+    )
     tags = [selected.id]
     if selected.current and selected.drawn_on is not None:
         tags.append(selected.drawn_on)
     if version := draw(body, cards[0], own):
         tags.append(version)
-    drawing = Drawing(body, tags, live=[] if frozen_revision else [body])
+    drawing = Drawing(
+        body,
+        tags,
+        live=[] if frozen_revision else [body],
+        set_aside=set_aside,
+        drawn_datasets={version.version_id: version.dataset_id for version in versions},
+    )
     if not expand or selected.kind != "page":
         return drawing
 
@@ -347,9 +357,9 @@ def draw_component(
 
 
 def json_within_bound(response: Mapping[str, Any]) -> bytes | None:
-    """`response`, one component, as JSON, `None` where it is over the 2 MiB bound. The bound counts
-    neither the names of the variables of its rows nor its description, so no card is refused for
-    them."""
+    """`None` where over 2 MiB. Variable names and the description are not counted, so no card is
+    refused for them.
+    """
     raw = encoded(response)
     if len(raw) <= ROW_ENVELOPE_BYTES:
         return raw
@@ -360,17 +370,41 @@ def json_within_bound(response: Mapping[str, Any]) -> bytes | None:
     return raw if len(encoded(counted)) <= ROW_ENVELOPE_BYTES else None
 
 
-def response_body(body: dict[str, Any], *, chart: bool = False) -> dict[str, Any]:
-    """`body` and its expanded items in their response form: `source.dataset` as a dataset
-    reference (`versions.dataset_ref`), and without the drawn chart unless `chart`, since only
-    the first-party drawing serves it."""
+def _source_version(body: Mapping[str, Any], drawn_datasets: Mapping[str, str]) -> str | None:
+    dataset = body["source"]["dataset"]
+    if (fixed := body["source"].get("version")) is not None:
+        return fixed
+    drawn = (body.get("drawn_on") or {}).get("version")
+    if drawn is not None and drawn_datasets.get(drawn, dataset) == dataset:
+        return drawn
+    return next(
+        (
+            entry.get("version")
+            for entry in body["revisions"]
+            if entry["revision"] == body["revision"]
+        ),
+        None,
+    )
+
+
+def response_body(
+    body: dict[str, Any],
+    *,
+    chart: bool = False,
+    set_aside: Collection[str] = (),
+    drawn_datasets: Mapping[str, str] = MappingProxyType({}),
+) -> dict[str, Any]:
+    """`body` and its expanded items in their response form. The drawn chart is left out unless
+    `chart`, since only the first-party drawing serves it.
+    """
     source = body.get("source")
     if isinstance(source, dict) and isinstance(source.get("dataset"), str):
-        body["source"] = {**source, "dataset": dataset_ref(source["dataset"])}
+        stored = _source_version(body, drawn_datasets) if source["dataset"] in set_aside else None
+        body["source"] = {**source, "dataset": dataset_ref(source["dataset"], stored=stored)}
     payload = body.get("payload")
     if not chart and isinstance(payload, dict):
         payload.pop("chart", None)
     for item in body.get("items", ()):
         if isinstance(item, dict):
-            response_body(item, chart=chart)
+            response_body(item, chart=chart, set_aside=set_aside, drawn_datasets=drawn_datasets)
     return body

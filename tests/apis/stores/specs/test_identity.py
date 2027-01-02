@@ -1,7 +1,3 @@
-"""Tests for dfo_apis.stores.specs.identity: the adapter over dfo_spec_kit.identity
-that recomputes a spec_id from a wire definition's identity-core document.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -81,12 +77,8 @@ def test_recompute_identity_propagates_identity_error_unwrapped() -> None:
     ],
 )
 def test_recompute_identity_refuses_a_member_outside_the_projection(document) -> None:
-    # Only the identity-core document itself feeds the hash -- a caller
-    # accidentally handing in the full wire envelope (spec_id/schema_version
-    # alongside `identity`) must refuse (unknown_member), not silently hash
-    # the envelope. This pins the exact byte-compare target: the identity
-    # projection, never the wire definition. A named group is request context
-    # beside an identity, so the document refuses it the same way.
+    # A full wire envelope passed by accident must refuse, not silently hash, and a named group is
+    # request context the document refuses too.
     with pytest.raises(IdentityError) as excinfo:
         recompute_identity(document)
     assert excinfo.value.category == "unknown_member"

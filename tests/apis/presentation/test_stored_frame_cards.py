@@ -1,0 +1,285 @@
+from __future__ import annotations
+
+import csv
+import io
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import pyarrow.parquet as pq
+import pytest
+import rfc8785
+
+from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_data_tools.assembler.catalogue import CatalogueRelease
+from dfo_data_tools.assembler.intents.reply import WriteReply
+from dfo_data_tools.assembler.pipeline.export_component import export_component_data
+from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
+from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from tests.apis.datasets._v1_runs import store_frame
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.presentation.frames.test_frame_store import FakeGraphReader, FakeReferenceWriter
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
+from tests.stored_components import create_component
+
+_FRAME_REF = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "b" * 32}
+_FRAME_UNIT = {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
+_PAYLOAD_UNIT = {
+    "numerator": "US Dollar",
+    "denominator": {"stat_var": "dcid:Count_Person", "label": "Total population"},
+}
+_MALARIA_ROWS = [
+    {
+        "stat_var": "dcid:MalariaGrantDisbursements",
+        "recipient": "country/ETH",
+        "time_period": period,
+        "value": value,
+        "unit": _FRAME_UNIT,
+    }
+    for period, value in (("2023", 3.1), ("2024", 3.34))
+]
+
+
+@dataclass(frozen=True)
+class _Deployment:
+    store: FakeVersionRecordDatasetStore
+    artifact_store: LiveArtifactStore
+    frame_store: LiveFrameStore
+    revision_store: FakeRevisionStore
+    release_registry: FakeReleaseRegistry
+
+    def create(self, member: str, *, select: dict[str, object]) -> WriteReply:
+        reply = create_component(
+            intent={"type": member, "frame_ref": _FRAME_REF, "select": select},
+            frame_store=self.frame_store,
+            revision_store=self.revision_store,
+            release_registry=self.release_registry,
+        )
+        assert reply.revision == 1
+        return reply
+
+    def store_frame(
+        self,
+        *,
+        rows: Sequence[Mapping[str, object]],
+        role_keys: Sequence[str] = (),
+        steps: Sequence[dict[str, Any]] | None = None,
+    ) -> str:
+        retrieved = [step["input"]["content_version"] for step in steps or () if "input" in step]
+        return store_frame(
+            build_frame(role_keys=role_keys, rows=rows),
+            **_FRAME_REF,
+            inputs=list(dict.fromkeys(retrieved)) or ["cv_" + "c" * 32],
+            steps=None if steps is None else [Step.model_validate(step) for step in steps],
+            artifact_store=self.artifact_store,
+            store=self.store,
+        )
+
+
+@pytest.fixture
+def deployment(release: CatalogueRelease) -> Iterator[_Deployment]:
+    store = FakeVersionRecordDatasetStore()
+    artifact_store = LiveArtifactStore(
+        buckets={Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"},
+        inventory=LiveArtifactInventory(store=store),
+        client=FakeGCSClient(),
+    )
+    snapshot_reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
+    frame_store = LiveFrameStore(
+        snapshots=snapshot_reader,
+        artifacts=artifact_store,
+        graph=FakeGraphReader(
+            labels={
+                "USDollar": "US Dollar",
+                "Count_Person": "Total population",
+                "Amount_GDP": "Nominal GDP",
+                "Amount_ODA": "Aid",
+                "country/ETH": "Ethiopia",
+            }
+        ),
+        reference_writer=FakeReferenceWriter(),
+        allowances=None,
+        description_reader=LiveDescriptionStore(store=store),
+    )
+    try:
+        yield _Deployment(
+            store=store,
+            artifact_store=artifact_store,
+            frame_store=frame_store,
+            revision_store=FakeRevisionStore(),
+            release_registry=FakeReleaseRegistry(release=release),
+        )
+    finally:
+        store.close()
+
+
+def test_a_stored_composed_unit_frame_resolves_to_cards_naming_both_sides(
+    deployment: _Deployment,
+):
+    digest = deployment.store_frame(rows=_MALARIA_ROWS, role_keys=["recipient"])
+    frame_file = deployment.artifact_store.get(artifact_digest=digest, tier=Tier.working)
+    assert (
+        pq.read_table(io.BytesIO(frame_file)).column("unit").to_pylist()
+        == [rfc8785.dumps(_FRAME_UNIT).decode()] * 2
+    )
+
+    select = {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"}
+    components = {}
+    for member in ("stat_card", "table", "line_chart", "bar_chart"):
+        reply = deployment.create(member, select=select)
+        assert reply.fact_summary["unit"] == _PAYLOAD_UNIT
+        components[member] = reply.resolved_payload["component"]
+
+    assert components["stat_card"]["unit"] == _PAYLOAD_UNIT
+    assert [row["unit"] for row in components["table"]["rows"]] == [_PAYLOAD_UNIT] * 2
+    for chart in ("line_chart", "bar_chart"):
+        assert [series["unit"] for series in components[chart]["series"]] == [_PAYLOAD_UNIT]
+
+
+def _retrieve(step_id: str, label: str, digit: str) -> dict[str, object]:
+    return {
+        "id": step_id,
+        "op": "retrieve",
+        "input": {
+            "id": "spec_" + digit * 32,
+            "content_version": "cv_" + digit * 32,
+            "label": label,
+        },
+    }
+
+
+def _two_sided(
+    step_id: str, op: str, numerator: str, denominator: str, *, stat_var: str
+) -> dict[str, object]:
+    return {
+        "id": step_id,
+        "op": op,
+        "inputs": {"numerator": numerator, "denominator": denominator},
+        "stat_var": stat_var.removeprefix("dcid:"),
+    }
+
+
+def test_a_stored_composed_stat_var_names_its_series_on_every_card(deployment: _Deployment):
+    stat_var = "dcid:ops_ae6d604db16b8e2378c4a2deb8acf943"
+    label = "Nominal GDP per total population"
+    deployment.store_frame(
+        role_keys=[],
+        rows=[
+            {"stat_var": stat_var, "time_period": period, "value": value}
+            for period, value in (("2023", 3.1), ("2024", 3.34))
+        ],
+        steps=[
+            _retrieve("s1", "Nominal GDP", "1"),
+            _retrieve("s2", "Total population", "2"),
+            _two_sided("s3", "quotient", "s1", "s2", stat_var=stat_var),
+        ],
+    )
+
+    components = {}
+    for member in ("line_chart", "stat_card", "table"):
+        components[member] = deployment.create(member, select={"stat_var": stat_var})
+
+    line_chart = components["line_chart"].resolved_payload["component"]
+    assert [series["label"] for series in line_chart["series"]] == [label]
+    assert line_chart["y_axis"]["label"] == label
+    assert components["stat_card"].resolved_payload["component"]["label"] == label
+    assert [one["label"] for one in components["line_chart"].fact_summary["series"]] == [label]
+    table = components["table"]
+    exported = export_component_data(
+        component_id=table.component_id,
+        revision=table.revision,
+        format="csv",
+        bundle=False,
+        revision_store=deployment.revision_store,
+        frame_store=deployment.frame_store,
+        site_url="https://site.example",
+    )
+    rows = list(csv.DictReader(io.StringIO(exported.data.decode())))
+    assert [row["series"] for row in rows] == [label] * 2
+    assert [row["stat_var_label"] for row in rows] == [label] * 2
+
+
+@pytest.mark.parametrize(
+    ("denominator", "label"),
+    [("s2", "Aid as a share of nominal GDP"), ("s1", "Share of aid")],
+    ids=["two-sides", "equal-sides"],
+)
+def test_a_stored_share_names_its_series_and_carries_the_percent_unit(
+    deployment: _Deployment, denominator: str, label: str
+):
+    stat_var = "dcid:ops_ae6d604db16b8e2378c4a2deb8acf943"
+    deployment.store_frame(
+        role_keys=[],
+        rows=[
+            {"stat_var": stat_var, "time_period": period, "value": value, "unit": "Percent"}
+            for period, value in (("2023", 4.1), ("2024", 5.33))
+        ],
+        steps=[
+            _retrieve("s1", "Aid", "1"),
+            _retrieve("s2", "Nominal GDP", "2"),
+            _two_sided("s3", "share", "s1", denominator, stat_var=stat_var),
+        ],
+    )
+
+    components = {}
+    for member in ("line_chart", "stat_card"):
+        components[member] = deployment.create(member, select={"stat_var": stat_var})
+
+    line_chart = components["line_chart"].resolved_payload["component"]
+    assert [series["label"] for series in line_chart["series"]] == [label]
+    assert [series["unit"] for series in line_chart["series"]] == ["Percent"]
+    assert components["stat_card"].resolved_payload["component"]["label"] == label
+    fact_summary = components["line_chart"].fact_summary
+    assert fact_summary["unit"] == "Percent"
+    assert [one["label"] for one in fact_summary["series"]] == [label]
+
+
+def test_a_composed_stat_var_beside_a_graph_one_leads_its_series_label(deployment: _Deployment):
+    composed = "dcid:ops_ae6d604db16b8e2378c4a2deb8acf943"
+    deployment.store_frame(
+        role_keys=["recipient"],
+        rows=[
+            {
+                "stat_var": stat_var,
+                "recipient": "country/ETH",
+                "time_period": period,
+                "value": value,
+            }
+            for stat_var in ("dcid:Amount_ODA", composed)
+            for period, value in (("2023", 3.1), ("2024", 3.34))
+        ],
+        steps=[
+            _retrieve("s1", "Aid", "1"),
+            _retrieve("s2", "Total population", "2"),
+            _two_sided("s3", "quotient", "s1", "s2", stat_var=composed),
+            {"id": "s4", "op": "join", "inputs": {"left": "s1", "right": "s3"}},
+        ],
+    )
+
+    components = {}
+    for member in ("line_chart", "table"):
+        components[member] = deployment.create(
+            member, select={"stat_var": ["dcid:Amount_ODA", composed]}
+        ).resolved_payload["component"]
+
+    line_chart, table = components["line_chart"], components["table"]
+    assert [series["label"] for series in line_chart["series"]] == [
+        "Aid / Ethiopia",
+        "Aid per total population / Ethiopia",
+    ]
+    shown = [
+        *(series["label"] for series in line_chart["series"]),
+        line_chart["y_axis"]["label"],
+        line_chart["title"]["text"],
+        *(cell for row in table["rows"] for cell in row["dimensions"].values()),
+    ]
+    assert {row["dimensions"]["stat_var"] for row in table["rows"]} == {
+        "Aid",
+        "Aid per total population",
+    }
+    assert not [text for text in shown if "dcid:ops_" in text]

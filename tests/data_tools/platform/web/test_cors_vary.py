@@ -1,5 +1,3 @@
-"""The CORS layer sends one `Vary` line that names each header once."""
-
 from __future__ import annotations
 
 import pytest

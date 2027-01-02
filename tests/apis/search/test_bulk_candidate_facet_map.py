@@ -1,5 +1,3 @@
-"""Tests for the facet maps shared by the scope and role bulk observation builders."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -26,8 +24,6 @@ pytestmark = pytest.mark.usefixtures(
 
 @dataclass
 class _Candidate:
-    """Provide the three attributes shared by bulk facet candidates."""
-
     provenance_id: str | None
     measurement_method: str | None
     unit: str | None
@@ -45,11 +41,13 @@ def test_facet_map_covers_all_three_axes_in_facet_axis_order():
 
     facet_map = _bulk_candidate_facet_map(candidate, labels)
 
-    # Preserve `FacetAxis` order in the serialized payload.
+    # Preserve `FacetAxis` order in the serialised payload.
     assert list(facet_map) == ["provenance", "measurementMethod", "unit"]
     assert facet_map == {
         "provenance": SeriesFacetRef(
-            ref="dc/base/Src", label="Source", documentation="/api/graph/documentation/dc/base/Src"
+            ref="dc/base/Src",
+            label="Source",
+            documentation="/v2/graph/node/detail?id=dc%2Fbase%2FSrc",
         ),
         "measurementMethod": SeriesFacetRef(ref="dcAggregate/Census", label="Census"),
         "unit": SeriesFacetRef(ref="Person", label="Person (label)"),
@@ -63,7 +61,9 @@ def test_facet_map_omits_axes_with_no_value():
 
     assert facet_map == {
         "provenance": SeriesFacetRef(
-            ref="dc/base/Src", label="Source", documentation="/api/graph/documentation/dc/base/Src"
+            ref="dc/base/Src",
+            label="Source",
+            documentation="/v2/graph/node/detail?id=dc%2Fbase%2FSrc",
         )
     }
 
@@ -82,7 +82,7 @@ def test_facet_map_provenance_prefers_the_catalogue_row(bind_catalogue):
             label="dc/base/Src",
             source=SourceRef(ref="dc/s/Pub", label="dc/s/Pub"),
             data_commons=DataCommonsRef(id="base", label="Data Commons by Google"),
-            documentation="/api/graph/documentation/dc/base/Src",
+            documentation="/v2/graph/node/detail?id=dc%2Fbase%2FSrc",
         )
     }
 

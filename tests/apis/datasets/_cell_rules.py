@@ -1,5 +1,3 @@
-"""Cell-only rules for analysis test sources."""
-
 from collections.abc import Mapping
 from typing import Any, Self
 
@@ -11,8 +9,6 @@ from dfo_apis.datasets.analysis.runner.requests import LatestAsked
 
 
 class CellRules:
-    """The rules of a source that knows no more of its frames than their cells state."""
-
     latest_asked: LatestAsked | None = None
     states_sums = False
 

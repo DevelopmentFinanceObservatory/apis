@@ -1,10 +1,12 @@
-"""Exercise the gate predicates offline with the same scalar inputs as BigQuery."""
-
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 import pytest
+
+from dfo_apis.search.models.request import ResolveRequest
+from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
+from search.engine.core import ResolveRecord, note_metrics
 
 _SQL = (Path(__file__).parents[2] / "scripts/step_one_weekly.sql").read_text()
 
@@ -36,22 +38,14 @@ def test_stream_outcome(status, answered, problem, timed_out, failed):
     assert "APPROX_QUANTILES(IF(failed, NULL, wall_ms)" in _SQL
 
 
-@pytest.mark.parametrize(
-    ("result", "ms", "passes"),
-    [
-        ("fault", 100, False),
-        ("backoff", None, False),
-        ("hit", None, False),
-        ("miss", 4, True),
-        ("hit", 2, True),
-    ],
-)
-def test_memo_requires_completed_lookup(result, ms, passes):
-    check = _SQL.split("ASSERT NOT @memo_enabled", 1)[1].split(" AS '", 1)[0]
-    with closing(sqlite3.connect(":memory:")) as db:
-        db.execute("CREATE TABLE lookups (result TEXT, ms REAL)")
-        db.executemany(
-            "INSERT INTO lookups VALUES (?, ?)", [("fault", 100), ("backoff", None), (result, ms)]
-        )
-        assert db.execute(f"SELECT NOT TRUE {check}").fetchone() == (passes,)
-        assert db.execute(f"SELECT NOT FALSE {check}").fetchone() == (True,)
+def test_the_sample_is_the_lines_search_put_its_fields_on():
+    """`note_metrics` writes `answered` for every question Search ran, answered or not."""
+    metrics = RequestMetrics()
+    token = current_metrics.set(metrics)
+    request = ResolveRequest.model_validate({"input": {"kind": "raw_text", "query": "q"}})
+    try:
+        note_metrics(request, ResolveRecord())
+    finally:
+        current_metrics.reset(token)
+    assert metrics.fields["answered"] is False
+    assert "JSON_VALUE(json_payload.search.answered) IS NOT NULL" in _SQL

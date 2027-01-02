@@ -1,8 +1,6 @@
-"""A series counts when its measured property is `count` or every facet unit at the place is a
-count unit.
-
-SDG and UN System series measure `value`, so live "measles incidence rate Kenya" kept the WHO
-reported-cases count (`undata/UNIT_MEASURE-COUNT_CASES`) on the menu and elected it.
+"""A series counts when its measured property is `count` or every facet unit at the place is a count
+unit. SDG and UN System series measure `value`, so live "measles incidence rate Kenya" elected
+the WHO reported-cases count.
 """
 
 from __future__ import annotations
@@ -137,8 +135,6 @@ class TestDerivedShapesCarryPlaceUnits:
         assert all(s.place_units is None for s in _derive(None))
 
     def test_the_reported_cases_series_serves_no_rate(self) -> None:
-        """The form rule of admissibility refuses the case count for "measles incidence
-        rate" and admits the mortality rate (`admissibility.judge_pinned_parts`)."""
         by_label = {s.label: s for s in _derive([_KENYA])}
         rate = quantity_requirement(["measles incidence rate"])
         assert not serves_every_form(rate, by_label["cases"])

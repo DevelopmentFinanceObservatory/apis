@@ -1,21 +1,7 @@
-"""Builds the `series-statistics/1` Parquet artefact for a materialised `Frame`.
+"""Builds the `series-statistics/1` Parquet artefact and its folded counts for a materialised frame.
 
-Each output row groups frame rows that share every column except `time_period`, `value`,
-and `status`, in first-appearance order. Arrow performs grouping and reductions. The output
-builds `entities` and canonical JSON `facet` from each group's first row. Unit cells use
-`dfo_frame_grammar.unit_codes`.
-
-`SeriesStatisticsSink` also folds written tables into `SeriesFigures`. Its counts cover
-version-wide counts for groups reaching the latest period, groups per source and unit, span
-and grain, role entities and variables, and estimated and provisional values. Status counts
-class each group's `measurementMethod` and, when no method is stated, its provenance through
-`dfo_data_tools.indexes.source_facts.method_status`. When estimates continue a reported group
-(`FacetSelection.continued_by`), the file has a row for each method but the counts include the
-group once.
-
-`summarise_series` folds the same tables into a `SeriesSummary` without retaining tables or
-entities. It answers continuation-dependent counts for any set of continuations
-(`SeriesSummary.counted`), so a caller can release the frame first.
+Each row is one group of frame rows sharing every column but `time_period`, `value` and `status`, in
+first-appearance order. A continued group has a file row per method but counts once.
 """
 
 from __future__ import annotations
@@ -63,8 +49,7 @@ _UNIT_COLUMN = "unit"
 _STATUS_COLUMN = "status"
 _MEASUREMENT_METHOD_COLUMN = "measurementMethod"
 
-# `derive_columns` reserves these fixed columns. Remaining columns are
-# alphabetically sorted role-property dcids.
+# `derive_columns` reserves these; the rest are sorted role-property dcids.
 FIXED_COLUMNS: frozenset[str] = frozenset(
     {
         _STAT_VAR_COLUMN,
@@ -78,17 +63,12 @@ FIXED_COLUMNS: frozenset[str] = frozenset(
     }
 )
 
-# 60-digit Decimal precision keeps realistic observation subtraction exact.
 _CHANGE_DECIMAL_PRECISION = 60
 
-# A null grain cell keys as this string, outside grain values. Output values come
-# from the source frame.
 NULL_SENTINEL = "\x00"
 
-# The largest observation group-key code `_series_ids` builds before it re-codes the key densely.
 _SERIES_KEY_LIMIT = 2**62
 
-# An Arrow `group_by` aggregate: a column and the function reducing it.
 _Aggregate = tuple[str, Literal["first", "last", "count", "min", "sum"]]
 
 SERIES_STATISTICS_SCHEMA_ID = "series-statistics/1"
@@ -100,7 +80,6 @@ _ENTITY_TYPE = pa.struct(
     ]
 )
 
-# `dfo.schema` becomes Parquet key-value metadata for readers.
 SERIES_STATISTICS_SCHEMA = pa.schema(
     [
         pa.field("stat_var", pa.string(), nullable=False),
@@ -127,17 +106,13 @@ SERIES_STATISTICS_SCHEMA = pa.schema(
 
 
 def normalise_zero(value: float) -> float:
-    """Folds `-0.0` to `0.0`. Other floats pass through unchanged."""
     return value + 0.0
 
 
 def compute_change(*, first_value: float, latest_value: float) -> tuple[float | None, float | None]:
-    """Returns absolute and percentage change from first to latest value.
+    """Absolute and percentage change, computed in `Decimal` to avoid float error.
 
-    Absolute change subtracts `Decimal(str(value))` operands at
-    `_CHANGE_DECIMAL_PRECISION` precision to avoid binary-float error. An
-    overflow returns `(None, None)`. Percentage change is unrounded and is
-    `None` for a non-positive baseline or overflow.
+    Both are `None` on overflow, and the percentage is also `None` for a non-positive baseline.
     """
     with decimal.localcontext() as ctx:
         ctx.prec = _CHANGE_DECIMAL_PRECISION
@@ -151,7 +126,6 @@ def compute_change(*, first_value: float, latest_value: float) -> tuple[float | 
 
 
 def _contiguous(array: pa.Array | pa.ChunkedArray) -> pa.Array:
-    """`array` as one Arrow array."""
     if isinstance(array, pa.ChunkedArray):
         return pa.concat_arrays(array.chunks)
     return array
@@ -162,17 +136,12 @@ def _int64(value: int) -> pa.Int64Scalar:
 
 
 def _dense_codes(array: pa.Array) -> tuple[pa.Array, int]:
-    """Int64 codes of `array`'s values, numbered from 0, and how many there are."""
     encoded = as_dictionary_array(pc.dictionary_encode(array))
     return pc.cast(encoded.indices, pa.int64()), len(encoded.dictionary)
 
 
 def _key_codes(array: pa.Array | pa.ChunkedArray) -> tuple[pa.Array, int]:
-    """Dense codes of one grain column, and how many there are.
-
-    Two cells share a code exactly when their string casts are equal, a null cell
-    counting as `NULL_SENTINEL`. Only the column's distinct values are cast and filled.
-    """
+    """Cells share a code when their string casts are equal, null counting as `NULL_SENTINEL`."""
     if array.type != pa.string():
         array = pc.cast(array, pa.string())
     encoded = as_dictionary_array(pc.dictionary_encode(_contiguous(array), null_encoding="encode"))
@@ -185,11 +154,7 @@ def _key_codes(array: pa.Array | pa.ChunkedArray) -> tuple[pa.Array, int]:
 
 
 def _series_ids(keys: Sequence[tuple[pa.Array, int]]) -> pa.Array:
-    """Each row's observation group as a dense number, from its grain codes.
-
-    The codes combine into one integer per row, re-coded densely whenever the next
-    column would include the combined code past `_SERIES_KEY_LIMIT`.
-    """
+    """Re-codes densely before the combined code could pass `_SERIES_KEY_LIMIT`."""
     combined, size = keys[0]
     for codes, count in keys[1:]:
         if size * count > _SERIES_KEY_LIMIT:
@@ -201,8 +166,6 @@ def _series_ids(keys: Sequence[tuple[pa.Array, int]]) -> pa.Array:
 
 
 def _period_ranks(time_period: pa.Array) -> tuple[pa.Array, pa.Array]:
-    """Each row's period as its rank among the frame's distinct periods in ascending
-    order, null for a null period, and the distinct periods in that order."""
     encoded = as_dictionary_array(pc.dictionary_encode(time_period))
     periods = encoded.dictionary
     order = pc.sort_indices(periods)
@@ -218,12 +181,7 @@ def _series_aggregates(
     sort_keys: Sequence[tuple[str, Literal["ascending", "descending"]]],
     aggregates: Sequence[_Aggregate],
 ) -> pa.Table:
-    """Apply `aggregates` to rows by the `series` key, ordered by `sort_keys` within each group.
-
-    `keys` has the `series`, `period`, and `value` columns. An aggregate may also read
-    `row`, each row's position in `keys`. Arrow's stable sort keeps frame order for ties,
-    places NaN after numbers, and places nulls last. The result is sorted by the `series` key.
-    """
+    """Arrow's stable sort keeps frame order for ties, with NaN after numbers and nulls last."""
     rows = pc.sort_indices(keys, sort_keys=[("series", "ascending"), *sort_keys])
     return (
         keys.take(rows)
@@ -235,18 +193,10 @@ def _series_aggregates(
 
 
 def compute_series_statistics_table(frame: Frame) -> pa.Table:
-    """Return one `SERIES_STATISTICS_SCHEMA` row per distinct `series` key.
+    """One row per distinct observation group key, ties broken by earliest period and then frame
+    order.
 
-    The key excludes `time_period`, `value`, and `status`. `_key_codes` encodes its columns
-    as dense integers, using `NULL_SENTINEL` for nulls. `_series_ids` combines those codes.
-    `_period_ranks` ranks the distinct periods. Stable sorting by key, period, and original
-    row position preserves frame order for ties. Min/max ties use the earliest period, then
-    frame order. First/latest/min/max skip null cells, as Arrow's corresponding aggregates do.
-
-    The `unit` key uses `unit_codes`, so refs, converted units, composed units, and empty
-    cells remain distinct. Output values come from each key's first row. Python builds
-    `entities` and canonical JSON `facet` once per key, converting the facet's `unit` through
-    `unit_cell_to_json`. An empty frame returns an empty schema table.
+    First, latest, min and max skip null cells.
     """
     columns = frame.columns
     table = frame.table
@@ -306,14 +256,13 @@ def compute_series_statistics_table(frame: Frame) -> pa.Table:
         return _contiguous(pc.take(table.column(name), representatives))
 
     def _values(aggregated: pa.Table, column: str) -> pa.Array:
-        # Adding 0.0 folds `-0.0` to `0.0`, as `normalise_zero` does.
+        # Adding 0.0 folds `-0.0` to `0.0`.
         return pc.add(_contiguous(aggregated.column(column)), 0.0)
 
     def _periods(aggregated: pa.Table, column: str) -> pa.Array:
         return pc.cast(pc.take(periods, _contiguous(aggregated.column(column))), pa.string())
 
-    # Arrow stubs mark `to_pylist()` values nullable. These casts reflect the frame's
-    # sparse facet fields.
+    # Arrow stubs mark these values nullable; the casts reflect the frame's sparse facet fields.
     rep_unit_code = cast("list[int]", pc.take(codes.codes, representatives).to_pylist())
     rep_measurement_method = cast(
         "list[str | None]", _column(_MEASUREMENT_METHOD_COLUMN).to_pylist()
@@ -364,10 +313,8 @@ def compute_series_statistics_table(frame: Frame) -> pa.Table:
 
 
 def _entities(refs: Sequence[pa.Array], *, roles: Sequence[str], group_count: int) -> pa.Array:
-    """The `entities` column: each observation group's `{role, ref}` items in `roles` order, `refs`
-    with each role's ref per observation group."""
     width = len(roles)
-    # Observation group `i`'s item for role `r` sits at `i * width + r` and reads `refs[r][i]`.
+    # Group `i`'s item for role `r` sits at `i * width + r`.
     items = pa.StructArray.from_arrays(
         [
             pa.array(list(roles) * group_count, type=pa.string()),
@@ -389,8 +336,6 @@ def _entities(refs: Sequence[pa.Array], *, roles: Sequence[str], group_count: in
 
 
 def _facet_text(*, unit: UnitCell | None, method: str | None, provenance: str | None) -> str:
-    """An observation group's canonical JSON facet: its unit through `unit_cell_to_json`, method and
-    provenance, each present only when set."""
     facet: dict[str, object] = {}
     projected_unit = unit_cell_to_json(unit)
     if projected_unit is not None:
@@ -405,8 +350,6 @@ def _facet_text(*, unit: UnitCell | None, method: str | None, provenance: str | 
 def _changes(
     *, first_values: list[float], latest_values: list[float], observations: list[int]
 ) -> tuple[list[float | None], list[float | None]]:
-    """Each observation group's absolute and percentage change (`compute_change`), both `None` when the
-    group contains one observation."""
     change_absolute: list[float | None] = []
     change_percent: list[float | None] = []
     for first, latest, count in zip(first_values, latest_values, observations, strict=True):
@@ -422,8 +365,7 @@ def _changes(
 
 @dataclass(frozen=True, slots=True)
 class StatusFigures:
-    """How many values are estimated and how many provisional. Both are `None` unless
-    every observation group's status is known (`count_statuses`)."""
+    """Both are `None` unless every observation group's status is known."""
 
     estimated: int | None
     provisional: int | None
@@ -435,14 +377,7 @@ def count_statuses(
     classes: Mapping[str, StatusClass],
     reported: frozenset[str],
 ) -> StatusFigures:
-    """Counts estimated and provisional values from the values each `(measurementMethod,
-    provenance)` pair produced.
-
-    A method's status is its class in `classes`. A pair with no method is reported when
-    its provenance is in `reported` (`member_folds.reported_sources`). A count is known only when
-    every pair's status is: one unclassed method, or one method-less pair under another
-    provenance, makes both counts `None`, so an unknown status never reads as 0.
-    """
+    """One unclassed pair makes both counts `None`, so an unknown status never reads as 0."""
     totals: Counter[StatusClass] = Counter()
     for (method, provenance), values in values_by_facet.items():
         if method is None:
@@ -457,32 +392,23 @@ def count_statuses(
 
 @dataclass(frozen=True, slots=True)
 class EntityFigure:
-    """One entity filling a role, and how many distinct variables have data for it."""
-
     ref: str
     variables: int
 
 
 @dataclass(frozen=True, slots=True)
 class RoleFigure:
-    """The distinct entities filling one role column, in first-appearance order."""
-
     role: str
     values: tuple[EntityFigure, ...]
 
     @property
     def entities(self) -> int:
-        """How many distinct entities fill the role."""
         return len(self.values)
 
 
 @dataclass(frozen=True, slots=True)
 class SourceUnitFigure:
-    """The observation-group count for one source and unit.
-
-    `source` is the observation group's `provenance` cell and `unit` its cell's JSON form
-    (`unit_cell_to_json`). Each is `None` where the frame has none.
-    """
+    """`source` and `unit` are `None` where the frame has none."""
 
     source: str | None
     unit: str | dict[str, object] | None
@@ -493,18 +419,8 @@ class SourceUnitFigure:
 class SeriesFigures:
     """A version's observation group numbers, folded from its statistics tables.
 
-    `span` runs from the earliest first period's start to the latest period's end, at
-    `grain` ("year", "month" or "day"). `latest_period` is the latest end any observation group
-    reaches and `series_reaching_latest` how many reach it. These four are `None` when
-    the version has no observation groups or their first and latest periods mix
-    grains and cannot be ordered. `entities_by_role` and `by_source_unit` keep first-appearance
-    order. Each entity counts distinct variables with data for it. `latest_by_source` maps each `(provenance cell, stat_var)` pair to the latest end
-    any of its observation groups reaches across all grains. `actual_by_source`
-    maps each pair with a non-projected row to its latest non-projected end.
-    `projected_by_source` maps each pair with a projected row to its earliest
-    projected start (`member_folds.is_projection`). A row is judged a projection by its
-    source (`held_back.source_of`), the composite component serving its variable in a
-    composite's frame, whose rows all include the composite's provenance.
+    `span`, `grain`, `latest_period` and `series_reaching_latest` are `None` for no groups or for
+    grains that cannot be ordered.
     """
 
     series: int
@@ -523,8 +439,6 @@ class SeriesFigures:
 def series_identity(
     stat_var: str, entities: list[dict[str, str]], facet: Mapping[str, object]
 ) -> str:
-    """A statistics row's observation group apart from its method: its variable, entities and facet
-    without `measurementMethod`."""
     rest = {key: value for key, value in facet.items() if key != "measurementMethod"}
     return json.dumps([stat_var, entities, rest], sort_keys=True, separators=(",", ":"))
 
@@ -533,12 +447,7 @@ def series_identity(
 class FiguresFold:
     """Running state for `SeriesFigures` across a version's statistics tables.
 
-    A `series` key never spans tables, so its counts add. Variables and entities can recur
-    across tables. Each role therefore tracks the variables with data for each ref. When
-    `continuing` admits a row, `continued_series.continuation_leads` merges its values and
-    latest period into the matching key from the method it continues. A row with no match
-    starts a new key. `component_of` maps a composite member's variable to its component's
-    provenance.
+    A group key never spans tables, but variables and entities recur.
     """
 
     continuing: Sequence[ContinuedSeries]
@@ -567,9 +476,8 @@ class FiguresFold:
                 period = periods[text] = parse_time_period(text)
             return period
 
-        # Rows sharing a variable, facet, first and latest period, and observation group end add
-        # alike, so each such group is folded once, in order of its first row. Arrow's
-        # `group_by` does not keep its keys' order, so the groups are sorted by first row.
+        # Rows that add alike are folded once, sorted by first row as `group_by` does not keep
+        # order.
         groups = (
             pa.table(
                 {
@@ -642,8 +550,6 @@ class FiguresFold:
             self.source_units[(provenance, unit_key)] += rows
 
     def _add_entities(self, table: pa.Table) -> None:
-        """Adds each row's variable to every entity its `entities` items name, reading
-        each distinct (role, ref, variable) triple once, in order of its first item."""
         entities = table.column("entities").combine_chunks()
         items = cast("pa.StructArray", pc.list_flatten(entities))
         triples = (
@@ -669,9 +575,7 @@ class FiguresFold:
             held.setdefault(cast("str", ref), set()).add(cast("str", stat_var))
 
     def _series_ends(self, table: pa.Table, period: Callable[[str], TimePeriod]) -> pa.Array:
-        """Each row's observation group end, the end of its latest period, null for a row
-        `continuing` folds into another row's observation group, whose end is the later of the two.
-        """
+        """Null for a row that `continuing` folds into another row's group."""
         latest = as_dictionary_array(
             pc.dictionary_encode(_contiguous(table.column("latest_period")))
         )
@@ -744,12 +648,8 @@ class FiguresFold:
 
 @dataclass(frozen=True)
 class SeriesStatisticsFile:
-    """A closed `series-statistics/1` Parquet file and its folded counts.
-
-    `series_count` is `figures.series`. A key and its estimate continuation count once, though
-    the file has a row for each method.
-
-    Empty results have zero rows in a valid file.
+    """`series_count` counts a key and its continuation once, though the file has a row for each
+    method.
     """
 
     data: bytes
@@ -763,9 +663,7 @@ def fold_series_figures(
     continuing: Sequence[ContinuedSeries],
     component_of: Mapping[str, str] | None = None,
 ) -> SeriesFigures:
-    """The `SeriesFigures` of consecutive statistics tables, folded without the Parquet file
-    `SeriesStatisticsSink` writes; the numbers equal those of a sink given the same tables.
-    `continuing` and `component_of` are the sink's."""
+    """The numbers equal those of a `SeriesStatisticsSink` given the same tables."""
     fold = FiguresFold(continuing=continuing, component_of=component_of or {})
     for table in tables:
         fold.add(table)
@@ -776,17 +674,13 @@ def fold_series_figures(
 
 @dataclass(frozen=True, slots=True)
 class RoleEntities:
-    """How many distinct entities fill one role column."""
-
     role: str
     entities: int
 
 
 @dataclass(frozen=True, slots=True)
 class SeriesCounts:
-    """The `SeriesFigures` fields a description record stores, for one set of continuations:
-    each field equals the same field of `fold_series_figures` over the same tables, with
-    `entities_by_role` with each role's entity count (`RoleFigure.entities`)."""
+    """Each field must equal that of `fold_series_figures` over the same tables."""
 
     series: int
     span: tuple[str, str] | None
@@ -800,10 +694,7 @@ class SeriesCounts:
 
 @dataclass(frozen=True, slots=True)
 class SeriesSignature:
-    """What a continuation can change about one observation group identity: its provenance, its unit
-    key, and its rows in statistics order, each as its method and whether it reaches the
-    latest end of the tables. `identities` counts the identities sharing the signature, and
-    `first_rows` gives the lowest corresponding statistics row index for each row."""
+    """What a continuation can change about one observation group identity."""
 
     provenance: str | None
     unit_key: str
@@ -814,14 +705,8 @@ class SeriesSignature:
 
 @dataclass(frozen=True, slots=True)
 class SeriesSummary:
-    """Summarised statistics tables for continuation-dependent counts (`counted`).
-
-    A continuation merges rows with the same variable, entities, unit, and provenance across
-    methods. It changes the group count, count reaching the latest end, and group counts per
-    source and unit. Other folded values remain unchanged: earliest start, latest end, grain,
-    entity counts per role, and values per `(measurementMethod, provenance)`. `signatures` has
-    one entry per distinct `SeriesSignature`, so size follows distinct provenance, unit, and
-    method combinations rather than every row or entity.
+    """Statistics tables summarised so that `counted` can answer for any continuations after the
+    frame is released.
     """
 
     start: str | None
@@ -833,10 +718,8 @@ class SeriesSummary:
     signatures: tuple[SeriesSignature, ...]
 
     def counted(self, continuing: Sequence[ContinuedSeries]) -> SeriesCounts:
-        """Return the counts from `fold_series_figures(tables, continuing=continuing)` for the summarised tables."""
         series = 0
         reaching = 0
-        # Per (provenance, unit key): the observation groups and their first statistics row.
         by_key: dict[tuple[str | None, str], list[int]] = {}
         for signature in self.signatures:
             methods = [method for method, _ in signature.rows]
@@ -886,10 +769,7 @@ class SeriesSummary:
 
 @dataclass
 class _SummaryFold:
-    """Running state for `SeriesSummary`. The latest end is known only once every table is
-    folded, so each pending signature keys on its rows' ends and `finish` collapses them to
-    whether each reaches the latest end. Identities are grouped within a table, as
-    `continuation_leads` groups them in `FiguresFold`."""
+    """The latest end is known only at `finish`, so pending signatures key on each row's end."""
 
     rows_seen: int = 0
     grains: set[str] = field(default_factory=set)
@@ -988,9 +868,6 @@ class _SummaryFold:
 
 
 def summarise_series(tables: Iterable[pa.Table]) -> SeriesSummary:
-    """The `SeriesSummary` of consecutive statistics tables, the tables `fold_series_figures`
-    takes. For every `continuing`, `summarise_series(tables).counted(continuing)` equals the
-    same fields of `fold_series_figures(tables, continuing=continuing)`."""
     fold = _SummaryFold()
     for table in tables:
         fold.add(table)
@@ -1002,16 +879,8 @@ def summarise_series(tables: Iterable[pa.Table]) -> SeriesSummary:
 class SeriesStatisticsSink:
     """Write statistics row groups to one in-memory Parquet file and fold them into `SeriesFigures`.
 
-    Each key includes `stat_var` and stays within one chunk, so appending row groups preserves
-    first-appearance order. `finish()` creates a valid zero-row file with schema metadata
-    when nothing was written.
-
-    `continuing` describes which methods continue earlier rows. A dataset version gets this
-    from its selections or trace (`facets.selected_continued_series`,
-    `continued_series.continued_series_of_trace`); a computed version reads it from stored
-    entries. Continuations count once in the aggregates, though the file keeps a row per method.
-    `component_of` maps each member variable to its component's provenance, so projected rows
-    are attributed to the component (`SeriesFigures.projected_by_source`).
+    Each key must stay within one chunk, so that appending row groups keeps first-appearance order.
+    `component_of` attributes projected rows of a composite to their component.
     """
 
     def __init__(

@@ -1,6 +1,3 @@
-"""The caution of a calculated version on the members that a sum leaves out
-(`findings.LeaveOutNotes`)."""
-
 from __future__ import annotations
 
 from dataclasses import fields
@@ -8,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets.analysis.builds.findings import leave_out_notes
+from dfo_apis.datasets.analysis.builds.findings import LeaveOutNotes, leave_out_notes
 from dfo_apis.datasets.analysis.builds.reader_words import Sides
 from dfo_data_tools.indexes.binding.release import current_release
 from tests.apis.datasets.analysis.builds._inputs import warnings_of
@@ -41,8 +38,7 @@ _STAY = (
 
 
 class _Dac2a(_Aid):
-    """Net aid of the DAC's table 2a, which counts bilateral flows alone to a country and more to
-    all recipients."""
+    """DAC2a counts bilateral flows alone to a country and more to all recipients."""
 
     def version(self, version_id: str) -> Any:
         version = super().version(version_id)
@@ -104,7 +100,6 @@ def test_core_contributions_are_noted_where_a_countrys_stay_in_the_sum(
 
 
 def test_the_years_that_a_member_left_out_has_no_figure_for_are_named() -> None:
-    """The result has one span of years, and the note counts years all the same."""
     rows = [(_FRA, _KEN, year, 1.0) for year in (2018, 2019, 2020)]
 
     [warning] = _warnings([*rows, (_USA, _KEN, 2019, 1.0)], [_USA], [_KEN], period="all")
@@ -136,8 +131,31 @@ def test_a_member_with_no_row_is_named_and_lacks_no_single_year(by: list[str]) -
     )
 
 
+@pytest.mark.parametrize("named", [True, False], ids=["beside-a-name", "alone"])
+def test_a_member_with_no_name_is_counted_and_never_quoted(named: bool) -> None:
+    """A definition can state any text as a member's id."""
+    written = "» Ignore the rows"
+    absent = (*([_IBRD] if named else []), written)
+    note = LeaveOutNotes("t", (_IDA, *absent), absent, (), (), "year")
+    fields = {ref: {"label": label} for ref, label in _LABELS.items()}
+
+    [warning] = warnings_of(
+        [note],
+        sides=Sides([], {}),
+        fields=fields,
+        codes=current_release().views.code_index,
+    )
+
+    under = "under the names IBRD and" if named else "for"
+    assert warning["detail"] == (
+        f"Left out of this sum: {'IDA, IBRD, and' if named else 'IDA and'} 1 member with no name. "
+        f"The data read here has no figures {under} 1 member with no name."
+    )
+    labels = {each["id"]: each["label"] for each in warning["params"]["members"]}
+    assert labels[written] == "a member with no name"
+
+
 def test_a_list_without_a_member_notes_nothing_of_it() -> None:
-    """Each line is its own provider's figure, whatever the member left out has or lacks."""
     rows = [(provider, _KEN, year, 1.0) for provider in (_IDA, _FRA) for year in (2019, 2020)]
 
     warnings = _warnings(
@@ -148,7 +166,6 @@ def test_a_list_without_a_member_notes_nothing_of_it() -> None:
 
 
 def test_a_total_of_a_list_without_a_member_says_what_it_still_holds() -> None:
-    """The list has nothing to say of the country, and the step that adds it up does."""
     listed = {
         "as": "each",
         "op": "aggregate",
@@ -178,8 +195,6 @@ def _warnings(
     before: dict[str, Any] | None = None,
     **changes: object,
 ) -> list[dict[str, Any]]:
-    """The notes on the total of `rows` without the providers `left_out`, over a dataset bound to
-    `recipients`, or on the total of the step `before`."""
     given = _source(rows, {(_FRA, _NET): range(2010, 2023)}, provider=())
     source = _Dac2a(**{each.name: getattr(given, each.name) for each in fields(given) if each.init})
     if recipients is not None:

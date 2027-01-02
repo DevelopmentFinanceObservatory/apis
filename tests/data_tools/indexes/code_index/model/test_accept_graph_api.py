@@ -1,8 +1,4 @@
-"""Acceptance cases the Graph API design commits against the fixture code index: a roll-up of
-CRS purposes reads each code once, so parent-coded observations count exactly once, and group
-totals are keyed by the design's group ids (P6).
-
-The rows come from `accept-graph.md`."""
+"""Acceptance cases from the Graph API design's `accept-graph.md`."""
 
 from __future__ import annotations
 
@@ -14,9 +10,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 
 def test_a_roll_up_of_every_crs_purpose_root_reads_each_code_exactly_once():
-    """CRS records carry one purpose each, so a parent's own records sit apart from its
-    children's. Rolling up the roots reads every purpose code once: none twice, which would
-    count a parent-coded record again, and none missed."""
+    """CRS records have one purpose each, so a roll-up must read every code once."""
     index = get_index()
     purposes = [row.dcid for row in index.codes if row.code_system == "crsPurpose"]
     roots = [row.dcid for row in index.codes if row.code_system == "crsPurpose" and not row.parent]

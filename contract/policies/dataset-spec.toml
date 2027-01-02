@@ -130,16 +130,14 @@ does not restate the rule itself.
 """
 
 immutable_once_released = [
-  "a published entry's fields other than lifecycle",
-  "the active -> retired direction of lifecycle -- it never moves retired -> active",
+  "a published entry's fields other than mappings and causes",
 ]
 
 forbidden = [
-  "reusing a retired code's spelling for a new meaning",
   "changing what a published code means",
 ]
 
 minor = [
   "adding a new code entry",
-  "moving a published entry's lifecycle from active to retired",
+  "deleting an entry no endpoint answers",
 ]

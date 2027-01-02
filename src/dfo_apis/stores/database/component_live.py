@@ -1,4 +1,4 @@
-"""Dataset-side subscriptions for live components, including viewers without `hold` rows."""
+"""Subscriptions for live components, including viewers with no `hold` rows."""
 
 from __future__ import annotations
 
@@ -6,40 +6,13 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import cast
 
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
 from dfo_apis.stores.database.store import Transaction
-from dfo_data_tools.platform.runtime.flags import lenient_bool
 
 
 @dataclass(frozen=True, slots=True)
 class Subscriber:
-    """A component to visit in a pass, ordered by its durable numeric cursor."""
-
     component_id: str
     pass_id: int
-
-
-class ComponentWriteSettings(BaseSettings):
-    """`DFO_V2_COMPONENT_WRITES`, read on each construction. Only `1` and `true` turn it on,
-    ignoring case and surrounding whitespace. The app mounts the `/v2` component write routes
-    with it, beside `DFO_V2_MOUNT_COMPONENTS`, and the stores schedule component passes with
-    it."""
-
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    v2_component_writes: bool = False
-
-    @field_validator("v2_component_writes", mode="before")
-    @classmethod
-    def _parse_flag(cls, value: object) -> object:
-        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
-
-
-def scheduling_enabled() -> bool:
-    """Whether new component passes are scheduled: `DFO_V2_COMPONENT_WRITES` is on."""
-    return ComponentWriteSettings().v2_component_writes
 
 
 def present(tx: Transaction) -> bool:
@@ -53,7 +26,6 @@ def present(tx: Transaction) -> bool:
 
 
 def datasets(tx: Transaction) -> list[str]:
-    """Datasets requiring independent live refresh, including those without `hold` rows."""
     if not present(tx):
         return []
     return [
@@ -65,7 +37,6 @@ def datasets(tx: Transaction) -> list[str]:
 
 
 def subscribed(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, int]:
-    """How many live components are drawn on each of `dataset_ids` that has any."""
     if not present(tx):
         return {}
     return {
@@ -79,7 +50,6 @@ def subscribed(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, int]:
 
 
 def has_subscribers(tx: Transaction, dataset_id: str) -> bool:
-    """Whether publication should enqueue a component pass for this dataset."""
     return (
         present(tx)
         and tx.fetch_one(
@@ -98,7 +68,7 @@ def update(
     drawn_on: str | None,
     checked_on: str | None,
 ) -> int:
-    """Set the subscription under its component lock and return its pass cursor."""
+    """Call under the component's lock. Returns its pass cursor."""
     row = tx.fetch_one(
         """
         INSERT INTO datasets.component_live_subscription (component_id, dataset_id, drawn_on, checked_on)
@@ -114,7 +84,6 @@ def update(
 
 
 def remove(tx: Transaction, component_id: str) -> None:
-    """Remove a fixed or withdrawn component from live discovery."""
     if present(tx):
         tx.execute(
             "DELETE FROM datasets.component_live_subscription WHERE component_id = %s",
@@ -125,7 +94,6 @@ def remove(tx: Transaction, component_id: str) -> None:
 def batch(
     tx: Transaction, *, dataset_id: str, target: str, after: int, limit: int
 ) -> list[Subscriber]:
-    """Live components not already drawn or checked against this head."""
     rows = tx.fetch_all(
         """
         SELECT component_id, pass_id FROM datasets.component_live_subscription

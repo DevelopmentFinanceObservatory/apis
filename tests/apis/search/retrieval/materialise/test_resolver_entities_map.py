@@ -1,16 +1,14 @@
-"""Pins standard resolution from the first `observationAbout` entity and the empty-entity path."""
-
 from __future__ import annotations
 
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, entities_by_role
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard import standard_resolve
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
     destination_entity,
@@ -74,7 +72,6 @@ class TestStandardResolverEntitiesMap:
         assert result.sv_dcids == ["sv_a"]
 
     def test_empty_entities_map_is_the_no_entity_bare_coverage_path(self):
-        """An empty entity map uses bare coverage without a place probe."""
         shape = _standard_shape(["sv_a"])
 
         result = standard_resolve(
@@ -91,8 +88,6 @@ class TestStandardResolverEntitiesMap:
 
 
 class TestBoundaryHelperMatchesReplacedLiterals:
-    """Subject shapes use `observationAbout`. Directional shapes map places to declared roles."""
-
     def test_standard_places_stay_on_the_subject_key(self):
         shape = _standard_shape(["sv_a"])
         graph = _obs_graph("sv_a", "country/KEN", 1)
@@ -112,7 +107,6 @@ class TestBoundaryHelperMatchesReplacedLiterals:
         assert result.sv_dcids == ["sv_a"]
 
     def test_standard_promote_places_a_posted_subject_on_the_destination_role(self):
-        """A role-bearing StatVar maps the posted subject ref to its recipient role."""
         sv_dcid = "Count_Person_RoleBearingStandardPromote"
         nodes = {
             sv_dcid: {
@@ -131,13 +125,13 @@ class TestBoundaryHelperMatchesReplacedLiterals:
             },
             "country/KEN": {"label": "Kenya", "type": "Country"},
         }
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(
                 PERSON_COUNT_SHAPE, entities=[destination_entity("country/KEN", "Kenya")]
             )[1],
         )
 
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(nodes=nodes),
@@ -150,7 +144,6 @@ class TestBoundaryHelperMatchesReplacedLiterals:
         assert region.no_data_reason == "no_observations"
 
     def test_standard_promote_labels_the_placed_entity_directional(self, monkeypatch):
-        """A role-bearing StatVar labels the posted place as `destination`."""
         sv_dcid = "Count_Person_RoleBearingStandardPromoteLabelled"
         nodes = {
             sv_dcid: {
@@ -169,7 +162,7 @@ class TestBoundaryHelperMatchesReplacedLiterals:
             },
             "country/KEN": {"label": "Kenya", "type": "Country"},
         }
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(
                 PERSON_COUNT_SHAPE, entities=[destination_entity("country/KEN", "Kenya")]
             )[1],
@@ -180,7 +173,7 @@ class TestBoundaryHelperMatchesReplacedLiterals:
             [(sv_dcid, "f1", "country/USA", "country/KEN", [2020])],
             role_names={sv_dcid: RoleNames(donor="provider", recipient="recipient")},
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(nodes=nodes),
@@ -194,7 +187,6 @@ class TestBoundaryHelperMatchesReplacedLiterals:
         assert roles_by_ref == {"country/KEN": "destination"}
 
     def test_standard_promote_refuses_a_posted_subject_on_an_unplaceable_role(self):
-        """A subject ref cannot map to a declared role outside the axis vocabulary."""
         sv_dcid = "Count_Person_UnplaceableRoleStandardPromote"
         nodes = {
             sv_dcid: {
@@ -211,13 +203,13 @@ class TestBoundaryHelperMatchesReplacedLiterals:
             },
             "country/KEN": {"label": "Kenya", "type": "Country"},
         }
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_base(
                 PERSON_COUNT_SHAPE, entities=[destination_entity("country/KEN", "Kenya")]
             )[1],
         )
 
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=FakeGraph(nodes=nodes),

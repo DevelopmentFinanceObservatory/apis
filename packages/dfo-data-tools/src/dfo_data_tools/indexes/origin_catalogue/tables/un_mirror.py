@@ -1,54 +1,12 @@
-"""Copies the UN System Data Commons facts search reads for a UN candidate.
+"""Copies the UN System Data Commons facts Search reads for a UN candidate, so derivation sends the
+UN deployment nothing.
 
-Search derives a shape from a recalled candidate's node facts. For a UN
-candidate the catalogue job copies those facts into the build, so derivation
-sends the UN deployment nothing. `build_un_mirror` reads, for every registered
-agency:
+Variables are found by walking each agency's StatVarGroup tree, since a series' `<-populationType`
+list repeats its page token past 1,000 members. The walk is checked against the deployment's unpaged
+group counts, which decide whether the tables are whole.
 
-1. every member variable, by walking the agency's StatVarGroup tree from its
-   root group (`un_root_group`): `<-specializationOf` finds each level's
-   groups and `<-memberOf` each group's variables. Groups are small, where a
-   indicator's `<-populationType` list repeats its page token past 1,000
-   members.
-2. each variable's `->*` arcs, kept as `UnArc` rows. Its `populationType` arc
-   names its indicator.
-3. the UN deployment's count of the variables under the root group and
-   under each of the root's child groups (`UnGroupCounts`), which the
-   deployment computes without paging. The walk must find the same child
-   groups and the same count under each.
-
-It then walks the UN topic tree from `undata/topic/Root` and keeps, for every
-topic, the admitted variables `topic_walk.walk_topics` reaches from it.
-
-A variable whose indicator a registry entry excludes is listed in
-`UnMirror.excluded_variables` and has no arcs, and is a leaf of no topic.
-The tables keep the name of each excluded indicator
-(`UnMirror.excluded_series_names`), read from the `populationType` arc of the
-indicator's variables before those arcs are set aside.
-
-The table is complete or absent. A read that stops advancing, a count that
-differs, a variable naming no indicator, a topic or peer group the walk names
-that answers no arcs, a topic tree yielding no topic, a variable under an
-agency's groups that does not include its id prefix (as one listed under two
-agencies' groups does for one of them), tables breaking `UnMirror`'s invariants, an excluded indicator
-with no member and an excluded indicator no variable names each return an
-`UnMirrorFault`, and a build with a fault has no mirror. All but the last two
-say the UN deployment's answer is incomplete (`UnMirrorFault.incomplete`),
-which another run may read whole. The last two are a registry entry naming an
-indicator absent from the agency or unnamed by the UN deployment. A read the UN
-deployment fails raises `dfo_data_tools.datacommons.graph.errors.GraphReadError`. A read it answers with HTTP
-429 is repeated after a wait, three times at most.
-
-Every `/v2/node` read follows `dfo_data_tools.indexes.origin_catalogue.tables.node_reads`' rules: a read
-the UN front door refuses is read again in halves, a node a read naming
-several leaves out or answers empty is read again alone, and a page
-repeating a token is requested again. A read those rules cannot answer
-whole is an `un_read_refused`, `un_node_omitted` or `un_enumeration_stalled`
-fault. The count check decides whether the tables are whole, whatever the
-pages did.
-
-At most `UN_MIRROR_CONCURRENCY` requests are in flight against the UN
-deployment.
+The tables are complete or absent: any fault leaves the build with no mirror. An excluded
+indicator's variables are listed but have no arcs. A failed read raises `GraphReadError`.
 """
 
 from __future__ import annotations
@@ -81,11 +39,8 @@ from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import (
 from dfo_data_tools.platform.publication.jobs import emit
 
 UN_MIRROR_CONCURRENCY: Final[int] = 4
-"""The most requests the enumeration keeps in flight against the UN deployment."""
-
 UN_SITE_SUFFIX: Final[str] = "/core/api"
-"""The path of the UN deployment's API root under its site root. The group
-counts are served by the site, beside the API."""
+"""The group counts are served by the site, beside the API."""
 
 _GROUP_INFO_PATH: Final[str] = "/api/variable-group/info"
 _ROOT_GROUP_PREFIX: Final[str] = f"{UN_ID_PREFIX}g/"
@@ -95,13 +50,10 @@ _SERIES_ARC: Final[str] = "populationType"
 _TOPIC_MEMBER_ARCS: Final[tuple[str, ...]] = ("relevantVariable", "member")
 
 _TOPIC_ROOTS_PER_WALK: Final[int] = 500
-"""Topics walked together. A walk holds every root's visited nodes at once,
-and the UN deployment has about 32,000 topics."""
+"""A walk keeps every root's visited nodes at once, and there are about 32,000 topics."""
 
 _RATE_LIMITED: Final[int] = 429
 _SITE_BACKOFF_SECONDS: Final[tuple[float, ...]] = (1.0, 4.0)
-"""The waits between the three attempts a group count read makes."""
-
 type UnMirrorFaultKind = Literal[
     "un_enumeration_stalled",
     "un_excluded_series_missing",
@@ -129,27 +81,18 @@ _INCOMPLETE_FAULT_KINDS: Final[frozenset[UnMirrorFaultKind]] = frozenset(
         "un_variable_without_series",
     }
 )
-"""The faults the UN deployment's answer causes. No registry entry decides whether a read advances
-or the front door admits it, a count agrees, a variable names its series, a topic answers its arcs,
-a variable sits under one agency or carries its agency's id prefix, where an excluded series with
-no member or no name is an entry naming the wrong series."""
+"""Faults caused by the UN deployment's answer, which another run may read whole. The others are
+wrong registry entries.
+"""
 
 
 def un_root_group(agency: UnAgency) -> str:
-    """The StatVarGroup every group of `agency` specialises: `undata/g/<segment>`."""
     return f"{_ROOT_GROUP_PREFIX}{agency.segment}"
-
-
-# --- Tables ------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
 class UnArc:
-    """One target of one arc of a node, as `/v2/node` answers `->*`:
-    `property` is the arc, `dcid` the target node or `value` the literal,
-    `name` the target's name and `types` its types. The answer's
-    `provenanceId` is dropped. The UN tables and the arc tables
-    (`dfo_data_tools.indexes.origin_catalogue.tables.arc_tables`) both have their arcs as these rows."""
+    """One target of one arc of a node, as `/v2/node` answers `->*`, without its `provenanceId`."""
 
     property: str
     dcid: str | None = None
@@ -159,8 +102,6 @@ class UnArc:
 
 
 def wire_arcs(arcs: Iterable[UnArc]) -> dict[str, dict[str, list[dict]]]:
-    """`arcs` as `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` returns them: each
-    property's `nodes`, in the order given, each node with the keys it has."""
     wire: dict[str, dict[str, list[dict]]] = {}
     for arc in arcs:
         node: dict = {}
@@ -177,28 +118,23 @@ def wire_arcs(arcs: Iterable[UnArc]) -> dict[str, dict[str, list[dict]]]:
 
 
 def import_added(arc: UnArc) -> bool:
-    """Whether `dfo_data_tools.datacommons.graph.visible_arcs.dfo_visible` hides `arc`, which every served read then leaves out
-    (`dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` live, `dfo_data_tools.indexes.origin_catalogue.serving.graph` from the tables)."""
+    """Whether served reads leave `arc` out (`dfo_visible`)."""
     return not dfo_visible(arc.property, arc.dcid)
 
 
 @dataclass(frozen=True, slots=True)
 class UnVariable:
-    """One admitted UN variable: its indicator, the `populationType` target, and
-    every arc it has. Arcs are ordered by property, and targets of one
-    property keep the order the UN deployment answered them in."""
+    """`arcs` are ordered by property, keeping the UN's order within one."""
 
     series: str
     arcs: tuple[UnArc, ...]
 
     def wire_arcs(self) -> dict[str, dict[str, list[dict]]]:
-        """The arcs as `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` returns them."""
         return wire_arcs(self.arcs)
 
 
 class UnMirrorTableError(ValueError):
-    """The UN tables break an invariant their readers rely on. `subject` is
-    a variable, indicator, topic or agency segment at fault."""
+    """The UN tables break an invariant their readers rely on. `subject` is at fault."""
 
     def __init__(self, message: str, *, subject: str) -> None:
         super().__init__(message)
@@ -207,20 +143,9 @@ class UnMirrorTableError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class UnMirror:
-    """The UN tables of one build.
+    """The UN tables of one build. Construction raises `UnMirrorTableError` if they disagree.
 
-    `variables` maps every admitted variable of every registered agency to
-    its `UnVariable`. `excluded_variables` maps every variable of an excluded
-    indicator to that indicator. `topics` maps each UN topic to the admitted
-    variables the topic walk reaches from it, in walk order. `exclusions`
-    maps each excluded indicator to the DFO provenance its registry entry
-    names, and `excluded_series_names` each excluded indicator to its name.
-    `agencies` maps each agency's id segment to its counts.
-
-    Construction refuses a variable both admitted and excluded, an admitted
-    variable of an excluded indicator, an excluded variable whose indicator
-    `exclusions` does not list, names for any indicator but the excluded ones, a topic with no leaf or with a leaf outside
-    `variables`, and agency counts that do not sum to the tables.
+    `topics` lists only admitted variables, in walk order.
     """
 
     variables: Mapping[str, UnVariable]
@@ -276,7 +201,6 @@ class UnMirror:
             )
 
     def series_members(self) -> dict[str, tuple[str, ...]]:
-        """Each admitted indicator's member variables, sorted."""
         members: dict[str, list[str]] = {}
         for dcid in sorted(self.variables):
             members.setdefault(self.variables[dcid].series, []).append(dcid)
@@ -291,13 +215,12 @@ EMPTY_UN_MIRROR: Final = UnMirror(
     excluded_series_names={},
     agencies={},
 )
-"""The UN tables of a build whose registry lists no UN agency."""
 
 
 def foreign_variables(mirror: UnMirror) -> list[str]:
-    """The admitted and excluded variables of `mirror` whose id starts with
-    no agency's `undata/<segment>/`, sorted. Admission reads a UN variable's
-    agency from that prefix, so the tables have none."""
+    """Admission reads a UN variable's agency from its `undata/<segment>/` prefix, so the tables
+    have no such variable.
+    """
     prefixes = tuple(f"{UN_ID_PREFIX}{segment}/" for segment in mirror.agencies)
     return sorted(
         dcid
@@ -307,8 +230,6 @@ def foreign_variables(mirror: UnMirror) -> list[str]:
 
 
 def registry_exclusions(registry: Registry) -> dict[str, str]:
-    """Each UN indicator the registry excludes, mapped to the DFO provenance
-    its entry names."""
     return {
         exclusion.series: exclusion.dfo_provenance
         for agency in registry.un_system
@@ -316,29 +237,20 @@ def registry_exclusions(registry: Registry) -> dict[str, str]:
     }
 
 
-# --- Collaborators -----------------------------------------------------------
-
-
 class UnMirrorGraph(Protocol):
-    """The UN deployment's `/v2/node` POST, which `dfo_data_tools.datacommons.graph.client.GraphClient` provides."""
-
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
 
 class UnGroupCounts(Protocol):
-    """The UN deployment's count of the distinct variables under a
-    StatVarGroup and under each of its child groups, keyed by group. A group
-    the deployment does not give any count for is absent."""
+    """Distinct variable counts under a group and each child. A group with no count is absent."""
 
     def __call__(self, group: str) -> Mapping[str, int]: ...
 
 
 class UnSiteClient:
-    """`UnGroupCounts` over the UN site's `POST /api/variable-group/info`,
-    which answers a group's `descendentStatVarCount` and its child groups'
-    from the deployment's group index in one unpaged response. A 5xx, a 429
-    or a transport error is retried, and a read that still fails raises
-    `GraphReadError`."""
+    """`UnGroupCounts` over the UN site's unpaged `/api/variable-group/info`. Raises
+    `GraphReadError` once retries are spent.
+    """
 
     def __init__(
         self,
@@ -405,12 +317,8 @@ def _group_info_body(group: str, response: httpx.Response) -> dict:
 
 
 def un_site_url(un_base_url: str) -> str | None:
-    """The UN site root for an API root ending in `UN_SITE_SUFFIX`, else `None`."""
     base = un_base_url.rstrip("/")
     return base.removesuffix(UN_SITE_SUFFIX) if base.endswith(UN_SITE_SUFFIX) else None
-
-
-# --- Result ------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,16 +331,14 @@ class UnMirrorFault:
 
     @property
     def incomplete(self) -> bool:
-        """Whether the UN deployment's answer is at fault and the registry is not."""
         return self.kind in _INCOMPLETE_FAULT_KINDS
 
 
 @dataclass(frozen=True, slots=True)
 class UnAgencyStats:
-    """What one agency's enumeration read. `variables` counts every member
-    variable, excluded ones included, and `counted` is the UN deployment's
-    count for the agency's root group. `page_retries` counts the page
-    requests sent again because the answer repeated a token."""
+    """`counted` is the UN deployment's count for the agency's root group; `variables` includes
+    excluded ones.
+    """
 
     segment: str
     series: int
@@ -446,8 +352,7 @@ class UnAgencyStats:
 
 @dataclass(frozen=True, slots=True)
 class UnMirrorBuild:
-    """`build_un_mirror`'s result: the tables, or `None` with the faults that
-    kept them from being complete, and what each agency's enumeration read."""
+    """`mirror` is `None` when `faults` kept the tables from being complete."""
 
     mirror: UnMirror | None
     faults: tuple[UnMirrorFault, ...]
@@ -463,7 +368,6 @@ class _Faulted(Exception):
 
 
 def _fault(exc: _Faulted | NodeReadFault) -> UnMirrorFault:
-    """The fault an enumeration step or one of its reads raised."""
     if isinstance(exc, _Faulted):
         return exc.fault
     return UnMirrorFault(kind=exc.kind, subject=exc.subject, detail=exc.detail)
@@ -471,12 +375,9 @@ def _fault(exc: _Faulted | NodeReadFault) -> UnMirrorFault:
 
 @dataclass
 class _Run(NodeRun):
-    """One enumeration's reads (`node_reads.NodeRun`), with the arcs its tables share."""
-
     _arcs: dict[UnArc, UnArc] = field(default_factory=dict)
 
     def arc(self, property: str, node: Mapping) -> UnArc:
-        """The shared `UnArc` for one answered arc target."""
         dcid, value, name = node.get("dcid"), node.get("value"), node.get("name")
         arc = UnArc(
             property=self.string(property),
@@ -488,12 +389,8 @@ class _Run(NodeRun):
         return self._arcs.setdefault(arc, arc)
 
 
-# --- Reads -------------------------------------------------------------------
-
-
 def _compact(run: _Run, arcs: Mapping[str, list[dict]]) -> tuple[UnArc, ...]:
-    """The arcs as shared `UnArc` rows, ordered by property. A target another
-    provenance repeats is kept once, as `dfo_data_tools.datacommons.graph` keeps it."""
+    """A target another provenance repeats is kept once, as the graph client keeps it."""
     compact: dict[UnArc, None] = {}
     for property in sorted(arcs):
         seen: set[str | None] = set()
@@ -505,14 +402,8 @@ def _compact(run: _Run, arcs: Mapping[str, list[dict]]) -> tuple[UnArc, ...]:
     return tuple(compact)
 
 
-# --- Agencies ----------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class _Agency:
-    """One agency's member variables: each admitted one's facts, each
-    excluded one's indicator, each excluded indicator's name, and its counts."""
-
     variables: dict[str, UnVariable]
     excluded: dict[str, str]
     excluded_names: dict[str, str]
@@ -521,7 +412,6 @@ class _Agency:
 
 
 def _walk_groups(run: _Run, root: str) -> dict[str, tuple[str, ...]]:
-    """Every group under `root`, itself included, mapped to its child groups."""
     children: dict[str, tuple[str, ...]] = {}
     frontier = [root]
     while frontier:
@@ -534,7 +424,6 @@ def _walk_groups(run: _Run, root: str) -> dict[str, tuple[str, ...]]:
 def _descendants(
     group: str, children: Mapping[str, tuple[str, ...]], members: Mapping[str, tuple[str, ...]]
 ) -> set[str]:
-    """The distinct variables of `group` and every group under it."""
     variables: set[str] = set()
     seen = {group}
     stack = [group]
@@ -555,8 +444,6 @@ def _check_counts(
     children: Mapping[str, tuple[str, ...]],
     members: Mapping[str, tuple[str, ...]],
 ) -> None:
-    """Refuses a walk whose variable count under the root group, or under
-    any of the root's child groups, differs from the count reported by the UN deployment."""
     root = un_root_group(agency)
     walked = {
         group: len(_descendants(group, children, members)) for group in (root, *children[root])
@@ -582,8 +469,7 @@ def _check_counts(
 
 
 def _read_variables(run: _Run, agency: UnAgency, dcids: Sequence[str]) -> dict[str, UnVariable]:
-    """Each variable's indicator and arcs. A variable with no `populationType`
-    target is a fault, since its indicator decides its admission."""
+    """A variable with no `populationType` is a fault, since its series decides its admission."""
     variables: dict[str, UnVariable] = {}
     for read in run.map(lambda chunk: read_arcs(run, chunk), chunks(dcids)):
         for dcid, arcs in read.items():
@@ -603,8 +489,6 @@ def _read_variables(run: _Run, agency: UnAgency, dcids: Sequence[str]) -> dict[s
 
 
 def _series_names(read: Mapping[str, UnVariable], excluded: Mapping[str, str]) -> dict[str, str]:
-    """Each excluded indicator's name: the first `name` its excluded variables'
-    `populationType` arcs include. an indicator none names is left out."""
     names: dict[str, str] = {}
     for dcid, series in excluded.items():
         if series in names:
@@ -703,13 +587,8 @@ def _read_agency(run: _Run, agency: UnAgency, group_counts: UnGroupCounts) -> _A
     )
 
 
-# --- Topics ------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class _TopicArcs:
-    """`topic_walk.ArcsReader` over the member arcs read from the UN topic tree."""
-
     members: Mapping[str, Mapping[str, tuple[UnArc, ...]]]
 
     def node_arcs_batch(self, dcids: list[str]) -> dict[str, dict | None]:
@@ -726,12 +605,9 @@ class _TopicArcs:
 
 
 def _read_topics(run: _Run, admitted: Mapping[str, UnVariable]) -> dict[str, tuple[str, ...]]:
-    """Every topic under `undata/topic/Root`, mapped to the admitted
-    variables the topic walk reaches from it. A topic reaching none is left
-    out, as the topic table of our mixer leaves it out. A node the walk
-    names that answers no arcs is a fault, since every node has a type and
-    its subtree would otherwise go missing unseen, and so is a tree that
-    yields no topic when `admitted` contains variables."""
+    """A topic reaching no variable is left out. A node answering no arcs is a fault, since its
+    subtree would go missing unseen.
+    """
     members: dict[str, dict[str, tuple[UnArc, ...]]] = {}
     topics: list[str] = []
     frontier = [_TOPIC_ROOT]
@@ -787,9 +663,6 @@ def _read_topics(run: _Run, admitted: Mapping[str, UnVariable]) -> dict[str, tup
     return table
 
 
-# --- Build -------------------------------------------------------------------
-
-
 def build_un_mirror(
     registry: Registry,
     *,
@@ -797,17 +670,13 @@ def build_un_mirror(
     group_counts: UnGroupCounts,
     deadline: float | None = None,
 ) -> UnMirrorBuild:
-    """Enumerates every registered agency and the UN topic tree, and emits
-    each agency's `UnAgencyStats` as `origin_catalogue_un_mirror_enumerated`.
+    """Enumerates every registered agency and the UN topic tree.
 
-    Agencies are read one after another, each with at most
-    `UN_MIRROR_CONCURRENCY` requests in flight. An agency with a fault is
-    named in `faults` and the others are still read, so one run names every
-    agency at fault. `deadline` is an absolute `time.monotonic()` value
-    bounding every read. A read the UN front door refuses is read again in
-    halves. A refusal for a single node is an `un_read_refused` fault.
+    A faulted agency does not stop the others, so one run names every agency at fault. `deadline` is
+    an absolute `time.monotonic()` value.
 
-    Raises `GraphReadError` when a UN read fails or the deadline passes.
+    Raises:
+        GraphReadError: a UN read fails or the deadline passes.
     """
     started = time.monotonic()
     faults: list[UnMirrorFault] = []

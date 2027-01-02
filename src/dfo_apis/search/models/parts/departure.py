@@ -9,32 +9,20 @@ from dfo_apis.search.models.terms.base import StrictModel, UndatedText
 from dfo_apis.search.models.terms.vocab import DEPARTURE_ORDER, DepartureCode
 
 WHERE_REF = "where:"
-"""The `binding_ref` of the `where` token, which carries the subject and the
-destination role."""
 ORIGIN_REF = "origin:"
-"""The `binding_ref` of the token naming the origin role's entities."""
 
 
 def role_ref(role: str) -> str:
-    """The `binding_ref` of the token that names `role`'s entities, open or bound. The
-    subject and the destination share the `where` slot, so they read `where:`; the origin
-    reads `origin:`."""
+    """Subject and destination share the `where` slot."""
     return ORIGIN_REF if role == "origin" else WHERE_REF
 
 
 UNIT_REF = "unit:"
-"""The `binding_ref` of the byline's unit token (axis `unit`). Its options are the Spec's
-`resolved.alternative_measures` entries with axis `unit`, and a departure on the price basis
-carries this ref."""
-
 SOURCE_REF = "source:"
-"""The ref of the byline's source token. The token states it whenever it has text, and
-carries it as `binding_ref` only where the answer binds a source slot."""
+"""The source token has it as `binding_ref` only where the answer binds a source slot."""
 
 METHOD_REF = "method:"
-"""The `binding_ref` of the byline's method token (axis `method`), present only when the
-part's identity binds `measurementMethod`. Its options are the Spec's `facet_options`
-entry with axis `measurementMethod`."""
+"""Present only when the identity binds `measurementMethod`."""
 
 
 class SideTotal(StrictModel):
@@ -194,8 +182,7 @@ class Departure(UndatedText):
 
 
 def departures_in_precedence_order(departures: list[Departure]) -> list[Departure]:
-    """Returns `departures` unchanged when they follow `DepartureCode` precedence order, and
-    raises `ValueError` otherwise. A model receiving a departure list validates it with this."""
+    """Raise `ValueError` unless `departures` follow `DepartureCode` precedence order."""
     ranks = [DEPARTURE_ORDER.index(departure.code) for departure in departures]
     if ranks != sorted(ranks):
         raise ValueError("departures must follow DepartureCode precedence order")

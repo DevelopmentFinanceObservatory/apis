@@ -26,11 +26,11 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-# Real row totals for the CRS families crs_family_233 and widest_shape_members.
+# Real row totals for two CRS families.
 ROW_COUNTS = (462_720, 2_517_909)
 
 CHUNK_ROWS = 500
-"""Synthetic rows per chunk, below the 100,000-row Parquet coalescing threshold."""
+"""Below the 100,000-row Parquet coalescing threshold."""
 
 _STAT_VARS = tuple(f"dcid:CRSSyntheticFlow{i:03d}" for i in range(40))
 _DONORS = tuple(f"country/DNR{i:02d}" for i in range(20))
@@ -41,8 +41,6 @@ _UNITS = ("USD", None)
 
 @dataclass(frozen=True)
 class _SyntheticTable:
-    """A literal implementation of the writers' ``Table`` protocol, without frame grammar."""
-
     columns: tuple[str, ...]
     rows: tuple[tuple[object, ...], ...]
 
@@ -51,10 +49,6 @@ _COLUMNS = ("stat_var", "financingProvider", "financingRecipient", "time_period"
 
 
 def _synthetic_chunks(total_rows: int, *, chunk_rows: int) -> Iterator[_SyntheticTable]:
-    """Yield fixed-pool StatVar/donor/recipient/year/unit chunks. The final chunk may be short.
-
-    Deterministic rows keep input variation out of the measurement.
-    """
     row_index = 0
     while row_index < total_rows:
         this_chunk_rows = min(chunk_rows, total_rows - row_index)
@@ -74,16 +68,12 @@ def _synthetic_chunks(total_rows: int, *, chunk_rows: int) -> Iterator[_Syntheti
 
 
 def _max_rss_bytes() -> int:
-    """Return process peak RSS in bytes. macOS reports bytes, and Linux reports KiB."""
     raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return raw if sys.platform == "darwin" else raw * 1024
 
 
 def _render_in_child(rows: int, format_name: str, result_queue: multiprocessing.Queue) -> None:
-    """Run one writer and return output size, wall time, and peak RSS through the child queue.
-
-    Import the writer in the child so each process measures its own import and write cost.
-    """
+    """Imports the writer in the child, so each process measures its import cost."""
     from dfo_data_tools.materialise.output.formats import (
         Rendering,
         write_csv,
@@ -95,8 +85,6 @@ def _render_in_child(rows: int, format_name: str, result_queue: multiprocessing.
     writer = writers[format_name]
 
     class _DiscardingSink:
-        """Count output bytes and discard the rendered data to keep sink memory small."""
-
         def __init__(self) -> None:
             self._size = 0
 

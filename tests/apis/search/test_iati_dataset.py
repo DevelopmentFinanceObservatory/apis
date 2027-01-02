@@ -1,20 +1,8 @@
-"""Search elects IATI, one dataset of many publisher provenances, from the fixture index.
+"""Search elects IATI, an opt-in dataset of many publisher provenances, from the fixture index.
 
-The fixture index declares `dataset/InternationalAidTransparencyInitiative` with the ten
-publisher provenances the dev graph holds, its StatVars on the CRS five-tuples with
-`iatiTransactionType` beside the CRS codes, the transaction types as the graph holds them, and
-the disbursements parent of types 3, 4, 7 and 8 that DFO declares (`declarations.IATI_DISBURSEMENTS_ALL`).
-IATI is opt-in, so a question answers from it when it names IATI or names a transaction type no
-other table offers. A question naming neither answers from the CRS, and when the CRS finds no
-data for years after its last year, from IATI where IATI answers on the same measure
-(`DatasetDeclaration.default_after_others`, `region.pipeline._default_after_others`).
-IATI reads a missing row as zero, so a sum over transaction types counts a type a publisher
-does not report as nothing.
-
-The dev graph's IATI StatVars declare `financingExtender`, the agency extending the funds, on
-the origin axis where the CRS declares `financingProvider`. The recorded index holds the
-earlier import, whose IATI rows declare `financingProvider`, so every test here reads it under
-a release whose IATI rows declare the extender (`_extender_release`).
+The dev graph's IATI StatVars declare `financingExtender` on the origin axis where the CRS declares
+`financingProvider`. The recorded index holds the earlier import, so every test reads it under
+`_extender_release`.
 """
 
 from __future__ import annotations
@@ -35,7 +23,6 @@ import pytest
 from dfo_apis.search.binding.bind import ShapeRating
 from dfo_apis.search.families.values.measure_election import expand_values
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.parts.asked import AskedSet
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
 from dfo_apis.search.models.request import (
     ParsedInput,
@@ -52,7 +39,6 @@ from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Relaxation
-from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import find_source_hits
 from dfo_apis.search.render.heading import heading_for
@@ -113,15 +99,12 @@ from dfo_data_tools.materialise.output.reshape import (
     groupby_sum,
 )
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
-from search.engine import response_cache_flow
 from search.engine.conjoin import assemble_region
 from search.engine.core import ResolveRecord
-from search.engine.enrichment import late_departures, part_sources
-from search.engine.events import ObservationsEvent, ResponseEvent
+from search.engine.events import ResponseEvent
 from search.engine.options.population import _widen_hierarchical_slots
 from search.engine.region import phase_intake, phase_rank_bind, place_roles
 from search.engine.region import pipeline as pipeline_module
-from search.engine.region.resubmit_request import confirmed_named_sets
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, UnPool
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
@@ -175,15 +158,13 @@ _EXPENDITURE = "IATITransactionType4"
 _DISBURSEMENTS_ALL = "IATITransactionTypeDisbursements"
 _TRANSACTION_TYPE = "iatiTransactionType"
 _SHARED = "CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityB01_CRSPurposeCode12240"
-# One basic nutrition disbursement member of each table, and IATI's expenditure member of it.
 IATI_DISBURSEMENTS = f"Amount_FinancialFlow_Gross_Disbursement_{_DISBURSEMENT}_{_SHARED}_Nominal"
 _IATI_EXPENDITURE = f"Amount_FinancialFlow_Gross_Disbursement_{_EXPENDITURE}_{_SHARED}_Nominal"
 CRS_DISBURSEMENTS = f"Amount_FinancialFlow_Gross_Disbursement_{_SHARED}_Nominal"
-# DAC2a's net ODA to a recipient, on the five-tuple IATI's disbursements publish.
 DAC2A = "provenance/OECDDAC2A"
 DAC2A_NET_ODA = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
 _YEARS = [2022, 2023, 2024]
-# The coverage gives 2025 as the last year the CRS and DAC2a hold and 2026 as IATI's.
+# The coverage gives 2025 as the last year the CRS and DAC2a have and 2026 as IATI's.
 _CRS_YEARS = [*_YEARS, 2025]
 _IATI_YEARS = [*_CRS_YEARS, 2026]
 _LIVE_DATASET = DatasetRef(ref=IATI, label="IATI data")
@@ -191,7 +172,6 @@ _LIVE_SOURCE = SourceRef(
     ref="dc/s/InternationalAidTransparencyInitiative",
     label="International Aid Transparency Initiative (IATI)",
 )
-"""The labels the live catalogue gives IATI's Dataset and Source."""
 _CRS_TO_KENYA: CoverageRow = (CRS_DISBURSEMENTS, "crs", GBR, KEN, _CRS_YEARS)
 
 
@@ -200,15 +180,11 @@ _PROVIDER = RoleNames(donor="financingProvider", recipient="financingRecipient")
 _EXTENDER = RoleNames(donor="financingExtender", recipient="financingRecipient")
 
 
-# The `parentEntity` arcs of the agencies the dev graph places under their countries.
 _PARENTS = {FCDO_PARTY: GBR, _SIDA_PARTY: "country/SWE"}
 
 
 @functools.cache
 def _extender_index(parents: tuple[tuple[str, str], ...] = tuple(_PARENTS.items())) -> CodeIndex:
-    """The fixture index with each IATI StatVar declaring `financingExtender` in place of
-    `financingProvider`, as the dev graph's IATI StatVars do, and each agency under its
-    country (`parents`, by default `_PARENTS`), under its own content hash."""
     parent_of = dict(parents)
     with gzip.open(_INDEX_FIXTURE) as handle:
         document = json.load(handle)
@@ -229,7 +205,6 @@ def _extender_index(parents: tuple[tuple[str, str], ...] = tuple(_PARENTS.items(
 
 @pytest.fixture
 def _extender_release() -> Iterator[None]:
-    """Bind the session release with `_extender_index` as its code index."""
     release = current_release()
     views = dataclasses.replace(release.views, code_index=_extender_index())
     with bound_release(dataclasses.replace(release, views=views)):
@@ -237,8 +212,6 @@ def _extender_release() -> Iterator[None]:
 
 
 def role_names(members: Sequence[str]) -> dict[str, RoleNames]:
-    """The coverage roles of each of `members`: the extender and recipient for an IATI
-    StatVar, the provider and recipient for any other."""
     families = get_index().family_by_dcid
     return {dcid: _EXTENDER if IATI in families[dcid].datasets else _PROVIDER for dcid in members}
 
@@ -253,10 +226,6 @@ def _patch_coverage(
     crs: Sequence[CoverageRow] = (_CRS_TO_KENYA,),
     iati: Sequence[CoverageRow] = (),
 ) -> None:
-    """The FCDO and Sida publish disbursements to Kenya, and the FCDO the rows `iati` gives
-    beside them, UNFPA publishes expenditure alone, the CRS holds the rows `crs` gives, by
-    default the UK's disbursements to Kenya, and DAC2a the UK's net ODA to Kenya, each under
-    its own provenance."""
     members = (
         IATI_DISBURSEMENTS,
         _IATI_EXPENDITURE,
@@ -286,9 +255,6 @@ def _patch_coverage(
 
 
 def iati_graph(variable: str, *members: str, recalled: int | None = None) -> FakeGraph:
-    """A graph holding `members` whose recall returns the first `recalled` of them, every
-    one by default, in order for `variable`, with Kenya, Uganda, the UK and UNFPA resolving
-    by name."""
     svs = list(members[:recalled])
     return FakeGraph(
         nodes={
@@ -326,8 +292,6 @@ _TO_KENYA = entity("Kenya", "destination")
 
 
 def _binds(code: str) -> tuple[SlotBindingDraft, ...]:
-    """The bind model's draft binding the transaction type `code`, which the question's
-    word reads on IATI's shape."""
     return (
         SlotBindingDraft(
             axis="how", property_dcid=_TRANSACTION_TYPE, kind="value", value_dcids=[code]
@@ -338,10 +302,6 @@ def _binds(code: str) -> tuple[SlotBindingDraft, ...]:
 def test_a_question_naming_iati_answers_from_the_dataset_across_its_publishers(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A part naming IATI answers from the dataset, whichever publisher holds the series: the
-    answer cites the dataset and binds it as its source. "disbursements" names the gross
-    disbursement measure and, on IATI's shape, binds the disbursements parent of types 3, 4, 7
-    and 8 through the system's declared default, which states no note."""
     name_dataset(monkeypatch, IATI)
     llm = ScriptedLLM("disbursements", entities=(_TO_KENYA,))
 
@@ -363,7 +323,6 @@ def test_a_question_naming_iati_answers_from_the_dataset_across_its_publishers(
 
 
 def _codes_summed(part: DefinitePart) -> list[tuple[str | None, str | None, str]]:
-    """The part's `codes_summed` departures as `(binding_ref, shown, text)`."""
     return [
         (departure.binding_ref, departure.shown, departure.text)
         for departure in part.departures
@@ -390,11 +349,6 @@ def _origins(spec) -> set[str]:
 def test_uk_aid_named_on_iati_answers_from_the_fcdos_rows(
     monkeypatch: pytest.MonkeyPatch, second_filer: tuple[str, list[int]] | None, grouped: bool
 ):
-    """IATI files the UK's aid under the FCDO, which the graph places under the UK, so "the
-    UK" on the extender reads the FCDO's rows and the answer binds the FCDO. Filed by one IATI
-    publisher in the asked year, the role is named as the UK's group; filed by two, whose
-    accounts can overlap, it names no group, so each party stands on its own row. A second
-    filer counts only in the asked years and only as a publisher of IATI."""
     name_dataset(monkeypatch, IATI)
     if second_filer is not None:
         facet, years = second_filer
@@ -422,7 +376,6 @@ def test_uk_aid_named_on_iati_answers_from_the_fcdos_rows(
     assert _closure_departures(part) == (
         [("origin:", (_party_label(FCDO_PARTY),), ("IATI",), "agency")] if grouped else []
     )
-    # Named as a group or not, the FCDO is there because the question named the UK.
     resolved = part.spec.resolved
     assert [(role, group.ref, members) for role, group, members in resolved.named_sets] == [
         ("origin", GBR, {FCDO_PARTY})
@@ -447,9 +400,6 @@ def _party_label(dcid: str) -> str:
 
 
 def _closure_departures(part: DefinitePart) -> list[tuple]:
-    """The `group_read_as_members` departures `part` carries, each with the closure facts
-    its Spec reads: the parties it names, the datasets recording them and the role noun.
-    The wire departure's `shown` joins the parties' names."""
     facts = {
         fact.binding_ref: fact
         for fact in spec_departure_facts(part.spec, operations=())
@@ -465,8 +415,6 @@ def _closure_departures(part: DefinitePart) -> list[tuple]:
     return closures
 
 
-# Parties IATI publishes on the origin axis, which `test_uk_aid_filed_under_several_agencies`
-# places under the UK beside the FCDO.
 _OTHER_AGENCIES = (
     "GlobalAffairsCanada",
     "BelgianDevelopmentCooperation",
@@ -476,9 +424,6 @@ _OTHER_AGENCIES = (
 
 @pytest.mark.parametrize("others", [1, 3], ids=["two-agencies", "four-agencies"])
 def test_uk_aid_filed_under_several_agencies(monkeypatch: pytest.MonkeyPatch, others: int):
-    """With several agencies under the UK filed by one IATI publisher, "the UK" binds each,
-    and the heading and the role's departure name the agencies, or count them past three
-    under the role's noun, where a group of countries reads "the 2 ... members"."""
     agencies = (FCDO_PARTY, *_OTHER_AGENCIES[:others])
     release = current_release()
     index = _extender_index(tuple((agency, GBR) for agency in agencies))
@@ -519,27 +464,7 @@ def test_uk_aid_filed_under_several_agencies(monkeypatch: pytest.MonkeyPatch, ot
             assert group.label not in origin.text
 
 
-def test_a_recorded_party_read_through_its_agencies_is_confirmed_by_the_code_index():
-    """A set of a posted question record on a donor country is kept when its members are
-    agencies the code index lists under the country, and drops when they are not."""
-    release = current_release()
-    views = dataclasses.replace(release.views, code_index=_extender_index(((FCDO_PARTY, GBR),)))
-    graph = FakeGraph(nodes={GBR: {"label": "United Kingdom", "type": "Country"}})
-    recorded = [
-        AskedSet(role="origin", group=EntityGroup(ref=GBR, label="the UK"), members=[member])
-        for member in (FCDO_PARTY, KEN)
-    ]
-
-    with bound_release(dataclasses.replace(release, views=views)):
-        kept, dropped = confirmed_named_sets(recorded, graph=graph, deadline=None)
-
-    assert kept is not None
-    assert (kept.group.label, kept.members) == ("United Kingdom", [FCDO_PARTY])
-    assert dropped is None
-
-
 def test_uk_aid_on_the_crs_binds_the_uk_alone():
-    """The CRS lists no agency, so "the UK" there reads the UK's own rows alone."""
     llm = ScriptedLLM("disbursements", entities=(_FROM_THE_UK, _TO_KENYA))
 
     response = resolve(
@@ -557,9 +482,6 @@ def test_uk_aid_on_the_crs_binds_the_uk_alone():
 def test_disbursements_bind_the_parent_over_the_binders_expenditure(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "disbursements" names the disbursements parent, so a bind reply choosing expenditure
-    (type 4), which the question does not name, gives way to the parent and the answer says
-    so."""
     name_dataset(monkeypatch, IATI)
     llm = ScriptedLLM("disbursements", entities=(_TO_KENYA,), drafted=_binds(_EXPENDITURE))
 
@@ -593,10 +515,6 @@ def _row(provenance: str, name: str, *, dataset: DatasetRef | None = None) -> Pr
 def test_a_parsed_part_naming_iati_answers_when_recall_returns_only_the_crs_family(
     monkeypatch: pytest.MonkeyPatch, bind_catalogue: Callable[[Catalogue], None]
 ):
-    """Recall returns the CRS row alone. The request's source scope holds IATI's publisher
-    provenances, and a family lists the datasets that publish it, so the IATI family joins
-    recall only where the two compare as datasets. The answer then reads IATI's series in
-    place of refusing `qualifier_not_bound`."""
     iati = _LIVE_DATASET
     rows = (
         _row(CRS, "CRS"),
@@ -605,7 +523,6 @@ def test_a_parsed_part_naming_iati_answers_when_recall_returns_only_the_crs_fami
         _row(_UNFPA_PROVENANCE, "IATI UNFPA", dataset=iati),
     )
     bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
-    # Recall adds the broadest row of IATI's family, which the graph and coverage hold.
     broadest = min(
         (row for row in get_index().statvars if f"_{_DISBURSEMENT}_" in row.dcid),
         key=lambda row: len(row.constraint_properties),
@@ -644,9 +561,6 @@ def test_a_parsed_part_naming_iati_answers_when_recall_returns_only_the_crs_fami
 def test_a_part_naming_iati_and_no_transaction_type_counts_disbursements(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A part naming no transaction type binds the disbursements parent of types 3, 4, 7 and
-    8 through the system's open-slot default, names its measure disbursements, and states the
-    note naming the types."""
     name_dataset(monkeypatch, IATI)
     llm = ScriptedLLM("funding", entities=(_TO_KENYA,))
 
@@ -662,13 +576,10 @@ def test_a_part_naming_iati_and_no_transaction_type_counts_disbursements(
     assert part.spec.resolved.measure_label == "disbursements"
     note = get_index().declarations[_TRANSACTION_TYPE].defaults[-1].note
     assert [w.message for w in part.warnings if w.code == "slot_defaulted"] == [note]
-    # The FCDO and Sida file type 3 disbursements alone, the figures the parent's name means.
     assert _codes_summed(part) == []
 
 
 def test_a_sum_over_several_transaction_types_names_them(monkeypatch: pytest.MonkeyPatch):
-    """The FCDO files expenditure beside its disbursements, so the disbursements parent adds
-    types 3 and 4, and the part names both with their codes on the how slot's token."""
     name_dataset(monkeypatch, IATI)
     _patch_coverage(monkeypatch, iati=[(_IATI_EXPENDITURE, "fcdo", FCDO_PARTY, KEN, _IATI_YEARS)])
 
@@ -696,9 +607,6 @@ _BY_UNFPA = entity("UNFPA", "origin")
 def test_unfpas_spending_and_disbursements_answer_from_its_expenditure(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """UNFPA publishes expenditure alone. "spending" and "disbursements" both read the
-    disbursements parent on IATI's shape, so each answers from UNFPA's expenditure and says
-    its figures are expenditure, with no type 3 disbursements."""
     name_dataset(monkeypatch, IATI)
     spending, disbursements = (
         resolve(
@@ -739,11 +647,6 @@ def test_unfpas_spending_and_disbursements_answer_from_its_expenditure(
     ],
 )
 def test_a_question_naming_no_dataset_leaves_the_opt_in_iati_out(variable: str):
-    """IATI's shape, recalled first beside the CRS shape, is not offered to a part naming no
-    dataset, and "disbursements" names the measure both tables publish. "spending", "spend"
-    and "expenditure" read IATI's disbursements parent and type 4 on its shape, but as amount
-    words they name no breakdown only IATI offers. The CRS answers under its own partition
-    label."""
     llm = ScriptedLLM(variable, entities=(_TO_KENYA,))
 
     response = resolve(
@@ -761,16 +664,12 @@ def test_a_question_naming_no_dataset_leaves_the_opt_in_iati_out(variable: str):
 
 
 class _DatedLLM(ScriptedLLM):
-    """`ScriptedLLM`, reading `date` as the question's one date."""
-
     def __init__(self, *variables: str, date: dict, **kwargs) -> None:
         super().__init__(*variables, **kwargs)
         self._reading["dates"] = [date]
 
 
 def _exclude_dataset(monkeypatch: pytest.MonkeyPatch, dataset: str) -> None:
-    """Exclude `dataset` from every part, at the seam shape candidacy reads
-    (`ResolveState.scope`)."""
     prune_and_rank = phase_rank_bind._phase_prune_and_rank
 
     async def excluding(state: ResolveState):
@@ -792,8 +691,6 @@ _TABLE_LABELS = {", IATI": IATI, "(CRS)": CRS}
 
 
 def _offered(prompt: str) -> list[str]:
-    """The table each seat of a bind prompt's menu offers, in seat order: IATI or the CRS by
-    id, any other by its label."""
     return [
         next((ref for tail, ref in _TABLE_LABELS.items() if label.endswith(tail)), label)
         for label in _SEAT_LABEL.findall(prompt)
@@ -801,10 +698,6 @@ def _offered(prompt: str) -> list[str]:
 
 
 class DefaultSeatLLM(_DatedLLM):
-    """`_DatedLLM`, electing the first shape a table other than IATI publishes wherever the
-    bind menu seats one, such as the CRS, so an answer from IATI comes from a menu that
-    seats IATI alone."""
-
     async def generate_structured(self, *, prompt, system, schema):
         reply = await super().generate_structured(prompt=prompt, system=system, schema=schema)
         output, usage = reply
@@ -837,15 +730,13 @@ _LISTING = FakeCatalogue(
         },
     }
 )
-"""A catalogue listing the CRS, DAC2a and three of IATI's publishers under the IATI
-Dataset, so a mention of the dataset's ref compiles, as the request's catalogue lists them."""
 
 
 def test_iati_and_its_full_name_name_the_dataset_inside_the_measure_words():
-    """The live catalogue labels the Dataset "IATI data" and its Source "International Aid
-    Transparency Initiative (IATI)", so the registry's alias keys the bare abbreviation and the
-    full name to the Dataset. A hit on the Source alone is dropped inside the measure
-    "IATI disbursements", and the part then refuses `qualifier_not_bound`."""
+    """The live catalogue labels the Dataset "IATI data" and its Source with the full name, so the
+    alias keys both names to the Dataset: a hit on the Source alone is dropped inside the measure
+    "IATI disbursements".
+    """
     dictionary = build_source_dictionary(tuple(_LISTING.provenance_rows()))
 
     for query, mention in (
@@ -880,8 +771,6 @@ def listing() -> Iterator[None]:
 
 
 def _recalls(monkeypatch: pytest.MonkeyPatch) -> list[SourceScope | None]:
-    """The source scope of each pass that recalls the part, in order: our pass first, then
-    the pass for a dataset declaring `default_after_others` when it starts."""
     scopes: list[SourceScope | None] = []
     recall = pipeline_module._phase_recall
 
@@ -939,13 +828,6 @@ def test_iati_answers_after_the_crs_years_when_the_crs_finds_no_data(
     entities: tuple[dict, ...],
     source: str | None,
 ):
-    """The bind elects the CRS's gross disbursements wherever it is offered. For a part
-    naming no dataset whose window starts after 2025, the CRS's last year at any place, the
-    CRS finds no data and a second pass reads the part within IATI, which holds 2026 at
-    Kenya: its answer stands and states `dataset_defaulted`. A window touching 2025 or a
-    request for the latest year answers from the CRS. 2027, which IATI holds at no place,
-    answers the CRS's every year and departs `year_unavailable`, as the parsed door does
-    for a year no series holds. Neither starts the second pass within IATI."""
     recalls = _recalls(monkeypatch)
     llm = DefaultSeatLLM("disbursements", date=date, entities=entities)
 
@@ -978,8 +860,7 @@ def test_iati_answers_after_the_crs_years_when_the_crs_finds_no_data(
 
 
 def _iati_broadest_disbursements() -> str:
-    """IATI's disbursement row with the fewest constraint properties, the row recall gains
-    for IATI's family under a scope naming the dataset."""
+    """IATI's broadest row takes recall, and the CRS row brought in takes its score."""
     return min(
         (row for row in get_index().statvars if f"_{_DISBURSEMENT}_" in row.dcid),
         key=lambda row: len(row.constraint_properties),
@@ -1002,11 +883,6 @@ def _iati_broadest_disbursements() -> str:
 def test_iati_answers_after_the_crs_years_when_recall_finds_no_iati_shape(
     monkeypatch: pytest.MonkeyPatch, variable: str
 ):
-    """The code index names the table the second pass reads: IATI's family holds the gross
-    disbursements of the CRS family the bind elects. So a part whose recall returns the
-    CRS's basic nutrition disbursements alone still answers 2026 from IATI. The second
-    pass's recall gains IATI's broadest disbursement row (`with_rival_families`), which the
-    FCDO publishes to Kenya."""
     broadest = _iati_broadest_disbursements()
     _patch_coverage(monkeypatch, iati=[(broadest, "fcdo", FCDO_PARTY, KEN, _IATI_YEARS)])
     recalls = _recalls(monkeypatch)
@@ -1039,8 +915,6 @@ def test_iati_answers_after_the_crs_years_when_recall_finds_no_iati_shape(
     "listing",
 )
 def test_the_defaulted_answer_is_the_answer_to_the_question_naming_iati():
-    """The second pass resolves the part as a part naming IATI does, so "disbursements to
-    Kenya in 2026" answers with the Spec of "IATI disbursements to Kenya in 2026"."""
     graph = iati_graph("disbursements", CRS_DISBURSEMENTS, IATI_DISBURSEMENTS)
 
     def spec_id(query: str) -> str:
@@ -1077,10 +951,6 @@ def test_no_second_pass_while_the_crs_series_reach_the_window_anywhere(
     crs: list[CoverageRow],
     skipped: str,
 ):
-    """The second pass reads the CRS shape's last year over every place. One CRS series
-    reaching 2026, here the UK's disbursements to Uganda, keeps "disbursements to Kenya in
-    2026" with the CRS's no data, and so does a CRS shape whose series the coverage holds
-    no year of. The pass's log line tells the two apart."""
     _patch_coverage(monkeypatch, crs)
     recalls = _recalls(monkeypatch)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
@@ -1099,7 +969,6 @@ def test_no_second_pass_while_the_crs_series_reach_the_window_anywhere(
 
 
 def _no_defaulted(response) -> None:
-    """The CRS's no-data answer, with no `dataset_defaulted` departure."""
     _no_observations(response)
     (part,) = response.parts
     assert "dataset_defaulted" not in [departure.code for departure in part.departures]
@@ -1118,10 +987,6 @@ def _no_defaulted(response) -> None:
 def test_a_place_iati_holds_nothing_at_in_the_window_keeps_the_crs_no_data(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The FCDO's IATI disbursements to Uganda run from 2023 to 2025 and the CRS's from
-    2022 to 2025, though IATI holds 2026 at Kenya. The second pass for "disbursements to
-    Uganda in 2026" finds no data too, and the CRS's no-data answer stands, stating the
-    CRS's years."""
     _patch_coverage(
         monkeypatch,
         crs=[_CRS_TO_KENYA, (CRS_DISBURSEMENTS, "crs", GBR, UGA, _CRS_YEARS)],
@@ -1166,7 +1031,6 @@ _NO_PLACE: tuple[dict, ...] = ()
 @pytest.mark.parametrize(
     ("variable", "members", "entities"),
     [
-        # Tobacco use control is a CRS purpose no IATI row holds.
         pytest.param(
             "tobacco use control disbursements",
             (IATI_DISBURSEMENTS, _CRS_TOBACCO_CONTROL),
@@ -1195,9 +1059,6 @@ def test_a_second_pass_on_another_reading_leaves_the_default_no_data_standing(
     members: tuple[str, ...],
     entities: tuple[dict, ...],
 ):
-    """The second pass runs for each of these 2026 parts, and its answer gives way: IATI
-    reads no tobacco use control and no net ODA, so its pass ends without a definite
-    answer. The default no-data answer stands."""
     recalls = _recalls(monkeypatch)
     llm = DefaultSeatLLM(variable, date=_IN_2026, entities=entities)
     place = " to Kenya" if entities else ""
@@ -1231,10 +1092,6 @@ def test_a_second_pass_on_another_reading_leaves_the_default_no_data_standing(
 def test_oda_to_kenya_after_the_default_years_answers_iatis_gross_disbursements(
     monkeypatch: pytest.MonkeyPatch, members: tuple[str, ...], recalled: int | None
 ):
-    """DAC2a's net ODA line reads "ODA", so "ODA to Kenya in 2026" offers DAC2a's line and
-    finds no data after DAC2a's last year. The second pass answers from IATI's gross
-    disbursements, whether or not recall found an IATI shape, and the part states both the
-    dataset and the measure it shows in place of DAC2a's."""
     broadest = _iati_broadest_disbursements()
     _patch_coverage(monkeypatch, iati=[(broadest, "fcdo", FCDO_PARTY, KEN, _IATI_YEARS)])
     llm = DefaultSeatLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,))
@@ -1270,10 +1127,6 @@ def test_oda_to_kenya_after_the_default_years_answers_iatis_gross_disbursements(
 def test_excluding_iati_after_the_crs_years_runs_no_second_pass(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """A part excluding IATI, here at the seam shape candidacy reads, compiles the second
-    pass's scope with IATI included and excluded, which allows nothing, so "disbursements
-    to Kenya in 2026" keeps the CRS's no data and starts no second pass. The window starts
-    after the CRS's last year, so the skip logs at INFO."""
     _exclude_dataset(monkeypatch, IATI)
     recalls = _recalls(monkeypatch)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
@@ -1304,9 +1157,6 @@ def test_excluding_iati_after_the_crs_years_runs_no_second_pass(
 def test_a_first_pass_refusing_on_another_reason_runs_no_second_pass(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Only a no-observations answer opens the second pass. Our pass's answer to
-    "disbursements to Kenya in 2026", turned into a `qualifier_not_bound` refusal on the
-    same elected shape, stands as it is."""
     within_source_code = pipeline_module._within_source_code
 
     def refused(result, state):
@@ -1330,14 +1180,15 @@ def test_a_first_pass_refusing_on_another_reason_runs_no_second_pass(
     assert part.no_data.reason == "qualifier_not_bound"
 
 
-def test_a_streamed_read_keeps_the_dataset_defaulted_departure():
-    """A streamed part ships before its observations are read, and `done` carries its
-    complete departures once the read lands (`enrichment.late_departures`). The
-    `dataset_defaulted` departure the part shipped stays in that list."""
+def test_a_read_with_no_points_keeps_the_dataset_defaulted_departure():
     fact = dataset_defaulted(
         shown="IATI", defaulted_from=["OECD Creditor Reporting System (CRS)"], last_year=2025
     )
     spec = conjoin_spec(shape_five_tuple("FinancialFlow", "amount"), "disbursements")
+    read = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
+    spec = spec.model_copy(
+        update={"resolved": spec.resolved.model_copy(update={"observations": read})}
+    )
     region = RegionResult(
         variable_text="disbursements",
         status="definite",
@@ -1348,17 +1199,15 @@ def test_a_streamed_read_keeps_the_dataset_defaulted_departure():
         inferred_facts=(fact,),
     )
     response = assemble_region(
-        region, extra_warnings=[], start_ms=0, engine_build="test", max_candidates=5
+        region,
+        extra_warnings=[],
+        start_ms=0,
+        engine_build="test",
+        max_candidates=5,
+        include_observations=True,
     )
-    (source,) = part_sources(response, answered=[region], streaming=[region])
-    assert [departure.code for departure in source.part.departures] == ["dataset_defaulted"]
-    read = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
-
-    late = late_departures(
-        source, events=(ObservationsEvent(spec_id=spec.spec_id, observations=read),), warnings=()
-    )
-
-    assert late is None
+    (part,) = response.parts
+    assert [departure.code for departure in part.departures] == ["dataset_defaulted"]
 
 
 def _unknown_measure(_shape, _bindings) -> None:
@@ -1378,9 +1227,7 @@ def _unknown_measure(_shape, _bindings) -> None:
 def test_an_answer_whose_measure_values_are_unknown_leaves_the_crs_no_data(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The measure guard fails closed: when either pass's elected members share no measure
-    values (`coverage_series.elected_measure_values` gives `None`), IATI's definite answer
-    to "disbursements to Kenya in 2026" gives way to the CRS's no data."""
+    """The measure guard fails closed."""
     monkeypatch.setattr(pipeline_module, "elected_measure_values", _unknown_measure)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
@@ -1434,11 +1281,6 @@ def test_a_second_pass_that_fails_leaves_no_answer_of_its_own(
     reason: str,
     noted: str | None,
 ):
-    """A second pass that fails leaves "disbursements to Kenya in 2026" without data, and the
-    request answers. A failure that may pass says that the search did not finish, and any
-    other leaves the CRS's reason. So does a reading with data nearby, whose refusal still
-    states the years the CRS series has. A failed read and a defect keep the part from every
-    cache, and `/v2` says of none that no other dataset serves it."""
     run_phases = pipeline_module._run_phases
     spec = conjoin_spec(shape_five_tuple("FinancialFlow", "amount"), "disbursements")
     reading = NearestRealSpec(
@@ -1521,8 +1363,6 @@ def test_a_second_pass_that_finds_nothing_on_a_lost_read_did_not_finish(
 
 
 def _kenya_2026(**kwargs):
-    """The response to "disbursements to Kenya in 2026", whose second pass answers from
-    IATI."""
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
     return offline_resolve(
         make_request("disbursements to Kenya in 2026"),
@@ -1534,8 +1374,6 @@ def _kenya_2026(**kwargs):
 
 
 def _on_the_second_pass(monkeypatch: pytest.MonkeyPatch, after) -> None:
-    """Run `after(state)` once the second pass, the one reading under a named scope, has run
-    its phases."""
     run_phases = pipeline_module._run_phases
 
     async def running(state: ResolveState, **kwargs):
@@ -1560,9 +1398,6 @@ def _on_the_second_pass(monkeypatch: pytest.MonkeyPatch, after) -> None:
 def test_the_un_pass_runs_before_iati_answers_and_its_warning_stays(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The UN pass runs on the CRS's no data before the second pass. A UN leg that did not
-    answer warns `un_system_unavailable`, and IATI's answer to "disbursements to Kenya in
-    2026" that then stands keeps the warning."""
     waits: list[float | None] = []
 
     async def missed(_leg, *, bound):
@@ -1591,10 +1426,6 @@ def test_the_un_pass_runs_before_iati_answers_and_its_warning_stays(
     "listing",
 )
 def test_a_doubted_iati_answer_leaves_the_crs_no_data_standing(monkeypatch: pytest.MonkeyPatch):
-    """IATI's binder rating "none of the shapes" above its pick (`BindResult.none_first`)
-    counts against its answer, so "disbursements to Kenya in 2026" keeps the CRS's no
-    data."""
-
     def doubted(state: ResolveState) -> None:
         assert state.bind_decision is not None
         state.bind_decision = dataclasses.replace(state.bind_decision, none_first=True)
@@ -1617,16 +1448,12 @@ def test_a_doubted_iati_answer_leaves_the_crs_no_data_standing(monkeypatch: pyte
 def test_an_iati_answer_dropping_the_purpose_leaves_the_crs_no_data_standing(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The CRS binds purpose 12320 for "tobacco use control disbursements to Kenya in
-    2026" and finds no data. An IATI pass that ends definite on disbursements for every
-    purpose, on the same measure values, leaves IATI's shape's purpose open, so it answers
-    another question and the CRS's no data stands."""
     run_phases = pipeline_module._run_phases
     second: list[RegionResult] = []
 
     async def dropping(state: ResolveState, **kwargs):
         if state.scope is not None and state.scope.named:
-            # The pass reads the part without its purpose words, so it reads every purpose.
+            # The pass reads the part without its purpose words.
             state.variable = state.detect_query = "disbursements"
             state.query_text, state.qualifiers = None, None
             state.dropped_qualifier_phrases = []
@@ -1674,10 +1501,6 @@ def test_only_a_binding_the_question_named_holds_the_crs_no_data(
     evidence: str,
     outcome: str,
 ):
-    """Our pass for "disbursements to Kenya in 2026" binds the CRS purpose 12320, which
-    IATI's answer does not bind. Bound as the slot's sole option, the question named no
-    purpose, so IATI's answer stands. Drafted by the reply as mentioned, the question named
-    it, and the CRS's no data stands."""
     run_phases = pipeline_module._run_phases
     purpose = SlotBindingDraft(
         axis="how",
@@ -1719,9 +1542,6 @@ def test_only_a_binding_the_question_named_holds_the_crs_no_data(
 def test_an_iati_answer_departing_from_the_question_leaves_the_crs_no_data_standing(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """An IATI answer to "disbursements to Kenya in 2026" that binds what the CRS bound but
-    carries a departure answering another question, here `measure_not_applied`, gives way
-    to the CRS's no data."""
     run_phases = pipeline_module._run_phases
     fact = measure_not_applied(asked="tobacco use control", property_dcid="crsPurpose")
 
@@ -1751,10 +1571,6 @@ def test_an_iati_answer_departing_from_the_question_leaves_the_crs_no_data_stand
 def test_a_withdrawn_party_reading_leaves_the_crs_no_data_standing(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """A party word naming the FCDO, which IATI alone holds, withdraws the party reading of
-    "disbursements to Kenya in 2026": no CRS shape binds the party. The reading without
-    party words then runs no second pass, whose answer for every IATI publisher would drop
-    the party, and the CRS's no data stands."""
     fcdo = PartyWord(word="fcdo", measured_property="amount", axis="origin", party=FCDO_PARTY)
     for module in (pipeline_module, phase_intake, place_roles):
         monkeypatch.setattr(
@@ -1787,11 +1603,6 @@ def test_a_withdrawn_party_reading_leaves_the_crs_no_data_standing(
     "listing",
 )
 def test_a_party_reading_runs_the_parts_one_second_pass(monkeypatch: pytest.MonkeyPatch):
-    """A part stating a party word is read with it first, and the second pass reads the part
-    as that reading does. Here IATI's answer on the party reading binds no party, so that
-    reading gives way, and the reading without party words runs no second pass of its own,
-    whose answer for every IATI publisher would drop the party the question named. The
-    CRS's no data stands for "disbursements to Kenya in 2026" stating the FCDO's word."""
     fcdo = PartyWord(word="fcdo", measured_property="amount", axis="origin", party=FCDO_PARTY)
     monkeypatch.setattr(pipeline_module, "stated_party_words", lambda state: (fcdo,))
     recalls = _recalls(monkeypatch)
@@ -1826,9 +1637,6 @@ def test_a_party_reading_runs_the_parts_one_second_pass(monkeypatch: pytest.Monk
 def test_a_second_pass_lost_read_degrades_the_part_only_when_its_answer_stands(
     monkeypatch: pytest.MonkeyPatch, stands: bool
 ):
-    """A read the second pass loses marks the part degraded when IATI's answer stands, and
-    leaves it undegraded when the answer is dropped, here on unknown measure values, since
-    the part shows the CRS's no data, which the read did not bear on."""
     _on_the_second_pass(monkeypatch, lambda _state: note_degraded_read("a second-pass read"))
     if not stands:
         monkeypatch.setattr(pipeline_module, "elected_measure_values", _unknown_measure)
@@ -1845,10 +1653,6 @@ def test_a_second_pass_lost_read_degrades_the_part_only_when_its_answer_stands(
 def test_an_opt_in_table_declaring_no_late_default_stays_out_after_the_default_years(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """On a five-tuple IATI does not publish, a window after every default table's last year
-    leaves the opt-in table as it was: the imputed multilateral sectors table declares no
-    `default_after_others`, so "imputed multilateral ODA" in 2026 offers the bind DAC2a's own
-    line alone."""
     imputed_lines_coverage(monkeypatch)
     variable = "imputed multilateral ODA"
     llm = _DatedLLM(variable, date=_IN_2026)
@@ -1862,8 +1666,6 @@ def test_an_opt_in_table_declaring_no_late_default_stays_out_after_the_default_y
 
 
 def test_the_late_family_reads_no_quantity_declaration():
-    """IATI's gross disbursements answer after the CRS's years whether or not the index
-    declares a quantity holding both."""
     index = get_index()
     crs = index.family_by_dcid[CRS_DISBURSEMENTS]
     assert [family.datasets for family in late_families_of(crs, index=index)] == [(IATI,)]
@@ -1876,9 +1678,6 @@ def test_the_late_family_reads_no_quantity_declaration():
 
 
 def test_iatis_expenditure_answers_under_its_transaction_type(monkeypatch: pytest.MonkeyPatch):
-    """A part naming IATI reads "expenditure" as IATI's transaction type 4, so UNFPA's
-    expenditure answers from IATI under type 4 alone, and its measure is expenditure, though
-    types 3 and 4 share the gross disbursement partition."""
     name_dataset(monkeypatch, IATI)
     llm = ScriptedLLM(
         "expenditure",
@@ -1904,9 +1703,6 @@ def test_iatis_expenditure_answers_under_its_transaction_type(monkeypatch: pytes
 def test_disbursements_and_expenditure_bind_the_parent_beside_type_4(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "expenditure" reads type 4 on IATI's shape, and "disbursements", joined to it by
-    "and", binds the disbursements parent beside it through the system's declared default. The
-    parent sums type 4, and the set's widening reads each StatVar once."""
     name_dataset(monkeypatch, IATI)
     variable = "disbursements and expenditure"
     llm = ScriptedLLM(variable, entities=(_BY_UNFPA,), drafted=_binds(_EXPENDITURE))
@@ -1938,10 +1734,6 @@ def test_disbursements_and_expenditure_bind_the_parent_beside_type_4(
 def test_oda_named_in_a_default_tables_codes_leaves_the_opt_in_iati_out(
     monkeypatch: pytest.MonkeyPatch, first: str
 ):
-    """ "ODA" names the CRS flow type on IATI's shape, a slot DAC2a's net ODA line lacks, but
-    DAC2a reads "ODA" in its own aid type, so the word asks no breakdown only IATI offers.
-    "ODA to Kenya in 2026" leaves IATI out of the bind, whichever shape recall puts first, and
-    finds no data after DAC2a's last year in place of answering from IATI's 2026 rows."""
     patch_coverage(
         monkeypatch,
         [
@@ -1973,23 +1765,17 @@ _IATI_EQUITY = (
 
 
 def _recalled_alone(member: str) -> tuple[str, ...]:
-    """`member`, an IATI row recalled alone, with the rows recall adds beside it
-    (`with_rival_families`)."""
+    """`member`, an IATI row recalled alone, with the rows recall adds beside it."""
     hit = DetectedSV(dcid=member, score=0.9, type_of="StatisticalVariable", sentence=None)
     hits = with_rival_families([hit], catalogue=current_catalogue(), index=get_index())
     return tuple(h.dcid for h in hits)
 
 
-# DAC1's gross ODA disbursements, a default family on IATI's five-tuple.
 _DAC1_GROSS_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType1010_Nominal"
 
 
 @pytest.mark.parametrize("beside", [(), (_DAC1_GROSS_ODA,)], ids=["alone", "beside-dac1"])
 def test_iati_rows_gain_the_crs_family_at_their_own_score(beside: tuple[str, ...]):
-    """Recall holding IATI's gross disbursements gains a row of the CRS family, which
-    publishes gross disbursements on the same five-tuple, and of no other opt-in table,
-    whatever default family recall returned beside them. The CRS row stands in for IATI's,
-    so it takes IATI's score, below the DAC1 row scored above it."""
     index = get_index()
     hits = [
         DetectedSV(dcid=dcid, score=score, type_of="StatisticalVariable", sentence=None)
@@ -2009,10 +1795,6 @@ _DAC1 = "provenance/OECDDAC1"
 
 @functools.cache
 def _donor_totals_index() -> CodeIndex:
-    """`_extender_index` with DAC1's flow amounts on IATI's five-tuple held by donor alone and
-    net of repayments: a family on fewer roles than the CRS that holds none of IATI's gross
-    disbursements, so it joins a pool holding IATI only as a rival of the CRS row IATI
-    brings in."""
     with gzip.open(_INDEX_FIXTURE) as handle:
         document = json.load(handle)
     flows = ("FinancialFlow", "amount", "measuredValue", "Nominal", None)
@@ -2043,7 +1825,6 @@ def _donor_totals_index() -> CodeIndex:
 
 
 def _reordered(index: CodeIndex, order: Callable[[list], list]) -> CodeIndex:
-    """`index` with the families of each five-tuple in `order`."""
     reordered = copy.copy(index)
     reordered.families_by_five_tuple = {
         five_tuple: tuple(order(list(families)))
@@ -2054,9 +1835,6 @@ def _reordered(index: CodeIndex, order: Callable[[list], list]) -> CodeIndex:
 
 @pytest.mark.parametrize("dac1_first", [False, True], ids=["dac1-last", "dac1-first"])
 def test_the_rows_iati_brings_in_do_not_turn_on_family_order(dac1_first: bool):
-    """A family on fewer roles is a rival only of the role sets recall returned, so the CRS
-    row IATI brings in gives DAC1's donor totals no seat beside IATI's disbursements,
-    whether the CRS family comes before DAC1's in the index or after it."""
     index = _reordered(
         _donor_totals_index(),
         lambda families: sorted(families, key=lambda f: (f.datasets == (_DAC1,)) != dac1_first),
@@ -2080,13 +1858,6 @@ def test_the_rows_iati_brings_in_do_not_turn_on_family_order(dac1_first: bool):
 def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
     monkeypatch: pytest.MonkeyPatch, date: dict
 ):
-    """Recall returns IATI's disbursements alone, and IATI holds Uganda through 2026 while
-    the default tables stop at 2024. A part naming no source answers from a default table:
-    the CRS family joins recall, and IATI leaves the bind because the index's default
-    families publish gross disbursements, whatever recall returned. The step after the
-    election moves the part to DAC2a, the house rule's recipient table
-    (`phase_rank_bind._house_dataset_step`). "latest" answers 2024 from it, and 2025,
-    which neither default table holds, finds no data, in place of answering from IATI."""
     members = _recalled_alone(IATI_DISBURSEMENTS)
     patch_coverage(
         monkeypatch,
@@ -2122,7 +1893,6 @@ def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
         assert part.no_data.reason == "no_observations"
 
 
-# DAC1's commitments by donor, a family of another five-tuple than IATI's flows.
 _DAC1_COMMITMENTS = "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal"
 
 
@@ -2138,13 +1908,6 @@ _DAC1_COMMITMENTS = "Amount_FinancialObligation_Commitment_DAC1AidType1010_Nomin
 def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
     monkeypatch: pytest.MonkeyPatch, beside: tuple[str, ...], reason: str
 ):
-    """The opt-in rule reads the index's default families, not the menu: with the graph
-    holding no row of a default table IATI's rows bring in, so no default shape joins the
-    menu, IATI still leaves a part naming no source in place of answering 2025 from IATI.
-    The part refuses on the readings of the families answering in IATI's place, DAC1's
-    donor totals refused for a recipient question, and finds no reading when it refused
-    none of those: DAC1's commitments are another five-tuple's. The refusal reads the
-    question's codes in no vocabulary of the IATI shape that left."""
     frame_codes: list[set[str]] = []
     refuse = phase_rank_bind._refuse_without_a_menu
 
@@ -2179,11 +1942,7 @@ def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
 def test_oda_to_kenya_recalling_iati_beside_dac1_answers_the_recipient_default(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "ODA to Kenya" whose recall returns IATI's disbursements beside DAC1's donor totals
-    gains the CRS family IATI's rows bring in. IATI leaves the unnamed part and DAC1 is
-    refused for want of a recipient, so the election takes the CRS, and the step after it
-    moves the part to DAC2a, the house rule's recipient table
-    (`phase_rank_bind._house_dataset_step`)."""
+    """IATI's rows bring in the CRS family, and the house rule moves the part to DAC2a."""
     hits = [
         DetectedSV(dcid=dcid, score=0.9, type_of="StatisticalVariable", sentence=None)
         for dcid in (IATI_DISBURSEMENTS, _DAC1_GROSS_ODA)
@@ -2206,11 +1965,7 @@ def test_oda_to_kenya_recalling_iati_beside_dac1_answers_the_recipient_default(
 def test_oda_to_kenya_in_a_year_no_default_table_holds_moves_to_dac2a(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """ "ODA to Kenya in 2026" elects the CRS as "ODA to Kenya" does, and neither the CRS
-    nor DAC2a holds a 2026 series there, so the coverage cannot set DAC2a below the CRS
-    (`phase_rank_bind._beside_the_seat`) and the step after the election moves the part to
-    DAC2a, the house rule's recipient table. The part finds no data in 2026, as "aid to
-    Kenya in 2026" does, where the CRS would have fallen back to IATI's 2026 rows."""
+    """Neither the CRS nor DAC2a has a 2026 series, so coverage cannot set DAC2a below the CRS."""
     hits = [
         DetectedSV(dcid=dcid, score=0.9, type_of="StatisticalVariable", sentence=None)
         for dcid in (IATI_DISBURSEMENTS, _DAC1_GROSS_ODA)
@@ -2248,9 +2003,6 @@ def test_oda_to_kenya_in_a_year_no_default_table_holds_moves_to_dac2a(
 def test_purchase_of_equity_with_iati_recalled_alone_keeps_iati(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "purchase of equity" names IATI's transaction type 8, which no default family on the
-    five-tuple reads, so IATI stays beside the CRS family recall adds and answers a part
-    naming no source."""
     members = _recalled_alone(_IATI_EQUITY)
     patch_coverage(
         monkeypatch,
@@ -2277,17 +2029,10 @@ def test_purchase_of_equity_with_iati_recalled_alone_keeps_iati(
     assert spec_sources(part.spec) == [IATI]
 
 
-# ---------------------------------------------------------------------------
-# IATI answering beside a CRS election binds what a question electing IATI binds.
-# ---------------------------------------------------------------------------
-
-# The four CRS properties IATI's basic nutrition members hold beside the transaction type.
 _CRS_PROPERTIES = ("crsTypeOfFlow", "crsTypeOfFinance", "crsCooperationModality", "crsPurpose")
 
 
 def _scoped_to_the_crs_and_iati(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Scope every part to the CRS and IATI, at the seam shape candidacy reads
-    (`ResolveState.scope`), with the CRS holding no series at Kenya."""
     scope = SourceScope(
         allowed=frozenset({CRS, IATI}),
         named=True,
@@ -2317,9 +2062,6 @@ def _scoped_to_the_crs_and_iati(monkeypatch: pytest.MonkeyPatch) -> None:
 def _beside_the_crs(
     variable: str, drafted: tuple[SlotBindingDraft, ...] = ()
 ) -> Callable[[], ResolveResponse]:
-    """`variable` to Kenya, bind electing the CRS shape and nominating IATI's with the reply
-    drafting `drafted`, and recall ranking IATI's expenditure member ahead of its
-    disbursements member."""
     return lambda: offline_resolve(
         make_request(f"{variable} to Kenya"),
         graph=iati_graph(variable, CRS_DISBURSEMENTS, _IATI_EXPENDITURE, IATI_DISBURSEMENTS),
@@ -2348,14 +2090,6 @@ def test_iati_answering_beside_the_crs_binds_what_electing_iati_binds(
     drafted: tuple[SlotBindingDraft, ...],
     transaction_type: str,
 ):
-    """Bind elects the CRS shape and nominates IATI's, and the CRS holds no series at Kenya,
-    so IATI, another reading of the CRS five-tuple, stands in. Its bindings are the ones the
-    same reply electing IATI settles, with the four CRS slots open
-    (`assert_stand_in_replays`). "disbursements" fires the transaction type's `when_named`
-    default, the disbursements parent, also over a drafted expenditure beside it, which the measure word
-    replaces (`bind_repair._beside_default_unnamed`). "funding" names no transaction type,
-    so the `when_open` default binds the same parent, and the scope naming IATI names the
-    property (`phase_place_materialise._named_properties`)."""
     _scoped_to_the_crs_and_iati(monkeypatch)
 
     spec = assert_stand_in_replays(monkeypatch, _beside_the_crs(variable, drafted))
@@ -2366,8 +2100,6 @@ def test_iati_answering_beside_the_crs_binds_what_electing_iati_binds(
     assert not set(_CRS_PROPERTIES) & set(bound), bound
 
 
-# Other official flows, the CRS member at that flow the bind elects, which holds no series
-# at Kenya, and IATI's disbursements member at it, which the FCDO publishes to Kenya.
 _OTHER_OFFICIAL_FLOW = "CRSTypeOfFlow21"
 _CRS_OOF_DISBURSEMENTS = (
     f"Amount_FinancialFlow_Gross_Disbursement_{_OTHER_OFFICIAL_FLOW}"
@@ -2382,10 +2114,6 @@ _IATI_OOF_DISBURSEMENTS = (
 def test_a_flow_the_reply_drafts_on_an_aid_question_reaches_the_stand_in(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "aid disbursements to Kenya", with the reply drafting other official flows (21) on
-    the CRS shape, which holds no series at Kenya: IATI stands in bound to flow 21, as the
-    same reply electing IATI binds it (`assert_stand_in_replays`). The drafted flow holds
-    the slot, so no ODA default reads it open."""
     _scoped_to_the_crs_and_iati(monkeypatch)
     _patch_coverage(
         monkeypatch, iati=[(_IATI_OOF_DISBURSEMENTS, "fcdo", FCDO_PARTY, KEN, _IATI_YEARS)]
@@ -2434,10 +2162,9 @@ _TO_AFRICA = entity("Africa", "destination")
 def test_a_stand_in_for_a_recipient_region_states_the_region_choice(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """ "disbursements to Africa", the CRS elected with no series at any African recipient
-    and the FCDO publishing IATI disbursements to each: IATI stands in and states the region
-    record a question electing IATI settles (`assert_stand_in_replays`), which the elected
-    shape's own install wrote before the stand-in took its place."""
+    """The region record is written by the elected shape's install, before the stand-in takes its
+    place.
+    """
     _scoped_to_the_crs_and_iati(monkeypatch)
     _patch_coverage(
         monkeypatch,
@@ -2476,10 +2203,6 @@ def test_a_stand_in_for_a_recipient_region_states_the_region_choice(
     assert scope is not None and [c.axis for c in scope.choices] == ["region"]
 
 
-# ---------------------------------------------------------------------------
-# A sum over transaction types reads an absent type as zero.
-# ---------------------------------------------------------------------------
-
 _COLUMNS = (
     _TRANSACTION_TYPE,
     _EXTENDER.donor,
@@ -2497,9 +2220,6 @@ def _cell(transaction_type: str, provider: str, value: float) -> tuple:
 
 
 def _spending(dataset: str) -> Table:
-    """The disbursement and expenditure cells of UNFPA, which publishes expenditure alone,
-    and of UNHCR, which publishes both, summed over the transaction type under `dataset`'s
-    reading of a missing row."""
     index = get_index()
     table = Table(
         columns=_COLUMNS,
@@ -2527,16 +2247,13 @@ def _spending(dataset: str) -> Table:
 
 
 def test_a_sum_over_transaction_types_counts_a_type_a_publisher_omits_as_zero():
-    """UNFPA's total is its expenditure, with no `missing_members` refusal, and UNHCR's adds
-    its two types."""
     totals = {row[0]: row[2] for row in _spending(IATI).rows}
 
     assert totals == {_UNFPA: 40.0, "UnitedNationsHighCommissionerForRefugees": 15.0}
 
 
 def test_the_same_sum_under_a_table_reading_absence_as_unknown_refuses():
-    """The control: DAC2a reads a missing row as unknown, so UNFPA's absent disbursements
-    refuse the sum."""
+    """The control: DAC2a reads a missing row as unknown."""
     with pytest.raises(RollupNotSummableError) as refused:
         _spending("provenance/OECDDAC2A")
 
@@ -2544,8 +2261,6 @@ def test_the_same_sum_under_a_table_reading_absence_as_unknown_refuses():
 
 
 def test_the_disbursements_parent_widens_to_the_transaction_types_it_sums():
-    """A part binding the disbursements parent reads its children's StatVars, and `groupby` sums
-    them as it sums CRS purpose codes under their parents."""
     index = get_index()
     parents = [
         row.dcid
@@ -2565,8 +2280,7 @@ def test_the_disbursements_parent_widens_to_the_transaction_types_it_sums():
 
 
 def test_the_parent_and_type_3_carry_distinct_names():
-    """Both are disbursements, so a heading or a replacement warning that named each by the
-    same words would not say which sum the answer covers."""
+    """Both are disbursements, so shared names would not say which sum the answer covers."""
     index = get_index()
     parent = index.code_by_dcid(_DISBURSEMENTS_ALL)
     type_3 = index.code_by_dcid(_DISBURSEMENT)
@@ -2578,9 +2292,6 @@ def test_the_parent_and_type_3_carry_distinct_names():
 
 
 def test_a_set_of_the_parent_and_type_4_widens_to_each_type_once():
-    """ "IATI disbursements and expenditure" binds the parent beside type 4. Both widenings
-    read the set as one pool that holds the parent and types 3, 4, 7 and 8 once each, so a sum
-    over it cannot count type 4 twice."""
     index = get_index()
     expected = {
         _DISBURSEMENTS_ALL,
@@ -2602,7 +2313,6 @@ def test_a_set_of_the_parent_and_type_4_widens_to_each_type_once():
 
 
 def _kenya_2026_cached(cache: ResponseCache):
-    """The response to "disbursements to Kenya in 2026" read through `cache`."""
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
     events = offline_events(
         make_request("disbursements to Kenya in 2026"),
@@ -2628,11 +2338,7 @@ def _kenya_2026_cached(cache: ResponseCache):
 def test_a_late_pass_the_deadline_prevents_says_the_search_did_not_finish(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """With less time left than the late pass needs, "disbursements to Kenya in 2026" says that
-    its search did not finish and notes a cut read, so no cache stores it; a request with the full budget
-    then answers from IATI."""
     cache = ResponseCache()
-    monkeypatch.setattr(response_cache_flow, "is_region_storable", lambda *_a, **_k: True)
     with monkeypatch.context() as short:
         short.setattr(pipeline_module, "_UN_PASS_RESERVE_S", 1e9)
         with recording_degraded_reads(detached=True) as reads:

@@ -1,19 +1,5 @@
-"""No served contract document names a removed field.
-
-Search states how many StatVars an answer holds and serves, and the members door
-(`POST /api/datasets/{id}/members`) names them, so no request takes a member list and no
-response carries one. The composed app's OpenAPI document and Search's schema document
-(`GET /api/search/json-schema`) are scanned property by property. The Datasets manifest keeps
-`trace.resolved_stat_vars`, the record of what a version served, so that name is checked on
-Search's trace alone.
-
-The documents also omit the request's `include_sentence` and `ResolveOptions.max_candidates`
-(the candidate cap is a server setting, and `max_candidates` stays on `CandidateSet` and the
-capability caps), and the response's `restatement_reason`, `measure_label_named_values`,
-`NoData.unit_alternatives_truncated`, and the trace's `applied_window`, `date_source`,
-`pipeline_trace`, `n_recalled`, `unit_lexicon_version` and `declaration_version`. The
-Datasets manifest trace keeps `applied_window`, so that name is checked on Search's trace
-alone.
+"""No served contract document names a removed field. `trace.resolved_stat_vars` and
+`applied_window` stay in the Datasets manifest, so those are checked on Search's trace alone.
 """
 
 from __future__ import annotations
@@ -36,7 +22,6 @@ _GRAPH_ENV_VARS = (
     "GRAPH_NODE_TIMEOUT_SECONDS",
 )
 
-# Gone from every model of every document.
 _REMOVED_EVERYWHERE = frozenset(
     {
         "resolved_stat_var_dcids",
@@ -56,14 +41,12 @@ _REMOVED_EVERYWHERE = frozenset(
         "include_sentence",
     }
 )
-# Gone from one Search model, whose name other models still use for their own fields.
+# Removed from one Search model; other models still use the name.
 _REMOVED_FROM_MODEL = {
     "ResolvedStatVars": frozenset({"items", "truncated"}),
     "ResolutionTrace": frozenset({"resolved_stat_vars", "applied_window"}),
     "ResolveOptions": frozenset({"max_candidates"}),
     "RelatedMeasure": frozenset({"label"}),
-    "ResubmitIdentityEntry": frozenset({"removed"}),
-    "ResubmitCandidate": frozenset({"removed"}),
 }
 
 
@@ -77,8 +60,6 @@ def _documents() -> dict[str, Mapping[str, Any]]:
 
 
 def _models(node: object, name: str = "") -> Iterator[tuple[str, frozenset[str]]]:
-    """Each object schema under `node` with its property names, named by the component or
-    `$defs` key that holds it, else by the nearest one above it."""
     if isinstance(node, Mapping):
         properties = node.get("properties")
         if isinstance(properties, Mapping):

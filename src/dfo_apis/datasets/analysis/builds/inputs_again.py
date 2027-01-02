@@ -1,24 +1,11 @@
 """The derived inputs of a build computed again, for what their rows add up.
 
-Each step states what its values add up, by which the evaluation tells what the last one counts
-twice (`dfo_analysis_engine.run.amounts`). A derived version stores no such statement, so before a
-tree that adds values, or reads a dataset of two measures, is priced, each derived input is
-computed once more from its own definition and recorded inputs, under a reservation of its own
-(`read_inputs_again`). Where that cannot be done, what the input's values add up is not known, and
-the evaluation says that it could not be checked.
-
-A tree that adds nothing is not checked, so a filter over an input that itself counts an amount
-twice gives a version with no warning, though the input's version has one. Such a tree has only the
-inputs computed again that rest on two measures of one dataset, or may, where a definition is gone.
-
-A change over an input that is a sum states the members the sum adds in one of its two years alone
-(`one_year_members`), which the stored rows do not tell. The rows that such an input adds are kept
-from its computation (`Shared.sums`). Where nothing else asks for it, that is a run apart, which
-leaves the figures and the cautions of the calculation as they are.
-
-A sum that lists the members beside one it leaves out gives rows that do not say who is missing, and
-a step that adds them up is judged by it (`dfo_analysis_engine.verbs.leave_out.judge_dropped`). So
-what each input left out is kept from its computation too (`Shared.left_out`), in the same way.
+A stored version does not state what its values add up, so each input is computed again, under its
+own reservation, before a tree that adds values or reads two measures of a dataset is priced. Where
+it cannot be, the result says it could not be checked. A tree that adds nothing is not checked, so a
+filter over an input that counts twice gives no warning. The rows an input's sums add and the
+members they left out are kept too, by a run apart that leaves the calculation's figures and
+cautions as they are.
 """
 
 from __future__ import annotations
@@ -77,8 +64,7 @@ logger = logging.getLogger(__name__)
 def compares_amounts(
     definition: Mapping[str, Any], versions: Mapping[str, InputVersion], *, inputs: StoredInputs
 ) -> bool:
-    """Whether a step of `definition` over `versions` checks what the values it combines add
-    up. A difference from a difference adds."""
+    """A difference from a difference adds."""
     steps = definition["steps"]
     return checks_amounts(steps) or (
         any(step["op"] == "compare" for step in steps)
@@ -95,13 +81,9 @@ def read_inputs_again(
     ledger: ByteLedger | None = None,
     bounds: AnalysisBounds = DEFAULT_BOUNDS,
 ) -> None:
-    """Compute each derived version among `versions` again from its definition and the inputs it
-    recorded, for what its rows add up. That is every one where a step of `definition` checks it,
-    and otherwise only those that rest on two measures of one dataset, or may, where a definition is
-    gone. Each run holds `permit` of its own price. A version whose run cannot be made is left out,
-    so what its rows add up is not known, and the result says that it could not be checked. The rows
-    of the sums that a `growth` of `definition` reads are kept too (`Shared.sums`), and the members
-    that the sums behind each input left out (`Shared.left_out`)."""
+    """Compute derived inputs again from their definitions and recorded inputs. One that cannot be
+    run is left out, and the result says it could not be checked.
+    """
     summed = _summed(source, changed_inputs(definition["steps"]), versions)
     _read_amounts(
         source, definition, versions, summed=summed, permit=permit, ledger=ledger, bounds=bounds
@@ -118,9 +100,7 @@ def _read_left_out(
     ledger: ByteLedger | None,
     bounds: AnalysisBounds,
 ) -> None:
-    """Keep the members left out of each of `versions` that a sum left any out of. One that no run
-    has computed again is computed as `_read_sums` does. A strict replay proves the rows of a
-    version alone and judges none of its steps, so it needs none."""
+    """A strict replay judges no steps, so it needs none."""
     if source.strict_replay:
         return
     inputs = source.stored_inputs
@@ -146,7 +126,6 @@ def _read_left_out(
 def _summed(
     source: StoredVersions, names: Collection[str], versions: Mapping[str, InputVersion]
 ) -> frozenset[str]:
-    """The versions of the inputs `names` that are derived ones and sums, or may be."""
     inputs = source.stored_inputs
     return frozenset(
         version_id
@@ -164,8 +143,7 @@ def _read_sums(
     ledger: ByteLedger | None,
     bounds: AnalysisBounds,
 ) -> None:
-    """Keep the rows of the sums that each of the versions `summed` is. One that no run has computed
-    again is computed over records of its own, by which no step of the calculation is judged."""
+    """A run of its own records, so that no step of the calculation is judged by them."""
     for version_id in sorted(set(summed) - source.shared.sums.keys()):
         apart = replace(source, shared=Shared())
         version = source.version(version_id)
@@ -185,14 +163,12 @@ def _read_amounts(
     ledger: ByteLedger | None,
     bounds: AnalysisBounds,
 ) -> None:
-    """`read_inputs_again` for what the rows add up. The runs keep the rows of the sums `summed`."""
     if compares_amounts(definition, versions, inputs=source.stored_inputs):
         source.compares = source.compares or reads_two_roots(definition)
         _read_again(source, versions, summed=summed, permit=permit, ledger=ledger, bounds=bounds)
         return
-    # No step adds, and what one takes away holds no difference, so nothing is checked. A value
-    # can still rest on two measures of a dataset that its input was made from, or may be made
-    # from where a definition is gone.
+    # No step adds, so nothing is checked. A value can still rest on two measures of a dataset its
+    # input was made from, or may be where a definition is gone.
     ids = [version.version_id for version in versions.values()]
     mixing = {composite.provenance for composite in source.stored_inputs.may_mix(ids)}
     spliced = {
@@ -264,11 +240,10 @@ def _computed_again(
     ledger: ByteLedger | None,
     bounds: AnalysisBounds,
 ) -> ComputedAgain | None:
-    """`version`, an input of what `built` reads, computed over a separate source, with the rows of
-    the sums it is where it `states_sums`. `None` where each of its rows is the one amount it counts.
+    """`None` where each row is the one amount it counts.
 
     Raises:
-        InputUnreadable: It, or a sum that it adds, cannot be computed again.
+        InputUnreadable: It, or a sum it adds, cannot be computed again.
     """
     if build_facts(version.facts).rules != CALCULATION_RULES:
         raise InputUnreadable(f"version {version.version_id} was made under other build rules")

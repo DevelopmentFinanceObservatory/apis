@@ -1,30 +1,18 @@
-"""A part's source scope as the region pipeline reads it.
-
-A part's source mentions compile into a `SourceScope` before the pipeline runs
-(`dfo_apis.search.scope.sources`). This module has what the pipeline reads from it. That is
-the unbound-qualifier records that name the scope's sources in a refusal (`scope_records`),
-the mark and warning of an excluding mention that removes nothing (`with_idle_exclusions`,
-`idle_exclusion_warnings`, lifted where the mention withheld a composite the part was offered,
-`with_withheld_composites`) and of an including mention that serves nothing of the answer
-(`with_idle_inclusions`, `idle_inclusion_warnings`), and whether the scope allows a
-provenance of the UN System Data Commons (`allows_un_system`), and on which flow axes an
-answer counts or may count a code-index party (`parties_counted`, `parties_eligible`).
+"""What the region pipeline reads from a part's compiled `SourceScope`: refusal records, idle
+mention warnings, UN eligibility and which parties an answer counts.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import shape_listed_rows
 from dfo_apis.search.families.values.measure_families import shape_datasets
-from dfo_apis.search.models.parts.asked import (
-    AskedExclusion,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -77,7 +65,6 @@ if TYPE_CHECKING:
 
 
 def source_record(ref: str) -> ResolvedQualifier:
-    """The unbound record of the source `ref`, under its label (`source_label`)."""
     label = source_label(ref)
     return ResolvedQualifier(
         text=label, named=[GraphRef(ref=ref, label=label)], slot=None, disposition="unbound"
@@ -85,8 +72,6 @@ def source_record(ref: str) -> ResolvedQualifier:
 
 
 def _named_record(named: NamedSource) -> ResolvedQualifier:
-    """The unbound record of a reference, or of a collection under its label with its
-    members named."""
     members = named.members if isinstance(named, SourceCollection) else (named,)
     return ResolvedQualifier(
         text=named.label,
@@ -97,10 +82,9 @@ def _named_record(named: NamedSource) -> ResolvedQualifier:
 
 
 def scope_records(scope: SourceScope) -> tuple[ResolvedQualifier, ...]:
-    """The unbound records naming the sources `scope` was compiled from: those its part
-    includes when it names any (`SourceScope.named`), else those it excludes, less a
-    mention that resolved to no source or is marked idle (`SourceScope.idle`), which
-    limited no answer."""
+    """Records for the sources the part includes, else excludes, less mentions that limited no
+    answer.
+    """
     polarity = "include" if scope.named else "exclude"
     return tuple(
         _named_record(named)
@@ -114,17 +98,9 @@ def scope_records(scope: SourceScope) -> tuple[ResolvedQualifier, ...]:
 def with_idle_exclusions(
     scope: SourceScope | None, shapes: Sequence[ShapeDraft]
 ) -> SourceScope | None:
-    """`scope` with each excluding mention that removes nothing from a part that recalled
-    `shapes` marked idle (`SourceScope.idle`). One mark decides both the warning that the
-    exclusion was not applied (`idle_exclusion_warnings`) and that no refusal names it
-    (`scope_records`).
-
-    A mention whose words resolved to no source stands for no provenance, so it always
-    removes nothing. Any other mention removes nothing when the provenances it stands for
-    (`SourceScope.expansions`) may publish none of `shapes` (`_may_publish`): candidacy
-    then keeps every shape it would keep without the mention, and no read of them meets a
-    facet of those provenances. The mark stands unless the mention withholds a composite
-    the part is offered (`with_withheld_composites`), which only the answer's scope shows."""
+    """`scope` with each excluding mention that removes nothing marked idle. One mark drives both
+    the warning and its absence from refusals.
+    """
     if scope is None:
         return None
     index = get_index()
@@ -141,12 +117,9 @@ def with_idle_exclusions(
 
 
 def with_withheld_composites(scope: SourceScope, stated: Iterable[PartScope | None]) -> SourceScope:
-    """`scope` with no idle mark on an excluding mention that withheld a composite the part
-    was offered: an option of the scope choices the part states (`stated`) is unavailable
-    as `source_excluded`, naming a table one of whose members (`source_scope.read_provenances`)
-    the mention removes (`SourceScope.removed`). The mention removed no recalled shape
-    (`with_idle_exclusions`), but it changed what the part may read, so it is applied. A
-    mention that could withhold a composite the part was not offered stays idle."""
+    """Unmark an exclusion that withheld a composite the part was offered, since it changed what the
+    part may read.
+    """
     index = get_index()
     tables = {
         option.availability.detail["source"]
@@ -164,20 +137,14 @@ def with_withheld_composites(scope: SourceScope, stated: Iterable[PartScope | No
 
 
 def idle_exclusion_warnings(scope: SourceScope | None) -> list[Warning]:
-    """One `query_qualifier_dropped` warning per excluding mention of `scope` marked idle
-    (`with_idle_exclusions`), quoting the mention's words (`idle_exclusion_warning`)."""
     return [idle_exclusion_warning(words) for words in idle_exclusion_words(scope)]
 
 
 def idle_exclusion_words(scope: SourceScope | None) -> list[str]:
-    """The words of each excluding mention of `scope` marked idle, in posted order, which a
-    part's `asked.exclusions` records (`models.AskedExclusion.idle_measure`)."""
     return _idle_words(scope, "exclude")
 
 
 def with_idle_words(scope: SourceScope, words: Collection[str]) -> SourceScope:
-    """`scope`, a part's as its question states it, with each excluding mention quoted by one of
-    `words`, the idle ones of the part's answer (`idle_exclusion_words`), marked idle."""
     idle = frozenset(
         position
         for position, (mention, named) in enumerate(
@@ -189,9 +156,7 @@ def with_idle_words(scope: SourceScope, words: Collection[str]) -> SourceScope:
 
 
 def idle_exclusion_warning(words: str) -> Warning:
-    """The `query_qualifier_dropped` warning that the exclusion `words` removed nothing, its
-    `params` the quoted words (`{exclusion}`), as an organisation warning's quote them. An
-    organisation can give or receive the money though it publishes none of the data."""
+    """An organisation can give or receive money though it publishes none of the data."""
     party = " Search did not take out any money it gives or receives."
     return Warning(
         code=QUERY_QUALIFIER_DROPPED,
@@ -204,54 +169,7 @@ def idle_exclusion_warning(words: str) -> Warning:
     )
 
 
-def asked_exclusion_warnings(
-    spec: Spec, exclusions: Sequence[AskedExclusion], *, measure: str
-) -> list[Warning]:
-    """The warnings `spec`, a rebuilt part's answer reading `measure`, its measure_id
-    (`engine.asked.measure_id`), states for the exclusions its question asked
-    (`PartAsked.exclusions`), with no model call: one per mention that removed nothing from
-    an answer of the same measure (`idle_exclusion_warning`), then one for the
-    organisations the exclusions name that `spec` counts or may count as parties
-    (`organisation_exclusion_warning`), which stands for the first of the same organisation."""
-    idle = {
-        normalise_source_text(e.phrase): e.idle_measure == measure
-        for e in exclusions
-        if e.idle_measure is not None
-    }
-    counts = [
-        warning
-        for exclusion in exclusions
-        if exclusion.organisations
-        and (
-            warning := organisation_exclusion_warning(
-                spec,
-                phrase=exclusion.phrase,
-                organisations=[(o.name, frozenset(o.parties)) for o in exclusion.organisations],
-                idle=idle,
-            )
-        )
-        is not None
-    ]
-    named = {
-        normalise_source_text(name) for warning in counts for name in _organisations_of(warning)
-    }
-    alone = [
-        e.phrase
-        for e in exclusions
-        if e.idle_measure == measure and normalise_source_text(e.phrase) not in named
-    ]
-    return [*map(idle_exclusion_warning, alone), *counts]
-
-
-def _organisations_of(warning: Warning) -> list[str]:
-    """The organisations an `organisation_exclusion_warning` names."""
-    names = (warning.params or {}).get("organisations")
-    return names if isinstance(names, list) else []
-
-
 def with_article(name: str, phrase: str) -> str:
-    """`name` with the article `phrase` writes before it: "the World Bank" from "excluding the
-    World Bank", "IMF" from "excluding IMF"."""
     written = re.search(rf"\bthe\s+{re.escape(name)}(?!\w)", phrase, re.IGNORECASE)
     return f"the {name}" if written else name
 
@@ -261,23 +179,14 @@ def organisation_exclusion_warning(
     *,
     phrase: str,
     organisations: Sequence[tuple[str, AbstractSet[str]]],
-    idle: Mapping[str, bool],
+    idle: Collection[str],
 ) -> Warning | None:
-    """The `query_qualifier_dropped` warning of the exclusion quoted as `phrase`, which left
-    `organisations`, each by its name with its parties, out as a source, on `spec`, under
-    its `spec_id`, naming those `spec` counts or may count as a party, each with the roles in `spec`'s flow family it is counted in or that may
-    include it (`_role_nouns`). A reading counts an organisation where a total it binds is
-    shown to have one of its parties (`parties_counted`), and may count it where it reads
-    every party on an axis whose dataset publishes one (`parties_eligible`). Its `params`
-    include the quoted phrase (`exclusion`), the organisations (`organisations`) and, in their
-    order, each one's roles, " or "-joined (`roles`), and whether the reading counts it there
-    or those roles may include it, "counted" or "eligible" (`evidence`): an organisation
-    counted on one role and eligible on another is named twice, once with each. `idle` has the
-    normalised name (`normalise_source_text`) of each organisation whose exclusion removed no data, with whether that holds for the data `spec`
-    reads: the message says the exclusion was not applied to it, in place of saying it was left
-    out as a source. None where
-    `spec` counts none. The raw-text door and the dataset_resubmit door both state it, so a
-    part rebuilt on another dataset identifies that dataset's roles."""
+    """The warning for an exclusion read as leaving an organisation out as a source, naming those
+    `spec` counts or may count as a party. None where `spec` counts none.
+
+    `idle` has the normalised names whose exclusion removed no data, which the message says was not
+    applied.
+    """
     read: list[tuple[str, tuple[RoleNoun, ...], bool]] = []
     for name, parties in organisations:
         if counted := parties_counted(spec, parties):
@@ -312,8 +221,6 @@ def organisation_exclusion_warning(
         reason = (
             f"no data this question reads is published by {shown}, and the figure {includes} "
             "its money"
-            if idle[normalise_source_text(name)]
-            else f"the figure {includes} money of {shown}"
         )
         said.append(f'The requested exclusion "{phrase}" was not applied: {reason}.')
     return Warning(
@@ -331,17 +238,12 @@ def organisation_exclusion_warning(
 
 
 def _role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[RoleNoun, ...]:
-    """The noun of each of `axes` in `spec`'s flow family (`dfo_data_tools.platform.vocabulary.roles.role_wording`),
-    as its `open_role` assumptions name it: a creditor in a debt answer, a provider in aid."""
     wording = role_wording(heading_for(spec).heading.family)
     return tuple(wording.noun(axis) for axis in axes)
 
 
 def with_idle_inclusions(scope: SourceScope, served: frozenset[str]) -> SourceScope:
-    """`scope` with each including mention none of whose provenances
-    (`SourceScope.expansions`) is among `served`, the provenances that serve the part's
-    answer (`answer_provenances`), marked idle (`SourceScope.idle`). Such a mention served nothing
-    of the answer, so the part warns that it was not served (`idle_inclusion_warnings`)."""
+    """Mark idle each including mention that served nothing of the answer."""
     idle = frozenset(
         position
         for position, (mention, expansion) in enumerate(
@@ -353,8 +255,6 @@ def with_idle_inclusions(scope: SourceScope, served: frozenset[str]) -> SourceSc
 
 
 def idle_inclusion_warnings(scope: SourceScope | None) -> list[Warning]:
-    """One `query_qualifier_dropped` warning per including mention of `scope` marked idle
-    (`with_idle_inclusions`), quoting the mention's words."""
     return [
         _dropped_warning(
             f'The requested source "{words}" was not served: no data in this answer comes from it.'
@@ -364,12 +264,9 @@ def idle_inclusion_warnings(scope: SourceScope | None) -> list[Warning]:
 
 
 def answer_provenances(specs: Sequence[Spec]) -> frozenset[str] | None:
-    """The provenances that serve `specs`: each provenance their identities bind as their
-    source (`facets.provenance`, `spec_build.with_served_provenance`) and its dataset
-    (`CodeIndex.dataset_of`), so a member's pin serves the dataset a mention expands to, and
-    for a declared composite its component datasets too
-    (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`), so the OECD headline serves DAC1. `None`
-    when one binds none, so what served it is unknown."""
+    """The provenances serving `specs`, including a composite's component datasets. None when one
+    binds none, so what served it is unknown.
+    """
     bound: set[str] = set()
     for spec in specs:
         binding = (spec.definition.identity.facets or {}).get("provenance")
@@ -386,7 +283,6 @@ def answer_provenances(specs: Sequence[Spec]) -> frozenset[str] | None:
 
 
 def _idle_words(scope: SourceScope | None, polarity: Literal["include", "exclude"]) -> list[str]:
-    """The words of each mention of `scope` with `polarity` marked idle, in posted order."""
     if scope is None:
         return []
     return [
@@ -405,14 +301,10 @@ def _dropped_warning(message: str) -> Warning:
 def _may_publish(
     shape: ShapeDraft, provenances: frozenset[str], index: CodeIndex, catalogue: Catalogue
 ) -> bool:
-    """Whether one of `provenances`, datasets as a scope contains them
-    (`SourceScope.expansions`), may publish `shape`, read as candidacy reads a shape's
-    publishers (`phase_rank_bind._in_scope`): the datasets publishing its family
-    (`shape_datasets`), else the datasets with the rows the index lists for its
-    five-tuple (`shape_listed_rows`), else the datasets that the catalogue associates with
-    one of its members (`Catalogue.variable_provenances`,
-    `CodeIndex.dataset_of`). Where none of these is known, any dataset but one the index
-    declares may, since a declared dataset publishes only the index's rows."""
+    """Whether any of `provenances` may publish `shape`, read as candidacy reads publishers. Where
+    none is known, any dataset the index does not declare may, since a declared one publishes
+    only its rows.
+    """
     if datasets := shape_datasets(shape, index):
         return not provenances.isdisjoint(datasets)
     if listed := shape_listed_rows(shape, index):
@@ -428,15 +320,12 @@ def _may_publish(
 
 
 def _mention_words(mention: SourceMention, named: NamedSource | None) -> str:
-    """The words a mention was posted with, else the label of what its ref names."""
     if mention.text is not None or named is None:
         return mention.text or ""
     return named.label
 
 
 def allows_un_system(scope: SourceScope | None) -> bool:
-    """Whether a part under `scope` may answer from the UN System Data Commons.
-    Allow this without a scope or when the scope includes a provenance from that origin."""
     if scope is None:
         return True
     catalogue = current_catalogue()
@@ -450,20 +339,12 @@ _FLOW_AXES: tuple[RoleAxis, ...] = ("origin", "destination")
 
 
 def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ...]:
-    """The flow axes on which `spec`'s data is shown to count one of `parties`, code-index
-    parties (`CodeIndex.parties`), in axis order. A dataset serving `spec` (`served_datasets`)
-    must publish the party on the axis, and `spec` must bind there the party itself, a party
-    above it (`CodeIndex.party_ancestors`), or a whole total whose marker in that dataset
-    covers its class (`PartyRow.marker_over`), the total's declared composition: "ODA to
-    Nigeria" from DAC2a binds Official Providers, Total, which contains IDA and IBRD, the World
-    Bank's provider rows. The party's class is that of each kind it takes in the dataset
-    (`PartyRow.kinds_over`, which reads a composite as its tables), and a marker with a year
-    window applies only where the years `spec`'s data serve meet it (`_marker_holds`). An axis
-    `spec` binds only other parties or totals without a marker that contains counts none, since
-    the index cannot show the party is among what it reads. An entity the answer's read plan
-    serves no point at on its role (`ResolvedSpec.unserved_entities`) binds nothing the data
-    count, and its axis stays bound. An axis `spec` leaves open or binds nothing on may count
-    a party, which `parties_eligible` reads."""
+    """The flow axes on which `spec`'s data is shown to count one of `parties`.
+
+    A bound party, a party above it or a whole total whose marker covers its class counts ("ODA to
+    Nigeria" from DAC2a includes the World Bank's rows). Other bound parties or unmarked totals
+    count none. An unserved bound entity keeps its axis bound.
+    """
     index = get_index()
     datasets = served_datasets(spec)
     bound = _bound_parties(spec)
@@ -494,13 +375,9 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
 
 
 def parties_eligible(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ...]:
-    """The flow axes on which `spec`'s data may count one of `parties`, in axis order: each
-    axis `spec` leaves open (`identity.open_roles`: `"ODA to Nigeria by donor"`) or binds no
-    entity on, which reads every party there, where a dataset serving `spec` publishes one of
-    `parties` on that axis. The dataset's declaration makes the party eligible there. Neither
-    the answer's rows nor a total's definition show the answer counts it (`parties_counted`).
-    An axis bound only to an entity the read plan serves no point at is bound, and reads no
-    party."""
+    """The flow axes `spec` leaves open or unbound where a serving dataset publishes one of
+    `parties`. Neither rows nor a total's definition show it is counted.
+    """
     index = get_index()
     datasets = served_datasets(spec)
     bound = _bound_parties(spec)
@@ -517,8 +394,6 @@ def parties_eligible(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, .
 
 
 def _bound_parties(spec: Spec) -> dict[RoleAxis, list[str]]:
-    """The entities `spec` binds on each flow axis it binds, less those its read plan serves
-    no point at (`ResolvedSpec.unserved_entities`), whose axis stays with no entity."""
     unserved = frozenset(spec.resolved.unserved_entities)
     bound: dict[RoleAxis, list[str]] = {}
     for entity in spec.resolved.entities:
@@ -531,9 +406,7 @@ def _bound_parties(spec: Spec) -> dict[RoleAxis, list[str]]:
 
 
 def _marker_holds(marker: WholeMarker, spec: Spec) -> bool:
-    """Whether `marker` applies to `spec`. A marker without a window always applies.
-    Otherwise the served years (`ResolvedStatVars.data_date_range`) must overlap
-    the window. Without served years, the overlap is unknown."""
+    """Without served years the overlap is unknown, so a windowed marker does not hold."""
     if marker.years is None:
         return True
     served = spec.resolved.stat_vars.data_date_range

@@ -1,6 +1,3 @@
-"""`dfo_data_tools.release.jobs.rebuild` over a release of the recorded slice (`tests.data_tools.release.recorded`)
-whose DFO parts `SLICE_DECLARATIONS` built, reading base parties from `RecordedMixer`."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -77,7 +74,7 @@ def test_unchanged_declarations_reproduce_the_stored_release(source: Path, tmp_p
         (ref.name, ref.sha256) for ref in stored.parts
     ]
     assert manifest.declarations_hash == SLICE_DECLARATIONS.declarations_hash()
-    # Every part is a hard link into the source, never a copy.
+    # Every part is a hard link into the source.
     for ref in manifest.parts:
         rebuilt = tmp_path / "rebuilt" / "parts" / ref.file_name
         assert rebuilt.stat().st_ino == (source / "parts" / ref.file_name).stat().st_ino
@@ -101,16 +98,16 @@ def test_a_changed_declaration_rebuilds_the_code_index(source: Path, tmp_path: P
     assert opened.blobs["declarations"] == declarations.declarations_json()
     document = json.loads(gzip.decompress(opened.blobs["code_index_blocks"]))
     assert [row.get("ratio_base_axis") for row in document["datasets"]] == ["destination", None]
-    # The superseded DFO parts are not linked into the rebuilt root.
+    # The superseded DFO parts are not linked.
     assert sorted(p.name for p in (tmp_path / "rebuilt" / "parts").iterdir()) == sorted(
         {ref.file_name for ref in manifest.parts}
     )
 
 
 def _as_format(source: Path, format_version: int) -> str:
-    """Republish `source`'s release as one of `format_version`, as a deployed bucket holds it
-    before a format bump: its manifest under that format's id and that format's pointer alone,
-    and none of the parts the format lacks. Returns the release id."""
+    """Republishes the release as an earlier format, as a deployed bucket has it before a format
+    bump.
+    """
     stored = open_release(source.as_uri(), local_dir=source / "parts").manifest
     earlier = dataclasses.replace(
         stored,
@@ -130,9 +127,7 @@ def _as_format(source: Path, format_version: int) -> str:
 def test_a_release_of_the_declared_earlier_format_upgrades_to_the_running_format(
     source: Path, tmp_path: Path
 ):
-    """The format-`UPGRADES_FROM` release keeps its platform parts, hard-linked, and gains the
-    DFO parts the running code builds, the `entities` and `national_currencies` parts among them, as a release of
-    `FORMAT` the running reader opens."""
+    """A format-`UPGRADES_FROM` release keeps its platform parts and gains the DFO parts."""
     stored = open_release(source.as_uri(), local_dir=tmp_path / "stored").manifest
     assert UPGRADES_FROM is not None
     _as_format(source, UPGRADES_FROM)
@@ -168,8 +163,7 @@ def test_a_non_empty_destination_is_refused(source: Path, tmp_path: Path):
 
 
 class _WiderMixer(RecordedMixer):
-    """`RecordedMixer` answering one more arc, as a tree reading another base-party property
-    gets from the graph."""
+    """As a tree reading another base-party property would get from the graph."""
 
     def node_arcs_many(self, dcids, *, properties, deadline=None):
         found = super().node_arcs_many(dcids, properties=properties)
@@ -195,8 +189,7 @@ def test_the_base_parties_are_read_from_the_graph_not_the_stored_part(source: Pa
 
 
 class _KenyaShillingMixer(RecordedMixer):
-    """`RecordedMixer` listing one `CurrencyUnit` node, `CurrencyKES`, that names Kenya
-    through `nationalCurrencyOf`."""
+    """One `CurrencyUnit`, naming Kenya through `nationalCurrencyOf`."""
 
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
         if dcid != "CurrencyUnit":
@@ -224,9 +217,8 @@ def test_the_national_currencies_are_read_from_the_graph_not_the_stored_part(
     assert json.loads(opened.blobs["national_currencies"]) == {"country/KEN": ["KES"]}
 
 
-# `None` answers no node for any party, so `read_base_parties` raises `MissingBaseParties`; a
-# truncated population raises `EntityPopulationOverCeiling`, and a truncated listing of currency
-# units `UpstreamResponseError`.
+# `None` gives `MissingBaseParties`; truncation gives `EntityPopulationOverCeiling` or, for currency
+# units, `UpstreamResponseError`.
 @pytest.mark.parametrize(
     ("failure", "truncated"),
     [
@@ -315,8 +307,6 @@ def test_the_graph_client_takes_the_lone_node_setting_only_from_a_tree_that_has_
 
 
 class _RecordedGraphClient(RecordedMixer):
-    """`RecordedMixer` constructed and entered as `rebuild.main` builds a `GraphClient`."""
-
     def __init__(self, **_kwargs):
         super().__init__()
 
@@ -330,8 +320,7 @@ class _RecordedGraphClient(RecordedMixer):
 def test_a_rebuild_with_the_builders_setting_replays_a_withheld_release(
     tmp_path: Path, monkeypatch
 ):
-    """A release the builder built with IATI withheld, from a graph that holds an IATI member's
-    series, rebuilds under the same `GRAPH_RELEASE_WITHHOLD_DATASETS` byte for byte."""
+    """A release built with IATI withheld rebuilds byte for byte under the same setting."""
     declared = slice_declarations_with_iati()
     parts = iati_platform_parts(observed=True)
     built = build_dfo_parts(

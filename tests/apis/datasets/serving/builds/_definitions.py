@@ -1,10 +1,5 @@
-"""The sentences of real datasets of /v2, made offline from their public definitions.
-
-`dataset_definitions/v2.json.gz` has the definition of each base dataset that the readiness tests of
-/v2 built, with what its version stored that a sentence is made of: the unit, the first and last
-year, the names and ids of its sources, the columns that name a party or a place, the digest of
-its rows, and the name of its `variable` where its measure has none. `calculations` are those that
-the same tests made over these datasets. `labels` are the graph's names of the nodes that the code index does not have.
+"""Sentences of real datasets of /v2, made offline from their public definitions in
+`dataset_definitions/v2.json.gz`.
 """
 
 from __future__ import annotations
@@ -25,8 +20,9 @@ from dfo_apis.datasets.analysis.builds.variable_names import calculation_words, 
 from dfo_apis.datasets.serving.builds.dataset_sentence import dataset_sentence
 from dfo_apis.datasets.serving.builds.facts import EntityFields, sentence_words
 from dfo_apis.datasets.serving.builds.group_members import members_left_out
-from dfo_apis.datasets.serving.builds.native_units import NativeBasis, divided_by
+from dfo_apis.datasets.serving.builds.native_units import NativeBasis
 from dfo_apis.datasets.serving.builds.price_basis import divided_by_word
+from dfo_apis.datasets.serving.builds.unit_composer import divided_by
 from dfo_apis.datasets.versions.manifests.description_facts import variable_facts
 from dfo_apis.datasets.versions.manifests.version_descriptions import release_vocabulary
 from dfo_apis.stores.database.v2_versions import Naming, Version
@@ -53,12 +49,9 @@ class RealDataset:
     variable: str | None
 
     def sentence(self, **definition: Any) -> str:
-        """The sentence of the dataset, or of the one whose definition has the members of
-        `definition` in the place of its own."""
         return self.said(**definition)[1]
 
     def said(self, **definition: Any) -> tuple[str, str]:
-        """The title and the `sentence`."""
         document = {**self.definition, **definition}
         words = _words(replace(self, definition=document))
         return words.title, dataset_sentence(document, words)
@@ -66,8 +59,6 @@ class RealDataset:
 
 @dataclass(frozen=True)
 class RealCalculation:
-    """A calculation of /v2 over some of the `real_datasets`, by their places in `inputs`."""
-
     steps: tuple[Mapping[str, Any], ...]
     inputs: Mapping[str, int]
     rows: str
@@ -75,8 +66,6 @@ class RealCalculation:
     unit: str | None
 
     def sentence(self, *steps: Mapping[str, Any], fixed: str | None = None) -> str:
-        """The sentence of the calculation, or of the one of `steps` over the same datasets. The
-        input `fixed` is read at one version."""
         steps = steps or self.steps
         read = {name: _version(at) for name, at in self.inputs.items()}
         definition = {
@@ -130,7 +119,6 @@ def _dataset_id(at: int) -> str:
 
 @cache
 def _version(at: int) -> Version:
-    """The version of the real dataset `at` this place, with the facts a calculation reads."""
     dataset = real_datasets()[at]
     title, sentence = dataset.said()
     wording = ROLE_WORDING["aid"]
@@ -183,7 +171,6 @@ def real_calculations() -> tuple[RealCalculation, ...]:
 
 
 _VARIABLES = ("One", "Another")
-"""Ids of variables that the code index does not have."""
 
 
 def _words(dataset: RealDataset) -> Any:

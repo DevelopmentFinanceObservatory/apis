@@ -1,60 +1,24 @@
 #!/usr/bin/env bash
-# Decides whether the resolved target commit needs a deploy, by asking whether
-# the revision serving the apis service runs that commit's code. Runs inside a
-# checkout with full history (deploy.yml's `deploy` job checks that out with
-# fetch-depth: 0 before this step), after gcloud is authenticated against the
-# GCP project the service lives in.
+# Decides whether TARGET needs a deploy, by asking whether the serving revision runs its code. It
+# needs a checkout with full history.
 #
-# A revision records its image by digest, and the build pushes an image index
-# whose digest differs from the one Cloud Run records, so the serving commit is
-# read from the service template, which describes the latest created revision.
-# That commit is the serving one only in the state a finished deploy leaves:
-# `spec.traffic` sends 100 percent to the latest revision, the latest created
-# revision is ready, and no revision carries the `candidate` tag.
-# Any other state is unknown (a deploy stopped part-way, a revision that never
-# started, or traffic moved by hand), and the target deploys.
+# A revision records its image by a digest that differs from the pushed index's, so the serving
+# commit is read from the service template. That is the serving commit only in the state a
+# finished deploy leaves: all traffic on the latest revision, that revision ready, and no
+# `candidate` tag. Any other state deploys, as does a serving tag this checkout does not know.
 #
-# In the known state, a target equal to the serving commit, or one whose diff
-# from it touches none of the watched paths, needs no deploy, provided every
-# job in JOBS runs the serving image. A deploy points the three scheduled
-# jobs, and the reference gate job where JOBS names it, at the serving
-# revision's image after traffic moves, and the update continues on error, so a run that failed or stopped there leaves the
-# service released and a job behind. It points the graph release and search
-# catalogue jobs at the new image before traffic moves and back at the serving
-# image when it stops before the move, so a run whose runner was lost in
-# between leaves them ahead. Each job's image is compared
-# with the image of the revision serving (serving_image.sh), and a job on any
-# other image makes the target deploy, so a rerun of the same commit reaches
-# deploy.yml's reconcile step, which moves the scheduled jobs, and its step
-# after traffic, which moves the reference gate job. A serving tag that isn't a commit this checkout knows (a
-# placeholder image, or a since-deleted branch) can't be compared, so the
-# target deploys.
+# In that state no deploy is needed when the diff touches none of the watched paths and every job
+# in JOBS runs the serving image. A job on another image means an earlier run stopped part-way,
+# and deploying reaches the steps that move it.
 #
 # Env:
-#   SERVICE      Cloud Run service name (vars.SERVICE_APIS) -- required
-#   REGION       Cloud Run region (vars.REGION) -- required
-#   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
-#   TARGET       the commit deploy.yml resolved as the deploy target --
-#                required
-#   JOBS         the job names, separated by spaces: the scheduled jobs
-#                (vars.JOB_ORIGIN_CATALOGUE, vars.JOB_GRAPH_RELEASE,
-#                vars.JOB_SEARCH_CATALOGUE) and, when the environment names
-#                it, the reference gate job (vars.JOB_DATASETS_REFERENCE_GATE),
-#                which the same step moves after traffic -- required
-#   FORCE        "true" on workflow_dispatch: deploys whatever the service
-#                state, since dispatch exists to force a redeploy of exactly
-#                the dispatched commit. Optional, defaults to false.
+#   SERVICE, REGION, PROJECT_ID, TARGET -- required
+#   JOBS    the scheduled jobs and, when the environment names it, the reference gate job,
+#           separated by spaces -- required
+#   FORCE   "true" on workflow_dispatch: deploys whatever the service state
 #
-# Writes `deploy=true` or `deploy=false` to $GITHUB_OUTPUT (or stdout, when
-# $GITHUB_OUTPUT is unset, so this runs the same way under a test). Traffic
-# split across revisions on different images, found when the service looks
-# finished, means traffic moved by hand, and the target deploys.
-#
-# Exits non-zero for these causes only:
-#   - `gcloud run services describe` fails, or reports no template image
-#   - serving_image.sh fails to read the service or a serving revision, finds
-#     no revision taking traffic, or gets JSON that does not parse
-#   - `gcloud run jobs describe` fails for a job in JOBS
+# Writes `deploy=true` or `deploy=false` to $GITHUB_OUTPUT, or stdout. Exits non-zero only when
+# the service, a serving revision or a job cannot be read.
 
 set -euo pipefail
 
@@ -78,9 +42,8 @@ described="$(gcloud run services describe "$SERVICE" \
   exit 1
 }
 
-# Two fields: the template's image, and `known` or `unknown` for whether the
-# service is in the state a finished deploy leaves. A missing image prints as
-# `-`.
+# Prints the template's image (`-` when missing), then `known` or `unknown` for whether the
+# service is in the state a finished deploy leaves.
 fields="$(python3 -c '
 import json, sys
 service = json.loads(sys.argv[1])

@@ -1,24 +1,19 @@
-"""The operations the retention harness interleaves, each run by one `Actor` over its own
-stepped store and buckets.
-
-Each operation catches the refusals its caller would treat as an answer (a withdrawn or
-expired version, a refused takedown) and returns what it did; anything else it raises is
-reported by the schedule as the operation failing.
+"""The operations the retention harness interleaves. Each catches the refusals its caller would
+treat as an answer; anything else fails the operation.
 """
 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from dfo_apis.datasets.serving.builds import expiry, keeping
-from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
+from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.publication import Refused, refuse_withdrawn
 from dfo_apis.datasets.serving.builds.takedown import (
     TakedownRefused,
@@ -28,7 +23,6 @@ from dfo_apis.datasets.serving.builds.takedown import (
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames
 from dfo_apis.maintenance.pin_migration import migrate_pins
-from dfo_apis.presentation.shares import operations as share_operations
 from dfo_apis.presentation.shares.slot_pass import PassDeps, settle_slot, switch_slot
 from dfo_apis.presentation.store.shares import SlotCheck
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
@@ -38,7 +32,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
-from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
+from dfo_data_tools.assembler.core.ports import FrameRef
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
@@ -82,8 +76,6 @@ class Refusal:
 
 @dataclass
 class Env:
-    """What one actor runs over: the world, its stepped store, buckets and copies."""
-
     world: World
     root: Path
     actor: Actor
@@ -99,7 +91,6 @@ class Env:
 
 @contextmanager
 def env_for(world: World, root: Path, actor: Actor) -> Generator[Env]:
-    """An `Env` over the schedule's database and bucket copy at `root`."""
     pool = ConnectionPool(connect=live.connect_live, size=4)
     try:
         working = DirectoryObjects(root / "bucket")
@@ -182,8 +173,6 @@ def _backfill(env: Env, *, copies: Any = None) -> object:
 
 
 class _FailingCopies:
-    """`inner`, with every copy failing as a bucket that did not answer."""
-
     def __init__(self, inner: SteppedCopies) -> None:
         self._inner = inner
 
@@ -195,12 +184,10 @@ class _FailingCopies:
 
 
 def _backfill_keep_fails_once(env: Env) -> object:
-    """The backfill, with the copies of its keep failing, so the keep's `hold` stays."""
     return _backfill(env, copies=_FailingCopies(env.copies))
 
 
 def _remove_references(env: Env) -> object:
-    """Remove every live v1 reference of the world's pair, as an unpin of each does."""
     with env.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_reference SET removed_at = now() "
@@ -211,8 +198,6 @@ def _remove_references(env: Env) -> object:
 
 
 def _plant_differing_pinned(env: Env) -> object:
-    """Put other bytes under the name a migration keeps the target's CSV under in the pinned
-    bucket, as a stray object an operator has yet to delete."""
     assert env.world.staged_csv is not None, env.world.state
     planted = env.pinned.root / env.world.staged_csv
     planted.parent.mkdir(parents=True, exist_ok=True)
@@ -220,25 +205,19 @@ def _plant_differing_pinned(env: Env) -> object:
     return None
 
 
-# `v2_versions._DELETABLE` with its live-hold term removed: the target's pinned objects may be
-# deleted but for a live `hold` row. Its one parameter is the mark's age.
+# `v2_versions._DELETABLE` with its live-hold term removed. Its one parameter is the mark's age.
 _DELETABLE_BUT_FOR_HOLDS = v2_versions._DELETABLE.replace(f"AND NOT {v2_versions._LIVE_HOLD} ", "")
 assert v2_versions._LIVE_HOLD not in _DELETABLE_BUT_FOR_HOLDS
 
 
 @dataclass(frozen=True)
 class TargetRetention:
-    """What keeps the target's pinned objects from the delete of marked versions, read in
-    one transaction: whether the delete rule (`v2_versions._DELETABLE`) holds of it once live
-    `hold` rows are left out, its live `hold` rows by holder, and whether it is kept."""
-
     deletable_but_for_holds: bool
     holds: tuple[str, ...]
     kept: bool
 
     @property
     def held_alone(self) -> bool:
-        """Whether a live `hold` row is all that keeps the target from the delete."""
         return self.deletable_but_for_holds and bool(self.holds)
 
 
@@ -263,7 +242,6 @@ def _target_retention(env: Env) -> object:
 
 
 def _expire_target(env: Env) -> object:
-    """Bring the target's `expires_at` to a minute ago, as time passing does."""
     with env.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
@@ -273,8 +251,6 @@ def _expire_target(env: Env) -> object:
 
 
 def _publication(env: Env) -> object:
-    """Publish `PUBLISHED`, derived from the target, as the head of the world's empty
-    dataset."""
     data = PUBLISHED.encode()
     name = f"{PUBLISHED}/job.1/data.csv"
     try:
@@ -290,7 +266,7 @@ def _publication(env: Env) -> object:
     try:
         job = _claimed(jobs, env.world.other_dataset)
     except AssertionError:
-        # Another attempt holds the build job's claim; its lease decides, as for a worker.
+        # Another attempt has the build job's claim; its lease decides, as for a worker.
         return Refusal(RuntimeError("the build job is claimed by another attempt"))
     return publish_registered(
         env.store,
@@ -311,11 +287,9 @@ def _publication(env: Env) -> object:
 
 
 def _refusal(env: Env) -> object:
-    """A `latest` build of the target's dataset that computed the target, refused before it
-    uploads when the target has a withdrawal row (`publication.refuse_withdrawn`), the head
-    move of a refusal included: the build read under the head's release pointer, after the
-    head's build. With no withdrawal row the build publishes, which `publication` covers, so
-    it stops after reading the row."""
+    """With no withdrawal row the build publishes, which `publication` covers, so it stops after
+    reading the row.
+    """
     target, dataset = env.world.target, env.world.dataset
     with env.store.transaction() as tx:
         withdrawn = v2_versions.get_withdrawal(tx, target) is not None
@@ -342,9 +316,6 @@ def _refusal(env: Env) -> object:
 
 @dataclass(frozen=True)
 class HeadMoved:
-    """A `latest` rebuild of the derived version, refused for a withdrawal it inherits from
-    its input and does not have a row of, moved its dataset's head (invariant 13)."""
-
     before: tuple
     after: tuple
 
@@ -359,8 +330,6 @@ def _head(dataset: str) -> tuple:
 
 
 def _republication(env: Env) -> object:
-    """Rebuild the derived version as its dataset's `latest`, as route 8 does for a stale
-    head, and report a refusal for an inherited withdrawal that moved the head."""
     derived, dataset = env.world.derived, env.world.derived_dataset
     assert derived is not None and dataset is not None
     jobs = LiveJobStore(store=env.store, backlog_max=20, deadline_seconds=3_600)
@@ -428,7 +397,6 @@ OPERATIONS: dict[str, Operation] = {
         Operation("backfill", _backfill, frozenset({"cited_kept_expired"})),
         Operation("publication", _publication, _ALL),
         Operation("recover", _recover, _ALL),
-        # Steps of the named schedules alone.
         Operation("remove_references", _remove_references, frozenset()),
         Operation("plant_differing_pinned", _plant_differing_pinned, frozenset()),
         Operation("expire_target", _expire_target, frozenset()),
@@ -439,17 +407,14 @@ OPERATIONS: dict[str, Operation] = {
 }
 
 
-# The slot operations: a slot switch and a share replace, run over the slot pass world of
-# `test_slot_pass_live` (one dataset with versions O, A and B, a live one-card share whose
-# slot the pass keeps), with the dataset store each one keeps and fences through stepped.
-# A settle, a takedown of the head or of the version the slot serves, and a publication of
-# C run beside them. A switch whose draw on B fails and a replace with a new card are two
-# more slot operations.
+# Slot operations: a switch over the slot pass world of `test_slot_pass_live`, with its dataset
+# store stepped, run beside a settle, takedowns and a publication.
 
 
 class _SlotLocks:
-    """The slot pass's lock store, noting while the actor holds a slot's lock, so a schedule
-    never parks it there before an operation that takes the same lock."""
+    """A schedule never parks an actor under a slot's lock before an operation that takes the same
+    lock.
+    """
 
     def __init__(self, inner: Any, env: SlotEnv) -> None:
         self._inner = inner
@@ -468,41 +433,10 @@ class _SlotLocks:
         return getattr(self._inner, name)
 
 
-class _SlotPins:
-    """The door's slot pins over a keeping store: keeps the frame's version for the slot's
-    holder, refusing as `presentation.frames.pins` does."""
-
-    def __init__(self, keeping_deps: KeepingDeps) -> None:
-        self._keeping = keeping_deps
-
-    def pin(
-        self,
-        *,
-        frame_ref: FrameRef,
-        component_id: str,
-        caller: object = None,
-        holder: Holder | None = None,
-    ) -> bool:
-        assert holder is not None
-        try:
-            kept = keeping.keep(
-                self._keeping.store,
-                self._keeping.copies,
-                version_id=frame_ref.content_version,
-                holder=holder,
-            )
-        except keeping.VersionWithdrawn as exc:
-            raise FrameUnavailable(reason="revoked", detail=str(exc)) from exc
-        except (keeping.VersionExpired, keeping.VersionUnknown) as exc:
-            raise FrameUnavailable(reason="expired", detail=str(exc)) from exc
-        return kept.placed
-
-
 class _RecordedShares:
-    """The world's share store, appending a `check` step to the actor's log each time a slot
-    pass write stores a check, after it commits, with the version it names. It is no step of
-    the actor's count, so park points stay where they were. Invariant 10 orders these against
-    the takedown's commit by their place in the one log, on no clock."""
+    """The `check` step does not count towards the actor's steps, so park points do not move.
+    Invariant 10 orders checks against the takedown commit by their place in the log.
+    """
 
     def __init__(self, inner: Any, actor: Actor) -> None:
         self._inner = inner
@@ -524,21 +458,12 @@ class _RecordedShares:
             self._note(check.frame)
         return written
 
-    def replace_share(self, *, held: Mapping[int, SlotCheck] | None = None, **kwargs: Any) -> Any:
-        replaced = self._inner.replace_share(held=held, **kwargs)
-        for check in (held or {}).values():
-            self._note(check.frame)
-        return replaced
-
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
 
 @dataclass
 class SlotEnv:
-    """What one actor runs a slot operation over: the slot world, the slot's share id, and
-    pass deps whose keeping store is stepped by `actor`."""
-
     world: SlotWorld
     share_id: str
     actor: Actor
@@ -557,65 +482,12 @@ class SlotEnv:
         )
         self.deps = replace(base, slots=slots)
 
-    @property
-    def shares_deps(self) -> Any:
-        """The fields of `SharesDeps` the door's kept write and settle read."""
-        return SimpleNamespace(
-            slot_pass=self.deps.slots,
-            slot_pins=_SlotPins(self.deps.slots.keeping),
-            share_store=self.deps.slots.share_store,
-            dispatch_pass=None,
-        )
-
 
 def _slot_switch(env: SlotEnv) -> object:
     return switch_slot(env.share_id, 1, SLOT_B, env.deps)
 
 
-def _replace(env: SlotEnv, *, new_card: bool) -> object:
-    """Replace the share, as the shares door's `replace_share` does while the slot pass keeps
-    the slot: keep under the slot's lock, write, then settle. The share keeps the card it
-    shows, or with `new_card` shows a new card on O in its place."""
-    shares, deps = env.deps.slots.share_store, env.shares_deps
-    current = shares.read_share(share_id=env.share_id)
-    card = env.world.card("Malaria grants, replaced") if new_card else current.slots[0].card
-    assert card is not None
-
-    def write(held: Mapping[int, FrameRef]) -> object:
-        now = datetime.now(UTC)
-        return shares.replace_share(
-            share_id=env.share_id,
-            revision=current.revision,
-            cards=[card],
-            renderings={},
-            held={
-                slot: SlotCheck(frame=frame, freshness="stale", checked_at=now, next_check_at=now)
-                for slot, frame in held.items()
-            },
-        )
-
-    try:
-        replaced = share_operations._kept_write(
-            env.share_id, {1: card}, write, current=current, caller=None, deps=deps
-        )
-    except FrameUnavailable as refused:
-        share_operations._settle_slots(env.share_id, 1, deps=deps)
-        return Refusal(refused)
-    share_operations._settle_slots(env.share_id, 1, deps=deps)
-    return replaced
-
-
-def _share_replace(env: SlotEnv) -> object:
-    return _replace(env, new_card=False)
-
-
-def _share_replace_new_card(env: SlotEnv) -> object:
-    return _replace(env, new_card=True)
-
-
 class _RefusingFrames:
-    """The world's frame store, failing every load of B, so a draw of a card on B fails."""
-
     def __init__(self, inner: Any) -> None:
         self._inner = inner
 
@@ -634,12 +506,10 @@ def _slot_switch_failing_draw(env: SlotEnv) -> object:
 
 
 def _slot_settle(env: SlotEnv) -> object:
-    return settle_slot(env.share_id, 1, env.deps.slots)
+    return settle_slot(env.share_id, 1, env.deps.slots).job
 
 
 def _slot_takedown(env: SlotEnv) -> object:
-    """Take down the dataset's head: B in the switched states, O for a slot not yet
-    settled."""
     store = env.deps.slots.keeping.store
     with store.transaction() as tx:
         row = tx.fetch_one(
@@ -658,7 +528,6 @@ def _slot_takedown(env: SlotEnv) -> object:
 
 
 def _slot_takedown_served(env: SlotEnv) -> object:
-    """Take down the version the slot serves: its check's, else its card's."""
     shares = env.world.shares
     card = shares.read_share(share_id=env.share_id).slots[0].card
     assert card is not None and card.frame is not None
@@ -683,8 +552,6 @@ def _slot_publication(env: SlotEnv) -> object:
 
 @dataclass(frozen=True)
 class SlotOperation:
-    """A slot registry entry: the operation, and whether it takes the slot's lock."""
-
     name: str
     run: Callable[[SlotEnv], object]
     locks_slot: bool
@@ -695,8 +562,6 @@ SLOT_OPERATIONS: dict[str, SlotOperation] = {
     for op in (
         SlotOperation("switch", _slot_switch, locks_slot=True),
         SlotOperation("switch_failing_draw", _slot_switch_failing_draw, locks_slot=True),
-        SlotOperation("replace", _share_replace, locks_slot=True),
-        SlotOperation("replace_new_card", _share_replace_new_card, locks_slot=True),
         SlotOperation("settle", _slot_settle, locks_slot=True),
         SlotOperation("takedown", _slot_takedown, locks_slot=False),
         SlotOperation("takedown_served", _slot_takedown_served, locks_slot=False),

@@ -1,5 +1,3 @@
-"""The rollback rehearsal's legs, run over a fake server and fake trees."""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 SMOKE_COUNTS = {
     "requests": 9,
     "operations_finished": 2,
-    "operations_of_other_trees": 1,
     "operations_polled": 2,
     "shares_written": 1,
     "shares_read": 2,
@@ -31,7 +28,6 @@ STATE = {
     }
     for store, codes in rehearsal.STATE_CODES.items()
 }
-"""The state table the fake head reports: every code the rehearsal expects."""
 PREVIOUS_FILES = {DATASETS: 64, PRESENTATION: 21}
 TRIGGERS = {
     store: {check["trigger"] for check in checks.values()} for store, checks in STATE.items()
@@ -40,15 +36,12 @@ HEAD_ADDS = {
     store: sorted(name for name in names if name.endswith(".sql"))
     for store, names in TRIGGERS.items()
 }
-"""The files the fake head has and the fake previous image lacks, per store."""
 
 
 class FakeTrees:
-    """Two trees over one fake server: `migrate up` records each tree's files, the check lists
-    `adds` as lacked and, once the v2 seed has run, refuses with each code whose trigger the
-    previous image lacks, adds `precondition_rows` on Presentation while it lacks the withdrawal
-    migration, and on Datasets once a v2 job is queued while
-    the previous image lacks the job migration, and the smoke reports `SMOKE_COUNTS`."""
+    """`check` refuses with each code whose trigger the previous image lacks once the v2 seed has
+    run, and with `precondition_rows` while it lacks the withdrawal or job migration.
+    """
 
     def __init__(self) -> None:
         self.adds = {store: list(files) for store, files in HEAD_ADDS.items()}
@@ -59,7 +52,7 @@ class FakeTrees:
         self.queued = False
         self.resets = 0
         self.imports = 0
-        self.tasks_listed = "{sweep,settle,age-operations,rewrite-warnings}"
+        self.tasks_listed = "{sweep,age-operations}"
         self.extra_refusal: str | None = None
         self.never_exit = 20
         self.calls: list[tuple[str, tuple[str, ...]]] = []
@@ -74,6 +67,7 @@ class FakeTrees:
 
     def run(self, tree: Tree, args: Sequence[str], env: Mapping[str, str]) -> Ran:
         self.calls.append((tree.name, tuple(args)))
+        assert not any(name.startswith("DFO_V2") for name in env)
         if args[0] == "-c":
             return Ran(self.imports, "", "ModuleNotFoundError: dfo_apis" if self.imports else "")
         if args[-1] == "up":
@@ -95,10 +89,8 @@ class FakeTrees:
             self.queued = True
             return Ran(0, '{"queued": 1}', "")
         if args[1] == "seed-v2":
-            assert env["DFO_V2_IDENTITY"] == "true"
             self.seeded = True
             return Ran(0, '{"seeded": 7}', "")
-        assert not any(name.startswith("DFO_V2") for name in env)
         report = {"tree": tree.name, "counts": SMOKE_COUNTS, "failures": []}
         return Ran(0, json.dumps(report), "")
 
@@ -157,7 +149,7 @@ def test_every_leg_passes_over_compatible_trees(trees: FakeTrees, tmp_path: Path
     maintenance = [
         args[2] for tree, args in trees.calls if args[:2] == ("-m", "dfo_apis.maintenance.cli")
     ]
-    assert maintenance == ["--help", "settle", "age-operations", "rewrite-warnings"]
+    assert maintenance == ["--help", "age-operations"]
     checks = [args for tree, args in trees.calls if "verify-compatible" in args]
     assert checks
     assert all(args[-2:] == ("--direction", "rollback") for args in checks)
@@ -177,7 +169,7 @@ def test_an_unimportable_previous_tree_fails_the_control_before_any_migration(
 
 @pytest.mark.parametrize(
     ("tasks_listed", "smoke_shares_of_other_trees"),
-    [("{sweep,backfill-frame1}", 1), ("{settle}", 0)],
+    [("{sweep,render-ahead}", 1), ("{age-operations}", 0)],
     ids=["no-maintenance-task", "no-share-of-the-head"],
 )
 def test_a_leg_that_covers_no_item_fails(
@@ -296,7 +288,6 @@ def test_a_maintenance_task_the_previous_tree_lacks_is_named(
     skipped = [line for line in said if line.startswith("skipped maintenance task")]
     assert skipped == [
         "skipped maintenance task recover: the previous tree's CLI has no such task",
-        "skipped maintenance task backfill-warnings: the previous tree's CLI has no such task",
     ]
 
 

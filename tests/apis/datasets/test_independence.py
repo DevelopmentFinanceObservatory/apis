@@ -1,12 +1,6 @@
-"""Checks that `dfo_apis.datasets` runs without the `engine` extra's own packages.
-
-A fresh subprocess blocks the packages only `engine` installs (google-genai), so the check holds
-in a test environment that carries every extra. Resolvekit is not one of them: a role-bearing
-mint classes its entities by the membership policy (`dfo_apis.search.models.terms.role_kinds`), which is built from
-resolvekit's stores, so the `datasets` extra installs dfo-data-tools's `resolve` extra. CI's
-`datasets_only_install` job runs this file on the `datasets` extra alone, where the role check
-fails if `datasets` stops declaring a package it needs. Importing `dfo_apis.datasets.doors.surface` still loads no
-resolvekit.
+"""`dfo_apis.datasets` runs without the packages only the `engine` extra installs. Resolvekit is not
+one: a role-bearing mint classes its entities by a membership policy built from it. CI's
+`datasets_only_install` job runs this file on the `datasets` extra alone.
 """
 
 from __future__ import annotations
@@ -16,11 +10,8 @@ import sys
 
 _ENGINE_ONLY_PACKAGES = ("google.genai",)
 
-# The Search modules (package `__init__`s aside, which count with their children) that importing
-# the Datasets surface may load: what it loads once the Search hubs re-export nothing, each
-# named where it now lives. A block refuses a build of the same content under another id, so the surface
-# compares contents (`families.dataset_content`, which hashes ids with `models.spec.spec_id`). Neither
-# loads Search's settings, which the maintenance job has none of.
+# The Search modules that importing the Datasets surface may load. Neither loads Search's settings,
+# which the maintenance job has none of.
 _ALLOWED_SEARCH_MODULES = frozenset(
     {
         "dfo_apis.search.families.dataset_content",
@@ -81,8 +72,6 @@ def test_import_does_not_need_engine_only_packages():
 
 
 def test_a_role_bearing_mint_checks_its_entities_without_engine_only_packages():
-    """The role check a mint binding Kenya as recipient runs, in the session release the
-    subprocess inherits (`tests/conftest.py`)."""
     _run_blocked(
         "from dfo_data_tools.indexes.code_index.model.shared import get_index\n"
         "from dfo_data_tools.indexes.binding.release import bound_served_release\n"

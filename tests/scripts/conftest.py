@@ -1,5 +1,3 @@
-"""Shared doubles for the measurement scripts' offline tests."""
-
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -12,10 +10,7 @@ SKILLS_INDEX_SENTINEL: Any = object()
 
 @pytest.fixture
 def fake_live_clients(monkeypatch):
-    """Replace the live graph and SDMX clients and the skills index snapshot the scripts import.
-
-    Returns the list of graphs the skills index was built on.
-    """
+    """Returns the graphs the skills index was built on."""
     import search.eval.live_clients as live_clients
 
     index_graphs: list[object] = []

@@ -1,5 +1,3 @@
-"""Pins unresolved-arc classification and survey pagination with a stub graph."""
-
 from __future__ import annotations
 
 import argparse
@@ -20,10 +18,6 @@ from scripts.survey_unresolved_arcs import (
 )
 from search.eval.cases import validate_case
 
-# ---------------------------------------------------------------------------
-# classify_arc
-# ---------------------------------------------------------------------------
-
 
 def test_classify_arc_resolved_when_a_node_carries_a_dcid():
     arcs = {"measurementDenominator": {"nodes": [{"dcid": "Count_Person", "name": "x"}]}}
@@ -31,7 +25,7 @@ def test_classify_arc_resolved_when_a_node_carries_a_dcid():
 
 
 def test_classify_arc_unresolved_when_nodes_present_without_dcid():
-    """A dcid-less ProvisionalNode target: nodes present, none carries a dcid."""
+    """A dcid-less ProvisionalNode target."""
     arcs = {"measurementDenominator": {"nodes": [{"name": "Per Capita", "types": ["Class"]}]}}
     assert classify_arc(arcs, "measurementDenominator") == "unresolved"
 
@@ -53,11 +47,6 @@ def test_classify_arc_resolved_when_only_some_nodes_carry_a_dcid():
         }
     }
     assert classify_arc(arcs, "constraintProperties") == "resolved"
-
-
-# ---------------------------------------------------------------------------
-# seed_sv_dcids -- reads real corpus/fixture files, no network
-# ---------------------------------------------------------------------------
 
 
 def _case(case_id: str, expect: dict):
@@ -114,11 +103,6 @@ def test_seed_sv_dcids_returns_a_sorted_deduplicated_nonempty_list():
     assert seeds == sorted(set(seeds))
 
 
-# ---------------------------------------------------------------------------
-# survey -- stub graph, no network
-# ---------------------------------------------------------------------------
-
-
 class _StubSurveyGraph:
     def __init__(self, arcs_by_dcid: dict[str, dict | None]):
         self._arcs_by_dcid = arcs_by_dcid
@@ -155,8 +139,7 @@ def test_survey_aggregates_resolved_unresolved_absent_across_svs():
     assert result.counts["measurementQualifier"]["absent"] == 2
     assert result.counts["activitySource"]["unresolved"] == 1
     assert result.counts["activitySource"]["resolved"] == 1
-    # sv3's payload came back None, so it is not counted as classified even
-    # though it was requested.
+    # sv3's payload came back None, so it is not counted as classified.
     assert result.n_classified == 2
     assert result.unresolved_pairs == [
         ("sv1", "activitySource"),
@@ -175,19 +158,12 @@ def test_survey_batches_and_throttles_between_batches(monkeypatch):
 
     assert len(graph.batch_calls) == 3
     assert [len(b) for b in graph.batch_calls] == [m._BATCH_SIZE, m._BATCH_SIZE, 5]
-    # Throttled between batches, not after the last one.
+    # Throttled between batches, not after the last.
     assert sleep_calls == [m._THROTTLE_S, m._THROTTLE_S]
 
 
-# ---------------------------------------------------------------------------
-# reverse_probe -- stub graph, no network
-# ---------------------------------------------------------------------------
-
-
 class _StubReverseGraphTransport:
-    """Stands in for `dfo_data_tools.datacommons.graph.client.GraphClient`, the object `LiveGraphClient._client`
-    holds and `scripts/survey_unresolved_arcs.py` posts through directly
-    (`graph._client.post(...)`)."""
+    """Stands in for the `GraphClient` the script posts through directly (`graph._client.post`)."""
 
     def __init__(self, outer: _StubReverseGraph) -> None:
         self._outer = outer
@@ -534,11 +510,6 @@ def test_positive_request_count_rejects_zero_negative_and_non_numeric_values():
     for value in ("0", "-1", "not-a-number"):
         with pytest.raises(argparse.ArgumentTypeError, match="positive integer"):
             m._positive_request_count(value)
-
-
-# ---------------------------------------------------------------------------
-# format_report
-# ---------------------------------------------------------------------------
 
 
 def test_format_report_includes_survey_size_and_every_property():

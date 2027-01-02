@@ -1,10 +1,4 @@
-"""The default place scope's SDMX availability reads, answered from test data.
-
-`dfo_data_tools.materialise.reads.place_scope` asks availability for the `observationAbout` values of one StatVar,
-unfiltered. `ScopeAvailability` answers those reads from the `(StatVar, place)` pairs a test says
-hold data, as an `AvailabilityReader` for a probe called directly and as an `/availability`
-response for an `SdmxClient` over a mock transport.
-"""
+"""Answers the default place scope's `observationAbout` availability reads from test data."""
 
 from __future__ import annotations
 
@@ -20,9 +14,7 @@ _AVAILABILITY_PATH = "/sdmx/v3/availability/"
 
 
 class ScopeAvailability:
-    """`data` holds the `(StatVar, place)` pairs with observations; each read answers the places
-    any named StatVar holds data at, in `data`'s order. A read past `max_values` raises
-    `SdmxCapExceededError`. `reads` records each read's variables."""
+    """A read past `max_values` raises `SdmxCapExceededError`."""
 
     def __init__(self, *, data: Collection[tuple[str, str]]) -> None:
         self.pairs = tuple(dict.fromkeys(data))
@@ -56,8 +48,7 @@ class ScopeAvailability:
         return None
 
     def respond(self, request: httpx.Request) -> httpx.Response | None:
-        """The `/availability` body for the default place scope's read, or `None` for any other
-        request."""
+        """`None` for any other request."""
         if _AVAILABILITY_PATH not in request.url.path:
             return None
         component = request.url.path.rsplit("/", 1)[-1]
@@ -80,9 +71,6 @@ class ScopeAvailability:
 
 
 class ScopeTransport(httpx.BaseTransport):
-    """Answers the default place scope's availability read from `availability` and passes every
-    other request to `inner`."""
-
     def __init__(self, inner: httpx.BaseTransport, availability: ScopeAvailability) -> None:
         self._inner = inner
         self._availability = availability
@@ -93,8 +81,7 @@ class ScopeTransport(httpx.BaseTransport):
 
 
 class _UnreadAvailability:
-    """Availability for a probe that reads no default place scope, since every request binds a
-    place or a role. A read fails the test."""
+    """Every request binds a place or a role, so a read fails the test."""
 
     def source_key(self) -> str:
         return "fake-availability"
@@ -104,4 +91,3 @@ class _UnreadAvailability:
 
 
 NO_SCOPE_READ = _UnreadAvailability()
-"""The availability reader of a probe that must read no default place scope."""

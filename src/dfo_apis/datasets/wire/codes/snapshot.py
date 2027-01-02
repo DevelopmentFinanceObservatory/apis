@@ -1,6 +1,4 @@
-"""Snapshot, observations, pin and download refusal codes. The doors reuse `codes_core`'s
-`spec_not_found`. `snapshot_not_found`, `snapshot_revoked` and `artifact_not_found` raise from
-`dfo_apis.stores.dataset_records.snapshot.read_servable_version`, so their classes live there."""
+"""Snapshot, observations, pin and download refusal codes."""
 
 from __future__ import annotations
 
@@ -33,9 +31,9 @@ SNAPSHOT_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
 
 
 class SpecNotFound(Refusal):
-    """The path id is unregistered. It maps to shared `spec_not_found`, 404."""
+    """The path id is unregistered. It maps to `dataset_unknown`, 404."""
 
-    code = "spec_not_found"
+    code = "dataset_unknown"
 
     def __init__(self, *, id: str) -> None:
         self.id = id
@@ -60,24 +58,11 @@ class ArtifactExpired(Refusal):
         )
 
 
-class ObservationsUnavailable(Refusal):
-    """The version is derived (a groupby collapse or a party-totals cut), has no servable
-    stored frame where its preview reads rows, has a converted observation group without its per-group
-    conversion record, or does not say whether its default place scope was plural. It maps to `observations_unavailable`, 404."""
-
-    code = "observations_unavailable"
-
-    def __init__(self, *, id: str, content_version: str, reason: str) -> None:
-        self.id = id
-        self.content_version = content_version
-        super().__init__(f"{id!r} at content_version {content_version!r} {reason}")
-
-
 class SnapshotSigningFailed(Exception):
     """A signed URL for a stored artefact failed.
 
-    The raise site copies safe error fields outside the caught exception so `__context__` stays
-    unset. `error_class_name` and `status_code` distinguish permanent causes from outages.
+    The raise site copies safe error fields outside the caught exception, so `__context__` stays
+    unset.
     """
 
     def __init__(

@@ -1,9 +1,4 @@
-"""EntryParams: the prologue-computed values that more than one
-ResolveInput.kind entry module reads. Built once by
-search.engine.core._resolve_pipeline_events before it dispatches on
-inp.kind, and threaded unchanged into entry.raw_text, entry.parsed and
-entry.dataset_resubmit.
-"""
+"""Values computed before dispatch that more than one entry module reads."""
 
 from __future__ import annotations
 
@@ -19,14 +14,8 @@ from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 
 @dataclass(frozen=True, slots=True)
 class ReadRecord:
-    """How a raw_text query was read into the parsed door's request.
-
-    `reader` names the reader for logs and cache keys: ``parser:<model>`` for the parser
-    service, ``fallback:<model>@<prompt digest>`` for the Gemini fallback on the parser's
-    contract (`entry.parser_read`). `step` is the timing step the read is booked under,
-    ``parser_read`` or ``fallback_read``, and `ms` its wall time. `warnings` are what the
-    reading left out (`parser_read.clamped`), and `usage` the tokens the read spent, None for
-    the parser service, which reports none.
+    """How a raw_text query was read into the parsed door's request. `reader` is used in logs and
+    cache keys. `usage` is None for the parser service, which reports none.
     """
 
     reader: str
@@ -40,47 +29,26 @@ class ReadRecord:
 class EntryParams:
     identity_version: IdentityVersion
 
-    # Shared monotonic deadline for extraction, resubmit, fan-out, and combining.
-    # It uses the same clock as now_ms(), so every stage compares it directly.
+    # On the clock of `now_ms()`.
     deadline: float
 
-    # Shared candidate cap for raw_text and dataset_resubmit.
     max_candidates: int
 
-    # Place-as-constraint flag uses the config default across parsed and raw-text inputs.
     pac: bool
 
-    # SSE requests with coverage enabled stream trailing slot-options events,
-    # keeping `response` independent of the probe. Buffered responses embed coverage.
-    stream_option_coverage: bool
     include_option_coverage: bool
-
-    # Unset request options resolve to false. `include_observations` feeds warnings.
-    # `stream_observations` selects trailing SSE events or inline buffered data.
-    stream_observations: bool
     include_observations: bool
 
-    # The request option defaults to false. `dfo_data_tools.indexes.skills_index` is the request's shared
-    # snapshot, or `None` when skills are off or the index has no initial build.
     include_skills: bool
     skills_index: SkillsIndex | None
 
-    # Single coverage snapshot shared by consumers and the cache key, keeping its
-    # index and stamp from the same artefact generation. Required at construction.
+    # Shared with the cache key, so index and stamp come from one artefact generation.
     coverage: CoverageSnapshot
 
-    # The binder the request was routed to (`binder_choice.configured_binder`), which every part
-    # of every door reads its quantity and binds through, and the cache keys name.
     binder: Binder
 
-    # Whether a raw_text request routes to Studio (`studio_routing.routes`), False for every
-    # other request.
     studio_routing: bool = False
 
-    # How a raw_text query the parsed door answers was read (`entry.parser_read`), None for
-    # every other request. Set, the parsed door answers as the raw_text door: its echo names
-    # raw_text with the extraction run, it books the read as `extract` and under the
-    # reader's step, keys layer 2 on the reader, includes the reading's warnings and token
-    # usage, and reads a part posting no quantity as a plain amount or count without a
-    # model call.
+    # Set, the parsed door answers as the raw_text door: it echoes raw_text, keeps no layer-2 entry
+    # and reads a part with no quantity without a model call.
     read_by: ReadRecord | None = None

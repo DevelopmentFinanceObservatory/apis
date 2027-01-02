@@ -1,29 +1,18 @@
-"""Pins `ManifestTrace.to_dict()` fields against the trace wire contract."""
-
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
 
-import pytest
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.vocabulary.trace import (
     MULTI_VALUED_SHOWN,
-    UNKNOWN_FAMILY,
     ManifestTrace,
-    RecordedFamily,
     ResolvedStatVar,
     StatedFamily,
     family_fields,
-    parse_recorded_family,
-    recorded_family_json,
-    trace_family,
-    with_family,
 )
 
-# `conversion` appears only when a recipe runs; the dedicated test covers that field set.
 _CONTRACT_TRACE_FIELDS = frozenset(
     {
         "applied_window",
@@ -91,19 +80,13 @@ def test_to_dict_omits_applied_window_when_none():
 
 
 def test_to_dict_omits_conversion_when_no_recipe_ran():
-    # A ref-form or unbound unit binding plans no conversion, so
-    # "conversion" stays off the wire.
     trace = _build_trace(applied_window=None)
 
     assert "conversion" not in trace.to_dict()
 
 
 def test_to_dict_omits_code_index_stamp_when_none():
-    # `_build_trace` leaves `code_index_stamp` at its default -- this
-    # package's own construction site (`finish.py`) never has a
-    # `CodeIndex` in scope, so this is the shape every trace it builds
-    # carries; `dfo_apis.datasets.versions.manifests.manifest.assemble_manifest` is the one caller
-    # that sets it.
+    # `finish.py` has no `CodeIndex`, so traces built there leave `code_index_stamp` at its default.
     trace = _build_trace(applied_window=None)
 
     assert "code_index_stamp" not in trace.to_dict()
@@ -205,7 +188,6 @@ def test_a_trace_names_the_first_multi_valued_candidates_beside_their_count():
 
     assert fields["multi_valued_candidates"] == sorted(refs)[:MULTI_VALUED_SHOWN]
     assert fields["multi_valued_count"] == 25
-    assert family_fields(trace_family(fields)) == fields
 
 
 def test_a_family_stated_unknown_names_no_multi_valued_candidates():
@@ -229,55 +211,3 @@ def test_to_dict_states_a_null_family_when_the_whole_of_it_is_not_known():
 
     assert result["family_member_digest"] is None
     assert result["family_member_count"] is None
-
-
-_RECORDED = RecordedFamily(
-    stated=StatedFamily(
-        members=MemberFamily(digest="ab" * 32, count=3),
-        stub_candidates=("dcid:Stub_A",),
-        multi_valued_candidates=("dcid:Conflict_A",),
-        multi_valued_count=1,
-    ),
-    confirmed_at=datetime(2026, 1, 1, 0, 0, 0, 250, tzinfo=UTC),
-    basis="basis",
-)
-
-
-def test_a_recorded_family_reads_back_as_written():
-    assert parse_recorded_family(recorded_family_json(_RECORDED)) == _RECORDED
-
-
-@pytest.mark.parametrize(
-    "edit",
-    [
-        pytest.param({"confirmed_at": None}, id="no-confirmation"),
-        pytest.param({"confirmed_at": "yesterday"}, id="unparsable-confirmation"),
-        pytest.param({"confirmed_at": "2026-01-01T00:00:00"}, id="naive-confirmation"),
-        pytest.param({"family_member_count": "3"}, id="count-as-text"),
-        pytest.param({"family_member_digest": 7}, id="digest-as-number"),
-        pytest.param({"stub_candidates": "dcid:Stub_A"}, id="stubs-as-text"),
-        pytest.param({"multi_valued_candidates": [7]}, id="multi-valued-as-numbers"),
-        pytest.param({"multi_valued_count": "1"}, id="multi-valued-count-as-text"),
-        pytest.param({"basis": ["basis"]}, id="basis-as-list"),
-        pytest.param({"basis": None}, id="no-basis"),
-    ],
-)
-def test_a_stored_family_this_code_cannot_read_states_none(edit):
-    stored = {**recorded_family_json(_RECORDED), **edit}
-
-    assert parse_recorded_family(stored) is None
-
-
-def test_a_trace_stating_another_family_drops_every_candidate_its_own_left_out():
-    trace = _build_trace(applied_window=None).to_dict() | recorded_family_json(_RECORDED)
-
-    stated = with_family(trace, UNKNOWN_FAMILY)
-
-    assert "stub_candidates" not in stated
-    assert "multi_valued_candidates" not in stated
-    assert "multi_valued_count" not in stated
-
-
-def test_a_null_or_non_object_stored_family_states_none():
-    assert parse_recorded_family(None) is None
-    assert parse_recorded_family(["family"]) is None

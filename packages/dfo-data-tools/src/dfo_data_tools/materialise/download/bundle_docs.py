@@ -1,16 +1,12 @@
-"""Renders the README.md and SOURCES.md every download bundle includes.
+"""Renders the README.md and SOURCES.md of a download bundle.
 
-Both documents read as plain text in any editor and as Markdown on GitHub. Curated metadata
-(headings, source names, labels, attribution text) is neutralised before it lands in either:
-newlines and tabs become spaces and backticks are escaped, so a value cannot open a heading or
-a code span, and pipes are escaped inside table cells. `ColumnDoc.description` and the
-CommonMark fields of `SourceDocumentation` (transformation steps and release notes) are
-Markdown the caller means to render, so they keep their backticks.
+Curated metadata is neutralised in both, so a value cannot open a heading or a code span or break a
+table. Caller-authored CommonMark (column descriptions, transformation steps, release notes) is
+meant to render and keeps its backticks.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date
 from typing import TYPE_CHECKING
@@ -37,11 +33,7 @@ if TYPE_CHECKING:
     )
 
 VARIABLE_KIND = "variable"
-"""The `CodeEntry.kind` of a variable code, which the README's Variables section lists."""
-
 VARIABLES_SHOWN = 10
-"""The most variable labels the README lists before it points to the codes table."""
-
 _MONTHS = (
     "January",
     "February",
@@ -57,34 +49,27 @@ _MONTHS = (
     "December",
 )
 _CONTROL_CHARS = str.maketrans({"\n": " ", "\r": " ", "\t": " "})
-_SITE_RETENTION = "The link keeps working, and this version's rows stay available as Parquet."
-_API_RETENTION = "Files fetched only through the API are kept for 30 days from when they were made."
 _SPREADSHEET_EXTENSIONS = {"csv": "CSV", "xlsx": "XLSX file"}
 _PANDAS_READERS = {"csv": "read_csv", "xlsx": "read_excel", "parquet": "read_parquet"}
 _R_READERS = {"xlsx": "readxl::read_excel", "parquet": "arrow::read_parquet"}
 
 
-# ---------------------------------------------------------------------------
 # Text helpers
 
 
 def _inline(text: str) -> str:
-    """Curated text kept on one line, its backticks escaped."""
     return text.translate(_CONTROL_CHARS).replace("`", "\\`")
 
 
 def _cell(text: str) -> str:
-    """Curated text for a table cell."""
     return _inline(text).replace("|", "\\|")
 
 
 def _markdown_cell(text: str) -> str:
-    """Caller-authored Markdown for a table cell: one line, pipes escaped."""
     return text.translate(_CONTROL_CHARS).replace("|", "\\|")
 
 
 def _code(text: str) -> str:
-    """`text` as a code span, or as escaped text when it has a backtick itself."""
     if "`" in text:
         return _inline(text)
     return f"`{text.translate(_CONTROL_CHARS)}`"
@@ -95,14 +80,12 @@ def _code_cell(text: str) -> str:
 
 
 def _indented(text: str, indent: int) -> str:
-    """CommonMark `text` with every line after the first indented to sit inside a list item."""
     first, *rest = text.strip().splitlines() or [""]
     pad = " " * indent
     return "\n".join([first, *(pad + line if line.strip() else "" for line in rest)])
 
 
 def blank_to_none(value: str | None) -> str | None:
-    """`value`, or `None` when it is `None`, empty or whitespace."""
     if value is None or not value.strip():
         return None
     return value
@@ -137,8 +120,6 @@ def _query_url(base: str, options: Mapping[str, object]) -> str:
 
 
 def composite_line(composite: CompositeNote) -> str:
-    """A composite named by its label, then its summary and its provenance code, on one
-    line."""
     return (
         f"{_inline(composite.label)}: {_inline(composite.summary)} "
         f"Its `provenance` code is {_code(composite.ref)}."
@@ -146,7 +127,6 @@ def composite_line(composite: CompositeNote) -> str:
 
 
 def site_path(context: BundleContext, path: str) -> str:
-    """`path` on the bundle's public site, an absolute URL."""
     return context.site_url.rstrip("/") + path
 
 
@@ -166,15 +146,9 @@ def build_readme(
     reproducing_call: ReproducingCall | None,
     export: ComponentExport | None,
 ) -> str:
-    """The bundle's README.md: what the data is, its files, variables and columns, the licence,
-    how to cite it, how to get it again, how to open it, who the DFO is and which version this
-    is.
-
-    `sources` are the distinct sources across `members`, and `codes_path` is the codes table's
-    bundle path, `None` when the bundle has none. `composites` are the distinct composites
-    the members' rows include, each named with what it adds or reads (`_composites_section`).
-    `definition_id` is the spec id the Version section names. A card export (`export` set)
-    names the card revision and its frame's identity in place of a Version section.
+    """`sources` are the distinct sources across `members`. `codes_path` is `None` without a codes
+    table. A card export (`export` set) names the card revision and frame in place of a Version
+    section.
     """
     sections = [
         _readme_heading(context, export),
@@ -219,15 +193,12 @@ def _readme_heading(context: BundleContext, export: ComponentExport | None) -> s
 
 
 def _warnings_section(warnings: Sequence[str]) -> str:
-    """What to know before using the figures. Empty where the version has no warning."""
     if not warnings:
         return ""
     return "\n".join(["## Before you use the figures", "", *(f"- {_inline(w)}" for w in warnings)])
 
 
 def _composites_section(composites: Sequence[CompositeNote]) -> str:
-    """The composites the data's `provenance` column names, each with what it adds or reads.
-    Empty for data that names none."""
     if not composites:
         return ""
     intro = (
@@ -265,7 +236,6 @@ def _files_section(
 
 
 def _code_example(codes: Sequence[CodeEntry]) -> str:
-    """`, such as <code> for <label>`, naming the first place code, else the first code."""
     if not codes:
         return ""
     places = [entry for entry in codes if entry.kind == "place"]
@@ -274,8 +244,6 @@ def _code_example(codes: Sequence[CodeEntry]) -> str:
 
 
 def _variables_section(codes: Sequence[CodeEntry], *, codes_path: str | None, files: int) -> str:
-    """Up to `VARIABLES_SHOWN` variable labels in codes-table order, then a count of the rest.
-    Empty when the codes table names no variable."""
     variables: dict[str, str] = {}
     for entry in codes:
         if entry.kind == VARIABLE_KIND:
@@ -298,7 +266,6 @@ def _variables_section(codes: Sequence[CodeEntry], *, codes_path: str | None, fi
 
 
 def _column_set(member: MemberProvenance) -> tuple[tuple[str, ColumnDoc | None], ...]:
-    """Each field of the member's data file, in file order, with its documentation."""
     docs = {column.name: column for column in member.columns}
     fields = member.artifact.table_schema.get("fields", ())
     assert isinstance(fields, Sequence)
@@ -318,8 +285,6 @@ def _column_meaning(doc: ColumnDoc | None, *, codes_path: str | None, files: int
 
 
 def _columns_section(members: Sequence[MemberProvenance], *, codes_path: str | None) -> str:
-    """One table per distinct column set. Several sets each get a subheading naming the files
-    that share it."""
     groups: dict[tuple[tuple[str, ColumnDoc | None], ...], list[str]] = {}
     for member in members:
         groups.setdefault(_column_set(member), []).append(member.artifact.path)
@@ -339,7 +304,6 @@ def _columns_section(members: Sequence[MemberProvenance], *, codes_path: str | N
 
 
 def _licence_sentence(source: SourceProvenance) -> str | None:
-    """How the source's publisher licenses it, `None` when the source declares no licence."""
     licence: Licence = source.licence
     url = blank_to_none(licence.url)
     title = licence_title(licence.type_id, blank_to_none(licence.label))
@@ -385,7 +349,6 @@ def _licence_section(sources: Sequence[SourceProvenance]) -> str:
 
 
 def _source_citation(source: SourceProvenance) -> str:
-    """The publisher's attribution text, else publisher, name and page."""
     documentation = source.documentation
     if documentation is not None and (attribution := blank_to_none(documentation.attribution)):
         return _inline(attribution.strip())
@@ -398,15 +361,15 @@ def _source_citation(source: SourceProvenance) -> str:
 
 
 def _extract_citation(context: BundleContext, *, export: ComponentExport | None) -> str:
-    """The citation of this extract: author, year, title, version and link."""
     edition = (
         f"revision {export.revision}"
         if export is not None
         else f"version {version_tag(context.version)}"
     )
+    address = context.links.version
     return (
         f"Development Finance Observatory ({_prepared(context).year}). {context.heading} "
-        f"[dataset], {edition}. {context.links.site or context.links.version}"
+        f"[dataset], {edition}." + (f" {address}" if address else "")
     )
 
 
@@ -435,13 +398,14 @@ def _get_again_section(
     reproducing_call: ReproducingCall | None,
     export: ComponentExport | None,
 ) -> str:
+    if context.links.version is None or (export is None and not context.get_again):
+        return ""
     lines = ["## Get this data again", "", "No API key is needed.", ""]
     if export is not None:
         if reproducing_call is None:
-            # These rows were drawn on a newer frame than the card was saved on, and no public
-            # route serves them again.
+            # The card's id can redirect, so curl follows it.
             lines.append(
-                f'- The rows behind this card as it was saved: `curl -OJ "{context.links.version}"`.'
+                f'- The rows behind this card as it was saved: `curl -LOJ "{context.links.version}"`.'
             )
             return "\n".join(lines)
         route = _query_url(site_path(context, reproducing_call.path), reproducing_call.options)
@@ -450,45 +414,11 @@ def _get_again_section(
         )
         return "\n".join(lines)
 
-    if context.get_again:
-        return "\n".join([*lines, *(f"- {item}" for item in context.get_again)])
-
-    if context.links.site is not None:
-        lines.append(f"- On the website: {context.links.site}. {_SITE_RETENTION}")
-    lines.append(
-        f'- This exact version: `curl "{context.links.version}"` returns fresh download links. '
-        + _API_RETENTION
-    )
-    if context.links.latest is not None:
-        options = reproducing_call.options if reproducing_call is not None else {}
-        latest = _query_url(context.links.latest, options)
-        lines.append(f'- The latest data for the same definition: `curl "{latest}"`.')
-    if context.rebuild_request is not None:
-        body = json.dumps(context.rebuild_request, ensure_ascii=False)
-        endpoint = site_path(context, "/api/datasets")
-        fence = "`" * max(3, _longest_backtick_run(body) + 1)
-        lines += [
-            "- To rebuild it yourself, save the request body below as `request.json` and run "
-            f'`curl -X POST -H "Content-Type: application/json" -d @request.json {endpoint}`.',
-            "",
-            f"{fence}json",
-            body,
-            fence,
-        ]
+    lines += [f"- {item}" for item in context.get_again]
     return "\n".join(lines)
 
 
-def _longest_backtick_run(text: str) -> int:
-    longest = run = 0
-    for char in text:
-        run = run + 1 if char == "`" else 0
-        longest = max(longest, run)
-    return longest
-
-
 def _open_section(path: str, *, codes_path: str | None) -> str:
-    """How to open the first data file in a spreadsheet, Python and R. Empty for a format none
-    of them reads."""
     extension = _extension(path)
     lines: list[str] = []
     if spreadsheet := _SPREADSHEET_EXTENSIONS.get(extension):
@@ -537,12 +467,6 @@ def build_sources(
     context: BundleContext,
     composites: Sequence[CompositeNote] = (),
 ) -> str:
-    """The bundle's SOURCES.md: one section per composite the data names, with its
-    provenance code and what it adds or reads from the sources below, then one section per
-    source with its publisher, description, links, licence, attribution, coverage, the steps
-    the DFO applied, the DFO pipeline's releases, and links to the full documentation. Absent
-    fields are left out. A source with no documentation snapshot gets its name, publisher,
-    licence and source page only."""
     intro = (
         "# Sources\n\n"
         "Who publishes the data in this download, the terms for its reuse, and each step the "
@@ -571,8 +495,7 @@ def _composite_block(composite: CompositeNote) -> str:
 def _source_block(
     source: SourceProvenance, *, context: BundleContext, steps_of: SourceProvenance | None
 ) -> str:
-    """The section of `source`. `steps_of` is an earlier source whose section lists the same
-    steps, which this one then refers to."""
+    """`steps_of` is an earlier source with the same steps, which this section then refers to."""
     documentation = source.documentation
     blocks = [f"## {_inline(source.name)}"]
     if documentation is not None and (description := blank_to_none(documentation.description)):
@@ -592,7 +515,7 @@ def _source_block(
     if documentation.version_history:
         blocks.append(_releases(documentation))
     if source.ref is not None:
-        documentation_path = source_documentation_path(source.ref, v2=context.emit_v2_paths)
+        documentation_path = source_documentation_path(source.ref)
         blocks.append(
             "### Full documentation\n\n"
             f"- {site_path(context, f'/data/sources/{source.ref}')}\n"
@@ -602,7 +525,6 @@ def _source_block(
 
 
 def _ref_of(source: SourceProvenance) -> str:
-    """The code of `source` in the data, which tells apart the tables of one dataset."""
     return "" if source.ref is None else f" ({_code(source.ref)})"
 
 
@@ -633,7 +555,6 @@ def _source_facts(source: SourceProvenance) -> list[str]:
 
 
 def _licence_line(licence: Licence) -> str | None:
-    """The licence's title and terms page, `None` when neither is declared."""
     title = licence_title(licence.type_id, blank_to_none(licence.label))
     url = blank_to_none(licence.url)
     if title and url:

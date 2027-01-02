@@ -1,31 +1,9 @@
-"""Start a definite answer's related-measures reads (`related.read_related`) beside its
-reads, and state their result on its Spec.
+"""Run a definite answer's related-measures reads beside its other reads.
 
-A read starts once materialisation names the elected shape's members. On the single-shape
-path it starts as grounding does (`phase_answer._ground_elected_answer`), on the candidates
-path before candidates are grounded (`candidate_collapse.assemble_candidates`), and on the
-resubmit door as grounding starts (`promote_ground._phase_ground_build`). On the first two
-it runs in a task, which the definite answer takes when it reads the same `StatVar`, starting
-its otherwise (`related_read_for`). The resubmit door runs synchronously, so its read
-runs on a separate thread and the answer joins it as it finalises (`submit_related_read`).
-`read_runner` starts both kinds off the calling thread.
-
-The pass that starts a read owns it: however the pass ends, it waits for every read it
-started before it returns (`settle_related_reads` in `pipeline._run_phases`,
-`settle_pending_related` in `resubmit_promote._resolve_standard_promote`), so no read outlives
-the answer. A cancelled pass cancels its tasks instead, since waiting would have the
-cancellation.
-
-The read runs concurrently with the answer's remaining reads, so it can delay the answer by
-at most its deadline.
-
-A read qualifies when the answer serves exactly one `StatVar`, has no measure family and names
-places with no roles. It ends at `SEARCH_RELATED_MEASURES_TIMEOUT_S` or the request
-deadline, whichever comes first. If it is still running then, or failed, the Spec states none, the
-reason is logged (`_log_unavailable`), and the answer that joins the read notes it lost
-(`degraded_reads.note_lost_read`), so no cache stores the answer. A read that ran past
-`SEARCH_RELATED_MEASURES_TIMEOUT_S` while the request had time left is noted as cut. It was
-healthy but slow, so the answer has no warning, and no cache stores it.
+The pass that starts a read waits for it however the pass ends, so no read outlives the answer. A
+cancelled pass cancels its tasks instead, since waiting would swallow the cancellation. A read can
+delay the answer by at most its deadline. A lost or cut read leaves the Spec stating none and stops
+caches storing the answer.
 """
 
 from __future__ import annotations
@@ -71,33 +49,26 @@ RELATED_THREAD_PREFIX = "related"
 
 
 class ReadRunner:
-    """Starts related reads off the calling thread."""
-
     def start[R](self, read: Callable[[], R], *, deadline: float) -> Awaitable[R]:
-        """`read` on the event loop's default executor, for a task to await until `deadline`
-        (`await_read`)."""
         return await_read(read, deadline=deadline)
 
     def submit[R](self, read: Callable[[], R]) -> Future[R]:
-        """Start `read` on a one-worker dedicated one-worker pool, under a copy of the caller's context.
-        The thread ends with the read, which its deadline bounds, and the pass that started
-        it waits for the future (`settle_pending_related`), so nothing waits for the pool."""
+        """Start `read` on a dedicated one-worker pool, under a copy of the caller's context."""
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=RELATED_THREAD_PREFIX)
         future = submit_with_context(pool, read)
         pool.shutdown(wait=False)
         return future
 
 
-# Starts every related read. The offline engine tests replace it with one that runs each read
-# before returning (`tests/apis/search/conftest.py`).
+# The offline engine tests replace it with one that runs each read before returning.
 read_runner = ReadRunner()
 
 
 @dataclass(frozen=True, slots=True)
 class LostRelated:
-    """The exception that ended a related read, and whether the read's budget cut it,
-    decided as the read ended (`ReadBudget.ran_out`), since the answer may join the read
-    after the budget's deadline has passed."""
+    """`cut` is decided as the read ends, since the answer may join it after the deadline has
+    passed.
+    """
 
     exc: Exception
     cut: bool
@@ -105,9 +76,6 @@ class LostRelated:
 
 @dataclass(frozen=True, slots=True)
 class RelatedRead:
-    """The related-measures reads started in a task for `stat_var` over `window`. `task`
-    settles to the loss that ended them when a read failed or ran past its budget."""
-
     stat_var: str
     window: RequestedWindow | None
     task: asyncio.Task[Related | LostRelated]
@@ -115,21 +83,13 @@ class RelatedRead:
 
 @dataclass(frozen=True, slots=True)
 class PendingRelated:
-    """The related-measures reads running on a thread for `stat_var`, ending by the deadline
-    of `budget`. `future` settles to the loss that ended a failed read."""
-
     stat_var: str
     future: Future[Related | LostRelated]
     budget: ReadBudget
 
 
 def start_answer_related_read(state: ResolveState, mat_result: Materialised) -> None:
-    """The elected answer's related-measures read over the request's years
-    (`state.date_request`) into `state.related_read`, with the measure family its served
-    members exhibit into `state.measure_family`. A read the pass already started for the
-    answer's one `StatVar`, outside a measure family, over those years stands
-    (`candidate_collapse`, or before the unit decision in `_ground_elected_answer`); any
-    other read it contains is cancelled and one for the answer starts (`related_read_for`)."""
+    """Keeps a read the pass already started if it still matches the answer, else cancels it."""
     family = _elected_measure_family(state, mat_result)
     state.measure_family = family
     related_read_for(
@@ -143,8 +103,6 @@ def start_answer_related_read(state: ResolveState, mat_result: Materialised) -> 
 
 
 def _elected_measure_family(state: ResolveState, mat_result: Materialised) -> MeasureFamily:
-    """The measure family the elected shape's served members exhibit
-    (`measure_families.observed_measure_family`)."""
     served_member_facts = mat_result.member_facts or {}
     role_keys = entity_role_keys(
         state.place.roles.resolved_entities,
@@ -160,8 +118,7 @@ def _elected_measure_family(state: ResolveState, mat_result: Materialised) -> Me
             role_keys.bound,
             open_role_keys=role_keys.open,
         ),
-        # Every real resolve supplies member facts for each `StatVar`. A missing entry
-        # violates the contract and raises.
+        # Every real resolve supplies member facts for each `StatVar`, so a missing entry raises.
         [served_member_facts[dcid] for dcid in mat_result.sv_dcids],
     )
 
@@ -175,17 +132,7 @@ def start_related_read(
     arcs: Mapping[str, Mapping] | None,
     date_request: DateRequest | None,
 ) -> RelatedRead | None:
-    """Start the reads in a task for an answer that qualifies, None for any other answer,
-    which reads nothing.
-
-    Args:
-        state: The pass, whose graph and deadline the reads use.
-        stat_vars: The statistical variables the answer serves.
-        measure_partition: The measure partition they exhibit, None outside a family.
-        places: The answer's places with their roles.
-        arcs: Full arcs by `StatVar`, as recall read them (`ShapeDraft.sv_arc_facts`).
-        date_request: The answer's date request, a trailing one once settled.
-    """
+    """Start the reads in a task for an answer that qualifies, else return None."""
     if not _qualifies(stat_vars, measure_partition, places):
         return None
     stat_var = stat_vars[0]
@@ -213,14 +160,14 @@ def start_related_read(
 
 
 async def settle_related_reads(reads: Sequence[RelatedRead]) -> None:
-    """Wait for every read in `reads` to settle, each by its deadline. A read cancelled
-    independently, with the pass still running, counts as settled, so its cancellation does
-    not replace the pass's result."""
+    """Wait for every read. One cancelled independently counts as settled, so it does not replace
+    the pass's result.
+    """
     await asyncio.gather(*(read.task for read in reads), return_exceptions=True)
 
 
 def cancel_related_reads(reads: Sequence[RelatedRead]) -> None:
-    """Cancel every read in `reads`. A running thread ends by its deadline."""
+    """A running thread ends by its deadline."""
     for read in reads:
         read.task.cancel()
 
@@ -234,9 +181,6 @@ def related_read_for(
     arcs: Mapping[str, Mapping] | None,
     date_request: DateRequest | None,
 ) -> RelatedRead | None:
-    """The pass's read when it reads the answer's one `StatVar`, outside a measure family,
-    over the answer's years (`date_request`), else a read started for the answer
-    (`start_related_read`), replacing the pass's, which is cancelled."""
     held = state.related_read
     if (
         held is not None
@@ -259,9 +203,6 @@ def related_read_for(
 
 
 async def with_related(spec: Spec, read: RelatedRead | None) -> Spec:
-    """`spec` stating `read`'s group and measures, unchanged when there is no read or it
-    failed. A failed read is noted as a lost read, or as cut when its budget cut it
-    (`note_lost_read`, `LostRelated.cut`)."""
     if read is None:
         return spec
     related = await read.task
@@ -281,9 +222,7 @@ def submit_related_read(
     graph: EngineGraphClient,
     request_deadline: float | None,
 ) -> PendingRelated | None:
-    """For an answer that qualifies, start the reads in a background thread. Return None for
-    any other answer, which reads nothing. The arguments are `start_related_read`'s, with the
-    answer's requested `window` and the request's deadline given apart."""
+    """`start_related_read` on a background thread, for the synchronous resubmit door."""
     if not _qualifies(stat_vars, measure_partition, places):
         return None
     stat_var = stat_vars[0]
@@ -303,11 +242,9 @@ def submit_related_read(
 
 
 def joined_related(pending: PendingRelated | None) -> Related | None:
-    """`pending`'s result once it ends, or None when there is none, a read failed or its
-    deadline passed first. The thread logs a failed read (`_logged_read`), and a deadline
-    that passes first is logged here. Either is noted here as a lost read, or as cut when
-    the read's budget cut it (`note_lost_read`, `LostRelated.cut`), in the caller's
-    record."""
+    """`pending`'s result, or None. A failed or late read is noted in the caller's record as lost or
+    cut.
+    """
     if pending is None:
         return None
     try:
@@ -324,13 +261,11 @@ def joined_related(pending: PendingRelated | None) -> Related | None:
 
 
 def settle_pending_related(pending: PendingRelated | None) -> None:
-    """Wait for `pending`'s thread to end, by its deadline."""
     if pending is not None:
         wait_futures([pending.future], timeout=max(0.0, pending.budget.deadline - time.monotonic()))
 
 
 def stating_related(spec: Spec, related: Related | None) -> Spec:
-    """`spec` stating `related`'s group and measures, unchanged when `related` is None."""
     if related is None:
         return spec
     resolved = spec.resolved.model_copy(
@@ -362,9 +297,7 @@ def _read_budget(request_deadline: float | None) -> ReadBudget:
 
 
 def _logged_read(*, stat_var: str, budget: ReadBudget, **kwargs: Any) -> Related | LostRelated:
-    """`read_related` on the resubmit door's thread, bound by `budget`'s deadline, or the
-    loss that ended it. The failure is logged here, so it surfaces however the pass ends, as
-    `_within` does for a task."""
+    """The failure is logged here, so it surfaces however the pass ends."""
     try:
         return read_related(stat_var=stat_var, deadline=budget.deadline, **kwargs)
     except Exception as exc:
@@ -375,8 +308,6 @@ def _logged_read(*, stat_var: str, budget: ReadBudget, **kwargs: Any) -> Related
 async def _within(
     read: Awaitable[Related], *, stat_var: str, budget: ReadBudget
 ) -> Related | LostRelated:
-    """`read`'s result, or the loss that ended it when a read failed or was still running at
-    `budget`'s deadline (`ReadRunner.start`)."""
     try:
         return await read
     except Exception as exc:
@@ -385,9 +316,9 @@ async def _within(
 
 
 def _log_unavailable(stat_var: str, exc: Exception) -> None:
-    """Log why `stat_var`'s related reads state none. A graph failure or a timeout is a
-    warning. Any other exception is a defect in the read, logged at error with its
-    traceback, and the answer stands, since related measures are optional."""
+    """Any exception but a graph failure or timeout is a defect, logged at error. The answer still
+    stands, since related measures are optional.
+    """
     if isinstance(exc, GraphInfraError | TimeoutError):
         logger.warning("related measures unavailable for %s: %r", stat_var, exc)
     else:

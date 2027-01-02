@@ -1,12 +1,4 @@
-"""`standard_resolve` defaults a placeless shape's scope from a presence read and settles it
-on the StatVars the answer serves.
-
-The probe reads the members that can answer under the facet read plan with fewer POSTs
-(`facets_at_own_places`), and each member keeps its facets at its own default scope alone.
-The answer is then read over the default scope of the members it elects, rescanned from
-those reads, so it equals what a resubmit of those members resolves: a resubmit posts them
-as its membership and derives its scope from them.
-"""
+"""A placeless standard answer reads its default scope as a resubmit of the members it elects does."""
 
 from __future__ import annotations
 
@@ -98,9 +90,6 @@ def _facets(start: str = "2015", end: str = "2022") -> list[dict]:
 
 
 class _BatchRecordingGraph(FakeGraph):
-    """Records the StatVars and entities of every facet batch. With `request_size` it sends a
-    read apart in groups of that many StatVars, as a deployment reading by GET does."""
-
     def __init__(self, obs: dict[str, list[dict]], *, request_size: int | None = None) -> None:
         super().__init__(
             nodes={},
@@ -126,8 +115,6 @@ def _at(stat_var: str, *places: str, start: str = "2015", end: str = "2022") -> 
 
 
 def _presence(scopes: Mapping[str, Sequence[str]], *, every_place: bool = False) -> DefaultPresence:
-    """A presence read giving each StatVar the default scope of its `scopes` places: every
-    place with data, or the countries fallback."""
     return DefaultPresence(
         countries=(_GHA, _KEN, _TZA),
         scopes={
@@ -161,7 +148,6 @@ def _resolve(
 
 
 def _place_facts(mat: Materialised) -> dict:
-    """What an answer states about its places and data, as both doors build it."""
     return {
         "sv_dcids": mat.sv_dcids,
         "has_data": mat.has_data,
@@ -181,8 +167,6 @@ def _resubmitted(
     bindings: list[SlotBindingDraft] | None = None,
     date_request: DateRequest | None = None,
 ) -> Materialised:
-    """The same graph resolved for a resubmit that posts `mat`'s StatVars as its exact
-    membership."""
     return _resolve(
         _shape(*mat.sv_dcids, complete=True),
         _BatchRecordingGraph(obs),
@@ -197,9 +181,6 @@ def _labels(mat: Materialised) -> list[str]:
 
 
 def test_m1_a_member_is_read_over_its_own_countries() -> None:
-    """Female has data in Kenya, male in Tanzania. One read over both countries costs fewer
-    POSTs than one per country; neither member rolls up the other, so the answer serves
-    both, as a mint does, and settles on each member's own country from that read."""
     obs = {**_at(_FEMALE, _KEN), **_at(_MALE, _TZA)}
     graph = _BatchRecordingGraph(obs)
     presence = _presence({_FEMALE: [_KEN], _MALE: [_TZA]})
@@ -215,16 +196,15 @@ def test_m1_a_member_is_read_over_its_own_countries() -> None:
 
 
 def test_m2_a_worldwide_total_answers_before_a_member_that_extends_it() -> None:
-    """Total has data at Earth only; female, which extends the total's constraints, has data
-    in Kenya. The family election keeps the total alone, as the mint does, so the probe takes
-    the total's scope, Earth, and the total answers worldwide."""
+    """Female extends the total's constraints, so the family election keeps the total alone, at its
+    scope, Earth.
+    """
     obs = {**_at(_TOTAL, _EARTH), **_at(_FEMALE, _KEN)}
     graph = _BatchRecordingGraph(obs)
     presence = _presence({_TOTAL: [_EARTH], _FEMALE: [_KEN]})
 
     mat = _resolve(_shape(_TOTAL, _FEMALE), graph, presence)
 
-    # Female counts only toward the confirmed population, read at the total's scope.
     assert graph.batches == [([_TOTAL, _FEMALE], [_EARTH])]
     assert mat.sv_dcids == [_TOTAL]
     assert mat.default_scope == _countries(_EARTH)
@@ -232,9 +212,6 @@ def test_m2_a_worldwide_total_answers_before_a_member_that_extends_it() -> None:
 
 
 def test_m3_a_bound_member_with_worldwide_data_answers_worldwide() -> None:
-    """Gender is bound to female, which has data at Earth only, while male has data in
-    Tanzania. The probe and its scope take female alone, so the answer is a worldwide total
-    where the shape's own scope is Tanzania."""
     obs = {**_at(_FEMALE, _EARTH), **_at(_MALE, _TZA)}
     graph = _BatchRecordingGraph(obs)
     presence = _presence({_FEMALE: [_EARTH], _MALE: [_TZA]})
@@ -251,9 +228,7 @@ def test_m3_a_bound_member_with_worldwide_data_answers_worldwide() -> None:
 
 
 def test_a_set_binding_probes_only_the_members_it_collects() -> None:
-    """A set binding collects female and male; the total, which asserts no gender, holds
-    the only data in Ghana and stays out of the probe scope. Both collected members serve,
-    so the scope stands at their two countries, and coverage counts countries."""
+    """The total asserts no gender, so its Ghana data stays out of the probe scope."""
     obs = {**_at(_FEMALE, _KEN), **_at(_MALE, _TZA), **_at(_TOTAL, _GHA)}
     graph = _BatchRecordingGraph(obs)
     presence = _presence({_FEMALE: [_KEN], _MALE: [_TZA], _TOTAL: [_GHA]})
@@ -261,7 +236,6 @@ def test_a_set_binding_probes_only_the_members_it_collects() -> None:
 
     mat = _resolve(_shape(_FEMALE, _MALE, _TOTAL), graph, presence, bindings)
 
-    # The total counts only toward the confirmed population, read at the collected scopes.
     assert graph.batches == [([_FEMALE, _MALE, _TOTAL], [_KEN, _TZA])]
     assert mat.sv_dcids == [_FEMALE, _MALE]
     assert mat.default_scope == _countries(_KEN, _TZA)
@@ -271,8 +245,6 @@ def test_a_set_binding_probes_only_the_members_it_collects() -> None:
 
 
 def test_a_set_binding_settles_on_the_members_that_serve() -> None:
-    """A set binding collects female and male, but only female has data, in Kenya; male's
-    presence sits outside the years read. The answer settles on Kenya."""
     obs = {**_at(_FEMALE, _KEN), **_at(_MALE, _TZA, start="1990", end="1995")}
     graph = _BatchRecordingGraph(obs)
     presence = _presence({_FEMALE: [_KEN], _MALE: [_TZA]})
@@ -288,7 +260,6 @@ def test_a_set_binding_settles_on_the_members_that_serve() -> None:
 
 
 def test_no_member_with_presence_reads_no_facets() -> None:
-    """Neither member has data anywhere: the scope is empty and the probe is skipped."""
     graph = _BatchRecordingGraph({})
     presence = _presence({_FEMALE: [], _MALE: []})
 
@@ -321,10 +292,9 @@ def test_no_member_with_presence_reads_no_facets() -> None:
 def test_a_presence_read_that_disagrees_with_the_facets_settles_as_a_resubmit_does(
     scopes: dict[str, list[str]], obs: dict, served: list[str], settled: DefaultPlaceScope
 ) -> None:
-    """Presence and facets disagree on where female has data. Each member is read and
-    scanned at its own presence countries: where female's presence country holds none of
-    her facets, male alone answers. The members that answer are settled on their presence
-    countries, which is what a resubmit of them resolves under the same presence."""
+    """Presence and facets disagree on where female has data; each member is read at the presence
+    countries, as a resubmit resolves them.
+    """
     presence = _presence(scopes)
     graph = _BatchRecordingGraph(obs)
 
@@ -340,11 +310,7 @@ def test_a_presence_read_that_disagrees_with_the_facets_settles_as_a_resubmit_do
 
 
 def test_a_member_with_facets_beyond_its_scope_keeps_its_scope_alone() -> None:
-    """Female has facets at Earth and in Kenya, but the presence read reports her at Earth
-    only; male has data in Kenya. The read over both places fetches female's Kenya facets,
-    which she does not keep, so the answer serves female at Earth and male in Kenya, and
-    Kenya's facets are male's alone, as a resubmit of both resolves them under the same
-    presence."""
+    """Female's Kenya facets are fetched but not kept, since her presence scope is Earth only."""
     presence = _presence({_FEMALE: [_EARTH], _MALE: [_KEN]})
     obs = {**_at(_FEMALE, _EARTH, _KEN), **_at(_MALE, _KEN)}
     graph = _BatchRecordingGraph(obs)
@@ -364,8 +330,6 @@ def test_a_member_with_facets_beyond_its_scope_keeps_its_scope_alone() -> None:
 def test_a_member_left_out_on_an_unsettled_scope_keeps_the_answer_uncached(
     unsettled: bool,
 ) -> None:
-    """Female's scope is an empty countries fallback, so the read leaves her out and the
-    answer serves male alone. A later request may read her over every place with data."""
     presence = _presence({_FEMALE: [], _MALE: [_KEN]})
     if unsettled:
         presence = dataclasses.replace(presence, unsettled=frozenset({_FEMALE}))
@@ -383,9 +347,9 @@ def test_a_member_left_out_on_an_unsettled_scope_keeps_the_answer_uncached(
 def test_an_elected_member_is_unsettled_by_the_ones_tried_before_it_alone(
     fell_back: str, settled: bool
 ) -> None:
-    """Two members stand for the whole family, and the answer names the first with data. A
-    fallback that emptied the first leaves the second's answer unsettled, since a later request
-    can answer with the first. One of the second, which the answer does not use, does not."""
+    """A fallback that emptied an earlier member leaves the later answer unsettled, since a later
+    request can answer with the earlier one.
+    """
     scopes = {_TOTAL: [_KEN], _TWIN: [_KEN], fell_back: []}
     answering = _TWIN if fell_back == _TOTAL else _TOTAL
     presence = dataclasses.replace(
@@ -421,8 +385,6 @@ def test_a_presence_read_beside_a_subject_entity_raises() -> None:
 
 
 def test_a_scope_settling_on_a_place_the_batch_did_not_read_raises(monkeypatch) -> None:
-    """Female holds data in Kenya, and the batch reads Kenya. A scope that settled on
-    Tanzania as well would state a place whose rows were never read, so it raises."""
     presence = _presence({_FEMALE: [_KEN]})
     graph = _BatchRecordingGraph(_at(_FEMALE, _KEN))
     assert _resolve(_shape(_FEMALE), graph, presence).default_scope == _countries(_KEN)
@@ -433,8 +395,6 @@ def test_a_scope_settling_on_a_place_the_batch_did_not_read_raises(monkeypatch) 
 
 
 def test_an_every_place_scope_counts_places_of_any_level() -> None:
-    """Female's default scope is every place with data, a region and a country, so the
-    answer counts places rather than countries."""
     obs = _at(_FEMALE, _AFRICA, _KEN)
     graph = _BatchRecordingGraph(obs)
     presence = _presence({_FEMALE: [_AFRICA, _KEN]}, every_place=True)
@@ -449,10 +409,7 @@ def test_an_every_place_scope_counts_places_of_any_level() -> None:
 
 
 def test_the_per_scope_plan_runs_when_it_costs_fewer_posts(monkeypatch) -> None:
-    """Under a bound of 4 pairs the per-scope plan costs 3 POSTs and the union plan 4, one per
-    StatVar over five places. StatVars sharing a place set share reads of at most the bound,
-    in first-StatVar order; one whose places alone exceed it is read alone, and one with no
-    places is not read."""
+    """Bound 4 pairs: the per-scope plan costs 3 POSTs and the union plan 4."""
     monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 4)
     graph = _BatchRecordingGraph({})
 
@@ -477,8 +434,8 @@ def test_the_per_scope_plan_runs_when_it_costs_fewer_posts(monkeypatch) -> None:
     assert sorted(facets["b"]) == sorted([_GHA, _KEN, _TZA, _EARTH, _AFRICA])
 
 
-# Two StatVars over disjoint pairs of places: 2 POSTs per scope at any bound of 4 or more,
-# and 2 POSTs over the union of four places at a bound of 4 to 7, 1 from 8.
+# 2 POSTs per scope at any bound of 4 or more; over the union of four places, 2 at a bound of 4 to 7
+# and 1 from 8.
 _DISJOINT = {"a": (_KEN, _TZA), "b": (_GHA, _EARTH)}
 
 
@@ -502,10 +459,7 @@ def test_the_plan_with_fewer_posts_runs_and_a_tie_reads_per_scope(
 
 
 def test_both_plans_give_the_same_answer(monkeypatch) -> None:
-    """Female has facets in Kenya and Tanzania but a scope of Kenya; male in Tanzania and
-    Ghana with a scope of both. Under the default bound one union read runs, under a bound
-    of 1, which ties the plans, one read per scope; each member keeps its own places alone either way, so the
-    facets and the answer are the same."""
+    """A bound of 1 ties the plans, so one read per scope runs; the facets and answer stay the same."""
     obs = {**_at(_FEMALE, _KEN, _TZA), **_at(_MALE, _TZA, _GHA)}
     presence = _presence({_FEMALE: [_KEN], _MALE: [_GHA, _TZA]})
     places_of = {_FEMALE: (_KEN,), _MALE: (_GHA, _TZA)}
@@ -525,8 +479,7 @@ def test_both_plans_give_the_same_answer(monkeypatch) -> None:
     assert _place_facts(union_mat) == _place_facts(scope_mat)
 
 
-# A family of a total and six breakdowns, each with data in three countries. Under a bound
-# of 6 pairs one read holds two StatVars, so reading the whole family takes 4 POSTs.
+# Under a bound of 6 pairs one read takes two StatVars, so the whole family takes 4 POSTs.
 _BREAKDOWNS = [f"Count_Death_Breakdown{i}DefaultScope" for i in range(6)]
 _THREE = (_GHA, _KEN, _TZA)
 
@@ -551,11 +504,9 @@ def test_an_answer_naming_one_member_reads_the_family_only_until_its_election_se
     bound: int,
     reads: list[list[str]],
 ) -> None:
-    """ "Latest life expectancy data" leaves every slot of the 351-member family open, so the
-    total answers alone. Where the family takes several requests the total is read by itself,
-    and with or without data it is the last read: no breakdown can be elected over it. The
-    confirmed count is then a floor. A family one request covers is read whole, and its count
-    is exact."""
+    """Every slot of the 351-member family is open, so the total answers alone and, read by itself,
+    is the last read. The confirmed count is then a floor.
+    """
     monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", bound)
     members = [_TOTAL, *_BREAKDOWNS]
     obs = {
@@ -601,8 +552,7 @@ def test_an_answer_naming_one_member_reads_the_family_only_until_its_election_se
 
 
 def test_a_plan_whose_first_read_is_the_first_member_alone_sends_it_once(monkeypatch) -> None:
-    """A read holds one StatVar under this bound, so the plan already starts with the first
-    alone. It has no data, and `FakeGraph` keeps no record that would answer a second read."""
+    """`FakeGraph` keeps no record that would answer a second read."""
     monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 2)
     graph = _BatchRecordingGraph(_at(_MALE, _KEN))
 
@@ -619,9 +569,7 @@ def test_a_plan_whose_first_read_is_the_first_member_alone_sends_it_once(monkeyp
 def test_a_first_member_with_data_only_outside_the_years_asked_settles_no_election(
     monkeypatch,
 ) -> None:
-    """Three members state no constraint, so each is the family's total, the mint keeps all
-    three, and the first in order with a point in the years answers. The first member's data
-    ends before those years, so the plan runs after its read, and the second answers."""
+    """The first member's data ends before the years asked, so the plan runs and the second answers."""
     monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 4)
     members = [_FEMALE, _MALE, _OTHER]
     graph = _BatchRecordingGraph(
@@ -653,9 +601,6 @@ def test_a_first_member_with_data_only_outside_the_years_asked_settles_no_electi
 def test_the_rest_of_a_plan_follows_a_first_member_that_settles_nothing(
     monkeypatch, deployment: str, first_has_data: bool
 ) -> None:
-    """The first request names the first of two kept members alone. Without data there, the
-    plan runs as if it had not been sent, up to the request with the other kept member, and
-    asks for no pair twice. The UN deployment reads by GET, here two StatVars to a request."""
     prefix = "undata/sv" if deployment == "un" else "sv"
     members = [f"{prefix}/{name}" for name in "abcdef"]
     first, answering = members[0], members[3]

@@ -1,15 +1,4 @@
-"""What a derived version records of its periods (`resolved_periods`), and what a rebuild reads of
-them.
-
-The relative periods of a tree count from one latest period over every input a step with a
-relative period reads (`tree.calculation_plan`), by the rule `half1`. The version records that
-period, the rule, each `growth` start the build chose and the lines left out. A rebuild of a
-recorded version (`rebuild=cv_...`) reads its inputs, its period and its starts as recorded, and
-records the rule and the lines left out as the version recorded them, since a run under a given
-period resolves none (`resolution`). A tree with a `growth` start the build chose and no relative
-period, such as a `growth` to a year, records the starts alone (`{"from": ...}`), and a reader
-gets those starts alone as its `resolved_periods`.
-"""
+"""What a derived version records of its periods, and what a rebuild reads of them."""
 
 from __future__ import annotations
 
@@ -40,16 +29,12 @@ HALF_RULE = "half1"
 
 @dataclass(frozen=True, kw_only=True)
 class Recorded:
-    """What a rebuild reads as its version recorded it: the latest period of its relative
-    periods and each `growth` start, or `None` and empty for a tree with none, and the
-    `resolved_periods` document they were read from, which `resolution` carries forward.
-    `version_id` is the version the rebuild is of. A rebuild that gives it again keeps its figures
-    with a caution, where any other version is refused (`shared_series`). `years_reported` are the
-    years its donors reported in, by which it counted those without a row (`absent_years`), empty
-    for one that counted none. They are `None` for a build that is no rebuild, and for a rebuild of
-    a version made under other build rules (`stored_facts.CALCULATION_RULES`), which builds under today's
-    and so can give another version. `left_out` is what each member that a sum leaves out covered
-    (`stored_facts.LeftOutFacts`), `None` for a build that is no rebuild."""
+    """What a rebuild reads as its version recorded it. `version_id` is the version rebuilt: giving
+    it again keeps its figures with a caution where another version would be refused.
+    `years_reported` and `left_out` are `None` for a build that is no rebuild, and
+    `years_reported` also for a version made under other build rules, which can so give another
+    one.
+    """
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
@@ -60,7 +45,6 @@ class Recorded:
 
     @classmethod
     def of(cls, version: Version | None) -> Recorded:
-        """What `version` recorded, and nothing for a build that is no rebuild."""
         if version is None:
             return cls()
         built = build_facts(version.facts)
@@ -87,13 +71,9 @@ def resolution(
     growth_from: Mapping[str, str],
     left_out: list[dict[str, str]],
 ) -> dict[str, Any] | None:
-    """The `resolved_periods` a derived version records.
-
-    Where the run resolved `periods`, they are the latest period, the rule and the lines left out
-    (`left_out`), with the newer period some of the named lack where there is one. A rebuild under
-    a recorded period resolves none, so it takes what its version recorded. Each `growth` start in
-    `growth_from` is added. A tree with no relative period records the starts alone, and the result
-    is `None` for a tree with neither."""
+    """A rebuild under a recorded period resolves none, so it takes what its version recorded.
+    `None` for a tree with no relative period and no chosen `growth` start.
+    """
     resolved: dict[str, Any] | None = None
     if periods is not None:
         resolved = {"period": periods.period, "rule": periods.rule, "left_out": left_out}
@@ -115,10 +95,7 @@ def resolution(
 def lines_left_out(
     evaluation: Evaluation, inputs: Mapping[str, InputVersion]
 ) -> list[dict[str, str]]:
-    """Each line that the latest period of `evaluation` left out, as `{input, label}`: the input it
-    was read from, and its key cells but the period, joined. A pair that two inputs were counted
-    in names neither, and neither does a line of a dataset read as two inputs (`inputs` has the
-    inputs' versions by name)."""
+    """A pair of key cells counted in two inputs, or a dataset read as two inputs, names no input."""
     resolved = evaluation.resolved_periods
     if resolved is None:
         return []

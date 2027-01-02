@@ -1,12 +1,3 @@
-"""A part's whole taken on route 5: route 4 describes a stored part, `{base, whole: {axis}}`
-posts to route 5, which mints the whole with no model call and states the pair in the
-response's `whole` member, and route 4 describes the whole it minted.
-
-The parts are `test_provider`'s: health aid from the United States to Kenya on the CRS,
-whose flow-scope whole is the inclusive scope, France's DAC2a ODA listing every recipient,
-whose flow-scope whole rebinds the recipients to all of them, and US total ODA on DAC1.
-"""
-
 from __future__ import annotations
 
 import json
@@ -56,8 +47,6 @@ _DATASET_SCHEMA = jsonschema.Draft202012Validator(
 
 
 def _stored_identity(identity: BaseIdentity) -> StoredDefinition:
-    """The registry's record of `identity` at the identity version it was minted under, as
-    `test_described_scope._stored` records a Spec's."""
     document = identity.model_dump(mode="json", exclude_none=True)
     version_2 = document.get("identity_version") == 2
     recomputed = recompute_identity(edits.public_of(document) if version_2 else document)
@@ -72,7 +61,6 @@ def _stored_identity(identity: BaseIdentity) -> StoredDefinition:
 
 
 def _covered(monkeypatch: pytest.MonkeyPatch, coverage: CoverageSnapshot) -> None:
-    """Route 5's edit arms read `coverage`."""
     service = SimpleNamespace(snapshot=lambda: coverage)
     for module in (definitions_module, whole_edit_module):
         monkeypatch.setattr(module, "get_coverage_service", lambda: service)
@@ -116,7 +104,6 @@ def test_a_parts_whole_mints_on_route_5_and_describes_as_its_own_dataset(
     assert (described["id"], described["settled_by"]) == ("flow_scope:inclusive", "held")
     assert llm.calls == []
 
-    # The same edit names the same dataset, and the whole's own whole is itself.
     again = _post(app, edit)
     assert (again.status_code, again.json()["id"]) == (200, whole)
     itself = _post(app, {"base": whole, "whole": {"axis": "flow_scope"}})
@@ -130,9 +117,6 @@ def test_a_parts_whole_mints_on_route_5_and_describes_as_its_own_dataset(
 def test_a_listings_whole_and_its_switch_to_total_oda_mint_two_datasets(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """France's DAC2a ODA listing every recipient: its flow-scope whole is total ODA to all
-    recipients, the recipient side rebound, where the plain switch to total ODA keeps the
-    listing, so the two edits name two datasets."""
     _covered(monkeypatch, option_fixture._dac2a_facts().coverage)
     stored = _stored_identity(option_fixture._dac2a_part(None).compiled.identity)
     app = _app(StoredDatasets({stored.spec_id: stored}), FakeGraph(), FailingLLM())
@@ -152,7 +136,6 @@ def test_a_listings_whole_and_its_switch_to_total_oda_mint_two_datasets(
 
 @pytest.fixture
 def dac1_total(monkeypatch: pytest.MonkeyPatch) -> BaseIdentity:
-    """US total ODA in 2019 on DAC1, route 5 reading `test_whole_option`'s DAC1 coverage."""
     total, _ = option_fixture._total_base(monkeypatch)
     _covered(monkeypatch, option_fixture._facts().coverage)
     return total
@@ -161,8 +144,6 @@ def dac1_total(monkeypatch: pytest.MonkeyPatch) -> BaseIdentity:
 def test_an_axis_the_part_lacks_refuses_with_the_whole_derivations_cause(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """DAC2a's official donors hold the multilaterals, so their ODA has no flow-scope axis and
-    no flow-scope whole."""
     donor = "DACOfficialDonors"
     _covered(monkeypatch, provider._dac2a_facts(provider._ALL_YEARS, donor=donor).coverage)
     stored = _stored_identity(provider._dac2a_identity("Gross", donor=donor))
@@ -181,9 +162,6 @@ def test_an_axis_the_part_lacks_refuses_with_the_whole_derivations_cause(
 
 
 def test_an_unavailable_whole_offers_the_wholes_that_derive_as_ready_edits(dac1_total):
-    """The DAC's multilaterals fall outside the DAC countries' total, so their donor whole
-    refuses `part_outside_whole`, offering the side summed over its members as an edit that
-    posts as is."""
     multilaterals = dac1_total.model_copy(
         update={"entities": {"origin": [provider._DAC_MULTILATERALS]}}
     )

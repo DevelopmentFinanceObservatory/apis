@@ -1,9 +1,3 @@
-"""Offline tests for the pack of the bound release's entity records, its builder, and raw
-resolvekit rankings.
-
-The session resolver combines the dfo_graph pack with bundled geo packs.
-"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -44,7 +38,6 @@ _FULL_CONTEXT = ResolutionContext(
 
 
 def _records() -> tuple[EntityRecord, ...]:
-    """The bound release's entity records (the session release's recorded part)."""
     return current_views().entities.records
 
 
@@ -87,7 +80,7 @@ def test_an_organisation_name_is_one_the_pack_stores_for_an_organisation(text, o
 def test_build_pack_builds_in_a_fresh_directory_outside_the_resolvekit_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """The serving image mounts the resolvekit cache read-only; the pack builds elsewhere."""
+    """The serving image mounts the resolvekit cache read-only."""
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()
     monkeypatch.setenv("RESOLVEKIT_CACHE_DIR", str(cache_dir))
@@ -114,8 +107,7 @@ def test_a_curated_alias_of_a_dcid_no_record_holds_is_left_out():
 
 
 def test_name_reads_follow_the_bound_releases_records(monkeypatch: pytest.MonkeyPatch):
-    """The name reads index the records of the release bound to the request, once per
-    `entities` part: a release whose records lack the IMF stores none of its names."""
+    """Name reads index the request's bound release, once per `entities` part."""
     assert pack.is_organisation_name("IMF")
     release = current_release()
     without_imf = ReleaseEntities(
@@ -135,8 +127,6 @@ def _entities(digest: str) -> ReleaseEntities:
 
 
 def _counted_builds(monkeypatch: pytest.MonkeyPatch, during=lambda: None) -> list[None]:
-    """Start `names_of` with no names kept and append to the returned list on each build;
-    `during` runs inside each build."""
     builds: list[None] = []
     build = pack.stored_names
 
@@ -151,8 +141,7 @@ def _counted_builds(monkeypatch: pytest.MonkeyPatch, during=lambda: None) -> lis
 
 
 def test_names_of_builds_each_kept_release_once(monkeypatch: pytest.MonkeyPatch):
-    """Requests bound to every release a pack is kept for read their names without a rebuild,
-    however they alternate."""
+    """No rebuild however requests alternate between kept releases."""
     builds = _counted_builds(monkeypatch)
     parts = [_entities(f"release-{i}") for i in range(pack.PACKS_KEPT)]
     for _ in range(2):
@@ -183,7 +172,7 @@ def test_names_of_reads_a_kept_release_while_another_builds(monkeypatch: pytest.
         ("AfDB", "AfricanDevelopmentBank"),
         ("Africa, regional", "DACAfricaUnallocated"),
         ("913", "AfricanDevelopmentBank"),
-        # A node's lowest DAC code is its code; every other one is an alias.
+        # The lowest DAC code is the node's code; others are aliases.
         ("915", "AsianDevelopmentBank"),
         ("20015", "AsianDevelopmentBank"),
         ("907", "InternationalMonetaryFund"),
@@ -191,7 +180,7 @@ def test_names_of_reads_a_kept_release_while_another_builds(monkeypatch: pytest.
         ("996", "EuropeanUnionInstitutions"),
         ("IMF", "InternationalMonetaryFund"),
         ("WHO", "WorldHealthOrganization"),
-        # IATI publishers: an abbreviation (curated) and a full graph name (exported).
+        # One curated abbreviation and one exported graph name.
         ("FCDO", "ForeignCommonwealthAndDevelopmentOffice"),
         ("Sida", "SwedishInternationalDevelopmentCooperationAgency"),
         ("Irish Aid", "IrelandDepartmentOfForeignAffairs"),

@@ -1,5 +1,3 @@
-"""`CodeIndex.filter` distinguishes bound and open properties from properties absent on a row."""
-
 from __future__ import annotations
 
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -17,7 +15,6 @@ _EDU_ODA_BASE = {
 def test_open_modality_keeps_both_the_undeclared_row_and_the_modality_coded_rows(
     code_index: CodeIndex,
 ):
-    # An omitted key is equivalent to an explicit Open().
     rows = code_index.filter(_EDU_ODA_BASE)
     dcids = {row.dcid for row in rows}
     assert dcids == {
@@ -63,9 +60,6 @@ def test_bound_modality_to_an_absent_value_matches_nothing(code_index: CodeIndex
     assert code_index.filter(query) == ()
 
 
-# --- The absent-value reading: financialObligationType with no nettingBasis ---
-
-
 def test_open_netting_basis_keeps_the_commitment_rows_that_declare_no_netting_basis(
     code_index: CodeIndex,
 ):
@@ -83,7 +77,7 @@ def test_open_netting_basis_keeps_the_commitment_rows_that_declare_no_netting_ba
 def test_bound_netting_basis_excludes_commitment_rows_that_do_not_declare_it(
     code_index: CodeIndex,
 ):
-    # A bound nettingBasis requires a value, which these commitment rows lack.
+    # A bound `nettingBasis` requires a value, which these commitment rows lack.
     query = {
         "crsPurpose": Bound("CRSPurposeCode120"),
         "crsTypeOfFinance": Bound("CRSTypeOfFinance110"),

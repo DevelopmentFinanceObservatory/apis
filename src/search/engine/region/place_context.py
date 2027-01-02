@@ -1,14 +1,5 @@
-"""One shape's place context: how it binds the places, where it is probed and read, and the
-place warnings it includes.
-
-`UnsettledPlace` has a shape's places before its place sets settle, and `settle_sets`
-reads the Spec once per reading it has to compare and returns the context it settles to.
-`place_context` builds the context from a shape's bound places and does not make any graph request.
-`PlaceContext.settled` gives the context an answer is read over once materialisation has
-run, and `settled_shape` the shape it is read under. `default_scope_stat_vars` chooses the
-statistical variables a default-scope presence read covers.
-`stamp_offered_place_warnings` stamps each offered spec with its context's place warnings,
-and `install_place_warnings` replaces the answer's place warnings with those of the new context.
+"""One shape's place context: how it binds places, where it is probed and read, and its place
+warnings.
 """
 
 from __future__ import annotations
@@ -56,44 +47,30 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
-# Where a context's probe places come from: the shape's bound places, the members a
-# role-bearing shape's materialisation discovered, or a default scope, which is every place
-# with data (`"every_place"`) or the countries fallback (`DefaultPlaceScope.every_place`).
+# `"every_place"` and `"countries_fallback"` are the two default scopes.
 PlaceMode = Literal["bound", "discovered", "every_place", "countries_fallback"]
 
-# The codes of the place warnings a context includes (`PlaceContext.warnings`).
 PLACE_WARNING_CODES = frozenset({DIRECTION_DISCARDED, PLACE_SCOPE_DEFAULTED})
 
 
 @dataclass(frozen=True)
 class PlaceContext:
-    """One shape's places and the scope it is probed and read over."""
-
-    # The shape's binding of the places: flow axes, role entities, wire roles, where places,
-    # the observation fallback place and dropped directions.
     roles: PlaceRoles
-    # Where the shape is probed and read: its where places when it binds several, a
-    # discovered scope's members, or a default scope's places. `None` probes its one bound
-    # place, or no place on a role-bearing shape with no destination.
+    # `None` probes the one bound place, or no place on a role-bearing shape with no destination.
     probe_dcids: tuple[str, ...] | None
     mode: PlaceMode
-    # `PLACE_SCOPE_DEFAULTED` on a default scope, else `None`.
     scope_warning: Warning | None
 
     @property
     def where(self) -> SlotBindingDraft | None:
-        """The where-slot binding of the shape's bound places."""
         return where_binding(self.roles.where_dcids)
 
     @property
     def probe_places(self) -> list[str] | None:
-        """`probe_dcids` as the list materialisation and the observation helpers take."""
         return None if self.probe_dcids is None else list(self.probe_dcids)
 
     @property
     def default_scope(self) -> DefaultPlaceScope | None:
-        """The default scope the shape is probed over, or `None` when its places are bound or
-        discovered."""
         if self.mode == "bound" or self.mode == "discovered":
             return None
         return DefaultPlaceScope(
@@ -102,17 +79,14 @@ class PlaceContext:
 
     @property
     def warnings(self) -> tuple[Warning, ...]:
-        """The context's place warnings: `DIRECTION_DISCARDED` per dropped direction in place
-        order, then the scope warning."""
         directions = direction_discarded_warnings(self.roles)
         return directions if self.scope_warning is None else (*directions, self.scope_warning)
 
     @property
     def departure_facts(self) -> dict[WarningKey, DepartureFact]:
-        """The `direction_discarded` departure of each dropped direction the request's words
-        stated, under the key of its `DIRECTION_DISCARDED` warning. A direction the
-        extractor inferred (`PlaceRoles.inferred_directions`) keeps its warning and writes
-        no departure, since the request named no role to depart from."""
+        """Departures for dropped directions the words stated. An inferred direction warns but
+        writes no departure.
+        """
         words = self.roles.direction_words
         return {
             warning_key(warning): direction_discarded(words.get(name, name), axis)
@@ -125,9 +99,9 @@ class PlaceContext:
         }
 
     def presence_for(self, presence: ConsultedPresence | None) -> ConsultedPresence | None:
-        """The presence read materialisation derives this context's default scope from:
-        `presence` on a default scope, else `None`. A default scope with no `presence`
-        raises `AssertionError`."""
+        """The presence read on a default scope, else `None`. A default scope without one raises
+        `AssertionError`.
+        """
         if self.default_scope is None:
             return None
         if presence is None:
@@ -135,15 +109,8 @@ class PlaceContext:
         return presence
 
     def settled(self, mat: Materialised) -> PlaceContext:
-        """The context the answer is read over.
-
-        The open axes narrow to those the elected members declare (`Materialised.open_axes`),
-        so every reader after the election reads the axes the answer serves. A discovered
-        role scope's members replace the probe places, so the preview and later probes bind
-        every member the open axis contains data for. A default scope takes the scope `mat` was
-        settled on (`Materialised.default_scope`): the places of the statistical variables the answer
-        serves, with the scope warning saying which kind it is. Otherwise the probe places
-        and scope stand.
+        """The context the answer is read over: the open axes, discovered members or default scope
+        `mat` settled on.
         """
         place = self
         if not self.roles.open_axes <= mat.open_axes:
@@ -168,22 +135,14 @@ class PlaceContext:
 
 
 def _default_scope_mode(scope: DefaultPlaceScope) -> PlaceMode:
-    """The mode of a context probed over `scope`."""
     return "every_place" if scope.every_place else "countries_fallback"
 
 
 def settled_shape(shape: ShapeDraft, mat: Materialised) -> ShapeDraft:
-    """`shape` declaring the roles of the members `mat` elects, the shape the answer is read
-    under beside `PlaceContext.settled`.
+    """`shape` declaring the roles the elected members share.
 
-    A role-bearing shape declares the union of its recalled members' roles, and for a
-    family the code index decides the election keeps the recalled shape
-    (`bound_values.elected_role_class_shape`), so its roles can lack an axis the elected
-    members declare. The settled shape declares the survivors' shared signature
-    (`convertibility.survivor_declared_roles`) with no optional role, so the roles the
-    answer states (`result.answered_roles`) are the elected members'. `shape` stands when
-    it is subject-only, when `mat` names no member or has no member facts, when the
-    survivors declare no flow role, and when it declares those roles already.
+    A role-bearing shape declares the union of its recalled members' roles, which can include an
+    axis the elected members lack.
     """
     if not is_role_bearing(shape) or not mat.sv_dcids or mat.member_facts is None:
         return shape
@@ -196,8 +155,6 @@ def settled_shape(shape: ShapeDraft, mat: Materialised) -> ShapeDraft:
 
 
 def settle_place(place: PlaceContext, mat: Materialised, warnings: list[Warning]) -> PlaceContext:
-    """`place.settled(mat)`, replacing in `warnings`, where it stands, a scope warning whose
-    message the settling changes."""
     settled = place.settled(mat)
     before, after = place.scope_warning, settled.scope_warning
     if before is not None and after is not None and before != after:
@@ -211,13 +168,8 @@ def stamp_offered_place_warnings(
     *,
     departure_facts: dict[WarningKey, DepartureFact],
 ) -> None:
-    """Append each offered spec's place warnings that do not apply to the shape in play.
-
-    The place warnings of the shape in play stand unstamped in `warnings`. Each `(spec_id,
-    place)` in `offered`, in order, appends every warning of its context
-    (`PlaceContext.warnings`) whose code and message none of those contain, stamped with its
-    `spec_id`, so a spec that drops a direction or defaults its scope differently says so.
-    Each context's departure facts join `departure_facts`.
+    """Append each offered spec's place warnings that the shape in play lacks, stamped with its
+    `spec_id`.
     """
     in_play = {
         (w.code, w.message) for w in warnings if w.code in PLACE_WARNING_CODES and w.spec_id is None
@@ -237,18 +189,15 @@ def install_place_warnings(
     *,
     departure_facts: dict[WarningKey, DepartureFact],
 ) -> None:
-    """Make `place`'s warnings the place warnings in `warnings`: every place warning is
-    removed and `place.warnings` appended, directions in place order, then the scope
-    warning. `place`'s departure facts join `departure_facts`. A fact whose warning was
-    removed stays there and reaches no part."""
+    """Replace every place warning with `place`'s. A removed warning's departure fact stays but
+    reaches no part.
+    """
     warnings[:] = [w for w in warnings if w.code not in PLACE_WARNING_CODES]
     warnings.extend(place.warnings)
     departure_facts.update(place.departure_facts)
 
 
 def empty_place_context() -> PlaceContext:
-    """The context of a resolve state no shape has been installed in: no roles and no probe
-    places."""
     return PlaceContext(
         roles=PlaceRoles(
             destination_dcids=[],
@@ -266,16 +215,11 @@ def empty_place_context() -> PlaceContext:
 
 
 def takes_default_scope(shape: ShapeDraft, roles: PlaceRoles | PlaceAssignment) -> bool:
-    """Whether `shape` is probed over a default scope: it is subject-only and `roles`, its
-    binding of the query's places or its assignment of them, names no place."""
     named = roles.where_dcids if isinstance(roles, PlaceRoles) else roles.sets
     return not named and not is_role_bearing(shape)
 
 
 def direction_discarded_warnings(roles: PlaceRoles) -> tuple[Warning, ...]:
-    """One `DIRECTION_DISCARDED` warning per directed place a subject-only shape reads as its
-    subject, in place order, each name at its first place (`place_roles.bind_place_roles`)
-    and in the request's words (`PlaceRoles.direction_words`)."""
     words = roles.direction_words
     return tuple(
         Warning(
@@ -291,23 +235,19 @@ def direction_discarded_warnings(roles: PlaceRoles) -> tuple[Warning, ...]:
 
 
 def cannot_take_default_scope(shape: ShapeDraft) -> bool:
-    """Whether `shape` is subject-only with a population the code index sources. Such a shape
-    is probed over members absent from `sv_arc_facts`, which a default-scope presence
-    read would not cover, so it does not take any default scope. A shape standing for a family the
-    catalogue includes (`ShapeDraft.held_family`) does take one: the read covers the members a
-    mint serves for it under its bindings (`phase_place_materialise._group_stat_vars`)."""
-    # Whether the index decides the population reads no binding and no role key.
+    """Whether `shape` is subject-only with an index-sourced population.
+
+    Its members are absent from `sv_arc_facts`, so a presence read would miss them. A catalogue
+    family does take a default scope.
+    """
     return not is_role_bearing(shape) and shape_member_facts(shape, shape_query(shape, (), ()))[1]
 
 
 def default_scope_stat_vars(shapes: Iterable[ShapeDraft]) -> list[str]:
-    """The statistical variables a default-scope presence read covers for `shapes`: those of the
-    subject-only ones, deduplicated in order. Role-bearing shapes do not take any default scope.
+    """The statistical variables of the subject-only shapes, for a default-scope presence read.
 
-    `shapes` has the shape being answered and the alternates that can take a default
-    scope. A shape that cannot (`cannot_take_default_scope`) raises
-    `DefaultScopeIndexSourcedError`, so the shape being answered refuses the request before
-    any read. The callers leave such an alternate out of `shapes` and out of the offer.
+    Raises `DefaultScopeIndexSourcedError` for a shape that cannot take one, so callers leave such
+    alternates out.
     """
     stat_vars: dict[str, None] = {}
     for shape in shapes:
@@ -331,13 +271,8 @@ def place_context(
 ) -> PlaceContext:
     """Build `shape`'s place context from its bound places.
 
-    A subject-only shape that binds no place (`takes_default_scope`) is probed over the union
-    of the default scopes of `stat_vars` (`ConsultedPresence.consulted_union`, which notes a
-    countries fallback this request alone took), the statistical variables a
-    Datasets mint serves for it (`state.served_stat_vars`), each of which is read at its
-    scope. The context includes a `PLACE_SCOPE_DEFAULTED` warning. It needs `presence`, and
-    raises `AssertionError` without it. Materialisation narrows it to the scopes of the
-    statistical variables the answer serves (`settled`). Any other shape is probed at the places where it binds. A role-bearing shape with no bound destination does not probe a place or use a default scope.
+    A default scope needs `presence` (else `AssertionError`). A role-bearing shape with no
+    destination takes neither a place nor a default scope.
     """
     where = roles.where_dcids
     if takes_default_scope(shape, roles):
@@ -357,11 +292,10 @@ def place_context(
 
 
 def subject_as_destination(shape: ShapeDraft, place: PlaceContext) -> PlaceContext:
-    """`place`, the context of a shape with no flow role, as `shape` reads it. A shape with
-    flow roles takes the subject as its destination, so the context names each place there and
-    an identity built from it names the side its rows are read on. `place` stands where `shape`
-    has no destination role, where it has no subject, and where the question names one of its
-    places as an origin."""
+    """`place` with each subject named as a destination, for a shape with no flow role.
+
+    The identity then names the side its rows are read on.
+    """
     subject = [dcid for dcid, role in place.roles.roles if role == "observationAbout"]
     if (
         not subject
@@ -384,18 +318,12 @@ def subject_as_destination(shape: ShapeDraft, place: PlaceContext) -> PlaceConte
 
 @dataclass(frozen=True)
 class UnsettledPlace:
-    """One shape's places before its place sets settle: its assignment of the query's sets
-    to its roles, and what the context of a settled reading is built from."""
+    """One shape's places before its place sets settle."""
 
     shape: ShapeDraft
     assignment: PlaceAssignment
-    # The code index whose parties say which kinds each flow role takes
-    # (`place_roles.set_choices`).
     index: CodeIndex
-    # The role name and graph type pairs role admission admits, among
-    # `admission_questions`.
     admitted: frozenset[tuple[str, str]] = frozenset()
-    # The statistical variables and presence read a default scope is built from (`place_context`).
     stat_vars: tuple[str, ...] = ()
     presence: ConsultedPresence | None = None
 
@@ -406,9 +334,6 @@ class UnsettledPlace:
 
     @property
     def admission_questions(self) -> set[tuple[str, str]]:
-        """The role name and graph type pairs settling asks role admission about: each role
-        a set containing members fills, with each of the node's types and the members' type
-        (`place_roles.set_choices`)."""
         return {
             (role, graph_type)
             for place_set in self.assignment.distinct_sets
@@ -426,12 +351,9 @@ class UnsettledPlace:
 
     @property
     def decided(self) -> bool:
-        """Whether every set has one reading before the Spec is read
-        (`place_roles.undecided_sets`)."""
         return not undecided_sets(self.assignment, admits=self._admits, index=self.index)
 
     def context(self, places: PlaceLists) -> PlaceContext:
-        """The context of the shape bound to `places`."""
         return place_context(
             self.shape,
             settled_roles(self.shape, self.assignment, places),
@@ -440,9 +362,9 @@ class UnsettledPlace:
         )
 
     def unread(self) -> PlaceContext:
-        """The context before the Spec is read, with each set the read decides at its
-        members. When the read decides none (`decided`) this is the settled context, and
-        places over the bound on the places a Spec binds raise `PlaceSetTooLargeError`."""
+        """The context before the read. Raises `PlaceSetTooLargeError` when already settled and over
+        the Spec bound.
+        """
         return self.context(
             settle_place_sets(
                 self.assignment,
@@ -455,11 +377,11 @@ class UnsettledPlace:
 
     @property
     def read_places(self) -> tuple[str, ...]:
-        """The places one facet read covers for a subject-only shape whose read decides a
-            set: the node and the members of each of its sets. Empty when no read decides a
-        set, on a role-bearing shape, whose data the coverage index contains, and when the
-            members exceed the bound on the places a Spec binds, so that a node with no data
-            refuses the Spec with no read of them."""
+        """The node and members one facet read covers.
+
+        Empty for a role-bearing shape, and over the Spec bound, so a node with no data refuses
+        without reading the members.
+        """
         if is_role_bearing(self.shape) or self.decided:
             return ()
         members = self.unread().roles.where_dcids
@@ -474,13 +396,10 @@ class UnsettledPlace:
     def settle[T](
         self, read: Callable[[PlaceContext, FacetBatch | None], T]
     ) -> tuple[PlaceContext, T]:
-        """Settle the shape's sets (`place_roles.settle_place_sets`) and return the context
-        it settles to with the Spec's read there.
+        """Settle the sets and return the context with the Spec's read there.
 
-        `read` is the Spec's read in a context, which contains data when `holds_data` says
-        so. Every read shares one `FacetBatch` over `read_places`, so comparing a node
-        with its members does not add any request. A read that raises propagates, and places over
-        the bound on the places a Spec binds raise `PlaceSetTooLargeError`.
+        Every read shares one `FacetBatch`. Read errors propagate, and too many places raise
+        `PlaceSetTooLargeError`.
         """
         read_places = self.read_places
         batch = FacetBatch(read_places) if read_places else None
@@ -504,29 +423,21 @@ class UnsettledPlace:
 
 
 def unread_context(place: PlaceContext | UnsettledPlace) -> PlaceContext:
-    """The context `place` has before its Spec is read: `place` itself once settled, else
-    `UnsettledPlace.unread`."""
     return place.unread() if isinstance(place, UnsettledPlace) else place
 
 
 def holds_data(result: object) -> bool:
-    """Whether a Spec's read is a materialisation containing data in the years read, the one
-    test a set's node passes to bind (`UnsettledPlace.settle`)."""
     return isinstance(result, Materialised) and result.has_data
 
 
 def settle_sets[T](
     place: PlaceContext | UnsettledPlace, read: Callable[[PlaceContext, FacetBatch | None], T]
 ) -> tuple[PlaceContext, T]:
-    """The context `place` settles to and the Spec's read there (`UnsettledPlace.settle`).
-    A context whose sets are settled is read as it stands."""
     if isinstance(place, UnsettledPlace):
         return place.settle(read)
     return place, read(place, None)
 
 
 def with_where(bindings: Sequence[SlotBindingDraft], place: PlaceContext) -> list[SlotBindingDraft]:
-    """`bindings` with the where slot binding `place`'s bound places. A where binding
-    without a property gives way to them."""
     kept = [b for b in bindings if not (b.axis == "where" and b.property_dcid is None)]
     return kept if place.where is None else [*kept, place.where]

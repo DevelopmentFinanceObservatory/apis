@@ -1,7 +1,4 @@
-"""The base a parser reading names for a ratio or share holds the bind to the series that
-divide by it. The service's reading is scripted; the raw-text door reads it through the
-parsed door with the release's own vocabulary, so "GDP" names the graph's "Nominal gross
-domestic product" by the declared measure that both name."""
+"""A ratio or share base in a parser reading holds the bind to the series that divide by it."""
 
 from __future__ import annotations
 
@@ -66,8 +63,6 @@ _MENU = [_IDS_SHARE_OF_GNI, _DEBT_SHARE_OF_GDP]
 
 
 class _AnyQueryGraph(FakeGraph):
-    """Recalls `_MENU`, in that order, for whatever query the fan-out detects."""
-
     def detect_legs(self, query: str):
         scores = [0.9 - 0.01 * i for i in range(len(_MENU))]
         self._detect[query] = {"svs": _MENU, "cosine_scores": scores}
@@ -75,8 +70,6 @@ class _AnyQueryGraph(FakeGraph):
 
 
 def _resolve(monkeypatch, query: str, part: dict, *, elect: str) -> ResolveResponse:
-    """Resolve `query` on the raw-text door with the parser service reading it as `part`
-    about Ghana, bind electing the shape labelled `elect`, and every shape holding data."""
     target = {"kind": "resolution", "parts": [part], "entities": [{"text": "Ghana"}]}
     update = {
         "parser_service_url": "http://parser.test",
@@ -143,8 +136,6 @@ def _materialise_every_shape(monkeypatch) -> None:
 
 
 def _resolve_parts(parts: list[dict], *, elect: str) -> ResolveResponse:
-    """Resolve a route 4 `parts` body about Ghana on the parsed door, bind electing the
-    shape labelled `elect`."""
     request = to_resolve_request({"parts": parts})
     assert isinstance(request, ResolveRequest)
     graph = _AnyQueryGraph(nodes=_NODES, resolve={"Ghana": "country/GHA"}, obs={})
@@ -195,10 +186,6 @@ _OMITTED = ("Ghana debt to GDP ratio", {"measure": "debt to GDP ratio"})
 def test_a_named_base_holds_the_bind_to_the_series_dividing_by_it(
     monkeypatch, reading, elect, denominator
 ) -> None:
-    """A posted base of "GDP", in the measure or in a qualifier filtering on the value,
-    names the graph's nominal GDP, as does "to GDP" in a measure posted with no quantity.
-    The share of GDP answers with no warning, and the share of GNI refuses
-    `denominator_not_available`."""
     query, part = reading
     response = _resolve(monkeypatch, query, part, elect=elect)
     assert isinstance(response, Resolution)
@@ -209,7 +196,7 @@ def test_a_named_base_holds_the_bind_to_the_series_dividing_by_it(
         assert answer.no_data.reason == "denominator_not_available"
         return
     assert answer.status == "definite"
-    shape = answer.model_dump()["entry"]["identity"]["shape"]
+    shape = answer.spec.definition.identity.model_dump()["shape"]
     assert shape["measurement_denominator"] == {"ref": denominator}
     assert "denominator_unverified" not in [warning.code for warning in answer.warnings]
 
@@ -241,11 +228,6 @@ def _gdp_warnings(warnings) -> list:
 
 
 def test_route_4_warns_on_the_part_whose_posted_base_no_base_is_read_from(monkeypatch) -> None:
-    """Under route 4's switch (`AnswerProfile.unread_base_warned`) the part whose words do not ground its
-    posted base GDP carries `query_qualifier_dropped` naming it, on its own part after the
-    engine collapses the duplicate first part, and the parts whose words ground it ("share
-    of GDP", "debt-to-GDP ratio") carry none. The same request outside the switch, as the
-    version 1 parsed door runs it, carries no such warning."""
     _materialise_every_shape(monkeypatch)
     parts = [_SHARE_OF_GDP_PART, _SHARE_OF_GDP_PART, _UNWRITTEN_BASE, _HYPHENATED_BASE]
     with answering(AnswerProfile(unread_base_warned=True)):
@@ -264,9 +246,8 @@ def test_route_4_warns_on_the_part_whose_posted_base_no_base_is_read_from(monkey
 
 def test_route_4_leaves_a_question_body_base_the_reading_posted_unwarned(monkeypatch) -> None:
     """A question body's base comes from the engine's reading, so route 4 does not set
-    `unread_base_warned` for it (`test_route`): a reading of "debt as a share of exports" that
-    posts base GDP answers with no `query_qualifier_dropped` for GDP. The same reading
-    with it set warns, so the reading does carry an ungrounded base."""
+    `unread_base_warned` for it.
+    """
     query = "Ghana debt as a share of exports"
     part = {"measure": "debt as a share of exports", "quantity": {"form": "share", "base": "GDP"}}
     answer = _resolve(monkeypatch, query, part, elect=_SHARE_OF_GDP)
@@ -288,9 +269,6 @@ def test_route_4_leaves_a_question_body_base_the_reading_posted_unwarned(monkeyp
 def test_route_4_answers_an_excluded_entity_as_the_contract_states(
     monkeypatch, bind_catalogue: Callable[[Catalogue], None], excluded: str, left_out_sources
 ) -> None:
-    """`AnswerEntity.exclude`: an excluded organisation that publishes a source leaves that
-    source out, with no warning. Any other excluded entity, a place here, is not subtracted:
-    the part answers without it and warns `query_qualifier_dropped` naming it."""
     rows = [
         ProvenanceRow(
             id=f"provenance/{name}",

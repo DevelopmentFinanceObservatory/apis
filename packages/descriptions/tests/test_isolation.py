@@ -1,8 +1,5 @@
-"""`import dfo_descriptions` loads nothing beyond the standard library and
-`rfc8785`, the JCS serialiser the size bound counts bytes with.
-
-Checked against `sys.modules` in a fresh interpreter, so a transitive import
-counts, and modules the test process has already imported do not.
+"""Checked in a fresh interpreter, so modules the test process already imported do not count.
+`rfc8785` is allowed: the size bound counts bytes with it.
 """
 
 from __future__ import annotations

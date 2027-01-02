@@ -1,76 +1,12 @@
-"""The move facts of a frame-layout Parquet file (`render.FRAME_LAYOUT`): the facts that guard
-analysis calls over the frame an analysis root reads of it
-(`dfo_analysis_engine.run.move_facts.MoveFacts`), as `manifest_models.MoveFactsModel`.
+"""The move facts of a frame-layout Parquet file: what guards analysis calls over the frame a root
+reads of it.
 
-The Parquet writer hands `MoveFactsTap.add` the Arrow table of each row group as the file has
-it (`dfo_data_tools.materialise.output.formats.write_parquet`). The tap keeps the distinct rows of every column but
-`status`, merged across row groups: its cells, each with its value. A frame has one row per
-cell, and the frame-layout reader drops `status` (`dfo_apis.datasets.frames.frame_layout`), so the facts
-over the cells are the facts over the file's frame, the growth the facts run over its values
-(`calls.move_facts`) included. `rows` is the file's count.
+The facts describe that frame, not the raw file: with the default enrichment, and summed where a
+root of several statistical variables would read it summed. Past a cell or distinct-value cap they
+are stated unchecked, or not at all.
 
-A root that leaves its columns to the default reads the file of the default enrichment of the
-roles of its version's coverage (`default_enrichment.coverage_roles`,
-`analysis_roots.record_options`), so the facts describe the cells with that enrichment, read
-for the same roles. A file whose `columns` name none of it, or part of it, has the rest read
-for its cells as that root's render reads it (`render.with_root_enrichment`), once the cells
-the facts describe are known, so at most `MOVE_FACTS_MAX_CELLS` of them. A file whose
-`columns` name anything else states no facts, since the frame-layout reader reads every column
-outside the grammar's as a role, and so does a file of a sum that is no grammar frame
-(`groupby.yields_grammar_frame`), which has no `stat_var` column. A file states none either
-when the rest has a graph field and the file's columns name no graph field, so its render
-reads no name (`RootViewUnread`, `render.reads_graph_names`), which logs
-`MOVE_FACTS_SKIPPED_MARKER`. A render leaves the facts unread (`MoveFactsTap.deferred`) when its
-enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its summed read's fold is not
-priced into the render's reservation (`pricing.render_with_facts`, `RenderAsk.sums_facts`
-false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`), or
-when its deadline passed at one of its checks (`render.move_facts_deadline`), which log
-`MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing, and the worker's refill reads its
-facts from the stored frame and the file with no render (`operations.move_facts_refill`).
-Every other outcome is a read, facts or none, stored under its key (`FactsKey`).
-
-A read of more than `MOVE_FACTS_MAX_CELLS` cells states the facts each column's distinct values
-give, with no check over its rows (`MoveFactsModel.checked` false, `calls.unchecked_move_facts`):
-its periods, units, statistical variables, facets, roles and their counts, and the facts read from outside
-the engine. `calls` is empty and each sum's code null. Past the cap the tap has no cells, only
-the distinct values of the columns those facts read (`_Columns`), and the default enrichment is
-read for one cell, to name the read's roles. A read whose roles the enrichment would add as
-columns states none, and so does a read whose columns have more than `MOVE_FACTS_MAX_DISTINCT`
-distinct values together. A file of more than `MOVE_FACTS_MAX_DISTINCT` statistical variables states none
-whatever its cells. Both log `MOVE_FACTS_SKIPPED_MARKER` and are no deferral: the same bytes
-have the same values whatever a later read's time.
-
-A root with two or more statistical variables is read summed (`analysis_roots.implied_groupby`, `{"by":
-["time_period"], "op": "sum"}`), which writes one row per group of the other columns under the
-definition's `StatVar` ref, `dcid:<subject_id>`, and drops the `stat_var_<code system>`
-columns. The facts of a file of several statistical variables describe that read when it sums. Once the file
-is written, the tap runs the read's checks over the frame the file was rendered from
-(`render.check_summed_read`, the fold of `dfo_data_tools.materialise.output.groupby_codes.collapse_codes`), every
-refusal the read makes before or as it folds included, and builds none of its output. When
-the read refuses `rollup_not_summable`, the root reads the file unsummed, and the facts describe
-the file's cells. Otherwise they describe one cell per group the fold keeps, with the
-method its total includes, which is the estimated one where a group adds an estimate to a
-reported value (`reshape._estimated_total`). The tap takes each group's other cells from the
-file's rows, since the written file has its roles, their written enrichment and its
-units in their written form: it keeps the distinct rows of every column but those the read
-collapses, the method and `value`, the group cells, and gives each the method and total of its
-group (`CodesCollapse.cells`).
-`summed_read` states the refusal and how many statistical variables the read sums.
-
-`additive_across_entities` and `dimensionless` read the frame's units and the `statType` and
-`measurementDenominator` of every `StatVar` the file's cells have, the members a summed read adds
-(`dfo_data_tools.indexes.code_index.views.additivity`), from the code index, the arcs the mint's trace states
-(`stated_five_tuples`) and the definition's identity. A file of a `groupby` sum has the
-definition's ref, so its statistical variables are those the definition resolved. `periods.complete_through` stops before
-the first period the frame serves partly reported or projected (`served_partial_years`), and
-is null when the version states none of them.
-
-The facts read the code index, the release's coverage and the version's judged record, so they
-are stored under a `FactsKey` (`datasets.move_facts`): the stamp of the index and coverage they
-were read under (`facts_stamp`) and the digest of the judged inputs they read (`judged_digest` of `served_partial_years`),
-beside the digest of the file they describe. A stored row is final for its key, and a read
-under another index, another judged record or of other bytes does not find any row and states none
-(`manifest_models.linked_move_facts`).
+A read either defers (no time, no priced fold, a failed read), which stores nothing, or stores its
+outcome, none included, under a `FactsKey`, final for that key.
 """
 
 from __future__ import annotations
@@ -101,7 +37,6 @@ from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout_table,
 from dfo_apis.datasets.models.manifest import CoverageModel, FactsKey, MoveFactsModel
 from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
-from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import summable_axes
 from dfo_data_tools.indexes.code_index.views.additivity import (
@@ -126,7 +61,6 @@ __all__ = [
     "facts_stamp",
     "judged_digest",
     "served_partial_years",
-    "serving_facts_stamp",
     "stored_judged",
     "version_judged",
 ]
@@ -134,51 +68,26 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 MOVE_FACTS_MAX_CELLS = 100_000
-"""The most cells the tap holds of either read, unsummed or summed. A frame of one StatVar
-holds a cell per row, and the summed read of a CRS family over 150 recipients, 30 donors and
-20 years holds at most 90,000. The tap holds two buffers (`_Cells`): the unsummed cells with
-their values, and, once a second StatVar is seen, the summed read's group cells, started from
-the unsummed cells held then. A file whose first StatVars hold more than the cap before a
-second is seen states its summed read's unchecked facts. At the cap each buffer holds about 11 MB of
-Arrow memory for a nine-column CRS cell schema, of which the unsummed cells' values take
-0.8 MB, and a merge reads at most a quarter more rows than the cap, so a file of two or more StatVars peaks at about 23 MB in its buffers and a file
-of one StatVar at about 11 MB. The tap as a whole, its enrichment and type reads with its
-buffers, adds about 90 MB of Arrow memory and about 120 MB of resident memory to a render at
-the cap."""
+"""The most cells the tap holds of either read, unsummed or summed, which bounds its memory."""
 
-# Logged, with the subject, when a file's move facts could not be read; the file is linked
-# with none.
 MOVE_FACTS_FAILED_MARKER = "datasets_move_facts_failed"
 
-# Logged, with the subject, when the summed read folds more frame rows than a groupby may, the
-# read's roles are no columns of the file, the columns a read past `MOVE_FACTS_MAX_CELLS`
-# reads have more than `MOVE_FACTS_MAX_DISTINCT` distinct values, or the facts cannot end by
-# their deadline (`render.move_facts_deadline`).
+# Logged when a file's facts are skipped for a cap or their deadline.
 MOVE_FACTS_SKIPPED_MARKER = "datasets_move_facts_skipped"
 
 UNCELLED = frozenset({"status"})
-"""The columns no cell keeps (the frame-layout reader drops `status`), which a read of a file's
-row groups for its facts leaves out (`render.file_move_facts`)."""
+"""The frame-layout reader drops `status`, so no cell keeps it."""
 
 _METHOD_COLUMN = "measurementMethod"
 
-# Moves when the facts a build reads from the same file under the same index change. Format 3
-# reads the cells' values and states the checked calls (`MoveFactsModel.version` 2). Format 4
-# states a read past `MOVE_FACTS_MAX_CELLS` cells, unchecked, where format 3 stated none.
-# Format 5 counts a file's statistical variables against `MOVE_FACTS_MAX_DISTINCT`, states a summing rank
-# only for an additive measure and refuses growth keyed on an untyped ISO group of several
-# places. Format 6 runs the summed read's reporter check against the release's coverage
-# (`groupby.ReporterCheck`) and keys the facts by that coverage (`coverage_key`).
+# Bump when the facts a build reads from the same file under the same index change.
 _FACTS_FORMAT = "6"
 
 
 def coverage_key(release: Release) -> str:
-    """The key of the coverage `release` serves, which the summed read's reporter check reads
-    (`render.member_coverage`, `groupby.ReporterCheck`): the release's imported data digest
-    (`dfo_data_tools.release.serving.service.Release.imported_data`), which digests every input the coverage
-    view is built from, so a release that changes the coverage moves it and one that changes
-    only its builder, declarations text or serving revision does not. The release id, which
-    moves with every input, for a release lacking a part that digest reads."""
+    """Keys on the imported data digest, so only a release that changes the coverage the reporter
+    check reads moves it. The release id where that digest cannot be read.
+    """
     try:
         return release.imported_data
     except ViewRefused:
@@ -186,28 +95,13 @@ def coverage_key(release: Release) -> str:
 
 
 def facts_stamp(index: CodeIndex, coverage: str) -> str:
-    """The stamp of the facts a read under `index` and the release coverage of key `coverage`
-    (`coverage_key`) reads: the index's content hash, the coverage key and the facts' format,
-    which a row of the facts is keyed by (`FactsKey`). A read under another coverage release
-    does not find any row of the earlier one and reads the facts again."""
     return f"{index.stamp.content_hash}+{coverage}+move_facts.{_FACTS_FORMAT}"
 
 
-def serving_facts_stamp(index: CodeIndex) -> str:
-    """`facts_stamp` of `index` under the release bound where it is called, which a request or a
-    worker run computes once and hands on (`current.DefinitionDeps.facts_stamp`).
-
-    Raises:
-        dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
-    """
-    return facts_stamp(index, coverage_key(current_release()))
-
-
 def judged_digest(partial_years: Collection[int] | None) -> str:
-    """The digest of `partial_years`, the years a version serves partly reported or projected
-    (`served_partial_years`), `None` when they are unknown: the only input of the move facts
-    the version's judged record gives, where `periods.complete_through` stops. A re-judged
-    version whose served runs move gets a new digest, so its files' facts are read again."""
+    """The only input the version's judged record gives the facts, so a re-judged version reads them
+    again.
+    """
     years = None if partial_years is None else sorted(partial_years)
     return hashlib.sha256(json.dumps(years).encode("utf-8")).hexdigest()[:32]
 
@@ -215,14 +109,11 @@ def judged_digest(partial_years: Collection[int] | None) -> str:
 def version_judged(
     coverage: CoverageModel, *, incomplete_after: Sequence[Mapping[str, object]] | None
 ) -> str:
-    """The judged digest of the version of `coverage` and the judged record `incomplete_after`
-    (`judged_digest` of `served_partial_years`)."""
     return judged_digest(served_partial_years(coverage, incomplete_after=incomplete_after))
 
 
 def stored_judged(stored: StoredVersion) -> str | None:
-    """The judged digest of the stored version `stored` (`version_judged`), `None` for a
-    version whose record has no manifest facts, as a published frame's lineage."""
+    """`None` for a version with no manifest facts, as a published frame's lineage."""
     facts = stored.facts
     if not isinstance(facts, ManifestFacts):
         return None
@@ -234,18 +125,12 @@ def stored_judged(stored: StoredVersion) -> str | None:
 def served_partial_years(
     coverage: CoverageModel, *, incomplete_after: Sequence[Mapping[str, object]] | None
 ) -> frozenset[int] | None:
-    """The years a frame of the version of `coverage` and the judged record
-    `incomplete_after` (`ManifestFacts.incomplete_after`) serves partly reported or projected:
-    those of each `held_back` run it serves. A judged record's every partial or projected entry
-    lies in a served run (`manifest.judged_record`), and a version stores no `held_back` member
-    for a judgement that did not find any run (`manifest.with_held_back`), so with the member absent a
-    judged record of no partial or projected entry states none. With the member absent, a
-    record with such an entry leaves them unknown, `None`: the version was minted before
-    versions stated their runs, or is a computed one whose record states no runs, and an entry
-    names the year its partial period starts in but not the last year its rows reach. No
-    record leaves them unknown too. The mint and a re-render from the stored frame both read
-    the version's record, so a file states one `complete_through` whichever path wrote
-    it."""
+    """The partly reported or projected years a version serves, or `None` when they are unknown, as
+    for a record with a partial entry and no `held_back` runs.
+
+    The mint and a re-render both read the version's record, so a file states one `complete_through`
+    whichever wrote it.
+    """
     if coverage.held_back is None:
         if incomplete_after is None or any(
             entry.get("status") in ("partial", "projected") for entry in incomplete_after
@@ -261,8 +146,6 @@ def served_partial_years(
 
 
 def _years(period: str) -> range:
-    """The years `period` covers: a point's year, or every year from a span's start to its
-    end (`2018/2022`), none for a period that names no year."""
     start, _, end = period.partition("/")
     first, last = start[:4], (end or start)[:4]
     if not (first.isdigit() and last.isdigit()):
@@ -271,10 +154,7 @@ def _years(period: str) -> range:
 
 
 class _Cells:
-    """The distinct rows of the tables added, `None` once they number more than
-    `MOVE_FACTS_MAX_CELLS`. Each table's distinct rows are read in slices of `SLICE_ROWS`
-    and merged into the accumulated cells once a quarter of the cap is pending, so a merge reads
-    at most a quarter more rows than the cap."""
+    """The distinct rows of the tables added, `None` past `MOVE_FACTS_MAX_CELLS`."""
 
     def __init__(self, *, over: bool = False) -> None:
         self._held: pa.Table | None = None
@@ -304,12 +184,9 @@ class _Cells:
 
     @property
     def over(self) -> bool:
-        """Whether the rows added number more than `MOVE_FACTS_MAX_CELLS`, which no later
-        table undoes."""
         return self._over
 
     def table(self) -> pa.Table | None:
-        """The distinct rows added, `None` past `MOVE_FACTS_MAX_CELLS` or when none were."""
         if not self._over:
             self._merge()
         return self._held
@@ -319,26 +196,15 @@ SLICE_ROWS = 25_000
 
 
 MOVE_FACTS_MAX_DISTINCT = 100_000
-"""The most distinct values the tap holds of a file's columns: its StatVars, which every read
-of the facts counts, and with them every column `_Columns` reads. A held value takes about
-100 bytes as a member of a Python set of strings, so the budget holds about 10 MB, as much as
-a buffer of `MOVE_FACTS_MAX_CELLS` cells (about 11 MB). A CRS family over 150 recipients, 30
-donors, 20 years and a few hundred StatVars holds about 1,000. A file of more StatVars states
-no facts, and so does a read past `MOVE_FACTS_MAX_CELLS` cells whose columns hold more: its
-distinct values are those of the same bytes whatever a later read's time, so a refill would
-pass the budget again."""
+"""The most distinct column values the tap holds. A file past it states no facts for good, since its
+bytes would pass the budget again.
+"""
 
 
 class _Columns:
-    """The distinct values of the columns the facts past `MOVE_FACTS_MAX_CELLS` read
-    (`calls.unchecked_move_facts`): `stat_var`, `time_period`, `unit`, each facet axis and each
-    role, every column of a frame-layout file but `value` and the enrichment columns that
-    describe a place or party another column names (`place_type.enrichment_role`). Each
-    column's values are a running set, which a table adds only its distinct values to.
-    The statistical variables are the tap's set, `stat_vars`, which it fills before each table is
-    added and which counts against the budget with the rest. Once the sets would have more
-    than `MOVE_FACTS_MAX_DISTINCT` values together, the collector drops its accumulated
-    column values (`over`). The tap's separate `stat_vars` set persists."""
+    """The distinct values of the columns the unchecked facts read. Past the shared budget the
+    values are dropped.
+    """
 
     def __init__(self, stat_vars: set[str]) -> None:
         self._stat_vars = stat_vars
@@ -370,17 +236,13 @@ class _Columns:
         self._count = count - len(self._stat_vars)
 
     def drop(self) -> None:
-        """Have no more values, as past `MOVE_FACTS_MAX_DISTINCT`."""
         self._held, self._types, self._count, self._over = {}, {}, 0, True
 
     @property
     def over(self) -> bool:
-        """Whether the columns read have more than `MOVE_FACTS_MAX_DISTINCT` distinct values
-        together, which no later table undoes."""
         return self._over
 
     def distinct(self) -> dict[str, pa.Array | pa.ChunkedArray]:
-        """Each column's distinct values, in no stated order; none once `over`."""
         if self._over:
             return {}
         held: dict[str, set[object] | set[str]] = {**self._held}
@@ -392,9 +254,7 @@ class _Columns:
 
 
 class RootViewUnread(Exception):
-    """Raised by a tap's `enrich` when the default enrichment its cells lack has a graph
-    field and the render read no separate name, so the facts would make the render's only
-    graph read (`render.with_root_enrichment`). The file states no facts."""
+    """The facts would make the render's only graph read, so the file states none."""
 
 
 def distinct_rows(table: pa.Table) -> pa.Table:
@@ -403,24 +263,13 @@ def distinct_rows(table: pa.Table) -> pa.Table:
 
 
 class MoveFactsTap:
-    """Reads the move facts of the frame-layout file its writer writes from the row groups it
-    is handed (see the module docstring). `entity_columns` are the frame's roles, and
-    `default_enrichment_alone` whether the file's requested columns name part of the default
-    enrichment a root reads and nothing else (`render.requests_default_enrichment_alone`). A
-    file whose columns name more states no facts. `enrich` adds the default enrichment the
-    cells lack (`render.with_root_enrichment`), and gives `None` when it cannot be read.
-    `summed_read` runs the checks of the summed read an analysis root of more than one `StatVar`
-    makes of the file's frame (`render.check_summed_read`), and is `None` when a root reads
-    the file as it is, as it does a file a `groupby` already sums. `sum_deferred` says the
-    caller's reservation does not price that read's fold, so a file of two or more statistical variables
-    defers its facts in place of running it. `reading_budget_s` bounds the
-    time its `add` calls take together (`reading_s`): once they have taken it, the tap reads no
-    more and its facts are deferred. `reading_deadline`, a `clock` time, bounds them too: a
-    group handed once it has passed is not read and the facts are deferred. A render passes
-    its deadline less `render._MOVE_FACTS_MARGIN_S`, so facts no read needs never have the
-    write past it. `None` for both leaves the bound to a caller that checks its deadline
-    between row groups. `past_fold_ceiling` says the summed read's fold passed
-    `render.check_summed_read`'s row ceiling, which defers the facts too."""
+    """Reads a frame-layout file's move facts from the row groups its writer hands it.
+
+    `summed_read` is `None` when a root reads the file as it is. `sum_deferred` says the reservation
+    does not price the summed fold, so the facts are deferred rather than run unpriced.
+    `reading_budget_s` and `reading_deadline` bound the reading, so facts no read needs never make
+    the write late.
+    """
 
     def __init__(
         self,
@@ -450,7 +299,6 @@ class MoveFactsTap:
         self._subject_id = subject_id
         self._entity_columns = tuple(entity_columns)
         self._read_by_roots = default_enrichment_alone
-        # Why no root reads the file, which `facts` logs once.
         self._unread_by_roots = (
             None
             if default_enrichment_alone
@@ -461,14 +309,12 @@ class MoveFactsTap:
         self._sum_deferred = sum_deferred
         self._clock = clock
         self._cells = _Cells()
-        # The statistical variables of the cells, at most `MOVE_FACTS_MAX_DISTINCT` (`_add_stat_vars`).
         self._stat_vars: set[str] = set()
         self._stat_vars_over = False
         self._columns = _Columns(self._stat_vars)
-        # The first cell, whose columns name the frame's roles past the cap (`_unchecked`).
+        # The first cell, whose columns name the frame's roles past the cap.
         self._sample: pa.Table | None = None
-        # Built once a second `StatVar` is seen, since only a frame of two or more is read
-        # summed (`_group_cells_of`).
+        # Built once a second `StatVar` is seen, since only then is the frame read summed.
         self._group_cells: _Cells | None = None
         self._collapsed = frozenset(
             f"{STAT_VAR_COLUMN}_{code_system}"
@@ -483,15 +329,11 @@ class MoveFactsTap:
         self.past_fold_ceiling = False
 
     def add(self, group: pa.Table) -> None:
-        """Add the cells of `group`, one row group of the file. A group whose cells cannot be
-        read is logged with `MOVE_FACTS_FAILED_MARKER` and ends the tap's reading, so the
-        file is written and states no facts. A group handed once the reads have taken
-        `reading_budget_s`, or once `reading_deadline` has passed, ends it too, and defers the
-        facts."""
+        """A group that cannot be read is logged and the file states no facts. Out of time, the
+        facts are deferred.
+        """
         self._rows += group.num_rows
         if STAT_VAR_COLUMN not in group.column_names:
-            # A sum that is no grammar frame (`groupby.yields_grammar_frame`), which no root
-            # reads as a frame.
             if self._read_by_roots:
                 self._unread_by_roots = f"it has no {STAT_VAR_COLUMN} column"
             self._read_by_roots = False
@@ -506,7 +348,6 @@ class MoveFactsTap:
         try:
             self._add_cells(group)
         except Exception:
-            # Logged here, so `facts` logs nothing more.
             logger.exception("%s subject_id=%s", MOVE_FACTS_FAILED_MARKER, self._subject_id)
             self._read_by_roots = False
         finally:
@@ -514,28 +355,17 @@ class MoveFactsTap:
 
     @property
     def states_facts(self) -> bool:
-        """Whether the file can state facts: a root reads it and no read of its cells failed.
-        A file that cannot state them states none for good, whatever time a later render has."""
         return self._read_by_roots
 
     def _capped(self) -> bool:
-        """Whether every read the facts may describe has more than `MOVE_FACTS_MAX_CELLS`
-        cells, so the tap reads no more cells and its facts are those each column's distinct
-        values give (`_unchecked`)."""
         return self._cells.over and (
             self._summed_read is None or self._group_cells is None or self._group_cells.over
         )
 
     def _settled_none(self) -> bool:
-        """Whether the file's statistical variables number more than `MOVE_FACTS_MAX_DISTINCT`, or every
-        read the facts may describe is past `MOVE_FACTS_MAX_CELLS` cells and its columns past
-        `MOVE_FACTS_MAX_DISTINCT` values, so the file states no facts and the tap reads no
-        more."""
         return self._stat_vars_over or (self._capped() and self._columns.over)
 
     def _add_stat_vars(self, cells: pa.Table) -> None:
-        """Add the statistical variables of `cells`. Past `MOVE_FACTS_MAX_DISTINCT` of them the tap drops
-        every value and cell it has and reads no more (`_settled_none`)."""
         fresh = set(distinct(cells, STAT_VAR_COLUMN)).difference(self._stat_vars)
         if len(self._stat_vars) + len(fresh) > MOVE_FACTS_MAX_DISTINCT:
             self._stat_vars_over = True
@@ -544,7 +374,6 @@ class MoveFactsTap:
         self._stat_vars.update(fresh)
 
     def _release(self) -> None:
-        """Drop every value and cell collected, once the file states no facts (`_settled_none`)."""
         self._stat_vars.clear()
         self._columns.drop()
         self._cells, self._group_cells = _Cells(over=True), None
@@ -570,8 +399,8 @@ class MoveFactsTap:
             and self._group_cells is None
             and len(self._stat_vars) >= 2
         ):
-            # The cells collected before this group start the group cells. Past the cap they are
-            # gone, so the group cells, which the same rows describe, are over too.
+            # The cells collected so far start the group cells. Past the cap they are gone, so the
+            # group cells are over too.
             held = self._cells.table()
             self._group_cells = _Cells(over=self._cells.over)
             if held is not None:
@@ -581,8 +410,6 @@ class MoveFactsTap:
             self._group_cells.add(self._group_cells_of(cells))
 
     def _group_cells_of(self, cells: pa.Table) -> pa.Table:
-        """`cells` as cells of the summed read: under the subject's `StatVar`, with no
-        collapsed axis, no method and no value, which the read's fold states for each group."""
         kept = cells.drop_columns(
             [
                 name
@@ -597,14 +424,9 @@ class MoveFactsTap:
         )
 
     def facts(self, *, deadline: float) -> MoveFactsModel | None:
-        """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the
-        one the summed read's fold and the type read stop at. `None` when the file has
-        no row or states none (see the module docstring), or reading them failed. Each
-        `None` is logged once, with `MOVE_FACTS_SKIPPED_MARKER` or
-        `MOVE_FACTS_FAILED_MARKER`. `deferred` is then set when they were left unread for
-        want of a priced summed read (`sum_deferred`), of time, of a fold within the process's ceiling
-        (`past_fold_ceiling`) or of an enrichment read that failed, which the worker's refill
-        may have, so nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
+        """The file's facts, or `None`, logged once. `deferred` is set when they were left unread,
+        so nothing is stored for them.
+        """
         if not self._rows:
             logger.info(
                 "%s subject_id=%s: the file has no rows",
@@ -623,7 +445,6 @@ class MoveFactsTap:
                 )
             return None
         if self.deferred:
-            # `_deferred` logged why.
             return None
         try:
             return self._facts(deadline)
@@ -633,15 +454,12 @@ class MoveFactsTap:
 
     def _facts(self, deadline: float) -> MoveFactsModel | None:
         if self._settled_none():
-            # The facts are none whatever the summed read's fold finds.
             return self._too_distinct()
         summed_read = None
         cells: pa.Table | None = None
         rows: int | None = self._rows
         if self._summed_read is not None and len(self._stat_vars) >= 2:
             if self._sum_deferred:
-                # The caller's reservation did not price the summed read's fold
-                # (`pricing.RenderAsk.sums_facts`), so the worker's refill reads it.
                 logger.info(
                     "%s subject_id=%s rows=%s: the render's reservation did not price the summed read",
                     MOVE_FACTS_SKIPPED_MARKER,
@@ -658,16 +476,12 @@ class MoveFactsTap:
                     refusal=refused.precondition, stat_vars=len(self._stat_vars)
                 )
             except OverCeilingError:
-                # Past the fold ceiling the process runs under, which the worker's refill
-                # reads under its larger one (`worker_groupby_fold_max_rows`). Past the
-                # worker's, no read of these bytes ends (`past_fold_ceiling`).
                 self.past_fold_ceiling = True
                 return self._deferred()
             except TimeoutError:
-                # Past the facts' deadline during the fold (`FoldDeadlinePassed`).
                 return self._deferred()
             if self._clock() >= deadline:
-                # The fold's last stage, which no check of the fold follows, ended past it.
+                # No check of the fold follows its last stage.
                 return self._deferred()
             if folded is not None:
                 summed_read = SummedRead(refusal=None, stat_vars=len(self._stat_vars))
@@ -698,22 +512,15 @@ class MoveFactsTap:
                 clock=self._clock,
             )
         except TimeoutError:
-            # Past the deadline before one of the engine's checks.
             return self._deferred()
         return _model(facts)
 
     def _unchecked(
         self, deadline: float, *, summed_read: SummedRead | None, folded: CodesCollapse | None
     ) -> MoveFactsModel | None:
-        """The facts of a read past `MOVE_FACTS_MAX_CELLS` cells, from each column's distinct
-        values with no check over its rows (`calls.unchecked_move_facts`): the file's
-        read, or the summed read `folded` when it sums. The summed read keeps every column of
-        the file's rows but the axes it collapses, its method and its value, as its cells do
-        (`_summed_cells`), so a kept column's distinct values over its groups are those over
-        the file's rows, each of which lies in one group. For summed rows, use the
-        definition's `StatVar` and the fold's methods. Return `None` and log when a role of the read is
-        no column of the file, as one the enrichment would add, and when the columns have more
-        than `MOVE_FACTS_MAX_DISTINCT` distinct values (`_Columns`)."""
+        """Facts from each column's distinct values, with no check over the rows, or `None` when a
+        role is no column of the file or the values pass their cap.
+        """
         if self._columns.over:
             return self._too_distinct()
         assert self._sample is not None
@@ -781,8 +588,6 @@ class MoveFactsTap:
         return _model(facts)
 
     def _enriched_frame(self, cells: pa.Table, deadline: float) -> Frame | None:
-        """The frame of `cells` with the default enrichment they lack (`enrich`), `None` when
-        it cannot be read: deferred when the deadline passed or the read failed."""
         try:
             enriched = self._enrich(cells, deadline)
         except TimeoutError:
@@ -800,7 +605,7 @@ class MoveFactsTap:
                 MOVE_FACTS_FAILED_MARKER,
                 self._subject_id,
             )
-            # The graph may answer a later read, as it may give a later one time.
+            # The graph may answer a later read.
             self.deferred = True
             return None
         return frame_from_frame_layout_table(enriched)
@@ -817,11 +622,9 @@ class MoveFactsTap:
         )
 
     def _additive_refs(self) -> list[str]:
-        """The statistical variables whose arcs decide `additive_across_entities`: those the file's cells
-        contain, so a resolved `StatVar` without rows determines nothing. A file of a `groupby` sum
-        has the definition's ref alone (`dcid:<subject_id>`), so its arcs are those of
-        the statistical variables the sum added, `summed_stat_var_refs` (`groupby.selected_contributors`),
-        so a member its `codes` selection leaves out decides nothing either."""
+        """Only statistical variables with cells decide additivity. For a `groupby` sum's file these
+        are the ones the sum added, not its ref.
+        """
         if self._stat_vars == {f"dcid:{self._subject_id}"}:
             return list(
                 self._resolved_stat_var_refs
@@ -846,21 +649,16 @@ class MoveFactsTap:
         )
 
     def _deferred(self) -> None:
-        """Skip the facts for want of time, which a later render may have (`deferred`)."""
         self.deferred = True
         self._skipped()
 
     def _summed_cells(self, folded: CodesCollapse) -> pa.Table | None:
-        """One cell per group of the summed read `folded`: the group cells of its key, each
-        given the group's method and total. `None` when the group cells number more than
-        `MOVE_FACTS_MAX_CELLS` or when the file's cells passed that cap before a second
-        `StatVar` was seen.
+        """One cell per group of the summed read, or `None` past the cell cap.
 
         Raises:
             ValueError: The group cells do not have one cell per group of `folded`.
         """
         if self._group_cells is None:
-            # Past the cap before a second `StatVar` was seen.
             return None
         group_cells = self._group_cells.table()
         if group_cells is None:

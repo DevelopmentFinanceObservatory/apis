@@ -1,7 +1,6 @@
-"""Check 2 of an `ops_` recipe's proof (`ops_proof.rows_digests`): the legacy tree read live
-and its decompiled definition, computed by the analysis runner over the same input versions,
-give one output digest, and another digest when the rows read differ. Which stored recipes share
-a normal form's proof (`ops_proof.ineligible`, `ops_proof.live_recipe`)."""
+"""Check 2 of an `ops_` recipe's proof: the legacy tree and its decompiled definition over the same
+inputs give one output digest.
+"""
 
 from __future__ import annotations
 
@@ -46,16 +45,12 @@ from dfo_apis.datasets.analysis.builds.run import Shared
 from dfo_apis.datasets.analysis.builds.stored_versions import StoredVersions
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK, PINNED_FILE, RECIPE_FORM
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.planning import recipe_body
 from dfo_apis.datasets.analysis.runner.requests import (
-    AnalysisRequest,
     AnalysisTooLarge,
     DerivedRoot,
     LatestAsked,
     LocatedRoot,
     RecipeFrozen,
-    RecipeNotMigrated,
     RootRecipeMissing,
     RootRenderingUnreadable,
 )
@@ -70,6 +65,8 @@ from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, Rollup
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.apis.datasets._analysis_doubles import CellRules
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets._step_plans import computed as compute
+from tests.apis.datasets._v1_runs import recipe_body
 from tests.apis.datasets.analysis.builds._inputs import OwnInputs, no_store
 from tests.apis.datasets.analysis.builds.test_absent_years import _REPORTED as AID_REPORTED
 from tests.apis.datasets.analysis.builds.test_absent_years import _ROWS as AID_ROWS
@@ -131,7 +128,6 @@ _INPUTS = Inputs(
 
 
 def _legacy_recipe() -> dict:
-    """The recipe the runner records for `_DEFINITION` read from the legacy roots `A`, `B`."""
     request = calculation_plan(
         _DEFINITION,
         versions={
@@ -142,13 +138,12 @@ def _legacy_recipe() -> dict:
     )
     frames = {A: _frame(_ROWS["A"]), B: _frame(_ROWS["B"])}
     computed = compute_plan(request, source=_Frames(frames))
-    return dict(recipe_body(computed.evaluation, computed.roots))
+    return dict(recipe_body(computed))
 
 
 @dataclass
 class _Reread(CellRules, _Frames):
-    """`_Frames` whose frames move after `moves` reads, as a store whose rows changed between
-    the two runs of check 2 would."""
+    """As a store whose rows change between check 2's two runs."""
 
     moved: dict[str, Frame] | None = None
     moves: int = 0
@@ -170,10 +165,8 @@ class _Reread(CellRules, _Frames):
 
 
 def _stored(source: _Frames) -> StoredVersions:
-    """`source` as the prover's versions, which adds no column of its own."""
     stored = cast(Any, source)
     stored.reading = lambda definition, *, lines: source
-    # No input is a calculation, so none is computed again.
     stored.compares, stored.shared = False, Shared()
     stored.strict_replay = False
     stored.stored_inputs = no_store()
@@ -196,12 +189,11 @@ def test_check_2_gives_one_digest_for_the_legacy_tree_and_its_definition():
 
     assert legacy == candidate
     assert legacy.startswith("out_")
-    # Both runs read the mapped datasets at their heads, never the legacy roots.
     assert sorted(set(source.reads)) == [A2, B2]
 
 
 def test_a_recipe_is_proven_at_its_own_latest_year_where_its_definition_names_places():
-    """One of the two places stops in 2019, so a build of the definition would count from there."""
+    """One place stops in 2019, so a build of the definition counts from there."""
     rows = [
         ("country/KEN", "2019", 4.0),
         ("country/KEN", "2020", 1.0),
@@ -262,8 +254,8 @@ def test_an_input_is_mapped_with_its_one_year_and_its_group_totals(monkeypatch):
 
     assert isinstance(inputs, Inputs)
     assert {name: root.year for name, root in inputs.roots.items()} == {A: 2022, B: None}
-    # A derived build reads an input without group totals unless its definition opens a party
-    # and keeps that party's totals.
+    # A derived build reads an input without group totals unless it opens a party and keeps its
+    # totals.
     assert {name: root.without_party_totals for name, root in inputs.roots.items()} == {
         A: False,
         B: True,
@@ -367,8 +359,8 @@ def test_check_2_gives_two_digests_when_the_rows_read_differ():
     ids=["kinds-alone", "kinds-classes-and-wholes"],
 )
 def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, agree):
-    # Official donors gave 30 and a private one 1. Version 1 leaves a total out beside a party
-    # whose class it was not told, so the first recipe gave 1, and a derived build gives 31.
+    # Version 1 leaves a total out beside a party of unknown class, so it gave 1 where a derived
+    # build gives 31.
     flows = [("DACOfficialDonors", "2020", 30.0), ("ArcusFoundation", "2020", 1.0)]
     source = flow_source(("financingProvider",), flows, dataset_id=A2)
     by_provider = Lines(keys=frozenset({"provider"}), base=True)
@@ -392,7 +384,7 @@ def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, ag
     root = cast(Any, SimpleNamespace(source="cv", rendering={}))
     frames = {A: source.asked_for(root, columns, without_party_totals=False)}
     computed = compute_plan(request, source=_Frames(frames))
-    recipe = dict(recipe_body(computed.evaluation, computed.roots))
+    recipe = dict(recipe_body(computed))
     for root in recipe["roots"]:
         root["options"] = {"columns": columns}
 
@@ -411,8 +403,6 @@ def test_check_2_reads_the_columns_the_recipe_asked_for_and_no_other(columns, ag
 
 
 class _TwoDonors(OwnInputs, FlowVersions):
-    """Aid of two donors to two recipients, whose definition no run reads."""
-
     def _definition(self, dataset_id: str) -> Mapping[str, Any]:
         return {}
 
@@ -594,7 +584,6 @@ _GIVEN = {
     ],
 )
 def test_a_version_1_call_is_proven_as_the_steps_that_do_what_it_does(verb, arguments, steps):
-    """`steps` is how many the definition has."""
     version: Any = SimpleNamespace(dataset_id=A2, inputs={})
     source = _TwoDonors(
         stored_inputs=no_store(versions={_HEAD: version}, definitions={A2: None}),
@@ -606,10 +595,8 @@ def test_a_version_1_call_is_proven_as_the_steps_that_do_what_it_does(verb, argu
     asked = _call(verb, **arguments)
     root = cast(Any, SimpleNamespace(source="cv", rendering={}))
     frame = source.asked_for(root, _KEPT, without_party_totals=False)
-    computed = compute_analysis(
-        AnalysisRequest.model_validate({"tree": asked}), source=_Frames({A: frame})
-    )
-    recipe = json.loads(json.dumps(recipe_body(computed.evaluation, computed.roots)))
+    computed = compute(asked, source=_Frames({A: frame}))
+    recipe = json.loads(json.dumps(recipe_body(computed)))
     for record in recipe["roots"]:
         record["options"] = {"columns": _KEPT}
     lines = Lines(keys=frozenset({"provider", "recipient"}), base=True)
@@ -649,7 +636,7 @@ def test_check_2_counts_a_year_without_aid_as_zero_where_the_build_does(operatio
     root = cast(Any, SimpleNamespace(source="cv", rendering={}))
     frames = {A: source.asked_for(root, columns, without_party_totals=False)}
     computed = compute_plan(request, source=_Frames(frames))
-    recipe = dict(recipe_body(computed.evaluation, computed.roots))
+    recipe = dict(recipe_body(computed))
     for record in recipe["roots"]:
         record["options"] = {"columns": columns}
     mapped = MappedRoot(dataset_id=A, lines=lines, columns=("provider", "recipient"))
@@ -681,7 +668,6 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
     definition = _canonical(
         _definition(
             {"as": "step0", "op": "filter", "input": "in0", "where": where},
-            # The latest year is counted over the places at that level.
             {"as": "step1", "op": "rank", "input": "step0", "by": "value"},
         )
     )
@@ -695,7 +681,7 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
     frames = {A: source.asked_for(root, columns, without_party_totals=False)}
     computed = compute_plan(request, source=_Frames(frames))
     assert [row["value"] for row in computed.evaluation.frame.table.to_pylist()] == [30.0]
-    body = {**recipe_body(computed.evaluation, computed.roots), "schema_version": RECIPE_FORM}
+    body = {**recipe_body(computed), "schema_version": RECIPE_FORM}
     for record in body["roots"]:
         record["options"] = {**record["options"], "columns": columns}
     recipe = StoredRecipe(
@@ -745,7 +731,6 @@ def test_a_recipe_that_keeps_a_level_of_place_is_proven_where_the_types_are_read
 
 
 def _governed(tree: dict) -> list[object]:
-    """Every literal period a rolling reference governs in `tree`, `None` for one left out."""
     return [
         holder.get(key)
         for node in derived_nodes(tree)
@@ -771,8 +756,7 @@ def test_a_live_recipe_names_each_mapped_dataset_at_its_head_and_leaves_rolling_
 
 
 def _refused(kind: type[Exception]) -> Exception:
-    """An instance of `kind` without its constructor's arguments, which the prover only
-    classifies."""
+    """Without constructor arguments, since the prover only classifies it."""
     return kind.__new__(kind)
 
 
@@ -782,7 +766,6 @@ def _refused(kind: type[Exception]) -> Exception:
         (AnalysisRefused, ProofReason.RUN_REFUSED),
         (RootRenderingUnreadable, ProofReason.ROOT_RENDERING_UNREADABLE),
         (RootRecipeMissing, ProofReason.ROOT_RECIPE_MISSING),
-        (RecipeNotMigrated, ProofReason.RECIPE_NOT_MIGRATED),
         (RecipeFrozen, ProofReason.RECIPE_FROZEN),
         (DefinitionNotBuildable, ProofReason.DEFINITION_NOT_BUILDABLE),
         (RollupNotSummableError, ProofReason.RESHAPE_REFUSED),
@@ -847,8 +830,6 @@ _OTHER_CV = "cv_" + "9" * 32
 
 
 def _sibling(change) -> StoredRecipe:
-    """A stored recipe of `_PAIR`, its body `_legacy_recipe()` in the canonical form, changed
-    by `change`, and its row's `normal_form_hash` that of the changed body."""
     body: dict[str, Any] = {**_legacy_recipe(), "schema_version": RECIPE_FORM}
     change(body)
     return StoredRecipe(
@@ -865,14 +846,10 @@ def _index_of(body: dict, spec_id: str) -> int:
 
 
 def _two_versions(body: dict) -> None:
-    """Point the root of `B` at another version of `A`, the dataset the other root reads."""
     body["roots"][_index_of(body, B)]["dataset"] = {"spec_id": A, "content_version": _OTHER_CV}
 
 
 def _anchored_at(content_version: str):
-    """Name an anchor root on the top node: `A`, the dataset the tree reads, at
-    `content_version`, a root record the tree does not reach."""
-
     def change(body: dict) -> None:
         record = json.loads(json.dumps(body["roots"][_index_of(body, A)]))
         record["dataset"]["content_version"] = content_version
@@ -883,9 +860,7 @@ def _anchored_at(content_version: str):
 
 
 def _unparsed_rolling_entry() -> StoredRecipe:
-    """A recipe whose top rank's overlay has a window entry anchored where no rolling reference
-    may be, which no normal form is computed for, so its row keeps the hash it was stored
-    under."""
+    """No normal form is computed for it, so its row keeps its stored hash."""
     recipe = _sibling(lambda body: None)
     body = json.loads(json.dumps(recipe.body))
     rolling = body["tree"]["op_spec"]["parameters"]["rolling"]
@@ -894,8 +869,6 @@ def _unparsed_rolling_entry() -> StoredRecipe:
 
 
 def _rehashed() -> StoredRecipe:
-    """A recipe whose row names another normal form than its body's, as a body rewritten
-    without its column would."""
     return replace(_sibling(lambda body: None), normal_form_hash="rnf_" + "2" * 32)
 
 
@@ -934,7 +907,6 @@ def _versioned(body: dict) -> None:
 
 
 def _earlier_periods(body: dict) -> None:
-    """Fill each governed literal from 2015 as its latest period, as a run in 2015 did."""
     for node in derived_nodes(body["tree"]):
         for holder, key, reference in rolling_places(node["op_spec"]["parameters"]):
             holder[key] = str(2015 + reference.offset)
@@ -975,9 +947,9 @@ def _left_out(body: dict) -> None:
     ],
 )
 def test_recipes_of_one_normal_form_share_one_live_recipe_or_are_held(first, second, held):
-    """Two bodies that differ only in one thing the normal form drops either read alike live,
-    byte for byte, or the second is ineligible, so a proof of one normal form over one set of
-    inputs holds for every eligible recipe of it."""
+    """Two bodies differing only in what the normal form drops read alike, or the second is
+    ineligible, so one proof is valid for every eligible recipe.
+    """
     one, other = _sibling(first), _sibling(second)
     assert one.normal_form_hash == other.normal_form_hash
     assert ineligible(one) is None

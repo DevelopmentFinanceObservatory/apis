@@ -1,5 +1,3 @@
-"""Pins the catalogue job with fakes for BigQuery, both graphs and the base-table builder."""
-
 from __future__ import annotations
 
 import ast
@@ -154,14 +152,9 @@ def _provenance(
 
 
 class FakeGraph:
-    """`UnGraph` over canned `<-source` subjects and node arcs. A dcid absent
-    from `arcs` reads as a missing node. An observation read naming a place
-    in `refused` finds it blocked, as the UN front door's refusal does; one
-    naming a place in `refused_once` finds it blocked the first time only.
-    A source read naming several nodes answers one in `empty_when_shared` empty.
-    A read whose method is in `failing` raises `GraphReadError`. `calls`
-    records every read but the `/v2/node` POSTs, which `un` answers and
-    records."""
+    """A dcid absent from `arcs` reads as a missing node. `calls` records every read but the
+    `/v2/node` POSTs, which `un` records.
+    """
 
     def __init__(
         self,
@@ -208,7 +201,6 @@ class FakeGraph:
         elif property == "typeOf":
             found = tuple(n for n, arcs in self.arcs.items() if dcid in arcs.get("typeOf", ()))
         else:
-            # The walk's reverse read: every node of `un` naming `dcid` and each filter.
             assert property == "measuredProperty"
             wanted = {property: dcid, **(filters or {})}
             found = tuple(
@@ -254,9 +246,6 @@ class FakeGraph:
 
 
 class _FailingFromSecondArcsRead(FakeGraph):
-    """The UN deployment whose first `node_arcs_many` read answers and whose
-    later ones, the facts reads, fail with HTTP 503."""
-
     def __init__(self) -> None:
         template = un_deployment()
         super().__init__(arcs=template.arcs, refused=template.refused)
@@ -277,10 +266,6 @@ MEASURED_VALUE = "measuredValue"
 
 
 def mixer_nodes() -> dict[str, Any]:
-    """The `->*` arcs our mixer answers: one base variable with a
-    denominator neither variable list holds, the role property a DFO variable
-    names, and the class chain its range runs up. `IDS_VARIABLE` and
-    `POPULATION` have no node."""
     return {
         GDP: {
             "typeOf": [un_target("StatisticalVariable", "StatisticalVariable", "Class")],
@@ -359,9 +344,6 @@ def un_deployment() -> FakeGraph:
 
 
 class FakeBuilder:
-    """`BaseTablesBuilder` returning `tables`. `during` runs inside the call,
-    standing in for whatever happens while the base tables build."""
-
     def __init__(self, tables: BaseTables | None = None, *, during=None) -> None:
         self.tables = tables or base_tables()
         self.during = during
@@ -410,9 +392,6 @@ def base_tables(**overrides: Any) -> BaseTables:
 
 
 def spanner_edges(variables: list[str]) -> list[dict[str, str]]:
-    """Each variable's Spanner `Edge` rows: its type, a name literal, a
-    `statType` on a base Data Commons node, and for `CRS_VARIABLE` a
-    denominator and a role property."""
     rows = []
     for variable in variables:
         arcs = [
@@ -433,7 +412,6 @@ def spanner_edges(variables: list[str]) -> list[dict[str, str]]:
 
 
 def spanner_nodes(variables: list[str]) -> list[dict[str, Any]]:
-    """The Spanner `Node` rows of `spanner_edges`' targets but the base Data Commons ones."""
     return [
         {
             "subject_id": "StatisticalVariable",
@@ -455,13 +433,9 @@ def spanner_nodes(variables: list[str]) -> list[dict[str, Any]]:
 
 
 SPANNER_EDGES = "FROM variable_edges AS e"
-"""The marker of `arc_reads.dfo_edges_sql`, which `FakeBigQuery` checks before the
-holdings query's `LEFT JOIN`."""
 
 
 def spanner_rows(edges: list[dict[str, str]], nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`dfo_edges_sql`'s rows: each `Edge` row with its target's `Node` row from
-    `nodes`, all null for a target with none."""
     by_id = {node["subject_id"]: node for node in nodes}
     rows = []
     for edge in edges:
@@ -485,9 +459,6 @@ def bq_responses(
     newest: dict[str, Any] | None = None,
     extra_crs_variables: int = 0,
 ) -> dict[str, list]:
-    """Spanner holds observations of `POPULATION` and declares no node for
-    it, as dev's Spanner does for `Count_Person`. `execution` names the
-    newest successful import, and `newest` a newer row of another status."""
     declared = [
         CRS_VARIABLE,
         IDS_VARIABLE,
@@ -510,8 +481,6 @@ def bq_responses(
 
 
 class Clock:
-    """Wall-clock time shifted by `offset` seconds."""
-
     def __init__(self) -> None:
         self.offset = 0.0
 
@@ -547,7 +516,6 @@ def run(
     catalogue_job.run(
         settings(tmp_path, max_resident_bytes=max_resident_bytes),
         bq=bq or FakeBigQuery(bq_responses()),
-        # FakeGraph answers the node reads the provenance stage makes, and FakeBuilder reads none.
         graph=cast("GraphClient", graph or mixer()),
         un_graph=un_graph,
         un_group_counts=un_graph.un,
@@ -568,8 +536,6 @@ def logged(capsys) -> list[dict[str, Any]]:
 
 
 def events(capsys) -> list[dict[str, Any]]:
-    """The run's events without its heartbeat, which the monitoring tests pin,
-    and without the UN enumeration's stats."""
     return [event for event in logged(capsys) if event["event"] not in {_HEARTBEAT, _UN_ENUMERATED}]
 
 
@@ -580,9 +546,6 @@ def root(tmp_path: Path) -> Path:
 def builds(tmp_path: Path) -> list[str]:
     versions = root(tmp_path) / "versions"
     return sorted(p.name for p in versions.iterdir()) if versions.is_dir() else []
-
-
-# --- Publication -------------------------------------------------------------
 
 
 def test_run_publishes_a_build_the_loader_accepts(tmp_path, capsys):
@@ -627,7 +590,6 @@ def test_run_publishes_a_build_the_loader_accepts(tmp_path, capsys):
             source_url="https://www.oecd.org/crs",
         ),
         IDS: CardFacts(source_url="https://datacatalog.worldbank.org/0038015"),
-        # A UN agency is its own entry, with the facts the UN deployment states.
         WHO: CardFacts(description=WHO_DESCRIPTION, source_url="https://www.who.int/data"),
     }
     assert rows[CRS].licence == Licence(
@@ -648,7 +610,6 @@ def test_run_publishes_a_build_the_loader_accepts(tmp_path, capsys):
             last_update="2026-10-02",
             documents={"dataNotes": ("- Figures for the latest year are preliminary.\\n",)},
         ),
-        # The graph holds no node for IDS's Source, so it names no publisher.
         IDS: SourceDocumentation(provenances=(IDS,)),
         WHO: SourceDocumentation(provenances=(WHO,), publisher="United Nations"),
     }
@@ -676,8 +637,6 @@ def test_run_publishes_a_build_the_loader_accepts(tmp_path, capsys):
 
 
 def test_a_published_un_row_is_documented_as_a_base_row_is(tmp_path, capsys):
-    """A UN citation carries its entry's documentation, and a UN source whose import marks no
-    partial period is judged complete."""
     run(tmp_path)
     snapshot = load_catalogue(f"file://{tmp_path}")
     graph = un_deployment()
@@ -693,9 +652,6 @@ def test_a_published_un_row_is_documented_as_a_base_row_is(tmp_path, capsys):
 
 
 def test_the_build_holds_every_node_a_resolver_index_names(tmp_path, capsys):
-    """A subject of our index the graph dropped is held empty, and a base node the base
-    index names is held with its arcs; a withheld one is left to admission, and a topic
-    stands for its leaves, here a listed variable."""
     dropped, indexed = "Amount_FinancialFlow_CRSPurposeCode43010", "Count_Person_Urban"
     responses = bq_responses()
     responses["NodeEmbedding"] = [
@@ -725,7 +681,6 @@ def test_the_build_holds_every_node_a_resolver_index_names(tmp_path, capsys):
 
 
 def test_the_change_check_scans_no_observation(tmp_path, capsys):
-    """A run that finds its identity published reads the import workflow's own rows only."""
     run(tmp_path)
     bq = FakeBigQuery(bq_responses())
 
@@ -767,11 +722,6 @@ def _code(
     base_arc: str = "arc-1",
     walk: str = "walk-1",
 ):
-    """A `source_digest` answering `enumeration` for the enumeration modules,
-    `base_arc` for the base arc modules, `un_mirror` for the UN table modules,
-    `walk` for the walk modules and the walk's request module, and `job` for
-    the job's."""
-
     def digest(modules: job_identity.SourceFiles) -> str:
         return {
             job_identity.UN_MIRROR_MODULES: un_mirror,
@@ -846,7 +796,6 @@ _TABLES = f"{_ROOT}.tables"
 
 
 def _package_imports(module: tuple[str, str]) -> set[tuple[str, str]]:
-    """The `dfo_data_tools.indexes.origin_catalogue` modules `module` imports, as `(package, file name)`."""
     package, name = module
     tree = ast.parse((resources.files(package) / name).read_text())
     return {
@@ -860,8 +809,7 @@ def _package_imports(module: tuple[str, str]) -> set[tuple[str, str]]:
 
 
 def test_the_job_modules_cover_every_package_module_the_job_imports():
-    # The serving modules the job reads only types and constants from: the
-    # catalogue's row types and invariants, the UN deployment options, and the UN GET budget.
+    # The serving modules the job reads only types and constants from.
     serving = {
         (_SERVING, "catalogue.py"),
         (_SERVING, "graph.py"),
@@ -879,14 +827,10 @@ def test_the_job_modules_cover_every_package_module_the_job_imports():
         (_SERVING, "graph_options.py"),
         (_SERVING, "graph_reads.py"),
     } & set(job_identity.JOB_MODULES)
-    # The card-fact derivation shapes every build, so a change to it rebuilds.
     assert (_SERVING, "card_facts.py") in job_identity.JOB_MODULES
 
 
 def test_the_base_arc_code_hashes_the_node_reads_and_not_the_un_enumeration():
-    """A UN enumeration edit keeps the carried base arcs: the base arc modules take
-    only the `UnArc` row type from `un_mirror.py`, and the reads they share with the UN
-    tables live in `node_reads.py`, which both code hashes cover."""
     assert (
         (f"{_ROOT}.build", "arc_reads.py"),
         (_TABLES, "arc_tables.py"),
@@ -910,9 +854,6 @@ def test_the_source_digest_reads_the_named_modules():
     assert job_code != job_identity.source_digest(job_identity.ENUMERATION_MODULES)
     with pytest.raises(FileNotFoundError):
         job_identity.source_digest(((f"{_ROOT}.build", "missing.py"),))
-
-
-# --- UN blocked places -------------------------------------------------------
 
 
 def test_the_build_records_the_scan_countries_the_un_front_door_refuses(tmp_path, capsys):
@@ -967,12 +908,7 @@ def test_a_carried_build_probes_again(tmp_path, capsys):
     assert load_catalogue(f"file://{tmp_path}").un_blocked_places == {"country/KEN"}
 
 
-# --- UN carry-forward --------------------------------------------------------
-
-
 def _publish_then_fail_the_un(tmp_path, capsys, un_graph: FakeGraph, **kwargs: Any) -> list:
-    """Publishes a build, then runs again after an ingestion with `un_graph`;
-    returns the second run's events."""
     run(tmp_path)
     capsys.readouterr()
     run(tmp_path, bq=FakeBigQuery(bq_responses(execution="wf-4")), un_graph=un_graph, **kwargs)
@@ -1007,7 +943,6 @@ def test_a_un_read_failure_carries_the_un_rows_and_refused_places_forward(
     note = snapshot.manifest.un_carried_forward
     assert note is not None
     assert (note.from_build, note.reason) == (first, carried["reason"])
-    # DFO's update publishes regardless.
     assert snapshot.tables.dfo_variables == {CRS_VARIABLE, IDS_VARIABLE, POPULATION}
 
 
@@ -1066,8 +1001,6 @@ def test_a_published_carry_forward_retries_the_un_on_an_unchanged_identity(tmp_p
     ).build_id
     ingested = bq_responses(execution="wf-4")
 
-    # Still down: the retry publishes nothing new, and reads the UN before anything else,
-    # so it reads no arc, provenance or holdings.
     bq, graph = FakeBigQuery(ingested), mixer()
     run(tmp_path, bq=bq, graph=graph, un_graph=down)
     [retry] = events(capsys)
@@ -1076,7 +1009,6 @@ def test_a_published_carry_forward_retries_the_un_on_an_unchanged_identity(tmp_p
     assert (graph.calls, graph.un.requests) == ([], [])
     assert not [sql for sql in bq.queries if SPANNER_EDGES in sql or "NodeEmbedding" in sql]
 
-    # Back up: the same identity publishes a build that read the UN.
     run(tmp_path, bq=FakeBigQuery(ingested))
     [published] = events(capsys)
     assert published["event"] == "origin_catalogue_job_published"
@@ -1085,7 +1017,6 @@ def test_a_published_carry_forward_retries_the_un_on_an_unchanged_identity(tmp_p
     assert snapshot.build_id == published["build_id"] != carried_build
     assert snapshot.manifest.un_carried_forward is None
 
-    # Then the identity skip holds again.
     run(tmp_path, bq=FakeBigQuery(ingested))
     assert [e["event"] for e in events(capsys)] == ["origin_catalogue_job_noop"]
 
@@ -1123,13 +1054,11 @@ label = "UNICEF"
     rows = load_catalogue(f"file://{tmp_path}").tables.provenances
     assert rows[WHO].name == rows[WHO].source.label == "World Health Organization"
     assert rows[WHO].segment == "who"
-    # An agency the carried build never read stays out until the UN answers.
     assert "undata/p/UNICEF" not in rows
 
 
 def test_a_carried_stage_holds_facts_for_the_rows_it_keeps_alone(tmp_path, capsys):
-    """An agency the registry dropped during an outage takes its facts with it, so
-    the facts tables match the carried rows, as `CatalogueTables` requires."""
+    """The facts tables must match the carried rows, as `CatalogueTables` requires."""
     run(tmp_path)
     capsys.readouterr()
     uri = f"file://{tmp_path}"
@@ -1158,13 +1087,10 @@ def test_a_un_read_failure_with_nothing_published_fails_the_build(tmp_path, caps
     _assert_unpublished(tmp_path)
 
 
-# --- UN tables ---------------------------------------------------------------
-
 _WEEK = 7 * 86_400.0
 
 
 def _excluding(series: str, *, dfo_provenance: str = CRS) -> str:
-    """`REGISTRY` with WHO excluding `series` as superseded by `dfo_provenance`."""
     return REGISTRY + (
         f'exclusions = [{{ series = "{series}", reason = "superseded_by_dfo", '
         f'dfo_provenance = "{dfo_provenance}" }}]\n'
@@ -1214,7 +1140,6 @@ def test_an_ingestion_copies_the_un_tables_without_enumerating_them(tmp_path, ca
 
     run(tmp_path, bq=FakeBigQuery(bq_responses(execution="wf-4")), un_graph=un_graph)
 
-    # The published build's UN tables are read once, by the copy, and not by the carry check.
     assert len(reads) == 1
     monkeypatch.undo()
 
@@ -1328,7 +1253,6 @@ def test_an_incomplete_enumeration_carries_the_un_tables_forward_and_publishes(
     assert note is not None
     assert (note.from_build, note.reason) == (first_build, carried["reason"])
 
-    # The next run reads the UN again.
     run(tmp_path, clock=clock)
     by_event = {event["event"]: event for event in events(capsys)}
     assert by_event["origin_catalogue_job_published"]["un_mirror"] == "enumerated"
@@ -1355,14 +1279,12 @@ _SUPERSEDED = {
     "ids/MORT.SEX--FEMALE": None,
     "ids/GONE": None,
 }
-"""Withheld variables of a provenance WHO supersedes, with the successor of
-each: the UN variable of equal code and pairs, and none for a value WHO
-spells otherwise or a code WHO does not hold."""
+"""Successors share code and pairs: none for a value WHO spells otherwise or a code it does not
+hold.
+"""
 
 
 def _superseding(registry: str = REGISTRY) -> dict[str, Any]:
-    """`run` arguments for a build whose registry has WHO supersede the
-    World Bank's IDS copy, and whose withheld set holds `_SUPERSEDED`."""
     by_un = registry.replace(
         'reason = "superseded_by_dfo" }]\n\n[[base]]',
         f'reason = "superseded_by_un_system", successor = "{WHO}", '
@@ -1496,7 +1418,6 @@ def test_a_failed_enumeration_carries_the_un_tables_forward_whole(tmp_path, caps
     assert _un_tables(tmp_path) == first
     assert load_catalogue(f"file://{tmp_path}").manifest.un_carried_forward is not None
 
-    # Carried tables are never copied: the next run enumerates the UN again.
     run(tmp_path, clock=clock)
     by_event = {event["event"]: event for event in events(capsys)}
     assert by_event["origin_catalogue_job_published"]["un_mirror"] == "enumerated"
@@ -1554,9 +1475,6 @@ def test_carried_un_tables_of_an_agency_renamed_under_its_segment_are_refused(tm
     assert load_catalogue(f"file://{tmp_path}").build_id == first
 
 
-# --- Carry-forward -------------------------------------------------------
-
-
 def test_an_ingestion_carries_the_base_tables_into_a_new_build_directory(tmp_path, capsys):
     builder = FakeBuilder()
     run(tmp_path, builder=builder)
@@ -1571,7 +1489,7 @@ def test_an_ingestion_carries_the_base_tables_into_a_new_build_directory(tmp_pat
     [published] = events(capsys)
     assert published["base_tables"] == "carried"
     assert len(builder.calls) == 1
-    # The base arcs carry with the base tables; the schema nodes are read again.
+    # The base arcs are carried over with the base tables; the schema nodes are read again.
     assert (published["base_arcs_read"], published["base_arcs_carried"]) == (0, 2)
     read = {
         node
@@ -1582,7 +1500,6 @@ def test_an_ingestion_carries_the_base_tables_into_a_new_build_directory(tmp_pat
     assert read == {COUNT_HOUSEHOLD, FINANCING_PROVIDER, ORGANIZATION, THING, "observationAbout"}
     second = published["build_id"]
     assert (root(tmp_path) / "versions" / second / "base_variables.parquet").is_file()
-    # The new build stands alone: it loads with the previous build deleted.
     for path in (root(tmp_path) / "versions" / first).iterdir():
         path.unlink()
     (root(tmp_path) / "versions" / first).rmdir()
@@ -1599,9 +1516,6 @@ PERSON_LISTED = "Count_Person_Listed"
 
 
 def _walk_mixer() -> FakeGraph:
-    """`mixer()` whose nodes hold a base family, `PERSON_LISTED`'s, with one subject more
-    than `walk_table.SELECTED_UNLISTED` that the build does not list, the withheld variable
-    among them."""
     graph = mixer()
     person = {
         "typeOf": [un_target("StatisticalVariable", "StatisticalVariable", "Class")],
@@ -1673,9 +1587,6 @@ def test_the_build_tables_the_walk_of_a_selected_family_and_an_ingestion_carries
 
 
 def test_a_build_over_the_budget_publishes_within_it_or_not_at_all(tmp_path, capsys, monkeypatch):
-    """A budget one byte under the build takes the walk family out and publishes a build
-    the loader accepts under that budget. A budget under the build with no walk table
-    publishes nothing."""
     monkeypatch.setattr(job_identity, "source_digest", _code(job="job-1", enumeration="enum-1"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     run(tmp_path / "full", graph=_walk_mixer(), builder=_walk_builder())
@@ -1683,7 +1594,7 @@ def test_a_build_over_the_budget_publishes_within_it_or_not_at_all(tmp_path, cap
     assert full["walk_resident_bytes"] is None
     assert full["walk_pages_resident_bytes"] > 0
     assert full["walk_arc_rows"] == full["arc_row_counts"]["walk_arcs"] > 0
-    # The fixture's walk rows name no node outside the walk table's own labels.
+    # The fixture's walk rows name no node outside the walk table's labels.
     assert full["walk_labels"] == 0
 
     budget = full["total_resident_bytes"] - 1
@@ -1730,7 +1641,6 @@ def test_a_new_dfo_variable_carries_the_base_tables_forward(tmp_path, capsys):
     assert len(builder.calls) == 1
     snapshot = load_catalogue(f"file://{tmp_path}")
     assert f"{CRS_VARIABLE}_0" in snapshot.tables.dfo_variables
-    # DFO arcs are read on every ingestion.
     assert f"{CRS_VARIABLE}_0" in snapshot.arcs.dfo
 
 
@@ -1764,10 +1674,9 @@ def test_a_new_base_provenance_rebuilds_the_base_tables(tmp_path, capsys):
 
 
 def test_a_provenance_either_end_of_the_source_arc_names_is_admitted(tmp_path, capsys):
-    """`<-source` of the OECD lists a provenance with no variables and leaves
-    out the one that holds them, whose own `->source` names the OECD and
-    which a read naming several nodes answers empty. The World Bank's
-    exclusion covers a provenance found the same way."""
+    """The provenance holding the variables is found only through its `->source` arc, and a read
+    naming several nodes answers it empty.
+    """
     served = "dc/base/OECD_Served"
     graph = mixer()
     graph.subjects[WORLD_BANK] = (WDI, IDS)
@@ -1784,7 +1693,6 @@ def test_a_provenance_either_end_of_the_source_arc_names_is_admitted(tmp_path, c
 
     assert events(capsys)[0]["event"] == "origin_catalogue_job_published"
     assert builder.calls[0]["provenances"] == [OECD_MAIN, served, WDI]
-    # WDI names no source and answers with its type, so only `served` is read again.
     listed, alone = [dcids for method, dcids in graph.calls if method == "sources"]
     assert {served, WDI} <= set(listed)
     assert alone == (served,)
@@ -1814,8 +1722,6 @@ _DROPPED_LATER = "Amount_FinancialFlow_CRSPurposeCode43020"
 
 
 def _indexing(*subjects: str, execution: str = "wf-1") -> FakeBigQuery:
-    """Spanner's answers with `subjects` added to our resolver index, each a
-    subject Spanner holds no `Edge` row of and the mixer holds no node for."""
     responses = bq_responses(execution=execution)
     responses["NodeEmbedding"] = [
         *responses["NodeEmbedding"],
@@ -1836,8 +1742,6 @@ def _type_read(graph: FakeGraph) -> set[str]:
 def test_an_ingestion_reads_the_type_of_only_the_subjects_the_published_build_does_not_hold(
     tmp_path, capsys
 ):
-    """A subject the published build holds absent stays absent with no `->typeOf` read,
-    and a subject new to our index is read."""
     run(tmp_path, bq=_indexing(_DROPPED))
     capsys.readouterr()
     graph = mixer()
@@ -1885,9 +1789,6 @@ def test_a_new_week_or_base_arc_code_reads_the_type_of_every_subject(
     assert load_catalogue(f"file://{tmp_path}").arcs.dfo[_DROPPED] == ()
 
 
-# --- Arc tables --------------------------------------------------------------
-
-
 def test_the_build_publishes_dfo_base_and_schema_arcs(tmp_path, capsys):
     run(tmp_path)
 
@@ -1896,7 +1797,6 @@ def test_the_build_publishes_dfo_base_and_schema_arcs(tmp_path, capsys):
     arcs = snapshot.arcs
     assert set(arcs.dfo) == {CRS_VARIABLE, IDS_VARIABLE}
     assert held_wire_arcs(arcs, CRS_VARIABLE) == {
-        # A base Data Commons node the mixer has no node for carries its dcid alone.
         "measurementDenominator": {"nodes": [{"dcid": POPULATION}]},
         "name": {"nodes": [{"value": f"{CRS_VARIABLE} name"}]},
         "observationProperties": {
@@ -1904,7 +1804,6 @@ def test_the_build_publishes_dfo_base_and_schema_arcs(tmp_path, capsys):
                 {"dcid": FINANCING_PROVIDER, "name": "financingProvider", "types": ["Property"]}
             ]
         },
-        # Spanner has no node for it: the mixer names it.
         "statType": {
             "nodes": [{"dcid": MEASURED_VALUE, "name": "measuredValue", "types": ["Property"]}]
         },
@@ -1914,7 +1813,7 @@ def test_the_build_publishes_dfo_base_and_schema_arcs(tmp_path, capsys):
             ]
         },
     }
-    # IDS_VARIABLE's node is DFO's, so the DFO table holds it and the base table does not.
+    # IDS_VARIABLE's node is DFO's, so only the DFO table has it.
     assert set(arcs.base) == {GDP, POPULATION}
     assert arcs.arcs(POPULATION) == ()
     assert held_wire_arcs(arcs, GDP)["measurementDenominator"] == {
@@ -1937,9 +1836,7 @@ def test_the_build_publishes_dfo_base_and_schema_arcs(tmp_path, capsys):
 
 
 def test_a_variable_spanner_declares_no_node_for_stays_dfo_with_base_arcs(tmp_path, capsys):
-    """Spanner holds observations of `POPULATION` and no node for it, as dev's
-    Spanner does for `Count_Person`, whose node is base Data Commons'. Its
-    observations keep it a DFO variable; its arcs are the base node's."""
+    """Dev's Spanner has observations of `Count_Person` and no node for it."""
     run(tmp_path)
 
     [published] = events(capsys)
@@ -1953,9 +1850,6 @@ def test_a_variable_spanner_declares_no_node_for_stays_dfo_with_base_arcs(tmp_pa
 
 
 def _as_format_3(build: Path) -> None:
-    """Rewrites `build` as a format-3 build of an earlier ISO week: no arc
-    tables, no source documentation, no UN dataset facts, no licence on any
-    provenance row and no ingestion in its manifest."""
     manifest = json.loads((build / "manifest.json").read_text())
     for logical in ("dfo_arcs", "base_arcs", "schema_arcs", "arc_targets", "source_documentation"):
         (build / manifest["files"].pop(logical)).unlink()
@@ -1973,8 +1867,6 @@ def _as_format_3(build: Path) -> None:
 
 
 def _old_build(tmp_path: Path, capsys) -> tuple[Path, UnMirror]:
-    """A format-3 build directory holding the UN tables of a WHO excluding
-    `ODA_SERIES`, and those tables."""
     old = tmp_path / "old"
     run(old, registry=_excluding(ODA_SERIES))
     tables = _un_tables(old)
@@ -2012,7 +1904,6 @@ def test_carry_un_from_takes_a_format_3_build_s_un_stage_without_reading_the_un(
     snapshot = load_catalogue(f"file://{tmp_path / 'new'}")
     assert snapshot.un_blocked_places == {"country/GRC"}
     assert snapshot.tables.provenances[WHO].segment == "who"
-    # A build before format 7 holds no UN facts, so the carried row reads as undocumented.
     assert snapshot.tables.dataset_facts[WHO] == CardFacts()
     assert snapshot.tables.source_documentation[WHO] == SourceDocumentation()
     note = snapshot.manifest.un_carried_forward
@@ -2025,8 +1916,7 @@ def test_carry_un_from_takes_a_format_3_build_s_un_stage_without_reading_the_un(
 def test_a_build_missing_a_un_entry_s_facts_is_refused_from_format_7(
     tmp_path, capsys, format_version
 ):
-    """Format 7 writes facts for every UN entry, so a format-7 build without
-    WHO's record is malformed; an earlier build reads WHO as undocumented."""
+    """Format 7 writes facts for every UN entry, so a format-7 build without them is malformed."""
     run(tmp_path)
     capsys.readouterr()
     [build_id] = builds(tmp_path)
@@ -2119,9 +2009,6 @@ def test_carry_un_from_refuses_a_catalogue_uri_that_is_not_local(tmp_path):
     assert bq.queries == []
 
 
-# --- Lease -------------------------------------------------------------------
-
-
 def test_a_held_lease_skips_the_run_before_any_graph_read(tmp_path, capsys):
     assert acquire_lease(root(tmp_path).as_uri(), build_id="other", ttl_seconds=3600)
     graph, un_graph, bq = mixer(), un_deployment(), FakeBigQuery(bq_responses())
@@ -2159,17 +2046,11 @@ def test_the_lease_is_released_when_the_build_fails(tmp_path):
 
     assert not (root(tmp_path) / LEASE_FILE).exists()
 
-    # A failed build is no refusal, so the next run builds at once.
     run(tmp_path)
     assert len(builds(tmp_path)) == 1
 
 
-# --- Refusals ----------------------------------------------------------------
-
-
 def _refused(tmp_path: Path, capsys, **kwargs: Any) -> list[tuple[str, str]]:
-    """Runs a build that must be refused; returns each refusal's (kind, subject),
-    which the log event and the raised error agree on."""
     with pytest.raises(job_identity.CatalogueRefusedError) as raised:
         run(tmp_path, **kwargs)
     [refused] = events(capsys)
@@ -2235,7 +2116,7 @@ def test_refuses_admitted_provenances_without_a_url_hostname(tmp_path, capsys):
     assert _refused(tmp_path, capsys, graph=graph, builder=FakeBuilder(tables)) == [
         ("provenance_without_url", OECD_MAIN),
         ("provenance_without_url", IDS),
-        # OECD's only admitted base provenance was refused, so it holds nothing.
+        # OECD's only admitted base provenance was refused, so it has nothing.
         ("base_source_without_variables", OECD),
     ]
     _assert_unpublished(tmp_path)
@@ -2308,7 +2189,7 @@ def test_a_row_belongs_to_its_first_parent_typed_dataset(tmp_path, capsys):
     rows = tables.provenances
     assert rows[WDI].dataset == DatasetRef(ref=WDI_DATASET, label="World Development Indicators")
     assert rows[WDI].name == "World Development Indicators"
-    # A parent the graph does not hold is no Dataset, so the row is its own entry.
+    # A parent the graph does not have is no Dataset, so the row is a separate entry.
     assert rows[OECD_MAIN].dataset is None
     assert rows[OECD_MAIN].name == OECD_MAIN
     assert set(tables.dataset_facts) == {WDI_DATASET, OECD_MAIN, CRS_DATASET, IDS, WHO}
@@ -2338,9 +2219,6 @@ def test_a_dfo_provenance_under_an_unregistered_source_takes_the_graph_label(tmp
     assert events(capsys)[0]["event"] == "origin_catalogue_job_published"
     row = load_catalogue(f"file://{tmp_path}").tables.provenances[IDS]
     assert (row.source.ref, row.source.label) == ("source/ONEData", "ONE Data")
-
-
-# --- Discards and races ------------------------------------------------------
 
 
 def test_discards_the_build_when_the_import_key_moves(tmp_path, capsys):
@@ -2389,9 +2267,6 @@ def test_loses_the_publish_race_cleanly(tmp_path, capsys):
 
     assert events(capsys)[0]["event"] == "origin_catalogue_job_lost_publish_race"
     assert json.loads(pointer.read_text())["build_id"] == "other"
-
-
-# --- Monitoring --------------------------------------------------------------
 
 
 def _locked() -> FakeBigQuery:
@@ -2457,8 +2332,6 @@ def _no_oecd_variables() -> FakeBuilder:
 
 
 def _held(tmp_path: Path, capsys, **kwargs: Any) -> list[dict[str, Any]]:
-    """Runs the job over an identity it holds, which fails with no graph or
-    UN read; returns what it logged."""
     graph, un_graph, builder = mixer(), un_deployment(), FakeBuilder()
     with pytest.raises(job_identity.CatalogueRefusedError):
         run(tmp_path, **{**kwargs, "graph": graph, "un_graph": un_graph, "builder": builder})
@@ -2467,8 +2340,6 @@ def _held(tmp_path: Path, capsys, **kwargs: Any) -> list[dict[str, Any]]:
 
 
 def test_two_builds_refused_alike_hold_the_identity_until_the_interval_passes(tmp_path, capsys):
-    """A held run fails as the refused builds did, and still reports the
-    stale identity and the heartbeat."""
     clock = Clock()
     for _ in range(2):
         refused = _refused(tmp_path, capsys, builder=_no_oecd_variables(), clock=clock)
@@ -2517,7 +2388,6 @@ def _assert_the_next_run_publishes(tmp_path: Path, capsys, **kwargs: Any) -> Non
 
 
 def _without_source() -> FakeGraph:
-    """The mixer before it has an ingested provenance's `source` arc."""
     graph = mixer()
     del graph.arcs[CRS]["source"]
     return graph
@@ -2553,8 +2423,7 @@ def test_a_build_refused_for_other_reasons_counts_as_the_first(tmp_path, capsys)
 
 
 def test_a_refused_build_an_ingestion_overlapped_is_not_recorded(tmp_path, capsys):
-    """The load takes the lock and releases it with no new history row, so
-    the identity stays the same."""
+    """The load takes the lock and releases it with no new history row, so the identity stays."""
     bq = FakeBigQuery(bq_responses())
     locked = _no_oecd_variables()
     locked.during = lambda: bq._responses.update(import_key_responses(lock_owner="ingestion"))
@@ -2598,11 +2467,9 @@ def test_a_refusal_a_un_fault_can_cause_holds_only_beside_another(
     hazard(un_graph)
     kwargs: dict[str, Any] = {"un_graph": un_graph, "registry": registry}
 
-    # Each run builds: a held one would log a skip.
     for _ in range(3):
         _refused(tmp_path, capsys, bq=FakeBigQuery(bq_responses(execution="wf-4")), **kwargs)
 
-    # A source without variables refuses the next build whatever the UN answers.
     week.offset = _WEEK
     for _ in range(2):
         refused = _refused(tmp_path, capsys, builder=_no_oecd_variables(), clock=week, **kwargs)
@@ -2664,8 +2531,6 @@ def _stale(capsys) -> list[dict[str, Any]]:
 
 
 def test_a_held_lock_reports_the_identity_the_last_run_left_unpublished(tmp_path, capsys):
-    """A refused build leaves its identity unpublished. A lock taken after it
-    keeps every later run from computing an identity of its own."""
     tables = base_tables(base_variables={POPULATION: BaseVariable(provenances=(WDI,), places=1)})
     clock = Clock()
     with pytest.raises(job_identity.CatalogueRefusedError):
@@ -2736,9 +2601,6 @@ def test_a_published_build_older_than_a_week_and_a_run_is_stale(tmp_path, capsys
     assert heartbeat["age_seconds"] > limit
 
 
-# --- Stages ------------------------------------------------------------------
-
-
 def test_read_dfo_holdings_refuses_an_observation_without_provenance():
     responses = bq_responses()
     responses["LEFT JOIN"].append({"variable": "Orphan", "provenance": None})
@@ -2805,7 +2667,6 @@ def test_card_facts_label_each_licence_from_one_read_of_its_node():
     )
 
     assert stage.dataset_facts[CRS_DATASET].license_type == "Creative Commons Attribution License"
-    # A licence node the graph does not hold serves its dcid.
     assert stage.dataset_facts[IDS].license_type == "SomeLicenseTheGraphDoesNotHold"
     licence_reads = [
         dcids
@@ -2842,7 +2703,6 @@ def test_provenances_naming_no_licence_cost_no_licence_read():
     )
 
     assert stage.dataset_facts[CRS_DATASET].license_type is None
-    # The provenance, parent and documentation reads are the only node reads.
     node_reads = [dcids for method, dcids in graph.calls if method == "node_arcs_many"]
     assert len(node_reads) == 3
     assert not any("CreativeCommonsAttributionLicense" in dcids for dcids in node_reads)
@@ -2852,9 +2712,6 @@ def test_iso_week_uses_the_iso_year():
     from datetime import UTC, datetime
 
     assert job_identity.iso_week(datetime(2027, 1, 1, tzinfo=UTC)) == "2026-W53"
-
-
-# --- Settings and entry point ------------------------------------------------
 
 
 def test_settings_read_their_aliases(monkeypatch):
@@ -2878,7 +2735,6 @@ def test_settings_read_their_aliases(monkeypatch):
     assert catalogue_job.JobSettings().un_base_url == "https://un/core/api"
     assert catalogue_job.JobSettings().un_site_url == "https://un"
 
-    # An API root the site root cannot be read from needs the site named.
     monkeypatch.setenv("UN_GRAPH_BASE_URL", "https://un/api")
     with pytest.raises(ValueError, match="UN_SITE_BASE_URL"):
         catalogue_job.JobSettings()
@@ -2896,8 +2752,6 @@ def _main(
     registry: str = REGISTRY,
     argv: Sequence[str] = (),
 ) -> dict[str, dict[str, Any]]:
-    """Runs `main` over fakes, with a base resolver index naming `GDP`, and returns each graph
-    client's options by base URL."""
     base_index = tmp_path / "embeddings.csv"
     base_index.write_text(f"0,dcid,sentence\n0.1,{GDP},Gross domestic product\n")
     for name, value in {
@@ -2943,8 +2797,6 @@ def _main(
 def test_main_doubles_lone_reads_for_the_backends_its_settings_name(
     tmp_path, monkeypatch, ours_env, un_env, ours, un
 ):
-    """The job's mixer and UN clients each take `duplicate_lone_node_reads` from their own
-    environment variable, as `build_graph_client` does."""
     for name, value in (
         ("GRAPH_DUPLICATE_LONE_NODE_READS", ours_env),
         ("UN_GRAPH_DUPLICATE_LONE_NODE_READS", un_env),
@@ -2965,10 +2817,8 @@ def test_main_publishes_under_the_local_dir(tmp_path, monkeypatch, capsys):
     options = _main(tmp_path, monkeypatch, builder=FakeBuilder(), expected_exit=0)
 
     assert events(capsys)[0]["event"] == "origin_catalogue_job_published"
-    # The probe reads the UN by the same GET path, under the same budget, as the origin client.
     assert options["https://un/core/api"]["observation_get_url_budget_bytes"] == 7_000
     assert "observation_get_url_budget_bytes" not in options["https://mixer/core/api"]
-    # The group counts are read from the UN site the API root sits under.
     assert options["site"] == {"site_url": "https://un"}
     assert load_catalogue((tmp_path / "out").as_uri()).tables.provenances.keys() >= {WDI, WHO}
     assert not (tmp_path / "out" / FORMAT_ROOT / LEASE_FILE).exists()

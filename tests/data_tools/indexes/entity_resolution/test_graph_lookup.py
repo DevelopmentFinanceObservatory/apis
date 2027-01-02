@@ -1,5 +1,3 @@
-"""GraphClient satisfies GraphLookup and sends the expected resolve_by_arc wire shape."""
-
 from __future__ import annotations
 
 import json

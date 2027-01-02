@@ -1,27 +1,8 @@
-"""Leave out of an answer the reads and menus route 4 of `/v2` does not show.
+"""Leave out of an answer the reads and menus that route 4 of `/v2` does not show
+(`unshown_left_out`).
 
-A route 4 part shows an observation only as the preview of its one series, lists no slot,
-unit or method option, and shows no observation of a suggestion. An answer whose profile sets
-`unshown_left_out` therefore:
-
-- reads a preview only where the part shows it or states something from it: `shows_preview`
-  for an answer of one table, and `composite_reads_early` and `shows_composite_preview` for a
-  composite, whose preview is composed from its components';
-- builds the provenance menu alone of its facet menus (`facet_menu_axes`), since a part's
-  `sources` list the publishers that menu names (`sources.wire`);
-- counts and lists no slot menu, reads no family for the values one would list
-  (`promote_shape._family_axis_sample`), and builds no facet menu for a set of candidates;
-- previews no nearest-real suggestion.
-
-Two answers read a preview without that test. A component of a composite reads its own where
-the composite reads one (`composite_answer._resubmit`). A merge of parts of one table reads
-the preview of its identity where a part read one and the merge has no plan to read it by: none
-was rebuilt, or the parts read theirs under another filter, unit, set of places or cut of party
-totals (`same_shape._merged_preview_read`).
-
-Version 1 routes leave it unset and show all of these. So does the options route of `/v2` for a
-constraint slot, and for any other option of a dataset whose members the code index decides. For
-the others it sets `slot_menus_left_out`, which leaves out the slot menus alone.
+A composite component and a merge of parts can still read previews. The `/v2` options route sets
+`slot_menus_left_out` instead, dropping slot menus alone.
 """
 
 from __future__ import annotations
@@ -37,7 +18,7 @@ from dfo_apis.search.retrieval.plans.plan_series import has_points
 from dfo_apis.search.retrieval.units.departures import MODELLED_MEASUREMENT_METHODS
 from dfo_apis.search.runtime import answer_profile
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
-from search.engine.region.resubmit_request import posted_facet_filter
+from search.engine.region.definition_request import posted_facet_filter
 
 if TYPE_CHECKING:
     from dfo_apis.search.models.spec.spec import Spec
@@ -47,35 +28,23 @@ if TYPE_CHECKING:
 
 
 def facet_menu_axes() -> tuple[FacetAxis, ...]:
-    """The axes an answer builds facet menus for: every one, or the provenance alone where the
-    answer leaves the unshown out."""
     return ("provenance",) if answer_profile.current().unshown_left_out else get_args(FacetAxis)
 
 
 def shows_preview(read: PreviewRead, spec: Spec) -> bool:
-    """Whether the answer `spec` reads its preview `read`. Every answer does outside
-    `unshown_left_out`. With it set, an answer does that serves one series, by the count its
-    part states (`ResolvedSpec.download`), or that states something else from the preview
-    (`_states_more`)."""
+    """With unshown reads left out, only an answer serving one series or stating something else from
+    its preview reads it.
+    """
     return not answer_profile.current().unshown_left_out or _states_more(read) or _serves_one(spec)
 
 
 def composite_reads_early(
     spec: Spec, components: Iterable[Mapping[str, IdentityFacetBinding] | None]
 ) -> bool:
-    """Whether the composite answer `spec` is certain to read its preview before any plan of
-    its components is resolved. `components` are the facet bindings of each component
-    previewing a year. Every composite is certain to outside `unshown_left_out`. With it set,
-    one is that:
-
-    - serves one series, which its part shows;
-    - has a facet selected per series, since the `unit_per_series` warning takes the names of
-      the variables from the preview, as a composite has no plan of its own to name them
-      (`spec_build._per_series_members`);
-    - has a component whose bindings filter its facets or convert its values, so its plan
-      passes `_states_more`.
-
-    Any other waits for its components' plans (`shows_composite_preview`)."""
+    """Whether a composite is certain to read its preview before any component plan is resolved.
+    `unit_per_series` takes variable names from the preview, since a composite has no plan to
+    name them.
+    """
     return (
         not answer_profile.current().unshown_left_out
         or _serves_one(spec)
@@ -85,22 +54,18 @@ def composite_reads_early(
 
 
 def shows_composite_preview(components: Iterable[PreviewRead | None]) -> bool:
-    """Whether a composite answer that `composite_reads_early` leaves undecided reads its
-    preview: some component's answer states more from its own (`_states_more`). `components`
-    are what each component previewing a year would read, None for one whose plan was lost,
-    which can state anything."""
+    """For a composite that `composite_reads_early` leaves undecided. A None component lost its plan
+    and can state anything.
+    """
     return any(read is None or _states_more(read) for read in components)
 
 
 def _serves_one(spec: Spec) -> bool:
-    """Whether the part of `spec` counts one series, whose latest reading it shows."""
     download = spec.resolved.download
     return download is not None and download.series == 1
 
 
 def _binds_more(facets: Mapping[str, IdentityFacetBinding] | None) -> bool:
-    """Whether a resubmit binding `facets` reads its preview under a facet filter or a unit
-    request (`PreviewRead.facet_filter`, `PreviewRead.unit_request`)."""
     bindings = dict(facets or {})
     return (
         isinstance(bindings.get("unit"), IdentityFacetValueRequest)
@@ -109,9 +74,7 @@ def _binds_more(facets: Mapping[str, IdentityFacetBinding] | None) -> bool:
 
 
 def reads_preview_early(read: PreviewRead) -> bool:
-    """Whether the preview `read` can start before the Spec states its series
-    (`shows_preview`): the answer is certain to read it, or its plan holds at most one series.
-    Any other waits for that count, so a preview the answer leaves out sends no request."""
+    """Others wait for the series count, so a preview left out sends no request."""
     return (
         not answer_profile.current().unshown_left_out
         or _states_more(read)
@@ -120,8 +83,7 @@ def reads_preview_early(read: PreviewRead) -> bool:
 
 
 def _holds_several(plan: ReadPlan | None) -> bool:
-    """Whether `plan` holds more than one series with a point in its years. A bulk plan names
-    no series, so it counts as several. The walk stops at the second."""
+    """A bulk plan names no series, so it counts as several."""
     if plan is None:
         return False
     if not isinstance(plan, PairPlan):
@@ -130,19 +92,10 @@ def _holds_several(plan: ReadPlan | None) -> bool:
 
 
 def _states_more(read: PreviewRead) -> bool:
-    """Whether the answer states something from its preview beside the reading of one series:
+    """Whether the answer states something from its preview beside one series' reading.
 
-    - a converted answer: `deflator_projected`, `observations_no_matching_source` and a
-      `modelled_values` departure for a projected rate;
-    - an answer whose facets are filtered: `observations_no_matching_source`;
-    - the latest year of a flow between places: the preview can restate the headline, which
-      the missing year in `coverage.held_back` is read from
-      (`observations.fetch._restated_headline`);
-    - an answer that can serve a modelled or estimated point: a `modelled_values` departure.
-
-    A place the UN front door refuses needs no preview. The reads that elect the plan name
-    every place a preview names, through the same client, which notes a refused place on each
-    read, a cached one included (`region.un_system`).
+    A place the UN front door refuses does not need a preview: the plan's reads name every such
+    place and note the refusal, cached reads included.
     """
     plan = read.plan
     if read.unit_request is not None or read.elected is not None or read.facet_filter:
@@ -158,7 +111,6 @@ def _states_more(read: PreviewRead) -> bool:
 
 
 def _served_methods(plan: ReadPlan) -> Iterable[tuple[str | None, str | None]]:
-    """The measurement method and provenance of every facet a read of `plan` can serve."""
     facets = (
         (facet for series in plan.series for facet in series.group)
         if isinstance(plan, PairPlan)

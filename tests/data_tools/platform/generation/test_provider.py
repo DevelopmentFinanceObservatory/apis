@@ -1,5 +1,3 @@
-"""Tests `GraphGeneration` staleness, single-flight refresh, cache clearing, and stats logging."""
-
 from __future__ import annotations
 
 import asyncio
@@ -28,8 +26,6 @@ class _FakeClock:
 
 
 class _ScriptedSource:
-    """Return scripted results in order. Repeat the last result after the list is exhausted."""
-
     def __init__(self, results: list[GenerationReadResult | GenerationSourceError]) -> None:
         self._results = list(results)
         self._current = self._results[0]
@@ -45,8 +41,6 @@ class _ScriptedSource:
 
 
 class _RaisingSource:
-    """Raise the supplied exception on every `read()` call."""
-
     def __init__(self, exc: Exception) -> None:
         self._exc = exc
         self.read_calls = 0
@@ -57,8 +51,6 @@ class _RaisingSource:
 
 
 class _BlockingSource:
-    """Signal when `read()` starts, then block until the test sets `release`."""
-
     def __init__(self, result: GenerationReadResult) -> None:
         self._result = result
         self.started = threading.Event()
@@ -136,15 +128,14 @@ def test_token_change_clears_registered_caches_exactly_once() -> None:
 
 
 class _CachedEntry:
-    """A cache entry in a reference cycle, as a cached graph read may form."""
-
     def __init__(self) -> None:
         self.cycle = self
 
 
 def test_token_change_leaves_a_refreeze_that_collects_the_cleared_caches() -> None:
-    """A token change clears the caches and marks a heap refreeze due, so the next recheck
-    tick collects their frozen cycles before the hourly refreeze."""
+    """The cleared caches' frozen cycles are collected at the next recheck tick, not the hourly
+    refreeze.
+    """
     clock = _FakeClock()
     source = _ScriptedSource(
         [GenerationReadResult(token="rev-a"), GenerationReadResult(token="rev-b")]
@@ -350,7 +341,6 @@ def test_refresh_if_stale_concurrent_callers_join_the_same_refresh() -> None:
 
     async def scenario() -> None:
         first = asyncio.create_task(provider.refresh_if_stale(timeout_s=5.0))
-        # Wait until the first refresh enters `read()`.
         await asyncio.to_thread(source.started.wait, 5.0)
         second = asyncio.create_task(provider.refresh_if_stale(timeout_s=5.0))
         await asyncio.sleep(0.05)  # Let the second caller run before checking its state.
@@ -376,7 +366,6 @@ def test_refresh_if_stale_joins_a_refresh_started_by_stamp() -> None:
     assert source.read_calls == 1
 
     async def scenario() -> None:
-        # The held refresh outlasts this caller's time, so the call returns without it.
         await provider.refresh_if_stale(timeout_s=0.2)
 
         joined = asyncio.create_task(provider.refresh_if_stale(timeout_s=5.0))

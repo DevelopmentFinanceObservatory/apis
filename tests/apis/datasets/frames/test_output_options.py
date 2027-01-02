@@ -1,5 +1,3 @@
-"""Pins how `derive_output_options` combines a frame profile with deployment capabilities."""
-
 from __future__ import annotations
 
 import functools
@@ -40,13 +38,8 @@ _IATI_STAT_VAR = (
 
 
 def _code_systems(*refs: str) -> frozenset[str] | None:
-    """The code systems a frame of `refs` carries, as a stored trace records them."""
     trace = {"resolved_stat_vars": [{"ref": ref} for ref in refs]}
     return frame_code_systems(trace, index=get_index())
-
-
-"""`derive_output_options` over the fixture index's parties, for a definition whose read
-selected no provenance."""
 
 
 def _capabilities(**overrides):
@@ -218,8 +211,6 @@ class TestEnrichments:
         assert document.enrichments == []
 
     def test_in_long_layout_flags_names_and_party_fields_the_long_layout_writes(self):
-        """The long layout writes each role's `_label` and reads every party field into a party
-        role's `_kind`, so those tokens are flagged; a code is not."""
         columns = (
             _column("observationAbout", "role", droppable=False, distinct=2),
             _column("financingProvider", "role", droppable=False, distinct=3),
@@ -246,8 +237,9 @@ class TestEnrichments:
         }
 
     def test_a_party_roles_kind_coverage_lists_every_party_field(self):
-        """A stored profile counts `party_kind` alone; one code-index row gives a party all
-        three cells, so the class and whole cells list the same counts."""
+        """A stored profile counts `party_kind` alone; one code-index row gives a party all three
+        cells, so the class and whole cells list the same counts.
+        """
         coverage = (
             _coverage(
                 "financingRecipient",
@@ -340,7 +332,6 @@ class TestPivots:
         assert entry.cells is None
 
     def test_collision_and_non_homogeneous_reports_not_homogeneous_not_pruned(self):
-        # Homogeneity fails first, so this collision reports `pivot_not_homogeneous`.
         pivots = (
             _pivot(
                 "recipient",
@@ -447,10 +438,9 @@ class TestGroupby:
     def test_axes_are_the_summable_code_systems_the_frames_stat_vars_carry(
         self, refs, transaction_type, purpose
     ):
-        """A CRS frame offers no IATI transaction type, since none of its StatVars carries
-        one; an IATI frame offers it beside the CRS systems its StatVars also carry. A frame
-        of StatVars the index holds no row of carries unknown systems, so it offers every
-        summable axis."""
+        """A frame of `StatVars` the index has no row of has unknown systems, so it offers every
+        summable axis.
+        """
         document = _derive(
             _profile(),
             identity=_NO_OPEN_ROLE,
@@ -465,7 +455,6 @@ class TestGroupby:
     def test_axes_are_empty_while_summability_declarations_are_not_live_even_with_axes_declared(
         self,
     ):
-        # Axes render only when summability declarations are live.
         capabilities = _capabilities(
             summability_declarations_live=False, summable_axes=["crsPurpose"]
         )
@@ -488,10 +477,6 @@ class TestZeroRowProfile:
 
 
 class TestDesignWorkedExamples:
-    """Two worked examples of a fully-populated output-options derivation,
-    expressed as hand-built profiles.
-    """
-
     def test_crs_two_role_frame(self):
         columns = (
             _column("stat_var", "grain", droppable=False, distinct=1),
@@ -626,8 +611,8 @@ def test_long_layout_totals_names_only_roles_that_can_hold_a_total(
     entities, open_roles, datasets, listed
 ):
     """The code index lists the totals each dataset publishes on each axis: DAC2A publishes
-    recipient totals ("Africa, Total"), the CRS none. A read that selected no provenance gives
-    no dataset, so an open role is listed whenever the index has a total on its axis."""
+    recipient totals, the CRS none.
+    """
     document = derive_output_options(
         _profile(columns=(_column("recipient", "role", droppable=False, distinct=2),)),
         identity={"entities": entities, "open_roles": open_roles},

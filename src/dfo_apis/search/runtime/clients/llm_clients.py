@@ -37,28 +37,22 @@ SchemaT = TypeVar("SchemaT", bound=BaseModel)
 logger = logging.getLogger(__name__)
 
 
-# Lazy singletons, built on first call to generate_structured: the served calls' client, and
-# the client of detached calls (`detached`) with its pools.
 CLIENT = None
 
 
 DETACHED_CLIENT = None
 
 
-# Memo hits report zero usage because they skip Gemini. Live calls return None
-# when Gemini omits usage metadata.
+# Memo hits report zero usage; live calls return None when Gemini omits usage.
 MEMO_HIT_USAGE: dict[str, int] = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
 
 
-# The usage key counting the model calls a request sent whose tokens it cannot count.
+# Counts calls sent whose tokens cannot be counted.
 UNCOUNTED_CALLS = "uncounted_calls"
 
 
 def sum_usage(a: dict | None, b: dict | None) -> dict | None:
-    """Sum two LLM usage dicts key by key, over every key present, in the order they
-    first appear: the Gemini counts, ``jev_input_tokens`` and ``jev_output_tokens`` from a
-    Jev call, ``decision_input_tokens`` and ``decision_output_tokens`` from a decision
-    model call, and ``uncounted_calls``. Return `None` when both are `None`."""
+    """Sum two usage dicts key by key; None when both are None."""
     if a is None:
         return b
     if b is None:
@@ -66,32 +60,28 @@ def sum_usage(a: dict | None, b: dict | None) -> dict | None:
     return {key: a.get(key, 0) + b.get(key, 0) for key in a | b}
 
 
-# Follower wait limit. HttpOptions.timeout is per phase, so a stalled
-# connection can outlast it. This overall wait uses the same configured bound.
+# `HttpOptions.timeout` applies per phase, so followers need an overall bound.
 LLM_WAITER_DEADLINE_EXCEEDED_DETAIL = (
     "the Gemini structured-output call exceeded SEARCH_LLM_TIMEOUT_S"
 )
 
 
-# Followers receive this generic error when the leader fails.
-# The leader's detail belongs to its caller.
+# The leader's error detail belongs to its caller.
 LLM_MEMO_LEADER_FAILED_DETAIL = "the shared in-flight Gemini structured-output call failed"
 
 
 class SentCall:
-    """What became of one Gemini call before its answer: whether it was sent, and whether its
-    request's spend scope refused it. The client makes one attempt per call and follows no
-    redirect (`build_client`), so a call sends one request. `sent` counts the call's requests
-    that began to send their headers (`sent.SentRequests`), which `LoopLocalTransport` traces."""
+    """Whether a Gemini call was sent or refused. One call sends one request: one attempt and no
+    redirects.
+    """
 
     def __init__(self) -> None:
-        # The request's spend scope refused the call's reservation, so it was never sent.
         self.spend_refused = False
         self.sent = SentRequests()
 
     @property
     def headers_sent(self) -> bool:
-        """Whether a request of the call began to send its headers, so it may have billed."""
+        """Whether the call may have billed."""
         return self.sent.count > 0
 
 
@@ -99,13 +89,7 @@ SENT_CALL: ContextVar[SentCall | None] = ContextVar("llm_sent_call", default=Non
 
 
 class LoopLocalTransport(httpx.AsyncBaseTransport):
-    """Keep one ``max_connections`` pool per event loop.
-
-    Connections belong to their creating loop, so calls on different loops
-    need separate pools (`loop_local.LoopLocal`).
-    HTTP/1.1 uses one request per connection, so the limit bounds each
-    loop's concurrent Gemini requests. Pool waits use the request timeout.
-    """
+    """One `max_connections` pool per event loop, since connections belong to their loop."""
 
     def __init__(self, *, max_connections: int) -> None:
         self._limits = httpx.Limits(
@@ -131,18 +115,9 @@ class LoopLocalTransport(httpx.AsyncBaseTransport):
 def build_client(api_key: str, *, max_connections: int) -> genai.Client:
     """Build a Gemini client using one-attempt httpx requests.
 
-    Passing an async httpx client selects google-genai's httpx path, avoiding
-    aiohttp's 1-10 second retry. Passing the client itself also prevents
-    google-genai from wrapping the shared transport in extra clients whose
-    finalisers can close its loop's pool and exceed the connection cap.
-
-    ``HttpOptions.timeout`` is converted from milliseconds to seconds and
-    bounds connect, read, write, and pool waits. Saturated pools raise
-    ``httpx.PoolTimeout``, translated to ``LLMInfraError`` by the caller.
-    ``max_connections`` caps each event loop's pool.
-
-    ``api_version`` names ``v1beta``: google-genai defaults to ``v1``, which lacks the
-    ``gemini-flash-latest`` and ``gemini-flash-lite-latest`` aliases the engine accepts.
+    An httpx client avoids aiohttp's 1 to 10 second retry, and passing it stops google-genai's
+    wrapper finalisers closing the shared pool. `api_version` is `v1beta` because `v1` lacks the
+    `-latest` aliases.
     """
     try:
         from google import genai
@@ -153,7 +128,7 @@ def build_client(api_key: str, *, max_connections: int) -> genai.Client:
             "Install with: uv sync --extra engine (or pip install 'search[engine]')."
         ) from exc
     async_client = http_client(max_connections=max_connections)
-    # HttpOptions.timeout uses milliseconds. Convert the seconds-based setting here.
+    # `HttpOptions.timeout` is in milliseconds.
     return genai.Client(
         api_key=api_key,
         http_options=HttpOptions(
@@ -165,22 +140,19 @@ def build_client(api_key: str, *, max_connections: int) -> genai.Client:
 
 
 def http_client(*, max_connections: int) -> httpx.AsyncClient:
-    """The httpx client `build_client` passes to google-genai. It follows no redirect, so
-    one reservation covers the one request a call sends (`SentCall`)."""
+    """No redirects, so one reservation covers the one request a call sends."""
     return httpx.AsyncClient(
         transport=LoopLocalTransport(max_connections=max_connections),
-        # Every request includes HttpOptions.timeout.
         timeout=None,
         follow_redirects=False,
     )
 
 
 def get_client() -> genai.Client:
-    """Return (or build) the singleton genai.Client of served calls, with
-    ``llm_max_concurrency`` connections per event loop.
+    """The client of served calls.
 
-    Raises LLMInfraError only when a live call is attempted and GEMINI_API_KEY
-    is absent. Tests use FakeLLM instead, bypassing this path.
+    Raises:
+        LLMInfraError: `GEMINI_API_KEY` is absent.
     """
     global CLIENT
     if CLIENT is None:
@@ -191,8 +163,6 @@ def get_client() -> genai.Client:
 
 
 def get_detached_client() -> genai.Client:
-    """Return (or build) the singleton genai.Client of detached calls, with
-    ``jev_shadow_max_inflight`` connections per event loop."""
     global DETACHED_CLIENT
     if DETACHED_CLIENT is None:
         DETACHED_CLIENT = build_client(
@@ -214,12 +184,10 @@ def _required_api_key() -> str:
 _GEMINI_3_MINOR_RE = re.compile(r"^gemini-3\.(\d+)")
 
 
-# Shared by temperature and thinking-config selection for Gemini 3.5+ models.
 _GEMINI_3_5_PLUS_ALIASES = ("gemini-flash-latest", "gemini-flash-lite-latest")
 
 
 def _is_gemini_3_5_plus(model: str) -> bool:
-    """True for Gemini 3.5, 3.6, and later (and the -latest aliases)."""
     if model in _GEMINI_3_5_PLUS_ALIASES:
         return True
     match = _GEMINI_3_MINOR_RE.match(model)
@@ -227,44 +195,32 @@ def _is_gemini_3_5_plus(model: str) -> bool:
 
 
 def temperature_for_model(model: str) -> float | None:
-    """Return the pinned temperature, or ``None`` to omit it.
-
-    Gemini 3.5+ models and their latest aliases disregard temperature,
-    ``top_p``, and ``top_k``. Future models may reject them. Older models
-    use the pinned ``0.0`` temperature.
+    """The pinned temperature, or None for Gemini 3.5+, which disregards it and may come to reject
+    it.
     """
     if _is_gemini_3_5_plus(model):
         return None
     return 0.0
 
 
-# Maps the llm_thinking_level setting's validated lowercase strings to the ThinkingLevel
-# enum member name, so thinking_config_for_model's override branches can getattr
-# into the lazily-imported enum without a second mapping at each call site.
 _THINKING_LEVEL_NAMES = {"minimal": "MINIMAL", "low": "LOW", "medium": "MEDIUM", "high": "HIGH"}
 
 
-# Bind and the stated-words read default to minimal. An instance-level or
-# config override takes precedence in for_stage().
+# An instance or config level overrides these.
 STAGE_THINKING_LEVELS: dict[str, str | None] = {
     "bind": "minimal",
     "stated_words": "minimal",
 }
 
 type Stage = Literal["query_read", "bind", "stated_words"]
-"""The answer stages that call Gemini through `generate_structured_async`, each wrapping its
-client in `for_stage`."""
-
 STAGE_OUTPUT_TOKENS: dict[Stage, int] = {
     "query_read": 8_192,
     "bind": 16_384,
     "stated_words": 1_024,
 }
-"""The `max_output_tokens` each stage's call is sent with under a metered spend scope, thinking
-and answer together: eight times the largest output the stage was seen to give, rounded up
-to a power of two, and at least 1,024. The parser fallback's largest of 130 live calls was
-861 tokens (719 of them thinking); bind's largest finished answer in the bank was 2,044
-tokens and the stated-words read's 112."""
+"""Output cap per stage under a metered scope, thinking included: eight times the largest output
+observed, rounded up to a power of two.
+"""
 
 
 def validate_stage_thinking_levels() -> None:
@@ -279,13 +235,8 @@ def validate_stage_thinking_levels() -> None:
 def thinking_config_for_model(
     model: str, level_override: str | None = None
 ) -> ThinkingConfig | None:
-    """Build a model-specific ``ThinkingConfig``, or return ``None``.
-
-    Gemini 3.5+ defaults to ``LOW``. Older Gemini 3 and unknown Gemini models
-    default to ``MINIMAL``. Latest aliases use the same generation check.
-    Gemini 2.5 uses ``thinking_budget=0``. Gemma and non-Gemini models omit
-    thinking config. A level override applies to branches that set
-    ``thinking_level`` because budget and level are mutually exclusive.
+    """The model's `ThinkingConfig`, or None. Gemini 2.5 takes a budget instead of a level, and the
+    two are mutually exclusive.
     """
     from google.genai.types import ThinkingConfig, ThinkingLevel
 
@@ -303,7 +254,6 @@ def thinking_config_for_model(
     if "gemma" in model:
         return None
     if "gemini" in model:
-        # Unknown gemini-* models use a forward-compatible default.
         return ThinkingConfig(thinking_level=_level(ThinkingLevel.MINIMAL))
     return None
 
@@ -311,12 +261,12 @@ def thinking_config_for_model(
 def parse[SchemaT: BaseModel](
     text: str | bytes | None, schema: type[SchemaT], *, model: str, usage: dict | None
 ) -> SchemaT:
-    """Validate the model's `text` against `schema`, the one parse every holder of a call
-    runs: the live caller, a memo leader, its followers and a memo hit.
+    """Validate the model's `text`, the one parse every holder of a call runs.
 
-    Raises `LLMOutputRefused` with `usage` when every validation error is of type
-    `SCHEMA_REFUSAL`. Empty or unparsable text, a missing field, a wrong type, or a value
-    past a length limit raises `LLMOutputInvalid` with `usage`."""
+    Raises:
+        LLMOutputRefused: every error is a deliberate schema refusal.
+        LLMOutputInvalid: any other unreadable answer.
+    """
     detail = f"LLM output failed schema validation (model={model!r}, schema={schema.__name__!r})"
     if not text:
         raise LLMOutputInvalid(detail, usage=usage)
@@ -329,8 +279,6 @@ def parse[SchemaT: BaseModel](
 
 
 class SupportsLLM(Protocol):
-    """Structural interface for injected LLM clients and test doubles."""
-
     async def generate_structured(
         self,
         *,
@@ -341,8 +289,6 @@ class SupportsLLM(Protocol):
 
 
 class SpentUsage:
-    """The token usage of each model call made inside `recording_llm_usage`."""
-
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
@@ -352,9 +298,7 @@ _SPENT: ContextVar[SpentUsage | None] = ContextVar("llm_spent_usage", default=No
 
 @contextmanager
 def recording_llm_usage() -> Generator[SpentUsage]:
-    """Collect, for the body of the `with` block and the tasks it starts, the usage of every
-    call `generate_structured_async` makes, a refused answer's included. An enclosing record
-    gains them when the block closes."""
+    """Collect the usage of every model call in the block and the tasks it starts."""
     outer = _SPENT.get()
     record = SpentUsage()
     token = _SPENT.set(record)
@@ -368,8 +312,7 @@ def recording_llm_usage() -> Generator[SpentUsage]:
 
 @contextmanager
 def unrecorded_llm_usage() -> Generator[None]:
-    """Keep the usage of every call in the body of the `with` block out of the enclosing
-    `recording_llm_usage` record: the calls of a detached comparison are not the answer's."""
+    """Keep a detached comparison's usage out of the answer's record."""
     token = _SPENT.set(None)
     try:
         yield
@@ -378,16 +321,13 @@ def unrecorded_llm_usage() -> Generator[None]:
 
 
 def note_spent_usage(usage: dict | None) -> None:
-    """Add `usage`, that of a call whose answer no result includes, to the enclosing
-    `recording_llm_usage` record, if any."""
+    """Record the usage of a call whose answer no result includes."""
     record = _SPENT.get()
     if record is not None and usage is not None:
         record.calls.append(usage)
 
 
 class Sampled[T](NamedTuple):
-    """One structured-output answer (`generate_structured_async`): the answer and its usage."""
-
     answer: T
     usage: dict | None
 
@@ -395,22 +335,18 @@ class Sampled[T](NamedTuple):
 def served[SchemaT: BaseModel](
     value: bytes, schema: type[SchemaT], *, model: str
 ) -> Sampled[SchemaT]:
-    """The answer in a memo value, the model's text, for a caller that did not make any
-    call: its text parsed, with zero usage. A refusal reaches that caller as
-    `LLMOutputRefused` with zero usage."""
+    """The answer in a memo value, with zero usage."""
     answer = parse(value, schema, model=model, usage=dict(MEMO_HIT_USAGE))
     return Sampled(answer, dict(MEMO_HIT_USAGE))
 
 
-# The loop keeps weak task refs. This set retains leaders serving followers after cancellation.
+# The loop keeps only weak task references.
 INFLIGHT_LEADERS: set[asyncio.Task] = set()
 
 
 def forget_leader(task: asyncio.Task) -> None:
-    """Drop the leader reference and consume an exception with no awaiter.
-
-    This prevents asyncio's unretrieved-exception warning for a leader that
-    outlives its caller. Cancelled orphan tasks do not need any exception retrieval.
+    """Drop the leader and consume its exception, so asyncio does not warn that it was never
+    retrieved.
     """
     INFLIGHT_LEADERS.discard(task)
     if task.cancelled():
@@ -420,26 +356,19 @@ def forget_leader(task: asyncio.Task) -> None:
         logger.info("LLM memo leader call failed with no awaiter left: %s", exc)
 
 
-# The startup key check's whole models.get, connect to last byte. HttpOptions.timeout bounds
-# each phase of a request alone, so the bound is set around the call.
+# `HttpOptions.timeout` bounds each phase alone, so the whole check is bounded around the call.
 WARM_TIMEOUT_S = 10.0
 
 
-# The client errors that reject the key or the model outright: 400 INVALID_ARGUMENT for an
-# invalid key, 401 and 403 for credentials Gemini refuses, 404 for an unknown model.
+# The errors that reject the key or model outright.
 WARM_REJECTION_CODES = frozenset({400, 401, 403, 404})
 
 
-# LLMMemo stores the model's text by `memo_key`. ResponseCache supplies the byte limits, TTL, and single-flight
-# behaviour.
 LLMMemo = ResponseCache
 
 
 def build_memo() -> LLMMemo | None:
-    """Build a configured memo, or return ``None`` when max bytes is ``0``.
-
-    Construct ``LLMMemo`` directly to set custom bounds.
-    """
+    """A configured memo, or None when max bytes is 0."""
     max_bytes = config.settings().llm_memo_max_bytes
     if max_bytes == 0:
         return None
@@ -452,7 +381,6 @@ def build_memo() -> LLMMemo | None:
 
 @functools.cache
 def schema_digest(schema: type[BaseModel]) -> str:
-    """SHA-256 of `schema`'s JSON schema, computed once per class."""
     canonical = json.dumps(schema.model_json_schema(), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -465,20 +393,10 @@ def memo_key(
     config: GenerateContentConfig,
     metered: bool = False,
 ) -> str:
-    """Hash the resolved model, prompt, schema, generation config and spend policy.
+    """Hash everything that decides the answer, plus the metering policy.
 
-    `config` is the configuration the call is sent with, so a metered call's output-token
-    cap enters it. A metered call's key also names its policy, so a metered and an unmetered
-    call never share a flight or an entry. An unmetered key has no policy field.
-
-    The config dump excludes ``response_schema``. The schema enters as its
-    qualified name and a hash of its JSON schema, so a field added without a
-    rename moves the key. Other config fields, including the system
-    instruction, temperature, thinking config, and seed, enter the key.
-    A floating model alias keeps its key until the memo entry expires.
-
-    ASCII-escaped JSON keys any prompt, a lone surrogate included, though the
-    request models refuse one in every text a prompt is built from.
+    The schema enters as its name and JSON schema hash, so a field added without a rename moves the
+    key. ASCII escaping keys a lone surrogate.
     """
     document = {
         "model": model,
@@ -496,9 +414,7 @@ def memo_key(
 
 
 class ApiKeyClients:
-    """The two clients of an `LLM` built with its api key, the served calls' and the
-    detached calls', each built on first use with the pool size its singleton has. Clones of
-    the `LLM` have this same object, so they share both clients."""
+    """The served and detached clients of an `LLM` built with an api key, shared with its clones."""
 
     def __init__(self, api_key: str) -> None:
         self._api_key = api_key

@@ -1,7 +1,3 @@
-"""Search's wiring of the default place scope (`dfo_apis.search.families.places.place`): its SDMX client reads
-our variables' availability, its graph client the UN deployment's, and each failure class
-reaches the refusal Search answers it with."""
-
 from __future__ import annotations
 
 import threading
@@ -57,9 +53,6 @@ def _fresh_memo() -> Iterator[None]:
 
 
 class _Availability:
-    """Answers each read with `places`, or raises `error`, once `release` is set; records the
-    StatVars read."""
-
     def __init__(
         self,
         places: Sequence[str] = (),
@@ -85,8 +78,7 @@ class _Availability:
 
 
 class _Graph:
-    """Holds a node for each of `nodes`; Earth contains `countries`. Each instance keys the
-    memo on its own stamp, so no test reads another's settled scope."""
+    """Each instance keys the memo on its stamp, so no test reads another's settled scope."""
 
     def __init__(
         self,
@@ -128,7 +120,6 @@ class _Graph:
 def _read(
     graph: _Graph, sdmx: _Availability, stat_vars: Sequence[str], consulted: Sequence[str] = ()
 ):
-    # The doubles implement only the reads the default scope takes, not Search's full clients.
     return read_default_presence(
         graph=graph,  # ty: ignore[invalid-argument-type]
         sdmx=sdmx,  # ty: ignore[invalid-argument-type]
@@ -194,9 +185,6 @@ def test_the_graph_client_reads_a_un_variables_availability():
 def test_a_read_that_settled_after_the_window_at_the_scope_used_notes_nothing(
     monkeypatch, places, error, degraded
 ):
-    """The read outlasts the request's window, so the request takes Kenya, its countries.
-    A decision consulting the scope after the read settled notes it unsettled only when the
-    settled scope differs."""
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
     release = threading.Event()
     graph = _Graph(nodes=[_AFRICA, _KEN], countries=[_KEN])
@@ -217,7 +205,6 @@ _READ_FAILURES = pytest.mark.parametrize(
     [
         (SdmxHttpError("bad filter", upstream_status=400), 400, (502, "upstream_error")),
         (SdmxTransportError("connection reset"), None, (503, "service_unavailable")),
-        # Search's own SDMX client translates a failed read to `GraphInfraError`.
         (GraphInfraError("connection reset"), None, (503, "service_unavailable")),
     ],
     ids=["sdmx-4xx", "sdmx-transport", "search-client"],
@@ -244,8 +231,9 @@ def test_an_availability_read_failure_refuses_as_a_retryable_infra_failure(
 def test_a_read_search_started_fails_a_datasets_joiner_as_a_retryable_upstream_error(
     error, status, search_problem
 ):
-    """Reads are single-flight across doors, so a mint can wait on a read Search's SDMX
-    client started. Its error carries neither door's type."""
+    """Reads are single-flight across doors, so a mint can wait on a read Search's SDMX client
+    started, whose error is of neither door's type.
+    """
     with pytest.raises(PlaceScopeReadError) as exc_info:
         default_presence.read_default_presence(
             graph=_Graph(),

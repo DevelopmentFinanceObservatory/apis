@@ -1,61 +1,14 @@
 #!/usr/bin/env python3
-"""Record that a tree passed CI, look such a record up, and read recorded test durations.
+"""Record that a tree passed CI (`record`), look such a record up (`lookup`), read test durations.
 
-ci.yml's `record-passed-tree` job runs `record` once every suite job has succeeded, and
-its `passed-tree` job runs `lookup`, then `durations`, ahead of every suite job. All run
-inside a checkout of the commit under test, on the runner's own Python with the standard
-library alone.
+A record is an artifact anyone's run can upload, so `lookup` trusts only GitHub's OIDC token in it:
+signed by GitHub, from this repository's ci.yml, on a push to or PR into the branch under test (a
+run restores Actions caches, which a tree hash does not name), from a first attempt (so a late
+re-run mints no record), with `sha` equal to `workflow_sha`, and naming a commit whose tree is the
+tree under test. Its expiry is ignored and its age bounded by `iat`.
 
-A tree hash names the content of every tracked file, the workflow and the lock file
-included, so two commits with one tree give CI the same tracked inputs. A squash merge of
-a PR that was level with its base has the tree the PR's own run tested.
-
-A record is an artifact named `ci-passed-tree-<tree sha>` holding two files:
-
-- `token`, the recording job's GitHub OIDC token for the audience `ci-passed-tree`.
-  GitHub signs its claims, so no workflow can choose them. `sha` is the commit the run
-  checked out and `workflow_sha` the commit its workflow file came from.
-- `commit`, the raw Git commit object of the checked-out commit. Its SHA-1 is the commit
-  id, and its first line names the tree.
-
-`lookup` accepts a record for a tree only when GitHub's published keys verify the token,
-the token belongs to this repository's ci.yml, `sha` and `workflow_sha` are one commit,
-that commit is the `commit` file, and its tree is the tree under test. The run that
-recorded a tree therefore ran the workflow file that tree holds, on that tree. A run on
-another branch can upload an artifact of any name, and its token names its own commit.
-
-A run also restores Actions caches, which a tree hash leaves unnamed. The token must
-therefore come from a push to the branch under test or a pull request into it. Those runs
-restore caches saved on that branch or the default one and, for a pull request, by that
-pull request's own earlier runs. The token must also come from a run's first attempt, so a
-job re-run weeks later mints no record for an old tree.
-
-The token expires minutes after issue and names the audience `ci-passed-tree` alone,
-which nothing else accepts. `lookup` reads its signature, ignores its expiry, and bounds
-its age by `iat`.
-
-`lookup` reads REPO, REPO_ID, BRANCH and RUN_ATTEMPT (github.repository,
-github.repository_id, the branch pushed to or a pull request's base, github.run_attempt)
-and needs GH_TOKEN with `actions: read`. It writes `tree=<sha>` and
-`passed=true|false` to $GITHUB_OUTPUT, and `run=<id>` of the recording run when
-passed=true. Any attempt after the first reports passed=false without looking, so "Re-run
-all jobs" runs the suite on a tree that has a record. A listing, key set or record that
-cannot be read or does not verify reports passed=false with a ::warning::, and the suite
-runs.
-
-`record <dir>` needs `id-token: write`. It writes the two files into <dir> and the
-artifact name to $GITHUB_OUTPUT as `name=`.
-
-`durations` reads REPO, REPO_ID and GH_TOKEN and writes `.test_durations` and
-`.live_durations`, the files the test shards and the live store shards split by, into the
-working directory. They come from the newest `recorded-test-durations` artifact a run of
-this repository's own branches uploaded; one from a fork is passed over. The `test` job of
-any run whose suites passed uploads it, a pull request's included, so its content is
-untrusted: each file must map test ids to finite, non-negative numbers. An id outside the
-test files of this checkout is dropped and every weight is above zero, since a shard given
-only files without tests, or no file, is empty and pytest fails it. The files decide which
-shard runs a test and nothing else. Without a readable artifact both hold `{}`. Deleting
-the artifact makes the next run split without it.
+Anything unreadable or unverified gives passed=false and the suite runs. Durations artifacts are
+untrusted too and decide only which shard runs a test.
 """
 
 import base64
@@ -80,7 +33,8 @@ DURATIONS_FILES = (".test_durations", ".live_durations")
 MAX_AGE_SECONDS = 7 * 24 * 3600
 # A recording runner's clock may run ahead of this one's.
 CLOCK_SKEW_SECONDS = 300
-# The least weight a recorded test carries when the shards are split.
+# The least weight a recorded test carries when the shards are split. A weight of zero, or of a file
+# this checkout lacks, could leave a shard with no test, and pytest fails an empty one.
 MIN_TEST_SECONDS = 0.001
 # DER prefix of a SHA-256 DigestInfo (RFC 8017, section 9.2).
 _SHA256_DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")
@@ -97,9 +51,7 @@ def _b64url(text: str) -> bytes:
 def verified_claims(token: str, jwks: dict) -> dict:
     """Return the claims of an RS256 token one of `jwks` signed, or raise Refused.
 
-    The check rebuilds the whole PKCS #1 v1.5 encoding of the token's digest and compares
-    it with the signature raised to the public exponent, so no part of the padding goes
-    unread.
+    The whole PKCS #1 v1.5 encoding is rebuilt and compared, so no padding goes unread.
     """
     try:
         header_part, claims_part, signature_part = token.strip().split(".")
@@ -144,10 +96,7 @@ def recorded_run(
     jwks: dict,
     now: float,
 ) -> str:
-    """Return the id of the run whose record vouches for `tree`, or raise Refused.
-
-    `branch` is the branch under test: the one pushed to, or a pull request's base.
-    """
+    """Return the id of the run whose record vouches for `tree`, or raise Refused."""
     claims = verified_claims(token, jwks)
     sha = claims.get("sha")
     issued = claims.get("iat")
@@ -263,7 +212,6 @@ def lookup() -> int:
 
 
 def _checked_durations(content: bytes) -> dict[str, float]:
-    """Parse a durations file, or raise ValueError unless it maps ids to usable numbers."""
     recorded = json.loads(content)
     if not isinstance(recorded, dict) or not all(
         type(seconds) in (int, float) and math.isfinite(seconds) and seconds >= 0

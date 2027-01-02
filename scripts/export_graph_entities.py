@@ -57,10 +57,8 @@ _TYPE_OF_BY_ENTITY_TYPE = {
     "geo.continent": _CONTINENT_TYPE_OF,
 }
 
-# The arcs a region's name is matched on, in order. Resolvekit's subregions are UN M49's, so the
-# UN's own label (`unDataLabel`) comes first: the graph's `description` and `name` for "Central
-# America" reach the US Census node `CentralAmericaExceptMexico`, while the M49 subregion, Mexico
-# included, is `CentralAmerica`. Continents are Wikidata's and carry no UN label of their own.
+# `unDataLabel` comes first: `description` and `name` for "Central America" reach a US Census node
+# that leaves out Mexico.
 _ARCS_BY_ENTITY_TYPE = {
     "geo.subregion": ("unDataLabel", "description", "name"),
     "geo.continent": ("description", "name"),
@@ -93,10 +91,6 @@ def _resolve_via_arc(client: httpx.Client, *, name: str, arc: str, type_of: str)
 
 
 def _iter_resolvekit_region_entities() -> list[tuple[str, str, str]]:
-    """Return region rows from resolvekit's bundled modules, sorted by id.
-
-    Each row is `(resolvekit_id, entity_type, canonical_name)`.
-    """
     import sqlite3
 
     os.environ.setdefault("RESOLVEKIT_OFFLINE", "1")
@@ -122,12 +116,6 @@ def _iter_resolvekit_region_entities() -> list[tuple[str, str, str]]:
 
 
 def export_regions(*, graph_base_url: str, token: str | None) -> list[dict]:
-    """Map each resolvekit region's canonical name to a graph dcid.
-
-    Try the typed arcs in `_ARCS_BY_ENTITY_TYPE` order, keeping the first match.
-
-    Unresolved rows carry `dcid: null` for reporting.
-    """
     headers = {"Content-Type": "application/json"}
     if token:
         headers["x-graph-token"] = token
@@ -156,9 +144,7 @@ _PLACE_ROOT = "Place"
 
 
 def export_place_types(reader: GraphClient, *, max_results: int = 1000) -> list[str]:
-    """`Place` and every class below it, read one `<-subClassOf` level at a time, sorted.
-
-    Raise `SystemExit` if any level's subclass list comes back incomplete."""
+    """Raises `SystemExit` if a subclass list comes back incomplete."""
     found = {_PLACE_ROOT}
     frontier = [_PLACE_ROOT]
     while frontier:

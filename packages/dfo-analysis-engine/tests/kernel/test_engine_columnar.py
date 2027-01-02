@@ -1,6 +1,3 @@
-"""`engine.columnar`: deterministic grouping and output frames built from
-columns."""
-
 from __future__ import annotations
 
 import subprocess
@@ -130,9 +127,9 @@ def test_frame_from_columns_refuses_a_duplicate_grain() -> None:
 
 
 def test_the_verbs_run_without_numpy() -> None:
-    """The engine declares no numpy dependency (`engine/__init__.py`), and PyArrow's
-    `to_numpy` raises `ImportError` where numpy is absent, so every verb runs in a process
-    that cannot import it. A subprocess, since numpy may already be loaded here."""
+    """The engine declares no numpy dependency, and PyArrow's `to_numpy` raises `ImportError`
+    without it. A subprocess, since numpy may already be loaded here.
+    """
     code = textwrap.dedent(
         """
         import sys

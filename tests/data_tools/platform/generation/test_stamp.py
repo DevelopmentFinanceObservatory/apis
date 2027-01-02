@@ -1,5 +1,3 @@
-"""`GenerationStamp.key`/`max_age_s`."""
-
 from __future__ import annotations
 
 from dfo_data_tools.platform.generation.config import (

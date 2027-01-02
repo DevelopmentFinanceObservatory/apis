@@ -1,7 +1,3 @@
-"""Search keeps a member's facets to its family's elected dataset by the mint's test, and
-refuses a member a mint of its answer serves where the mint refuses it, by the mint's own
-method (`dfo_data_tools.materialise.facets.candidates.ElectedDataset.published`)."""
-
 from __future__ import annotations
 
 import pytest
@@ -50,8 +46,6 @@ def test_a_member_keeps_only_its_elected_datasets_facets():
 
 
 def test_a_reader_filters_without_refusing():
-    """A reader of one window or one place keeps what the elected dataset publishes there;
-    the refusal is the resolver's, over the member's facets in every year."""
     assert published(_DATASETS, _SV, [_facet("f3", _UNRECORDED)]) == []
 
 
@@ -68,18 +62,12 @@ def test_a_member_only_an_unrecorded_dataset_publishes_raises_the_mints_error():
 
 
 def test_a_member_its_elected_dataset_publishes_anywhere_is_no_disagreement():
-    """The elected dataset publishes the member at one entity, so an unrecorded dataset at
-    another is no disagreement, as the mint checks across the bound entities."""
     check_elected_datasets(_DATASETS, {_SV: [_facet("f3", _UNRECORDED), _facet("f2", _ELECTED)]})
 
 
 def test_a_member_with_no_elected_dataset_is_not_checked():
     check_elected_datasets({}, {_SV: [_facet("f3", _UNRECORDED)]})
 
-
-# ---------------------------------------------------------------------------
-# A standard answer checks only the members its mint serves.
-# ---------------------------------------------------------------------------
 
 _P = "dc/base/Elected"
 _Q = "dc/base/Unrecorded"
@@ -117,8 +105,6 @@ def _population_arcs(constraints: dict[str, str]) -> dict:
 
 
 def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], str]]):
-    """An index family of `members`, each dcid to its constraints and the provenance of its
-    one facet, electing `_P` at Kenya with gender unbound."""
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
     from dfo_apis.search.retrieval.materialise.standard import standard_resolve
@@ -176,8 +162,6 @@ def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], st
 
 @pytest.mark.parametrize("female_provenance", [_P, _Q])
 def test_a_member_the_mint_does_not_serve_is_not_checked(monkeypatch, female_provenance):
-    """Gender is unbound, so the total dominates the female member and the mint serves the
-    total alone. The female member is not checked, whichever dataset publishes it."""
     from dfo_apis.search.retrieval.materialise.results import Materialised
 
     result = _resolve_population(
@@ -196,9 +180,6 @@ def test_a_member_the_mint_serves_is_checked(monkeypatch):
 
 
 def test_a_kept_member_after_the_elected_one_is_still_checked(monkeypatch):
-    """With no total the mint serves both members, so the male member is checked although
-    the female member, read first under one StatVar per read, is elected."""
-
     monkeypatch.setattr(standard_members, "FACET_PROBE_MAX_PAIRS_PER_POST", 1)
     with pytest.raises(DatasetDisagreementError) as raised:
         _resolve_population(
@@ -210,8 +191,6 @@ def test_a_kept_member_after_the_elected_one_is_still_checked(monkeypatch):
 
 
 def test_an_alternate_the_mint_refuses_is_dropped_and_the_others_stand(monkeypatch):
-    """An alternate whose member the mint refuses is dropped, as one whose identity the
-    mint's walk refuses is; the other alternate is materialised and the call returns."""
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.models.spec.coverage import CoverageBare
     from dfo_apis.search.retrieval.materialise.results import Materialised

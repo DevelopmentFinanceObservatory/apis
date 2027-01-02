@@ -1,4 +1,4 @@
-"""Tests for translating posted constraints into facet filters."""
+"""Posted constraints translated into facet filters."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from search.engine.region.resubmit_request import _facet_filter_from_bindings
+from search.engine.region.definition_request import _facet_filter_from_bindings
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -23,13 +23,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# region/resubmit_request.py: _facet_filter_from_bindings -- the posted-constraint ->
-# facet_filter builder region/resubmit_promote.py's own call site uses.
-# ---------------------------------------------------------------------------
-
-# unit dcid -> ISO 4217 alpha-3, standing in for this deployment's graph
-# (dfo_apis.search.retrieval.units.unit_refs reads it live via graph.currency_units()).
 _GRAPH = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
 
 
@@ -51,7 +44,6 @@ def test_facet_filter_from_bindings_none_when_nothing_posted():
 
 
 def test_facet_filter_from_bindings_provenance_only_from_source_dcids():
-    """Provenance comes from the source-axis slot."""
     result = _facet_filter_from_bindings(
         _GRAPH,
         ["dc/base/allowed"],
@@ -64,7 +56,6 @@ def test_facet_filter_from_bindings_provenance_only_from_source_dcids():
 
 
 def test_facet_filter_from_bindings_value_and_set_forms():
-    """A single value admits its ref; a set admits each member."""
     result = _facet_filter_from_bindings(
         _GRAPH,
         [],
@@ -83,8 +74,6 @@ def test_facet_filter_from_bindings_value_and_set_forms():
 
 
 def test_facet_filter_from_bindings_unit_request_form_filters_by_satisfies():
-    """A USD/current request matches facets whose unit maps to USD, and no facet
-    without a unit."""
     result = _facet_filter_from_bindings(
         _GRAPH,
         [],
@@ -102,7 +91,6 @@ def test_facet_filter_from_bindings_unit_request_form_filters_by_satisfies():
 
 
 def test_facet_filter_from_bindings_unit_request_form_unrecognised_unit_never_satisfies():
-    """An unmapped facet unit fails a valid request-form binding."""
     result = _facet_filter_from_bindings(
         _GRAPH,
         [],
@@ -117,7 +105,6 @@ def test_facet_filter_from_bindings_unit_request_form_unrecognised_unit_never_sa
 
 
 def test_facet_filter_from_bindings_unit_request_form_never_honours_constant_prices():
-    """A native unit ref cannot satisfy a constant-price request."""
     result = _facet_filter_from_bindings(
         _GRAPH,
         [],

@@ -1,59 +1,6 @@
-"""Compose the Graph API's routes, dependencies, and error classifiers into one surface.
+"""Compose the Graph surface, whose lifespan loads what the routes in `dfo_apis.v2.graph` read.
 
-The lifespan acquires the graph generation first, then builds one shared graph
-reader keyed on it, which routes `undata/` dcids to the UN System Data Commons
-and reads UN availability from that deployment's SDMX root. It also builds the
-bounded DCP-read executor that refuses a read when every worker is busy. It
-acquires the process's shared facet profile cache (`dfo_data_tools.materialise.facets.shared_profiles`)
-over the same API root for graph reads and the mixer's SDMX availability, which
-Search and Datasets share when mounted beside it and naming the same roots.
-Beside it sit the caches of the national currencies and node facts a variable's
-availability reads, whose flights run on the DCP-read executor, and a small
-executor for the drivers that read node facts in chunks after a request answers.
-It publishes the shared resolver's membership policy, which the node, resolve
-and members doors classify groups and regions by. Surface
-construction loads the origin catalogue, so a missing or unloadable
-`ORIGIN_CATALOGUE_URI` fails startup, and each request binds its loaded
-snapshot. Resolve confirmation and region reads, node reads, and
-source-document reads share them. Each request also binds the release service's served
-release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup. Resolvekit
-matching uses its single-worker executor. The sources door reads currency and granularity
-from the bound release's coverage.
-
-Routes: `GET /healthz`, `GET /capabilities`, `GET /json-schema`, `POST /resolve`,
-`GET /node/{dcid}`, `POST /nodes`, `GET /node/{dcid}/members`, `GET /roots`,
-`GET /documentation/{dcid}`, `GET /sources`, `GET /schema`, `GET /schema/terms`,
-`GET /schema/terms/un_system`, `GET /schema/usage`, `GET /schema/usage/base`,
-`GET /schema/usage/un_system`, `GET /schema/node/{dcid}`, `GET /schema/search`,
-`POST /schema/check`, `GET /variables` and `GET /variables/table`, all under `/api/graph`.
-`GET /variables` and `GET /variables/table` are public paths any origin may read.
-`GET /schema`, `GET /schema/terms` and `POST /schema/check` share one build per graph
-generation and code index, stored in a cache the lifespan registers beside the source-document
-and node-envelope caches. `GET /schema/usage` reads each Provenance node's name and
-description in one batch and keeps its body per code index and coverage build in a cache
-registered the same way. `GET /schema/usage/base` and `GET /schema/usage/un_system` read the
-origin catalogue and the bound graph release and keep each body per catalogue build and
-release. `GET /schema/node/{dcid}` keeps each node view it reads from the mixer in a cache
-registered the same way, and each it reads from the UN deployment in one keyed by that
-deployment's generation. With `warm_before_ready` a live surface loads the release's published
-schema, usage, UN terms and variables during startup and before each release swap.
-By default a live surface starts building the schema document as its lifespan
-completes and serves while it builds, waiting for the build at most
-`SCHEMA_FLIGHT_TIMEOUT_SECONDS` (60 s), the build's own deadline. A request that arrives during the build joins it. An
-unfinished build logs, and the first request after it joins it or builds again. A failed build logs, and the first request builds again, unless the build refused under a
-known generation with a truncated term listing or a document with no DFO node: the entry keeps
-that refusal, and every request answers it 500 with no build. Beside it, and under the same
-bound, it builds the UN terms body when the bound catalogue serves the UN origin
-(`warm_un_terms`), and the variables rows and table of the bound builds (`warm_variables`),
-which a request under the same builds joins and a later build makes on its first request. An
-injected graph builds on the first request.
-
-Door classifiers return `ProblemSpec`. The door whose route raised classifies
-first (`dfo_data_tools.platform.web.doors.classify_by_door`), so a graph read failure is logged
-by its door, and the platform renders RFC 9457 responses. Callers reach the API through the
-website's proxy, which answers `429` once an IP passes its limit, 120 calls a minute on
-`/api/*` by default, counted in a fixed window that every proxy instance shares in Postgres. A
-call whose count fails goes through. The proxy passes `Authorization` upstream unread.
+The graph generation is acquired first, since the reader and caches are keyed on it.
 """
 
 from __future__ import annotations
@@ -67,7 +14,7 @@ from collections.abc import Callable, Coroutine, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from dfo_apis.graph.config import (
     GRAPH_NODE_POOL_SIZE,
@@ -183,7 +130,6 @@ from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
 from dfo_data_tools.platform.runtime.heap import clear_frames
 from dfo_data_tools.platform.web.app import Surface
-from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.web.state import STARTUP_BUILD_SLOT
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.codes import CodeCatalogue
@@ -193,26 +139,19 @@ from dfo_data_tools.release.serving.service import Release, ReleaseService, get_
 
 logger = logging.getLogger(__name__)
 
-# The names and types of the units, methods and places variable cards read: a name and a
-# types tuple each, about 6 MiB when full.
+# About 6 MiB when full.
 _CARD_FACTS_CACHE_SIZE = 20_000
-# On the dev graph a 500-dcid chunk of names and types reads in 0.2 to 0.5 s, the 3,536
-# places of the countries and US counties in 1.9 s, and the national currencies in about
-# 3.5 s (14 s once, cold). The graph stalls 2 to 4 s about once a minute. A detached read
-# stops at 30 s, twice the slowest read seen, which covers a 5,000-place scope.
+# A 500-dcid chunk reads in under a second on the dev graph, and a detached read stops at 30 s,
+# which covers a 5,000-place scope.
 _CARD_FACTS_CHUNK_SIZE = 500
 _CARD_DETACHED_TIMEOUT_SECONDS = 30.0
 # Each facts driver has one DCP-read worker at a time, so two leave the rest for requests.
 _CARD_DRIVERS = 2
 
-# Also cap this wait when the skills build finished quickly.
 _DOCUMENT_STARTUP_SECONDS = 45.0
 
 
 async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
-    """Build the schema document and the UN terms body together, each waiting at most
-    `timeout_s` (`warm_schema`, `warm_un_terms`), and beside them the variables rows and
-    table (`warm_variables`)."""
     await asyncio.gather(
         warm_schema(deps, timeout_s=timeout_s),
         warm_un_terms(deps, timeout_s=timeout_s),
@@ -221,11 +160,9 @@ async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
 
 
 def _run_to_end(work: Coroutine[object, object, None]) -> None:
-    """Run `work` on an event loop of its own, for a swap callback on a worker thread.
-
-    An error leaves with its finished frames cleared: its traceback refers to the frame of
-    `asyncio.run`, whose task refers back to the error and, through its context, to the
-    catalogue or release the swap refused. The traceback's lines stay for the log."""
+    """Run `work` on a new event loop, for a swap callback on a worker thread. The error's frames
+    are cleared, or they keep the refused catalogue or release alive.
+    """
     try:
         asyncio.run(work, loop_factory=asyncio.SelectorEventLoop)
     except BaseException as exc:
@@ -248,7 +185,6 @@ def _classify_runtime_exception(exc: BaseException) -> ProblemSpec | None:
 
 def graph_surface(
     *,
-    with_doors: bool = True,
     warm_before_ready: bool = False,
     cold_on_mixer_mismatch: bool = False,
     cold_on_missing: bool = False,
@@ -267,78 +203,21 @@ def graph_surface(
     deps_cell: GraphDepsCell | None = None,
     read_observations: ObservationRead | None = None,
 ) -> Surface:
-    """Build the Graph surface. `with_doors=False` keeps the lifecycle for the native routes.
+    """Build the Graph surface, which loads the dependencies and serves no route.
 
-    With warm startup, the deployed app sets `cold_on_mixer_mismatch` so a revision
-    change or unknown token defers warming without loading stale documents. Standalone
-    surfaces reject this mismatch by default. The deployed app can also advance past
-    a missing intermediate catalogue and release pair after both pointers moved.
-    `cold_on_missing` also permits cold starts and swaps for absent or mismatched pairs.
-    `warm_deadline` lets the deployed service recover from optional cache failures.
-    Inject `graph` or `resolver` to bypass their live startup resources.
-    `node_pool_size` sets the bounded DCP executor's worker count. `None` uses
-    `GRAPH_NODE_POOL_SIZE`. `coverage`
-    feeds the sources door's currency and granularity, and defaults to the bound release's
-    coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`). `profile_graph` and `availability`
-    populate a separate facet profile cache on a dedicated executor, for an
-    injected graph. A live surface ignores them and acquires the process's shared cache, and
-    an injected graph runs without a profile cache unless both are given. An injected
-    resolver leaves the membership policy for its caller to publish. `un_graph` feeds the UN
-    terms route for an injected graph. A live surface ignores it and reads the UN deployment's
-    client, and an injected graph without it serves no UN terms. `un_generation` stamps the
-    UN terms cache, `dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration` when `None`, the UN node view
-    cache and the search answers that read the UN deployment. `view_graph` and `un_view_graph` feed the node view route's mixer and UN reads for an
-    injected graph. A live surface ignores them and reads the mixer's and the UN deployment's
-    clients. An injected graph without `view_graph` answers the route 503, and one without
-    `un_view_graph` reads no node view from the UN deployment. `indicators` feeds the search
-    route's indicator resolves for an injected graph. A live surface ignores it and resolves
-    through its graph client, and an injected graph without it reports its indicator legs
-    unavailable.
+    `cold_on_mixer_mismatch` and `cold_on_missing` allow cold starts and swaps that are otherwise
+    refused. Injected objects stay caller-owned, and a live surface ignores the other injected
+    readers.
     """
     catalogue = get_catalogue_service()
     release = get_release_service()
     resolved_coverage = coverage if coverage is not None else get_coverage_service()
-    doors: tuple[DoorContribution, ...] = ()
     codes: CodeCatalogue = {}
     capability_version = PLATFORM_CAPABILITY_VERSION
-    if with_doors:
-        from dfo_apis.graph.capability.codes import GRAPH_CODE_CATALOGUE
-        from dfo_apis.graph.capability.health import build_health_door
-        from dfo_apis.graph.capability.json_schema import build_json_schema_door
-        from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
-        from dfo_apis.graph.doors.members import build_members_door
-        from dfo_apis.graph.doors.node import build_node_door
-        from dfo_apis.graph.doors.resolve import build_resolve_door
-        from dfo_apis.graph.doors.schema import build_schema_door
-        from dfo_apis.graph.doors.schema_search import build_schema_search_door
-        from dfo_apis.graph.doors.sources import build_sources_door
-        from dfo_apis.graph.doors.variables import build_variables_door
-
-        codes = GRAPH_CODE_CATALOGUE
-        capability_version = GRAPH_CAPABILITY_VERSION
-        # Distinct literal prefixes keep documentation and node routes disjoint. The members
-        # route goes ahead of the node route, whose dcid convertor accepts slashes and would
-        # take `<dcid>/members` as one dcid. The health and node doors read the code index as
-        # they are built, so the doors are built under the release a request would bind.
-        with bound_served_release(release):
-            doors = (
-                build_health_door(),
-                build_json_schema_door(),
-                build_resolve_door(),
-                build_sources_door(),
-                build_schema_door(),
-                build_schema_search_door(),
-                build_members_door(),
-                build_variables_door(),
-                build_node_door(),
-            )
-
-    router = flatten(doors)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        # Read live settings only for a live reader. Injected graphs do not need any environment.
-        # Fresh locals make repeated lifespan entries independent.
+        # Read live settings only for a live reader, so injected graphs do not need any environment.
         live_reader: OriginGraphClient | None = None
         shared_profiles: SharedProfiles | None = None
         shared_resolver: SharedResolver | None = None
@@ -366,17 +245,12 @@ def graph_surface(
         graph_dcp_base_url: str | None = None
 
         async def _release_owned() -> None:
-            """Drain queued and running DCP reads and schema check jobs off-loop, then wait for
-            running card-read drivers, whose next read the shut DCP executor refuses. Release the
-            shared profile
-            cache, or cancel the injected surface's queued profile flights and facet reads and
-            wait for running ones. Close registrations, release the resolver, then generation, then
-            close the graph reader last. Release only resources this lifespan owns. Injected
-            graph, resolver and availability objects remain caller-owned.
+            """Order matters: drain DCP reads before the card-read drivers, and close the graph
+            reader last.
             """
             if un_terms is not None:
-                # First, so a UN build stops before its next request while the other
-                # executors drain.
+                # First, so a UN build stops before its next request while the other executors
+                # drain.
                 un_terms.stop.set()
             if dcp_executor is not None:
                 await asyncio.to_thread(dcp_executor.shutdown, wait=True)
@@ -433,11 +307,10 @@ def graph_surface(
                 graph_dcp_base_url = settings.dcp_base_url
 
             resolved_generation: GenerationProvider = UNKNOWN_GENERATION
-            # A live reader keys its caches on the generation, and a live resolver its
-            # cache, so either acquires it. Only injected graph and resolver skip it.
+            # Only an injected graph and resolver together skip the generation, since live ones key
+            # their caches on it.
             if graph is None or resolver is None:
                 # The first generation read is synchronous, so acquire it off the event loop.
-                # An injected graph has no DCP base URL to cross-check.
                 shared_generation = await asyncio.to_thread(
                     functools.partial(
                         acquire_shared_generation,
@@ -485,12 +358,9 @@ def graph_surface(
             check_executor = new_check_executor()
 
             resolved_resolver = resolver
-            # Injected resolvers skip shared acquisition. The live resolver's graph
-            # confirmation reads use this surface's bounded DCP executor.
             if resolver is None:
                 assert shared_generation is not None
-                # The resolver's entity pack has the served release's records, and follows
-                # each swap that brings other records.
+                # The resolver's entity pack follows each swap of the served release's records.
                 with bound_served_release(release):
                     shared_resolver = acquire_shared()
                 stop_following_entities = follow_swaps(shared_resolver, release)
@@ -521,11 +391,10 @@ def graph_surface(
             node_entries_registration = resolved_generation.register(
                 "graph_api.node_entries", stats=node_entries.stats, clear=node_entries.clear
             )
-            # A candidate catalogue has already populated these bounded caches by the time
-            # generation receives the swap. Each cache key includes the bound build id.
+            # Each cache key includes the bound build id.
             register_document = resolved_generation.register
-            # A request still bound to the previous catalogue can finish after preparation.
-            # Allow both sets of usage documents so that request cannot evict the new one.
+            # A request on the previous catalogue can finish late, so both sets of usage documents
+            # are kept.
             prepare_documents_before_swap = warm_before_ready and live_reader is not None
             usage_generations = 2 if prepare_documents_before_swap else 1
             if prepare_documents_before_swap and isinstance(resolved_generation, GraphGeneration):
@@ -550,8 +419,8 @@ def graph_surface(
             )
             un_reader = live_reader.un_graph() if live_reader is not None else un_graph
             if un_reader is not None:
-                # Keyed by the UN deployment's generation, so a mixer generation change
-                # leaves it in place.
+                # Keyed by the UN deployment's generation, so a mixer generation change leaves it in
+                # place.
                 un_terms_executor = ThreadPoolExecutor(
                     max_workers=1, thread_name_prefix="graph-un-terms"
                 )
@@ -563,7 +432,6 @@ def graph_surface(
                         generation=un_generation if un_generation is not None else UnGeneration(),
                     ),
                 )
-            # A single-flight cache needs a pool no caller runs on.
             origin_usage_executor = ThreadPoolExecutor(
                 max_workers=1, thread_name_prefix="graph-origin-usage"
             )
@@ -576,9 +444,7 @@ def graph_surface(
             un_view = live_reader.un_graph() if live_reader is not None else un_view_graph
             node_views: NodeViews | None = None
             if mixer_view is not None:
-                # A single-flight cache needs a pool no caller runs on. One flight per worker, so
-                # a miss past them is refused at once. Each flight's reads queue on a pool
-                # sized for every flight's first round at once.
+                # One flight per worker, so a miss past them is refused at once.
                 node_view_executor = DcpReadExecutor(
                     max_workers=NODE_VIEW_FLIGHT_WORKERS, thread_name_prefix="graph-node-view"
                 )
@@ -633,7 +499,6 @@ def graph_surface(
             if shared_profiles is not None:
                 profile_cache = shared_profiles.cache
             elif profile_graph is not None and availability is not None:
-                # A single-flight cache needs a pool no caller runs on.
                 profile_executor = ThreadPoolExecutor(
                     max_workers=PROFILE_WORKERS, thread_name_prefix="graph-profile"
                 )
@@ -727,8 +592,7 @@ def graph_surface(
                 def allow_cold(
                     *, startup: bool = False, catalogue_swap: bool = False
                 ) -> Generator[None]:
-                    # Only optional warm work belongs inside this boundary. Core
-                    # resources, settings and the swap guards must still succeed.
+                    # Only optional warm work belongs inside this boundary.
                     try:
                         yield
                     except Exception as exc:
@@ -801,15 +665,9 @@ def graph_surface(
                             await load(deps)
                         warm_in_background = False
             if live_reader is not None and warm_in_background:
-                # Run beside serving, so the Datasets surface answers without waiting for the
-                # schema. A schema request joins the running build's flight, or answers a
-                # retryable 503 `schema_building` past its deadline. Cloud Run throttles the
-                # CPU of an instance with no request in flight. The first
-                # `GET /internal/refresh` stays open for this task, so the build has CPU. On a
-                # service with no probe and no traffic the build can run past its deadline,
-                # and the first request then builds again.
-                # The task binds the release itself: it would keep one bound around it, in the
-                # context it copies, until the app stops.
+                # Runs beside serving. Cloud Run throttles an idle instance, so the first `GET
+                # /internal/refresh` stays open for it. It binds the release itself, or a
+                # surrounding binding would last until the app stops.
                 async def warm() -> None:
                     with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
                         await _warm(deps, timeout_s=SCHEMA_FLIGHT_TIMEOUT_SECONDS)
@@ -841,26 +699,20 @@ def graph_surface(
         name="graph",
         description="Resolve names to graph nodes and read nodes, members, sources and documentation.",
         prefix="/api/graph",
-        router=router,
+        router=APIRouter(),
         capability_version=capability_version,
         codes=codes,
-        classify=classify_by_door(doors, _classify_runtime_exception),
+        classify=_classify_runtime_exception,
         exception_types=(
             GraphDepsNotSet,
             DcpExecutorSaturated,
             DcpExecutorShutDown,
-            *(exc_type for door in doors for exc_type in door.exception_types),
         ),
         exception_exemplars=(
             GraphDepsNotSet(),
             DcpExecutorSaturated(),
             DcpExecutorShutDown(),
-            *(exemplar for door in doors for exemplar in door.exception_exemplars),
         ),
         lifespan=lifespan,
-        registry_endpoints={
-            key: endpoint for door in doors for key, endpoint in door.registry_endpoints.items()
-        },
         request_scope=request_scope,
-        public_paths=frozenset(path for door in doors for path in door.public_paths),
     )

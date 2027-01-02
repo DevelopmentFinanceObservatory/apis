@@ -1,34 +1,26 @@
-"""Guards against adding a read of the request's text the response cache does not cover."""
-
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 
 _SRC = Path(__file__).parents[4] / "src"
-# The region and binder packages, in whichever of src/search and src/dfo_apis/search each now
-# sits; an entry follows its package when the package moves.
+# An entry follows its package when it moves from src/search to src/dfo_apis/search.
 _READER_DIRS = (
     _SRC / "search" / "engine" / "region",
     _SRC / "dfo_apis" / "search" / "binding" / "binders",
 )
 _RAW_TEXT_ATTRIBUTES = ("query_text", "role_query", "bind_query")
 
-# How the response cache covers each read of the request's own text in the region and
-# binder packages, by (module, function, expression): the read count and the reason.
-# - "whole text": a single-part read query's `ResolveState.query_text`, which the layer-2
-#   key holds whole as the reading's `ParsedInput.raw_query` (`parsed_key`).
-# - "role signal": the role query, which the layer-2 key holds as the posted parts and
-#   `raw_query` it is built from.
-# - "jev": a request field only Jev reads, and a binder that reads the query's text looks
-#   up nothing on layer 2 (`Binder.reads_query_text`).
-# - "bind query": the role query with the words for the sides a part opens, built from the same
-#   posted parts, whose text the key tracks beside it (`CacheScope._keyed_texts`).
-# - "words read": the house move's and the currency questions, which note the text they read
-#   (`degraded_reads.note_words_read`), so layer 2 stores none of the answer where its key
-#   lacks that text (`CacheScope._unkeyed_words`).
-# - "request": building a binder request (`BindRequest.query_text`), each of whose readers
-#   is listed here.
+# Why the response cache covers each read of the request's text, by (module, function, expression),
+# with the read count:
+# - "whole text": the layer-2 key includes `query_text` whole (`parsed_key`).
+# - "role signal": the key includes the posted parts and `raw_query` the role query is built from.
+# - "jev": only Jev reads the field, and a binder that reads the query's text looks up nothing on
+#   layer 2.
+# - "bind query": built from the same posted parts; the key tracks its text
+#   (`CacheScope._keyed_texts`).
+# - "words read": the text is noted (`note_words_read`), so layer 2 stores nothing its key lacks.
+# - "request": builds a binder request, whose readers are listed here.
 _COVERED = {
     ("request.py", "bind_request", "request.query_text"): (3, "jev"),
     ("phase_election.py", "_part_basis", "state.query_text"): (1, "whole text"),
@@ -51,8 +43,6 @@ _COVERED = {
 
 
 def _raw_text_reads() -> dict[tuple[str, str | None, str], int]:
-    """Each loaded `<name>.query_text` and `<name>.role_query` reference in the region and
-    binder packages, counted by module, enclosing function and expression."""
     reads: dict[tuple[str, str | None, str], int] = {}
 
     def walk(node: ast.AST, path: Path, function: str | None) -> None:
@@ -79,11 +69,6 @@ def _raw_text_reads() -> dict[tuple[str, str | None, str], int]:
 
 
 def test_every_read_of_the_request_s_text_is_covered_by_the_response_cache() -> None:
-    """Every read of the request's own text in the region and binder packages is one the
-    response cache covers (`_COVERED`): the layer-2 key holds the text or a signal computed
-    from it, the binder that reads it looks up nothing on layer 2, or the read is noted so
-    layer 2 stores nothing of the request. A read added anywhere else, or a reader moved,
-    fails here until it is covered and listed."""
     found = _raw_text_reads()
 
     assert found == {key: count for key, (count, _reason) in _COVERED.items()}

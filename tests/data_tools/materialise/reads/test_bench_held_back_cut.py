@@ -57,14 +57,12 @@ _REPEATS = 3
 _INDEX_READS = 200
 _LAST_YEAR = 2025
 _FIRST_YEAR = _LAST_YEAR - _YEARS + 1
-# The fixture horizon starts in 1960.
 _INDEX_FIRST_YEAR = 1960
 _WINDOW = RequestedWindow(kind="range", start_year=1990, end_year=2020)
 _ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient")
 _FACETS = tuple(f"f{index}" for index in range(50))
 
 
-# 20 providers by 100 recipients, so the read's URL names 120 places.
 _PROVIDERS = tuple(f"country/P{index:02d}" for index in range(20))
 _RECIPIENTS = tuple(f"country/R{index:03d}" for index in range(_SERIES // len(_PROVIDERS)))
 

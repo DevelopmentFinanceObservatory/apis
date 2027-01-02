@@ -1,10 +1,5 @@
-"""An answer states what its preview serves: coverage's count and window, its sources and
-served-member dimensions, and the headline's year are computed from the read plan, and the
-preview reads that same plan.
-
-Each role path (named or discovered destinations, read per pair or in bulk) runs end to end
-through the fake coverage index and SDMX doubles under each kind of request, and the answer
-is compared with the points its preview delivered.
+"""An answer states what its preview serves: coverage, sources and the headline's year are computed
+from the read plan that the preview reads.
 """
 
 from __future__ import annotations
@@ -72,8 +67,8 @@ pytestmark = pytest.mark.usefixtures(
 _KEN, _NOR, _UGA = "country/KEN", "country/NOR", "country/UGA"
 _BASE = "dc/base/WorldBankIDS"
 
-# Kenya holds recorded `f-rec` values to 2024 and an `Estimated` projection `f-est` to 2032;
-# Norway holds only `f-old`, which ends in 2019; Uganda holds `f-rec` from 2012 to 2022.
+# Kenya has recorded `f-rec` to 2024 and an `Estimated` projection to 2032; Norway only `f-old`,
+# ending 2019; Uganda `f-rec` 2012 to 2022.
 _FACETS: dict[str, list[tuple[str, range, str | None]]] = {
     _KEN: [("f-rec", range(2010, 2025), None), ("f-est", range(2025, 2033), "Estimated")],
     _NOR: [("f-old", range(1990, 2020), None)],
@@ -89,21 +84,17 @@ _REQUESTS = {
     "future": DateRequest(window=TimeWindow(start_year=2028, end_year=None), latest=False),
     "dateless": None,
 }
-# The pinned clock reads 2026, so "since 2020" reads 2020 to 2026 and states its open end at
-# the latest year served.
+# The pinned clock reads 2026, so "since 2020" reads 2020 to 2026 and states its open end at the
+# latest year served.
 _READ_WINDOW = {
     "closed": TimeWindow(start_year=2015, end_year=2020),
     "open": TimeWindow(start_year=2020, end_year=2026),
-    # The coverage horizon starts in 1990 here, Norway's first year.
     "until": TimeWindow(start_year=1990, end_year=2020),
-    # "Since 2028" asks about the future, so it reads to the horizon's last year, 2032.
     "future": TimeWindow(start_year=2028, end_year=2032),
 }
 
 
 def answer(monkeypatch, search_settings, *, bulk: bool, discovered: bool, request: str) -> Spec:
-    """Kenya's, Norway's and Uganda's debt flows, named as destinations or discovered on
-    the open axis, read per pair or, with `bulk`, in one read."""
     result = _resolve(
         monkeypatch, search_settings, bulk=bulk, discovered=discovered, request=request
     )
@@ -129,8 +120,7 @@ def _resolve(
         monkeypatch,
         rows,
         role_names={role_bearing.SV_DCID: RoleNames(donor=None, recipient="debtor")},
-        # Every DFO import states `P1Y`; a coverage facet stating no period is a cadence of
-        # its own (`dfo_data_tools.materialise.facets.facets.cadences_by_member`).
+        # A coverage facet stating no period is a cadence of its own (`cadences_by_member`).
         facet_metadata={
             facet_id: FacetMetadata(
                 provenance_id=_BASE, measurement_method=method, observation_period="P1Y"
@@ -198,7 +188,6 @@ def test_an_answer_states_the_points_its_preview_serves(
     else:
         read = _READ_WINDOW[request_kind]
         assert all(read.start_year <= y <= read.end_year for y in years)
-        # Every bound, named or open, is stated at the years served.
         assert coverage.window == TimeWindow(start_year=min(years), end_year=max(years))
 
     if isinstance(coverage, CoverageExact):
@@ -215,10 +204,6 @@ def test_an_answer_states_the_points_its_preview_serves(
     assert headline is not None and headline.year == max(years)
 
 
-# ---------------------------------------------------------------------------
-# The cases where coverage and the preview once disagreed.
-# ---------------------------------------------------------------------------
-
 _DEBTOR = {"V": RoleNames(donor=None, recipient="debtor")}
 
 
@@ -227,9 +212,6 @@ _DEBTOR = {"V": RoleNames(donor=None, recipient="debtor")}
 def test_an_open_start_states_the_first_year_served_not_the_horizon_floor(
     monkeypatch, search_settings, bulk: bool, discovered: bool
 ) -> None:
-    """ "Until 2020" reads from the coverage horizon's first year, but the answer serves
-    points from 1990 (Norway) onward: coverage's window, the `when` slot and the sentence
-    state 1990 to 2020, and the horizon floor appears nowhere a reader sees."""
     spec = answer(monkeypatch, search_settings, bulk=bulk, discovered=discovered, request="until")
     observations = spec.resolved.observations
     assert observations is not None
@@ -248,8 +230,6 @@ def test_an_open_start_states_the_first_year_served_not_the_horizon_floor(
 def test_a_future_open_window_states_the_projection_years_it_serves(
     monkeypatch, search_settings, bulk: bool, discovered: bool
 ) -> None:
-    """ "Since 2028" under the 2026 clock reads Kenya's projections to the horizon's last
-    year on every route, and the window, `when` slot and sentence state 2028 to 2032."""
     spec = answer(monkeypatch, search_settings, bulk=bulk, discovered=discovered, request="future")
     observations = spec.resolved.observations
     assert observations is not None and observations.omitted is None
@@ -268,8 +248,6 @@ def test_a_future_open_window_states_the_projection_years_it_serves(
 def test_a_window_past_the_horizon_answers_no_observations(
     monkeypatch, search_settings, bulk: bool, discovered: bool
 ) -> None:
-    """A window starting after the horizon's last year (2032) has no year to read: every
-    route answers `no_observations`, never an inverted window or a too-large preview."""
     for window in (TimeWindow(start_year=2040), TimeWindow(start_year=2040, end_year=2045)):
         result = _resolve(
             monkeypatch,
@@ -287,9 +265,6 @@ def test_a_window_past_the_horizon_answers_no_observations(
 def test_a_two_facet_group_counts_the_points_materialise_collapses_it_to(
     monkeypatch, search_settings, request_kind: str, discovered: bool
 ) -> None:
-    """Kenya's `f-rec` (2010 to 2024) and `f-dup` (2015 to 2024) share a provenance, method
-    and unit, so the preview dispatches both and materialise keeps one row per date:
-    coverage and the headline count one point per series and date."""
     monkeypatch.setattr(
         "tests.apis.search.test_read_plan_invariants._FACETS",
         {
@@ -326,10 +301,6 @@ def test_a_two_facet_group_counts_the_points_materialise_collapses_it_to(
 def test_a_window_between_recorded_and_projected_years_answers_no_observations(
     monkeypatch, search_settings, bulk: bool, discovered: bool
 ) -> None:
-    """Every place's recorded data ends in 2019 and Kenya's projections start in 2028, so
-    "since 2020" (2020 to the 2026 clock) reads nothing. Confirmation uses the plan's
-    years, so every route answers `no_observations`, never a definite answer stating
-    2020 to 2026 with no point."""
     monkeypatch.setattr(
         "tests.apis.search.test_read_plan_invariants._FACETS",
         {
@@ -347,9 +318,6 @@ def test_a_window_between_recorded_and_projected_years_answers_no_observations(
 def test_the_unit_election_reads_the_plans_years_not_the_stated_window(
     monkeypatch, search_settings
 ) -> None:
-    """ "Since 2018 in euros": the plan reads 2018 to 2026, while coverage states the years
-    served, 2018 to 2024. The unit election picks among the facets of the years the
-    preview reads, so it takes the plan's years."""
     captured: list[object] = []
     real = phase_answer.decide_spec_unit
 
@@ -404,10 +372,7 @@ def _named(index, recipients: list[str], date_request) -> ReadPlan:
 def test_a_windowed_discovered_pair_dates_and_cites_the_facet_materialise_serves(
     search_settings,
 ) -> None:
-    """Kenya holds `f-long` 1970-2021 (Long) and `f-short` 2020-2022 (Short). Inside 2020 to
-    2022 the plan elects `f-short`, which holds three points there to `f-long`'s two;
-    materialise, handed the plan's candidates and group, dispatches it; coverage cites Short
-    and the headline names 2022."""
+    """Inside 2020 to 2022 `f-short` has three points to `f-long`'s two."""
     index = build_coverage_index(
         [
             ("V", "f-long", ABSENT_ENTITY, _KEN, list(range(1970, 2022))),
@@ -446,8 +411,6 @@ def test_a_windowed_discovered_pair_dates_and_cites_the_facet_materialise_serves
 def test_a_discovered_bulk_scope_counts_the_recipients_its_one_facet_serves(
     search_settings,
 ) -> None:
-    """Kenya holds `f-a` to 2024 and Norway `f-b` to 2022; above the cap one facet serves,
-    so coverage counts Kenya alone, as the headline does."""
     index = build_coverage_index(
         [
             ("V", "f-a", ABSENT_ENTITY, _KEN, list(range(2010, 2025))),
@@ -485,11 +448,6 @@ _USA, _FRA, _CAN, _GBR = "country/USA", "country/FRA", "country/CAN", "country/G
 def test_a_discovered_provider_scope_counts_the_creditors_of_the_named_debtors(
     search_settings, max_pairs: int, request_: DateRequest, window: TimeWindow
 ) -> None:
-    """Debt flows to Kenya and Nigeria from any creditor: the United States and France lend
-    to Kenya and Canada to Nigeria, while Britain lends only to Tanzania, which the question
-    does not name. Coverage counts three providers on the creditor axis, never the two
-    debtors and never Britain, states the years served, and the headline counts the same
-    three creditors."""
     every_year = list(range(2010, 2025))
     index = build_coverage_index(
         [
@@ -532,8 +490,6 @@ def test_a_discovered_provider_scope_counts_the_creditors_of_the_named_debtors(
 
 
 def test_a_named_pair_with_no_point_in_the_window_cites_no_source() -> None:
-    """Kenya's `f-a` (ImportA) reaches 2020 to 2022; Norway's `f-b` (ImportB) ends in 2005,
-    so the plan serves Kenya alone and coverage cites one source."""
     recipients = [_KEN, _NOR]
     index = build_coverage_index(
         [
@@ -554,8 +510,6 @@ def test_a_named_pair_with_no_point_in_the_window_cites_no_source() -> None:
 
 
 def test_an_open_ended_bulk_read_counts_and_dates_only_the_years_it_reads(search_settings) -> None:
-    """Three debtors hold `f1` from 2015 to 2030. "Since 2020" reads 2020 to 2026 in bulk,
-    so coverage counts 21 points and the headline names 2026, not the 2030 projection."""
     search_settings(obs_preview_max_pairs=2)
     recipients = [_KEN, _NOR, _UGA]
     index = build_coverage_index(
@@ -579,19 +533,13 @@ def test_an_open_ended_bulk_read_counts_and_dates_only_the_years_it_reads(search
     assert headline is not None and headline.year == 2026
 
 
-# ---------------------------------------------------------------------------
-# A named destination with the origin left open.
-# ---------------------------------------------------------------------------
-
 AAA, _CCC = "country/AAA", "country/CCC"
 CRA, CRB, CRC = "country/CRA", "country/CRB", "country/CRC"
 _DEBTOR_NAMES = {"Aland": AAA, "Cland": _CCC}
 _IDS = "dc/base/Ids"
-# Each facet's provenance: `f2` comes from another source, so it never joins `f1`'s group.
 _SOURCE = {"f1": _IDS, "f2": "dc/base/Other"}
 type OpenOriginHoldings = dict[tuple[str, str], list[tuple[str, range]]]
 
-# Two debtors and two creditors left open, one facet per pair.
 _OPEN_ORIGIN: OpenOriginHoldings = {
     (creditor, debtor): [("f1", years)]
     for debtor, years in ((AAA, range(2010, 2024)), (_CCC, range(2012, 2025)))
@@ -600,10 +548,6 @@ _OPEN_ORIGIN: OpenOriginHoldings = {
 
 
 def _open_origin_handler(holdings: OpenOriginHoldings):
-    """Serve each dispatched facet for every creditor of the debtor bound, or for the
-    creditor bound too: each one's latest row under `LATEST`, its rows at the periods the
-    request names, or every row."""
-
     def handler(request: httpx.Request) -> httpx.Response:
         params = request.url.params
         body = csv_header(["creditor", "debtor"])
@@ -647,10 +591,6 @@ def open_origin_answer(
     live_holdings: OpenOriginHoldings | None = None,
     requests: list[httpx.Request] | None = None,
 ) -> Spec:
-    """Debt flows to the debtors of `holdings`, named or discovered, with the creditors
-    left open. `requests` records each SDMX request the preview makes. `live_holdings`, when
-    given, is what the preview's SDMX read returns in place of `holdings`, as when coverage
-    lags the live data."""
     serve = _open_origin_handler(holdings if live_holdings is None else live_holdings)
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -710,7 +650,6 @@ def open_origin_answer(
 
 
 def _served_by_pair(spec: Spec) -> dict[tuple[str, str], list[str]]:
-    """Each served series' dates, keyed by its creditor and debtor."""
     observations = spec.resolved.observations
     assert observations is not None and observations.omitted is None
     return {
@@ -723,9 +662,6 @@ def _served_by_pair(spec: Spec) -> dict[tuple[str, str], list[str]]:
 
 
 def _assert_counts_what_it_serves(spec: Spec, served: dict[tuple[str, str], list[str]]) -> None:
-    """Coverage counts the served points (or, for a discovered scope, the debtors served);
-    the headline names the latest served year and counts the series, creditors and debtors
-    with a point in it."""
     points = [(key, date) for key, dates in served.items() for date in dates]
     coverage = spec.resolved.coverage
     if isinstance(coverage, CoverageBreadth):
@@ -750,9 +686,6 @@ def _assert_counts_what_it_serves(spec: Spec, served: dict[tuple[str, str], list
 def test_an_open_origin_serves_one_series_per_creditor(
     monkeypatch, search_settings, request_kind: str, bulk: bool
 ) -> None:
-    """Two named debtors and two creditors left open: both routes serve one series per
-    creditor and debtor, under `latest` those reaching the variable's latest year, and
-    coverage and the headline count those series and points."""
     spec = open_origin_answer(monkeypatch, search_settings, bulk=bulk, request=request_kind)
     served = _served_by_pair(spec)
     expected: dict[tuple[str, str], list[str]] = {}
@@ -762,7 +695,6 @@ def test_an_open_origin_serves_one_series_per_creditor(
         elif request_kind == "dateless":
             expected[creditor, debtor] = [str(y) for y in years]
         elif years[-1] == 2024:
-            # A `latest` read serves the variable's latest year, 2024, alone, on both routes.
             expected[creditor, debtor] = [str(years[-1])]
     assert served == expected
     _assert_counts_what_it_serves(spec, served)
@@ -772,10 +704,9 @@ def test_an_open_origin_serves_one_series_per_creditor(
 def test_a_latest_answer_reads_heads_and_counts_the_year_its_series_elect(
     monkeypatch, search_settings, bulk: bool
 ) -> None:
-    """One debtor's 91 creditors: 44 hold 2024, 85 hold 2023 and all 91 hold 2022. Under
-    half of the fullest year reach 2024, so the variable elects 2023, and on both routes the
-    preview serves the 85 series holding 2023 at that year, the headline names 2023 with 85
-    series, and the file counts the same 85 rows."""
+    """44 creditors have 2024, 85 have 2023 and all 91 have 2022. Under half of the fullest year
+    reach 2024, so the variable elects 2023.
+    """
     ends = [2024] * 44 + [2023] * 41 + [2022] * 6
     holdings: OpenOriginHoldings = {
         (f"country/CR{i:02d}", AAA): [("f1", range(2015, end + 1))] for i, end in enumerate(ends)
@@ -818,12 +749,9 @@ def test_an_elected_year_sdmx_holds_no_row_in_reads_the_newest_period(
     periods: list[str],
     served_year: int,
 ) -> None:
-    """Coverage dates one debtor's two creditors to 2024, which they elect. The preview
-    asks SDMX for their `LATEST` rows. Where both end in 2024 that read serves them. Where
-    SDMX ends both in 2023 no row holds 2024, and the same read serves each creditor's
-    2023 point with no second request. Where one creditor ends in 2025 its `LATEST` row
-    is past the elected year, so one more read names 2024 and both serve it. The headline
-    states the year served, the elected one or, where no row holds it, 2023."""
+    """Where SDMX ends both series before the elected 2024, each serves its newest point from the
+    same read; a creditor past it costs one more read naming 2024.
+    """
     indexed: OpenOriginHoldings = {
         (creditor, AAA): [("f1", range(2012, 2025))] for creditor in (CRA, CRB)
     }
@@ -864,12 +792,6 @@ def test_an_open_origin_preview_makes_one_read_per_debtor_however_many_creditors
     request_kind: str,
     discovered: bool,
 ) -> None:
-    """Two debtors and 1, 5 or 40 creditors left open, each creditor's series ending in its
-    own year. The preview makes one read per debtor, binding the debtor, leaving the creditor
-    open and dispatching the variable's group, and still serves one series per creditor with
-    that creditor's own dates, and under `latest` one per creditor holding the year the
-    variable elects, at that year. A `latest` read of a debtor with a creditor ending after
-    that year is followed by one read of the same debtor naming the year."""
     holdings: OpenOriginHoldings = {
         (f"country/CR{i:02d}", debtor): [("f1", range(2008 + i % 5, 2019 + i % 6))]
         for i in range(creditors)
@@ -885,9 +807,8 @@ def test_an_open_origin_preview_makes_one_read_per_debtor_however_many_creditors
         requests=requests,
     )
 
-    # The creditors end in 2018 to 2023 by turns. With 5, the series holding 2020, 2021 and
-    # 2022 number 6, 4 and 2, and with 40 those holding 2021, 2022 and 2023 number 40, 26
-    # and 12. Each newest year holds under half of the fullest, and the year before it does not.
+    # Series with 2020 to 2022 number 6, 4, 2 with 5 creditors, and 2021 to 2023 number 40, 26, 12
+    # with 40: each newest year holds under half of the fullest.
     elected = {1: 2018, 5: 2021, 40: 2022}[creditors]
     periods = {"latest": ["LATEST"], "closed": [None], "dateless": [None]}[request_kind]
     if request_kind == "latest" and creditors > 1:
@@ -927,10 +848,9 @@ def test_an_open_origin_preview_makes_one_read_per_debtor_however_many_creditors
 def test_an_open_origin_headline_reads_the_group_the_variable_serves(
     monkeypatch, search_settings, request_kind: DateRequest | None, headline_year: int
 ) -> None:
-    """At Aland, CRA holds `f1` to 2020; CRC holds `f1` to 2018 and `f2` from 2015 to 2024.
-    `f1` covers both creditors, so it is the variable's one group and no series serves `f2`.
-    The headline counts only the rows of the group served, so it names 2020 (or 2019 until
-    2019) and one series, never CRC's unserved `f2` rows."""
+    """`f1` covers both creditors, so it is the variable's one group and no series serves CRC's
+    `f2`.
+    """
     holdings: OpenOriginHoldings = {
         (CRA, AAA): [("f1", range(2010, 2021))],
         (CRC, AAA): [("f1", range(1980, 2019)), ("f2", range(2015, 2025))],
@@ -955,9 +875,7 @@ def test_an_open_origin_headline_reads_the_group_the_variable_serves(
 def test_an_open_origin_switches_to_bulk_when_its_creditor_series_pass_the_cap(
     monkeypatch, search_settings, max_pairs: int, route: str, discovered: bool
 ) -> None:
-    """Two debtors bound and two creditors open are two bound pairs but four series. A cap
-    of 3 sends the read to bulk, a cap of 4 keeps it per pair, and both serve the same four
-    series."""
+    """Two bound debtors and two open creditors are two bound pairs but four series."""
     calls: dict[str, int] = {"bulk": 0, "per_pair": 0}
     real_bulk, real_pair = region_fetch._bulk_role_series, region_fetch._preview_one
 
@@ -985,15 +903,8 @@ def test_an_open_origin_switches_to_bulk_when_its_creditor_series_pass_the_cap(
     _assert_counts_what_it_serves(spec, served)
 
 
-# ---------------------------------------------------------------------------
-# A role answer cites the sources its plan serves.
-# ---------------------------------------------------------------------------
-
 _ALAND, _BLAND, _CREDITOR = "country/AAA", "country/BBB", "country/CRA"
 _SOURCE_LABELS = {"dc/base/Ids": "IDS", "dc/base/Proj": "Projections", "dc/base/Alt": "Alternative"}
-# Aland and Bland hold the recorded `f1` (2010 to 2020), and Aland a second source the 2015
-# to 2020 plan serves no point from: a projection outside those years, or a shorter series inside
-# them that the election ranks below `f1`.
 _UNSERVED_SOURCE: dict[str, tuple[range, FacetMetadata]] = {
     "outside_the_years": (
         range(2028, 2031),
@@ -1009,8 +920,6 @@ _UNSERVED_SOURCE: dict[str, tuple[range, FacetMetadata]] = {
 def test_a_role_answer_cites_the_sources_its_plan_serves(
     monkeypatch, search_settings, discovered: bool, bulk: bool, unserved: str
 ) -> None:
-    """`resolved_sources`, the sentence's source and coverage's source count all state the
-    facets the read plan serves, on every role route."""
     search_settings(obs_preview_max_pairs=1 if bulk else 120)
     years, metadata = _UNSERVED_SOURCE[unserved]
     flow = role_bearing.SV_DCID
@@ -1064,9 +973,6 @@ def test_a_role_answer_cites_the_sources_its_plan_serves(
 def test_a_named_route_over_the_pair_cap_builds_no_pair_series(
     monkeypatch, search_settings
 ) -> None:
-    """Three named recipients against a cap of one pair read in bulk, and the per-pair
-    series are never built."""
-
     def _pair_series(*args, **kwargs):
         raise AssertionError("a bulk read builds no per-pair series")
 

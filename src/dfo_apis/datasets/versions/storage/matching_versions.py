@@ -1,0 +1,662 @@
+"""The stored versions that have a source row an operator withdraws.
+
+A version that cannot be compared is `unread`, and other bucket or database errors are raised. The
+search takes no lock and reads the v1 table first, so that a version copied to v2 during the run is
+seen.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from itertools import batched
+from threading import Lock
+from typing import NamedTuple, Protocol, cast
+
+import pyarrow as pa
+from dfo_frame_grammar.grammar import (
+    REPORTING_ORGANISATION_COLUMN,
+    STATUS_COLUMN,
+    VALUE_COLUMN,
+)
+
+from dfo_apis.datasets.frames.withheld import of_sources, refused_rows
+from dfo_apis.datasets.store_errors import StoredFrameUnreadable, stored_frame_table
+from dfo_apis.datasets.versions.storage.withheld_inputs import (
+    BaseVersion,
+    stored_matches,
+    stored_row,
+    stored_rows,
+    v2_base,
+)
+from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import ops_proofs, v2_versions, withdrawals
+from dfo_apis.stores.database.pinned_map import VersionReference
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.withheld_rows import WithheldRows
+from dfo_apis.stores.dataset_records.trace_sources import source_refs_of
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.materialise.output.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
+    FRAME1_MEDIA_TYPE,
+)
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
+
+FILE_BYTES = 32 * 1024 * 1024
+"""The largest v1 file that is read whole. A larger frame1 document is `unread`."""
+
+READERS = 4
+LARGE_FILE_BYTES = 8 * 1024 * 1024
+"""A v1 file is decoded whole, into many times its size, so one larger than this is read alone."""
+
+PAGE = 200
+SEARCH_TIME_LIMIT = timedelta(minutes=45)
+"""The maintenance job ends a run after an hour, so the search is cut, and says so, before that."""
+
+REPLACEMENT_ROWS = 100_000
+"""A replacement with more rows than this is not compared."""
+
+_SAME_VALUE = 1e-9
+"""Closer than this, two values are one figure computed twice."""
+
+# Shorter than the 30 s a store waits for a reply.
+_PAGE_TIME_LIMIT = timedelta(seconds=25)
+
+_QUERY_CANCELED = "57014"
+
+
+class SearchCutShort(Exception):
+    """The search passed its time limit, so versions were not compared."""
+
+
+class Answer(NamedTuple):
+    matched: WithheldRows | None = None
+    not_checked: str | None = None
+
+
+class Artifacts(Protocol):
+    def get(self, *, artifact_digest: str, tier: Tier) -> bytes: ...
+
+    def named_objects(self, tier: Tier) -> NamedReads: ...
+
+
+@dataclass(frozen=True)
+class Matches:
+    """`closed` versions were revoked before, and are not public. `left_out` versions were not read,
+    because all they were made from is stored.
+    """
+
+    found: Mapping[VersionReference, WithheldRows]
+    unread: Mapping[VersionReference, str]
+    compared: int
+    closed: frozenset[tuple[str, str]] = frozenset()
+    closed_unread: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    left_out: frozenset[str] = frozenset()
+
+
+class _Unread(Exception):
+    """Why the rows of a version cannot be compared."""
+
+
+@contextmanager
+def _reading_file() -> Generator[None]:
+    """Raises `_Unread` only for an error that the version's file explains. A bucket that does not
+    answer says nothing about the version.
+    """
+    try:
+        yield
+    except ObjectMissing as exc:
+        raise _Unread(_NO_FILE) from exc
+    # An Arrow error that says nothing of the file.
+    except MemoryError:
+        raise
+    # A file without a column raises a `KeyError`.
+    except (ValueError, KeyError, StoredFrameUnreadable, pa.ArrowException) as exc:
+        raise _Unread(_DAMAGED) from exc
+    except OSError as exc:
+        # A damaged Parquet file raises a bare `OSError`, and a failed connection a subclass.
+        if type(exc) is not OSError:
+            raise
+        raise _Unread(_DAMAGED) from exc
+
+
+def _answer(read: Callable[[], WithheldRows | None]) -> Answer:
+    try:
+        with _reading_file():
+            return Answer(read())
+    except _Unread as exc:
+        return Answer(not_checked=str(exc))
+
+
+def _of_version(
+    base: BaseVersion,
+    copies: Sequence[_Copy],
+    rows: Collection[WithheldRows],
+    artifacts: Artifacts,
+    reads: Mapping[Tier, NamedReads],
+    index: CodeIndex | None,
+) -> Answer:
+    def read() -> WithheldRows | None:
+        if base.v1 is not None:
+            return refused_rows(
+                _v1_tables(copies, artifacts, reads),
+                rows,
+                trace=base.trace,
+                index=index,
+                variables=base.variables,
+            )
+        try:
+            return stored_row(base, rows, reads=reads, index=index)
+        except KeyError as exc:
+            if base.file is None:
+                raise _Unread(_NO_FILE) from exc
+            raise
+
+    return _answer(read)
+
+
+_NO_FILE = "its file is no longer stored"
+_DAMAGED = "its file cannot be read"
+_NO_INPUT = "what it was made from is no longer stored"
+
+
+class _Copy(NamedTuple):
+    digest: str
+    tier: str
+    media_type: str
+    size: int
+    object_name: str
+
+
+@dataclass(frozen=True)
+class _Stored:
+    reference: VersionReference
+    base: BaseVersion
+    copies: tuple[_Copy, ...] = ()
+    made: bool = False
+    revoked: bool = False
+
+
+def find_matches(
+    store: DatasetStore,
+    artifacts: Artifacts,
+    rows: Collection[WithheldRows],
+    *,
+    index: CodeIndex | None,
+    shown: Mapping[str, Collection[str]] | None = None,
+    without: Collection[VersionReference] = (),
+    until: datetime | None = None,
+    time_limit: timedelta = SEARCH_TIME_LIMIT,
+) -> Matches:
+    """`shown` maps each publicly shown version to the ids that show it. With `until`, when a block
+    was lifted, versions read or issued since are left out.
+
+    Raises:
+        SearchCutShort: The search took longer than `time_limit`.
+    """
+    ends = time.monotonic() + time_limit.total_seconds()
+    skipped = set(without)
+    reads = {tier: artifacts.named_objects(tier) for tier in Tier}
+    with _page_transaction(store, ends) as tx:
+        # A version that expires while the search runs is public when it begins.
+        began = withdrawals.database_clock(tx)
+        shown = _with_inputs(tx, shown or {})
+        lost = _without_record(tx, shown)
+
+    def compared(each: _Stored) -> Answer:
+        _time_left(ends)
+        answer = _of_version(each.base, each.copies, rows, artifacts, reads, index)
+        return Answer(not_checked=_NO_INPUT) if each.made and answer == Answer() else answer
+
+    found: dict[VersionReference, WithheldRows] = {}
+    unread: dict[VersionReference, str] = {}
+    closed: set[tuple[str, str]] = set()
+    closed_unread: dict[tuple[str, str], str] = {}
+    count = 0
+    judged = {each if isinstance(each, str) else each[1] for each in skipped}
+    left_out: set[str] = set()
+    with ThreadPoolExecutor(READERS) as readers:
+
+        def compare(stored: Sequence[_Stored]) -> None:
+            nonlocal count, judged
+            judged |= {
+                each if isinstance(each, str) else each[1] for each in (v.reference for v in stored)
+            }
+            wanted = [
+                each
+                for each in stored
+                if each.reference not in skipped
+                and of_sources(rows, source_refs_of(each.base.trace), index)
+            ]
+            for each, answer in zip(wanted, readers.map(compared, wanted), strict=True):
+                name = each.reference
+                if each.revoked and not isinstance(name, str):
+                    if answer.matched is not None:
+                        closed.add(name)
+                    elif answer.not_checked is not None:
+                        closed_unread[name] = answer.not_checked
+                elif answer.not_checked is not None:
+                    unread[name] = answer.not_checked
+                else:
+                    count += 1
+                    if answer.matched is not None:
+                        found[name] = answer.matched
+
+        for read_page in (_v1_page, _v2_page):
+            after: tuple[str, ...] | None = ("", "")
+            while after is not None:
+                with _page_transaction(store, ends) as tx:
+                    page = read_page(tx, after, rows, shown, until, began)
+                compare(page.stored)
+                left_out |= page.left_out
+                after = page.after
+        for ids in batched(sorted(left_out), PAGE):
+            with _page_transaction(store, ends) as tx:
+                orphans = _stored_v2(tx, without_an_input(tx, ids))
+            compare(orphans)
+            left_out -= {cast(str, each.reference) for each in orphans}
+    # A version whose record went during the search can have gone before its page was read.
+    with _page_transaction(store, ends) as tx:
+        lost |= _without_record(tx, shown)
+    for each in sorted(lost - judged):
+        unread[each] = f"no record of it is stored, and {', '.join(sorted(shown[each]))} shows it"
+    return Matches(found, unread, count, frozenset(closed), closed_unread, frozenset(left_out))
+
+
+def _time_left(ends: float) -> timedelta:
+    if (left := ends - time.monotonic()) <= 0:
+        raise SearchCutShort("the search passed its time limit")
+    return timedelta(seconds=left)
+
+
+@contextmanager
+def _page_transaction(store: DatasetStore, ends: float) -> Generator[Transaction]:
+    """Raises:
+    SearchCutShort: The time of the search or of the page passed.
+    """
+    limit = min(_PAGE_TIME_LIMIT, _time_left(ends))
+    try:
+        with store.transaction() as tx:
+            yield v2_versions.TimeLimited(tx, limit)
+    except Exception as exc:
+        if isinstance(exc, v2_versions.TimeLimitPassed) or extract_sqlstate(exc) == _QUERY_CANCELED:
+            _time_left(ends)
+            raise SearchCutShort("reading one page of the versions passed its time limit") from exc
+        raise
+
+
+def rows_checked(
+    store: DatasetStore,
+    artifacts: Artifacts,
+    bases: Sequence[BaseVersion],
+    rows: Collection[WithheldRows],
+    *,
+    index: CodeIndex | None,
+) -> dict[WithheldRows, Answer]:
+    """A row that nothing matches is `not_checked` when a base that can have it could not be read."""
+    with store.transaction() as tx:
+        copies = _copies_of(tx, {each.v1 for each in bases if each.v1 is not None})
+    reads = {tier: artifacts.named_objects(tier) for tier in Tier}
+    answers: dict[WithheldRows, Answer] = {}
+    for row in rows:
+        answers[row] = Answer()
+        for base in bases:
+            its = () if base.v1 is None else copies.get(base.v1, ())
+            answer = _of_version(base, its, [row], artifacts, reads, index)
+            if answer != Answer():
+                answers[row] = answer
+            if answer.matched is not None:
+                break
+    return answers
+
+
+@dataclass(frozen=True)
+class ReplacementRows:
+    same: str | None = None
+    not_compared: str | None = None
+
+
+def replacement_rows(
+    version: v2_versions.Version | None,
+    better: v2_versions.Version,
+    rows: Collection[WithheldRows],
+    *,
+    reads: Mapping[Tier, NamedReads],
+    index: CodeIndex | None,
+) -> ReplacementRows:
+    """Compare the values of the rows of `better` that `rows` withdraw with those of `version`."""
+    try:
+        with _reading_file():
+            theirs: dict[tuple[str, ...], object] = {}
+            for figure, value in _figures(better, rows, reads, index):
+                theirs[figure] = value
+                if len(theirs) > REPLACEMENT_ROWS:
+                    return ReplacementRows(
+                        not_compared=f"it has more than {REPLACEMENT_ROWS} of them"
+                    )
+    except _Unread:
+        return ReplacementRows()
+    if not theirs:
+        return ReplacementRows()
+    if version is None:
+        return ReplacementRows(not_compared=_NO_FILE)
+    left = set(theirs)
+    try:
+        with _reading_file():
+            for figure, value in _figures(version, rows, reads, index):
+                if figure not in left:
+                    continue
+                if _same_value(value, theirs[figure]):
+                    return ReplacementRows(same=" ".join(figure))
+                left.discard(figure)
+    except _Unread as exc:
+        return ReplacementRows(not_compared=str(exc))
+    if left:
+        return ReplacementRows(
+            not_compared=f"the version withdrawn has no row for {' '.join(min(left))}"
+        )
+    return ReplacementRows()
+
+
+_NOT_OF_THE_FIGURE = (VALUE_COLUMN, STATUS_COLUMN, REPORTING_ORGANISATION_COLUMN)
+
+
+def _figures(
+    version: v2_versions.Version,
+    rows: Collection[WithheldRows],
+    reads: Mapping[Tier, NamedReads],
+    index: CodeIndex | None,
+) -> Iterator[tuple[tuple[str, ...], object]]:
+    base = v2_base(version)
+    if base.file is None:
+        raise _Unread(_NO_FILE)
+    for table in stored_matches(base, rows, reads=reads, index=index):
+        for row in table.to_pylist():
+            value = row[VALUE_COLUMN]
+            yield (
+                tuple(
+                    f"{name}={str(cell).removeprefix('dcid:')}"
+                    for name, cell in sorted(row.items())
+                    if cell is not None and name not in _NOT_OF_THE_FIGURE
+                ),
+                value,
+            )
+
+
+def _same_value(one: object, other: object) -> bool:
+    if isinstance(one, int | float) and isinstance(other, int | float):
+        return one == other or math.isclose(one, other, rel_tol=_SAME_VALUE)
+    return one == other
+
+
+_ONE_LARGE_FILE = Lock()
+
+
+def _v1_tables(
+    copies: Sequence[_Copy], artifacts: Artifacts, reads: Mapping[Tier, NamedReads]
+) -> Iterator[pa.Table]:
+    why = _NO_FILE
+    for digest, tier, media_type, size, object_name in copies:
+        if size > FILE_BYTES and media_type == CANONICAL_FRAME_MEDIA_TYPE:
+            try:
+                yield from stored_rows(BaseVersion(file=(Tier(tier), object_name)), reads)
+            except ObjectMissing:
+                continue
+            return
+        if size > FILE_BYTES:
+            why = f"its file has more than {FILE_BYTES // 1024**2} MiB"
+            continue
+        with _ONE_LARGE_FILE if size > LARGE_FILE_BYTES else nullcontext():
+            try:
+                data = artifacts.get(artifact_digest=digest, tier=Tier(tier))
+            except (ArtifactNotFoundError, ArtifactIntegrityError):
+                continue
+            yield stored_frame_table(data, media_type=media_type, digest=digest)
+            return
+    raise _Unread(why)
+
+
+_NAMED_VARIABLES = "'$.resolved_stat_vars[*].ref'"
+
+
+def _may_have(trace: str, profile: str) -> str:
+    """A version can have a row when its trace names one of the variables, or does not list all of
+    them.
+    """
+    return (
+        f"COALESCE((COALESCE({profile} ->> 'stat_vars_within_trace', '') <> 'true' "
+        f"OR NOT jsonb_path_exists({trace}, {_NAMED_VARIABLES}) "
+        f"OR EXISTS (SELECT 1 FROM jsonb_path_query({trace}, {_NAMED_VARIABLES}) AS ref "
+        "WHERE ref #>> '{}' = ANY(%s))), true)"
+    )
+
+
+def _forms(rows: Collection[WithheldRows]) -> list[str]:
+    return [
+        form for each in sorted({row.stat_var for row in rows}) for form in (each, f"dcid:{each}")
+    ]
+
+
+def _with_inputs(
+    tx: Transaction, shown: Mapping[str, Collection[str]]
+) -> dict[str, Collection[str]]:
+    analyses = sorted(each for each in shown if each.startswith("ocv_"))
+    if not analyses:
+        return dict(shown)
+    found: dict[str, Collection[str]] = dict(shown)
+    for ids in batched(analyses, PAGE):
+        rows = tx.fetch_all(
+            "SELECT subject_id, content_version FROM datasets.version_record "
+            "WHERE content_version = ANY(%s) UNION SELECT subject_id, content_version "
+            "FROM datasets.frame_recipe WHERE content_version = ANY(%s)",
+            (list(ids), list(ids)),
+        )
+        frames = {(cast(str, row["subject_id"]), cast(str, row["content_version"])) for row in rows}
+        for (_, analysis), roots in ops_proofs.recipe_roots_of(tx, frames).items():
+            for _, version in roots:
+                found[version] = {*found.get(version, ()), *shown[analysis]}
+    return found
+
+
+def _without_record(tx: Transaction, shown: Collection[str]) -> set[str]:
+    return {
+        cast(str, row["id"])
+        for ids in batched(sorted(shown), PAGE)
+        for row in tx.fetch_all(
+            "SELECT id FROM unnest(%s::text[]) AS given(id) WHERE starts_with(id, 'cv_') "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.id = given.id) "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = given.id) "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.version_revocation x "
+            "WHERE x.content_version = given.id) "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.version_record r "
+            "WHERE r.content_version = given.id)",
+            (list(ids),),
+        )
+    }
+
+
+def _issued_since(name: str) -> str:
+    return (
+        "EXISTS (SELECT 1 FROM datasets.withdrawal_ended e "
+        f"WHERE e.closed = {name} AND e.ended_at >= %s::timestamptz)"
+    )
+
+
+class _Page(NamedTuple):
+    """An id that is not compared is still read, so that no statement looks for a match past the
+    page.
+    """
+
+    stored: list[_Stored]
+    after: tuple[str, ...] | None
+    left_out: frozenset[str] = frozenset()
+
+
+_LOST_AN_INPUT = (
+    "EXISTS (SELECT 1 FROM jsonb_each_text(v.inputs) i "
+    "LEFT JOIN datasets.v2_version b ON b.id = i.value WHERE b.id IS NULL)"
+)
+
+
+def without_an_input(tx: Transaction, ids: Sequence[str]) -> list[str]:
+    rows = tx.fetch_all(
+        f"SELECT v.id FROM datasets.v2_version v WHERE v.id = ANY(%s) AND {_LOST_AN_INPUT} "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)",
+        (list(ids),),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
+def _stored_v2(tx: Transaction, ids: Sequence[str]) -> list[_Stored]:
+    return [
+        _Stored(each, v2_base(version), made=bool(version.inputs))
+        for each, version in v2_versions.get_versions(tx, ids).items()
+    ]
+
+
+def _v2_page(
+    tx: Transaction,
+    after: tuple[str, ...],
+    rows: Collection[WithheldRows],
+    shown: Collection[str],
+    until: datetime | None,
+    began: datetime,
+) -> _Page:
+    page = tx.fetch_all(
+        "WITH page AS MATERIALIZED (SELECT id, inputs, expires_at, read_at, manifest "
+        "FROM datasets.v2_version WHERE id > %s ORDER BY id LIMIT %s) "
+        "SELECT v.id, wanted.* FROM page v LEFT JOIN LATERAL ("
+        # An expired version answers nobody, unless one is made from it, a share has its values
+        # (`shown`), or a keep that has not ended can restore it.
+        "SELECT v.expires_at IS NULL OR v.expires_at > %s::timestamptz OR EXISTS ("
+        "SELECT 1 FROM datasets.v2_version d "
+        "WHERE jsonb_path_query_array(d.inputs, '$.*') ? v.id) OR EXISTS ("
+        "SELECT 1 FROM datasets.hold h WHERE h.version_id = v.id AND h.released_at IS NULL) AS live, "
+        f"v.inputs = '{{}}'::jsonb OR {_LOST_AN_INPUT} AS alone "
+        "WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
+        f"AND NOT COALESCE(v.read_at >= %s::timestamptz OR {_issued_since('v.id')}, false) "
+        f"AND {_may_have("v.manifest -> 'trace'", "v.manifest -> 'output_profile'")}"
+        ") wanted ON true ORDER BY v.id",
+        (after[0], PAGE, began, until, until, _forms(rows)),
+    )
+    # `live` is null for a version that cannot have the rows.
+    read = [row for row in page if row["live"] or (row["live"] is not None and row["id"] in shown)]
+    return _Page(
+        _stored_v2(tx, [cast(str, row["id"]) for row in read if row["alone"]]),
+        (cast(str, page[-1]["id"]),) if len(page) == PAGE else None,
+        frozenset(cast(str, row["id"]) for row in read if not row["alone"]),
+    )
+
+
+def _copies_of(
+    tx: Transaction, pairs: Collection[tuple[str, str]]
+) -> dict[tuple[str, str], tuple[_Copy, ...]]:
+    if not pairs:
+        return {}
+    datasets, versions = zip(*sorted(pairs), strict=True)
+    rows = tx.fetch_all(
+        "SELECT given.dataset, given.version, ARRAY(SELECT jsonb_build_array("
+        "a.artifact_digest, l.tier, a.media_type, i.size_bytes, l.object_name) "
+        "FROM datasets.version_artifact a "
+        "JOIN datasets.artifact_location l ON l.artifact_digest = a.artifact_digest "
+        "JOIN datasets.artifact_inventory i ON i.artifact_digest = a.artifact_digest "
+        "WHERE a.subject_id = given.dataset AND a.content_version = given.version "
+        'AND ((a.media_type = %s AND a.rendering = \'{"format": "frame"}\'::jsonb) '
+        "OR a.media_type = %s) ORDER BY a.media_type = %s, l.tier) AS copies "
+        "FROM unnest(%s::text[], %s::text[]) AS given(dataset, version)",
+        (
+            CANONICAL_FRAME_MEDIA_TYPE,
+            FRAME1_MEDIA_TYPE,
+            FRAME1_MEDIA_TYPE,
+            list(datasets),
+            list(versions),
+        ),
+    )
+    return {
+        (cast(str, row["dataset"]), cast(str, row["version"])): tuple(
+            _Copy(*cast("tuple[str, str, str, int, str]", tuple(copy)))
+            for copy in cast("list[list[object]]", row["copies"])
+        )
+        for row in rows
+    }
+
+
+def _v1_page(
+    tx: Transaction,
+    after: tuple[str, ...],
+    rows: Collection[WithheldRows],
+    shown: Collection[str],
+    until: datetime | None,
+    began: datetime,
+) -> _Page:
+    """A version that the map binds to a v2 one is left out, revoked ones too, since the v2 one has
+    its rows and closes it. A v1 version does not expire, so `shown` adds none.
+    """
+    page = tx.fetch_all(
+        "WITH page AS MATERIALIZED (SELECT subject_id, content_version, base_content_version, "
+        "trace, output_profile FROM datasets.version_record "
+        "WHERE (subject_id, content_version) > (%s, %s) "
+        "ORDER BY subject_id, content_version LIMIT %s) "
+        "SELECT r.subject_id, r.content_version, wanted.* FROM page r LEFT JOIN LATERAL ("
+        "SELECT r.trace, r.output_profile, r.base_content_version IS NOT NULL AS made, EXISTS ("
+        "SELECT 1 FROM datasets.version_revocation x WHERE x.subject_id = r.subject_id "
+        "AND x.content_version IN (r.content_version, r.base_content_version)) AS revoked "
+        "WHERE starts_with(r.subject_id, 'spec_') "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.version_record b "
+        "WHERE b.subject_id = r.subject_id AND b.content_version = r.base_content_version) "
+        f"AND {_may_have('r.trace', 'r.output_profile')} "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.pinned_version_map m "
+        "JOIN datasets.v2_version v ON v.id = m.new_version "
+        "WHERE m.old_dataset = r.subject_id AND m.old_version = r.content_version "
+        "AND (v.expires_at IS NULL OR v.expires_at > %s::timestamptz) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)) "
+        f"AND NOT COALESCE({_issued_since("r.subject_id || '@' || r.content_version")}, false)"
+        ") wanted ON true ORDER BY r.subject_id, r.content_version",
+        (
+            *after,
+            PAGE,
+            _forms(rows),
+            began,
+            until,
+        ),
+    )
+    names = [(cast(str, row["subject_id"]), cast(str, row["content_version"])) for row in page]
+    wanted = {name for name, row in zip(names, page, strict=True) if row["made"] is not None}
+    copies = _copies_of(tx, wanted)
+    stored = [
+        _Stored(
+            name,
+            BaseVersion(
+                trace=cast("Mapping[str, object]", row["trace"] or {}),
+                profile=cast("Mapping[str, object]", row["output_profile"] or {}),
+                v1=name,
+            ),
+            copies=copies.get(name, ()),
+            made=bool(row["made"]),
+            revoked=bool(row["revoked"]),
+        )
+        for name, row in zip(names, page, strict=True)
+        if name in wanted
+    ]
+    return _Page(stored, names[-1] if len(page) == PAGE else None)
+
+
+__all__ = [
+    "SEARCH_TIME_LIMIT",
+    "Answer",
+    "Artifacts",
+    "Matches",
+    "ReplacementRows",
+    "SearchCutShort",
+    "find_matches",
+    "replacement_rows",
+    "rows_checked",
+    "without_an_input",
+]

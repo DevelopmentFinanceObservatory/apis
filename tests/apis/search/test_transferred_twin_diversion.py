@@ -1,10 +1,6 @@
-"""A UN series shape reached through a successor diverts with its registered base twin.
-
-Our resolver recalls the World Bank variable and the superseded base SDG variable, which
-stands as the UN headline variable the registry clusters with the World Bank's. The shape
-stands for the series the catalogue holds, breakdown members recall did not find included,
-and the twin is offered through its headline alone, so the twin diversion compares the
-headline with the World Bank variable and the twin stands for that one member."""
+"""The shape stands for the catalogue's series but its twin is offered through the headline alone,
+so the diversion compares only the headline with the World Bank variable.
+"""
 
 from __future__ import annotations
 
@@ -104,8 +100,6 @@ def _facet(provenance_id: str) -> dict:
 
 
 class _ElectFirstNamingSecond:
-    """Elects the first shape and names the second as also plausible, binding nothing."""
-
     async def generate_structured(self, *, prompt, system, schema):
         return elected_reply(0, also_plausible=[1]), None
 

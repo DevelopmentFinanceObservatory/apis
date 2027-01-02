@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, NotRequired, cast, get_args
+from typing import Annotated, Any, Literal, NotRequired, get_args
 
 from pydantic import (
     AwareDatetime,
@@ -48,7 +48,7 @@ class CoverageDimension(BaseModel):
     labelled by a declared role, and `None` for `years` and unmapped roles. Validation derives
     it, so a stored body written without it carries it once loaded. `noun` is set at the mint
     from the version's flow family (`dfo_data_tools.platform.vocabulary.roles.role_wording`), which the label and
-    axis do not fix, so a body stored without it carries none (`year_coverage_counted`): a
+    axis do not fix, so a body stored without it carries none: a
     `None` noun is left out of every dump."""
 
     model_config = ConfigDict(extra="forbid")
@@ -69,26 +69,6 @@ class CoverageDimension(BaseModel):
     def _derive_axis(self) -> CoverageDimension:
         self.axis = axis_for_role(self.label)
         return self
-
-
-def year_coverage_counted(coverage: Mapping[str, object]) -> bool:
-    """Whether the mint that stored `coverage` counted its year members
-    (`dfo_apis.datasets.versions.manifests.coverage.year_coverage`), stating them or finding none to state.
-
-    That mint names the members of every dimension on a flow axis (`CoverageDimension.noun`)
-    in the same assembly, so a flow dimension with no noun marks a coverage stored before
-    versions recorded year members or flow-dimension nouns. A coverage with no flow dimension
-    has no year members to count and
-    reads as counted.
-    """
-    dimensions = coverage.get("dimensions")
-    return all(
-        not isinstance(dimension, Mapping)
-        or dimension.get("noun") is not None
-        or not isinstance(label := dimension.get("label"), str)
-        or axis_for_role(label) is None
-        for dimension in (dimensions if isinstance(dimensions, list) else ())
-    )
 
 
 class YearCoverage(BaseModel):
@@ -288,8 +268,8 @@ class ReleaseModel(BaseModel):
 
 class CitedDocumentation(BaseModel):
     """A cited source's documentation at first mint, read by
-    `dfo_data_tools.materialise.reads.provenance_doc.read_provenance_doc`, the reader behind
-    `GET /api/graph/documentation/{ref}`. Each member is `None` or empty where the graph
+    `dfo_data_tools.materialise.reads.provenance_doc.read_provenance_doc`, as `GET
+    /v2/graph/node/detail` reads a source's `documentation`. Each member is `None` or empty where the graph
     documents nothing."""
 
     model_config = ConfigDict(extra="forbid")
@@ -327,8 +307,9 @@ LICENCE_SPELLINGS = {
     "licence_type": "license_type",
     "licence_url": "license_url",
 }
-"""Each `CitationSource` licence member a served body carries, mapped to the field of the
-older spelling that holds its value. A stored citation holds the older spelling alone."""
+"""Each served `license*` spelling's older `licence*` counterpart. A stored citation has only the
+older spelling.
+"""
 
 
 class CitationSource(BaseModel):
@@ -344,9 +325,9 @@ class CitationSource(BaseModel):
     and `data_commons` are `None` for a ref the catalogue does not list.
     `documentation` is the source's documentation at first mint, `None` when
     nothing documents the source or its graph read failed. A mint
-    leaves a stored citation as it is. A bundle render fills every field but
-    `ref`, `label` and `processing_level` that is `None` from a live read for
-    that render only (`dfo_apis.datasets.versions.manifests.manifest.healed_citation`), and every set
+    leaves a stored citation as it is. A card's citation fills every field but
+    `ref`, `label` and `processing_level` that is `None` from a live read
+    (`dfo_apis.datasets.versions.manifests.manifest.citation_healed_from`), and every set
     field wins.
     """
 
@@ -379,10 +360,7 @@ class CitationSource(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _older_spelling(cls, data: Any) -> Any:
-        """A served body's `licence*` members as the `license*` fields that have them, so a
-        served citation validates. A body with both spellings of a member must give them
-        the same value, null included. Differing values refuse `licence_spellings_differ`,
-        naming the `licence*` member."""
+        """Lets a served citation validate. Both spellings of a member must agree, null included."""
         if not isinstance(data, Mapping) or not LICENCE_SPELLINGS.keys() & data.keys():
             return data
         held = dict(data)
@@ -421,17 +399,13 @@ class CitationModel(BaseModel):
     sources: list[CitationSource]
 
     def stored_json(self) -> dict[str, Any]:
-        """The citation as a version stores it: its JSON without the `licence*` members a
-        served body adds (`LICENCE_SPELLINGS`)."""
         return self.model_dump(
             mode="json", exclude={"sources": {"__all__": set(LICENCE_SPELLINGS)}}
         )
 
     def sources_by_ref(self) -> dict[str, CitationSource]:
-        """`sources` keyed by `ref`. There is one entry per `(ref,
-        processing_level)` pair, and no member but `processing_level`
-        varies by processing level, so the first entry for a ref stands for
-        all of them.
+        """`sources` by `ref`. Only `processing_level` varies between a ref's entries, so the first
+        stands for all.
         """
         by_ref: dict[str, CitationSource] = {}
         for source in self.sources:
@@ -662,10 +636,7 @@ class DiagnosticModel(BaseModel):
     message: str
 
 
-# The move facts models. A null states a fact, so every member is sent and the published
-# schema requires each one: a member that admits null defaults to None, as the datasets
-# response rule asks of a field that admits None, and the serialisation schema still lists it
-# as required.
+# A null states a fact, so every member is sent and the published schema requires each one.
 _MOVE_FACTS_CONFIG = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
 
 
@@ -799,8 +770,7 @@ class MoveFactsModel(BaseModel):
     )
 
 
-# A `MoveFactsModel` serialises with its nulls, which state facts, though the doors dump
-# responses with `exclude_none=True`.
+# Serialises with its nulls, which state facts, though the doors dump with `exclude_none=True`.
 MoveFactsWire = Annotated[
     MoveFactsModel,
     PlainSerializer(lambda facts: facts.model_dump(mode="json"), return_type=dict),
@@ -808,8 +778,6 @@ MoveFactsWire = Annotated[
 
 
 def _states_move_facts(rendering: Mapping[str, object]) -> bool:
-    """Whether a file of `rendering` is one whose link states move facts, a bare frame-layout
-    Parquet file, as `render.states_move_facts` reads a rendering's options."""
     return (
         rendering.get("layout") == "frame"
         and rendering.get("format") == "parquet"
@@ -820,9 +788,9 @@ def _states_move_facts(rendering: Mapping[str, object]) -> bool:
 def shared_move_facts(
     files: Iterable[tuple[Mapping[str, object], MoveFactsModel | None]],
 ) -> MoveFactsModel | None:
-    """The move facts a version's listed files share, given each file's rendering and the
-    facts its link states: those every bare frame-layout Parquet file states, `None` when none
-    is listed, one states none or two differ, which `Manifest.move_facts` states."""
+    """The move facts every listed bare frame-layout Parquet file states, or `None` if one states
+    none or two differ.
+    """
     stated = [facts for rendering, facts in files if _states_move_facts(rendering)]
     if not stated or any(facts is None or facts != stated[0] for facts in stated):
         return None
@@ -830,8 +798,6 @@ def shared_move_facts(
 
 
 FILE_FACTS_CONTEXT = "file_move_facts"
-"""The serialization context key under which each artifact entry states its own
-`move_facts` (`ArtifactEntryModel`). The snapshot door dumps with it set."""
 
 
 class ArtifactEntryModel(BaseModel):
@@ -848,10 +814,9 @@ class ArtifactEntryModel(BaseModel):
     created_at: str
     tier: str
     url: str = Field(
-        description="the artifact's stable download link, "
-        "`/api/datasets/{id}/{content_version}/files/{artifact_digest}`, relative to the API "
-        "host. It never expires: each request checks the version and answers 302 to a signed "
-        "URL valid for five minutes, or refuses snapshot_revoked once the version is taken down"
+        description="the path that names the artifact by its id, version and digest "
+        "(`artifact_delivery.artifact_download_path`). The files of a version are read at "
+        "`GET /v2/datasets/{id}/versions/{cv}/data`"
     )
     enrichment_stamp: str | None = Field(
         default=None,
@@ -873,20 +838,14 @@ class ArtifactEntryModel(BaseModel):
         exclude_if=_is_none,
         description="the facts that guard analysis calls over the frame this frame-layout file "
         "holds (`MoveFactsModel`), stored with its link, nulls kept. Stated on each entry of "
-        "`GET /api/datasets/{id}/{content_version}`, so a reader picks the facts of one "
+        "a stored version's manifest, so a reader picks the facts of one "
         "rendering by its `artifact_digest` when the version's files state different ones and "
         "the manifest's own `move_facts` is absent. Absent on an entry whose file states none "
-        "and on every entry of the other doors, whose manifests list the one rendering they "
-        "served",
+        "and on every entry of a build's own manifest, which lists the one rendering it made",
     )
-    # `move_facts` is stored under its key (`datasets.move_facts`): `move_facts_stamp`, the
-    # stamp of the code index they were read under (`move_facts.facts_stamp`), and
-    # `move_facts_judged`, the digest of the version's judged inputs they read
-    # (`move_facts.judged_digest`). The manifest states them (`Manifest.move_facts`). A stamp
-    # beside no facts says the file states none under that key. No stamp says they are unread
-    # under it. `move_facts_judged` is set on every file that states move facts whose version's
-    # judged record is known, read or not, so an unread file's refill reads under it
-    # (`operations.move_facts_refill`).
+    # `move_facts` is stored under its key: the stamp and the judged digest. A stamp with no facts
+    # means the file states none, and no stamp means they are unread. `move_facts_judged` is set
+    # even when unread, so a reader can tell which key is missing.
     move_facts_stamp: str | None = Field(default=None, exclude=True)
     move_facts_judged: str | None = Field(default=None, exclude=True)
 
@@ -894,57 +853,23 @@ class ArtifactEntryModel(BaseModel):
     def _file_facts_when_asked(
         self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
     ):
-        """Leave `move_facts` out unless the dump's context sets `FILE_FACTS_CONTEXT`."""
         dumped = handler(self)
         if not (info.context or {}).get(FILE_FACTS_CONTEXT):
             dumped.pop("move_facts", None)
         return dumped
 
-    def stored_move_facts(self) -> dict[str, object] | None:
-        """The row stored of `move_facts` (`datasets.move_facts`): this file's digest, its key
-        and the facts, null when the file states none. `None` when they are unread, which
-        stores nothing."""
-        if self.move_facts_stamp is None or self.move_facts_judged is None:
-            return None
-        return facts_row(
-            artifact_digest=self.artifact_digest,
-            key=FactsKey(stamp=self.move_facts_stamp, judged=self.move_facts_judged),
-            facts=None if self.move_facts is None else self.move_facts.model_dump(mode="json"),
-        )
-
 
 @dataclass(frozen=True)
 class FactsKey:
-    """The key a file's move facts are stored and read under, beside the file's digest
-    (`datasets.move_facts`): `stamp`, the facts stamp of the code index and the release
-    coverage (`move_facts.facts_stamp`), and `judged`, the digest of the version's judged
-    inputs the facts read (`move_facts.judged_digest`). A row is final for its key."""
+    """A stored row is final for its key."""
 
     stamp: str
     judged: str
 
 
-DERIVED_JUDGED = ""
-"""The `judged` of a derived frame's row, whose facts come from its roots' facts, which a run
-checks against the request's roots (`analysis._record_stands`), and from no judged record."""
-
-
-def facts_row(*, artifact_digest: str, key: FactsKey, facts: object) -> dict[str, object]:
-    """The JSON a `datasets.move_facts` row stores of a file's move facts under `key`: the
-    digest of the file they describe, the key and `facts`, null when the file states none."""
-    return {
-        "artifact_digest": artifact_digest,
-        "stamp": key.stamp,
-        "judged": key.judged,
-        "facts": facts,
-    }
-
-
 def facts_row_under(
     rows: Iterable[Mapping[str, object]], key: FactsKey | None
 ) -> Mapping[str, object] | None:
-    """The row of `rows`, the rows stored for one file (`StoredArtifactLocation.move_facts`),
-    whose key is `key`, `None` when none is or `key` is `None`."""
     if key is None:
         return None
     return next(
@@ -958,7 +883,6 @@ def facts_row_under(
 
 
 def _nested_model(annotation: object) -> type[BaseModel] | None:
-    """The model `annotation` contains, alone, optional or as list items, else `None`."""
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return annotation
     for arg in get_args(annotation):
@@ -968,9 +892,7 @@ def _nested_model(annotation: object) -> type[BaseModel] | None:
 
 
 def _missing_members(model: type[BaseModel], value: object, *, at: str = "") -> list[str]:
-    """The members `model` declares that `value`, and each model nested in it, lacks, by
-    dotted path. A member stated only when it differs from its default (`exclude_if`) may be
-    absent."""
+    """Members absent from `value`, by dotted path. One with `exclude_if` may be absent."""
     if not isinstance(value, Mapping):
         return []
     missing: list[str] = []
@@ -992,12 +914,9 @@ def _missing_members(model: type[BaseModel], value: object, *, at: str = "") -> 
 def stored_move_facts(
     stored: object, *, row: str, level: int = logging.WARNING
 ) -> MoveFactsModel | None:
-    """`stored`, move facts read from a store's JSON, as `MoveFactsModel`, `None` when it is
-    null or unreadable. Unreadable is a shape this build does not read, or a dict lacking any
-    member the models declare: the models default a nullable member to None, and a null
-    `sum_all`, `sum_over` or call `code` says the call passes, so a truncated row must not
-    read as one. An unreadable row logs one line naming `row`, at `level`. Every read of stored
-    facts takes this helper (`linked_move_facts`, `derived_frame_facts`)."""
+    """`None` when null or unreadable. A dict lacking a declared member is unreadable: a null `code`
+    or `sum_all` says a call passes, so a truncated row must not read as one.
+    """
     if stored is None:
         return None
     missing = _missing_members(MoveFactsModel, stored)
@@ -1013,55 +932,11 @@ def stored_move_facts(
 def linked_move_facts(
     row: Mapping[str, object] | None, *, subject_id: str, artifact_digest: str
 ) -> MoveFactsModel | None:
-    """The facts `row`, the row stored for the file of `artifact_digest` under the serving
-    key (`facts_row_under`), states, else `None`: no row, a row of none and a row of a shape
-    this build does not read state none. An unreadable shape is logged with the subject and
-    the digest."""
     if row is None:
         return None
     return stored_move_facts(
         row.get("facts"), row=f"subject_id={subject_id} artifact_digest={artifact_digest}"
     )
-
-
-@dataclass(frozen=True)
-class RecordRead:
-    """A derived frame's move facts record read under one stamp (`derived_frame_facts`):
-    `facts`, the JSON of facts `MoveFactsModel` reads whole, `None` for a run whose result
-    stated none or a record this build cannot read, which `readable` false marks."""
-
-    facts: Mapping[str, object] | None
-    readable: bool = True
-
-
-def derived_frame_facts(
-    stored: Mapping[str, object] | None,
-    *,
-    subject_id: str,
-    artifact_digest: str,
-    written: bool = False,
-) -> RecordRead | None:
-    """The record a derived frame's file has under the serving stamp
-    (`VersionRecordWriter.read_derived_facts`), which the run that computed the frame wrote
-    (`analysis.derived_facts_stamp`): a read of the facts, a read of none, or `None` for no
-    record. A record whose facts this build cannot read (`stored_move_facts`) reads as one of
-    none, marked unreadable: it states no facts. An unreadable record is logged as a warning
-    when `written`, the read back of the run that wrote it (`analysis._recorded_facts`), and
-    at debug on every other read. Every door stating a derived frame's facts reads them
-    here."""
-    if stored is None or "facts" not in stored:
-        return None
-    facts = stored.get("facts")
-    if facts is None:
-        return RecordRead(facts=None)
-    read = stored_move_facts(
-        facts,
-        row=f"subject_id={subject_id} artifact_digest={artifact_digest}",
-        level=logging.WARNING if written else logging.DEBUG,
-    )
-    if read is None:
-        return RecordRead(facts=None, readable=False)
-    return RecordRead(facts=cast("Mapping[str, object]", facts))
 
 
 class ColumnOptionModel(BaseModel):
@@ -1215,14 +1090,13 @@ class DefinitionModel(BaseModel):
     schema_version: int
     spec_id: str
     identity: Mapping[str, object] = Field(
-        description="the identity-core document, shaped as dfo_apis.search.models.terms.identity.BaseIdentity "
-        "and published at GET /api/search/json-schema"
+        description="the identity-core document, shaped as dfo_apis.search.models.terms.identity.BaseIdentity"
     )
 
 
 class RetentionModel(BaseModel):
-    """How long a version can still be fetched, which `dfo_apis.datasets.render.retention` computes when a
-    door serves the version. No stored body holds it."""
+    """How long a version can still be fetched (`dfo_apis.presentation.reads.retention`). No stored
+    body holds it."""
 
     model_config = ConfigDict(extra="forbid")
     pinned: bool = Field(
@@ -1237,7 +1111,7 @@ class RetentionModel(BaseModel):
         "for 30 days. After it, a file selector or download link request "
         "that must render its file again renews the frame for 30 days if the frame's bytes "
         "survive, and otherwise refuses `artifact_expired`. A rebuild of unchanged data through "
-        "`GET /api/datasets/{id}` or `POST /api/datasets` stores the frame again. Absent when "
+        "`POST /v2/datasets/{id}/versions` stores the frame again. Absent when "
         "pinned. It can be in the past",
     )
 
@@ -1327,10 +1201,8 @@ class TraceModel(TypedDict, extra_items=object):
     ]
 
 
-# A trace states what is unknown as null (`family_member_digest`, a `party_totals_left_out`
-# entry's `provenance`), and the doors dump responses with `exclude_none=True`, which drops
-# null keys from a typed dict. A trace serialises as the dict it validated to, so its nulls
-# reach the wire, while validation and the JSON schema stay `TraceModel`'s.
+# A trace states unknowns as null, which the doors' `exclude_none=True` would drop from a typed
+# dict, so it serialises as the dict it validated to.
 Trace = Annotated[TraceModel, PlainSerializer(lambda trace: trace)]
 
 
@@ -1345,8 +1217,7 @@ class Manifest(BaseModel):
     row for each method. `None` means a version record minted before this field existed, whose old
     inline `statistics` no fact carries. The per-series detail itself lives in the
     `series-statistics/1` Parquet artifact every door that returns a
-    `Manifest` lists in `artifacts` whenever `series_count` is not `None`
-    (`dfo_apis.datasets.render.render_and_store.render_and_store_series_statistics`), never
+    `Manifest` lists in `artifacts` whenever `series_count` is not `None`, never
     inline on this model.
 
     `output_options` is `None` on a version record minted before the field
@@ -1357,8 +1228,7 @@ class Manifest(BaseModel):
     instant.
     """
 
-    # `move_facts` is computed and left out when None, so the serialisation schema keeps it
-    # out of `required`.
+    # `move_facts` is left out when None, so the serialisation schema keeps it out of `required`.
     model_config = ConfigDict(extra="forbid", json_schema_extra=optional_in_schema("move_facts"))
     schema_version: int = 1
     definition: DefinitionModel
@@ -1414,7 +1284,4 @@ class Manifest(BaseModel):
     )
     @property
     def move_facts(self) -> MoveFactsWire | None:
-        """The move facts every listed bare frame-layout Parquet file states, the files whose
-        rendering states them (`render.states_move_facts`), `None` when none is listed, one
-        states none or two differ. The facts therefore apply to any of the listed files."""
         return shared_move_facts((a.rendering, a.move_facts) for a in self.artifacts)

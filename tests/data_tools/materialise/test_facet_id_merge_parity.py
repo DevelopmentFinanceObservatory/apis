@@ -1,9 +1,5 @@
-"""Guards parity between `dfo_data_tools.datacommons.graph.client.GraphClient`'s dated read (Search's
-`observation_facets_batch` with dates) and its undated read
-(`variable_facets_batch`, used by materialise): for the same raw
-/v2/observation response body, both fold repeated orderedFacets blocks into
-one Facet per distinct facetId, in the same
-(facet_id, obs_count, earliest_date, latest_date) order.
+"""The dated and undated observation reads fold repeated `orderedFacets` blocks into the same
+facets, in the same order.
 """
 
 from __future__ import annotations
@@ -94,8 +90,7 @@ def test_duplicate_facet_id_merge_matches_between_search_and_materialise():
 
 
 def test_merged_dates_and_values_stay_index_aligned_in_block_order():
-    """dates/values concatenate block by block, never re-sorted: block one's
-    "2021" precedes block two's "2019"/"2020" in the merged lists."""
+    """Dates and values concatenate block by block and are never re-sorted."""
     search_facets = parse_ordered_facets(_ORDERED_FACETS, _TOP_FACETS_MAP, with_dates=True)
     merged_a = next(f for f in search_facets if f.facet_id == "A")
 

@@ -1,5 +1,3 @@
-"""Serve the test catalogue and release outside pytest."""
-
 import os
 import shutil
 import tempfile
@@ -15,9 +13,6 @@ from tests.data_tools.release.support import build_session_release
 
 SDMX_BASE_URL = "https://datacommons.one.org/core/api"
 
-# What the surfaces read at construction and startup. The doubles stand in for every service
-# these name. `offline_services()` sets them, and a test that enters the app's lifespan sets
-# them too.
 STARTUP_ENV = {
     "DFO_PUBLIC_SITE_URL": "https://site.example",
     "DATASETS_GRAPH_BASE_URL": SDMX_BASE_URL,
@@ -29,10 +24,6 @@ STARTUP_ENV = {
 
 @contextmanager
 def offline_services() -> Iterator[None]:
-    """Do for a process outside pytest what `tests/conftest.py` does for the test suite: set
-    `STARTUP_ENV` where unset, install the fake origin catalogue service, publish the suite's
-    graph release (`build_session_release`) to a temporary `GRAPH_RELEASE_URI`, and bind the
-    release the process's release service serves, which every surface reads."""
     for name, value in STARTUP_ENV.items():
         os.environ.setdefault(name, value)
     release_dir = Path(tempfile.mkdtemp(prefix="test-graph-release-"))

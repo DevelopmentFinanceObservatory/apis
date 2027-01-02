@@ -1,5 +1,3 @@
-"""Pins the checks `checked_index` runs on coverage rows before they become an index."""
-
 from __future__ import annotations
 
 import pyarrow as pa
@@ -29,8 +27,6 @@ _FACETS = {"f1": FacetMetadata(provenance_id="provenance/Test", observation_peri
 
 
 def _table(*, n_obs: list[int], years: list[int]) -> pa.Table:
-    """Rows of variable `V1` under facet `f1` from `country/FRA` to `country/KEN`, one per
-    year in `years`, each stating its `n_obs` beside a mask holding that one year."""
     return pa.table(
         {
             "variable": ["V1"] * len(years),
@@ -64,7 +60,7 @@ def test_checked_index_raises_on_n_obs_year_mask_mismatch() -> None:
 
 
 def test_checked_index_raises_on_a_repeated_series_key() -> None:
-    # Two rows share (V1, f1, FRA, KEN); each row alone satisfies the popcount invariant.
+    # Two rows share a key, and each alone satisfies the popcount invariant.
     table = _table(n_obs=[1, 1], years=[2007, 2008])
     with pytest.raises(CoverageArtifactError, match=r"1 row\(s\) repeating"):
         checked_test_index(table, {"V1": _TWO_ROLE}, _FACETS, horizon=_HORIZON)
@@ -87,8 +83,7 @@ def test_checked_index_raises_on_a_repeated_series_key() -> None:
 def test_checked_index_refuses_a_one_role_variable_whose_rows_mix_an_empty_and_a_set_entity(
     names: RoleNames, rows: list[tuple[str, str]]
 ) -> None:
-    # Every row of a variable lacking a role must leave that role's column empty; one
-    # empty row beside a populated one would let a bound lookup on the lacking role match.
+    # An empty role cell beside a populated one would let a bound lookup on the lacking role match.
     table, horizon = coverage_table(
         [("V1", "f1", donor, recipient, [2020]) for donor, recipient in rows]
     )

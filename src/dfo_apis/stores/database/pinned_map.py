@@ -1,14 +1,7 @@
-"""Rows of `datasets.pinned_version_map` (`1011_v2_pinned_version_map.sql`): legacy version
-references, keyed by the v1 pair.
+"""Legacy version references, keyed by the v1 (dataset, `cv_`) pair.
 
-A v1 content version hashes the frame alone, so two v1 datasets with the same rows share one
-old `cv_`. A v2 `cv_` hashes the dataset and the rows, so each of them maps to a kept
-version of its dataset. Every read here takes the old `cv_` with a dataset: no redirect, release or
-revocation joins on a bare old `cv_`. `datasets-maintenance admin migrate-pins` and
-`admin backfill-cited-frames` write the rows (`pin_migration.map_pair`,
-`keeping.store_in_place`).
-
-Every function runs inside a caller's `Transaction`.
+A v1 `cv_` hashes the rows alone, so two datasets can share one: no redirect, release or revocation
+joins on a bare old `cv_`. Every function runs inside a caller's `Transaction`.
 """
 
 from __future__ import annotations
@@ -21,17 +14,13 @@ from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import MappingSupport
 
 type VersionReference = str | tuple[str, str]
-"""How stored content names a version: a v2 `cv_`, or a dataset with a version, the form a v1
-version needs."""
+"""A v1 version needs its dataset; a v2 `cv_` does not."""
 
 _COLUMNS = "old_dataset, old_version, dataset_id, new_version, support"
 
 
 @dataclass(frozen=True)
 class PinnedMapping:
-    """The v1 pair (`old_dataset`, `old_version`) mapped to the kept version `new_version` of
-    the v2 dataset `dataset_id`."""
-
     old_dataset: str
     old_version: str
     dataset_id: str
@@ -40,8 +29,7 @@ class PinnedMapping:
 
 
 def insert_pinned_mapping(tx: Transaction, mapping: PinnedMapping) -> bool:
-    """Write the mapping. Return whether this call wrote it. A v1 pair maps to one version, and
-    an existing row stays as it was."""
+    """Returns whether this call wrote it; an existing row stays."""
     row = tx.fetch_one(
         f"INSERT INTO datasets.pinned_version_map ({_COLUMNS}) VALUES (%s, %s, %s, %s, %s) "
         "ON CONFLICT (old_dataset, old_version) DO NOTHING RETURNING old_dataset",
@@ -57,7 +45,6 @@ def insert_pinned_mapping(tx: Transaction, mapping: PinnedMapping) -> bool:
 
 
 def get_pinned_mapping(tx: Transaction, old_dataset: str, old_version: str) -> PinnedMapping | None:
-    """The mapping of the v1 pair, or `None`."""
     row = tx.fetch_one(
         f"SELECT {_COLUMNS} FROM datasets.pinned_version_map "
         "WHERE old_dataset = %s AND old_version = %s",
@@ -69,10 +56,10 @@ def get_pinned_mapping(tx: Transaction, old_dataset: str, old_version: str) -> P
 def pinned_version_under(
     tx: Transaction, dataset_id: str, old_version: str
 ) -> PinnedMapping | None:
-    """The mapping a `/v2` path naming `old_version` under `dataset_id` follows: the row with
-    `dataset_id` as its old dataset, else a row with it as the v2 dataset, since a moved
-    dataset's path names the new dataset beside the old `cv_`. Every row of one v2 dataset and
-    one old `cv_` names the same version, so the answer is one version or `None`."""
+    """The mapping a `/v2` path naming `old_version` under `dataset_id` follows.
+
+    `dataset_id` may be the old dataset or, after a move, the v2 one.
+    """
     row = tx.fetch_one(
         f"SELECT {_COLUMNS} FROM datasets.pinned_version_map "
         "WHERE old_version = %s AND (old_dataset = %s OR dataset_id = %s) "
@@ -85,8 +72,6 @@ def pinned_version_under(
 def pinned_versions_under(
     tx: Transaction, pairs: Collection[tuple[str, str]]
 ) -> dict[tuple[str, str], PinnedMapping]:
-    """The mapping of each of `pairs`, a dataset and an old `cv_`, that has one
-    (`pinned_version_under`), in one read."""
     if not pairs:
         return {}
     datasets, versions = zip(*sorted(set(pairs)), strict=True)
@@ -109,8 +94,7 @@ def pinned_versions_under(
 def equivalent_frame_versions(
     tx: Transaction, frames: Sequence[tuple[str, str]]
 ) -> dict[tuple[str, str], tuple[str, str]]:
-    """Resolve v1 or canonical frame pairs to the recorded v2 dataset and version, withdrawn
-    versions included."""
+    """Includes withdrawn versions."""
     if not frames:
         return {}
     datasets, versions = zip(*frames, strict=True)
@@ -135,17 +119,85 @@ def equivalent_frame_versions(
 
 
 class PinnedPair(NamedTuple):
-    """A v1 version record the map maps to the v2 version `version_id`."""
-
     subject_id: str
     content_version: str
     version_id: str
 
 
+def pairs_of_versions(tx: Transaction, versions: Set[str]) -> set[tuple[str, str]]:
+    rows = tx.fetch_all(
+        "SELECT old_dataset, old_version FROM datasets.pinned_version_map "
+        "WHERE new_version = ANY(%s)",
+        (sorted(versions),),
+    )
+    return {(cast(str, row["old_dataset"]), cast(str, row["old_version"])) for row in rows}
+
+
+def versions_of_pairs(tx: Transaction, pairs: Set[tuple[str, str]]) -> set[str]:
+    rows = tx.fetch_all(
+        f"SELECT m.new_version FROM datasets.pinned_version_map m JOIN {_PAIRS} "
+        "ON m.old_dataset = n.dataset AND m.old_version = n.version",
+        _columns(pairs),
+    )
+    return {cast(str, row["new_version"]) for row in rows}
+
+
+def names_of(tx: Transaction, versions: Set[VersionReference]) -> set[VersionReference]:
+    """`versions` with every other v1 pair that names one of them, under posted ids too."""
+    v2 = sorted(each for each in versions if isinstance(each, str))
+    bound = tx.fetch_all(
+        "SELECT old_version, ARRAY[old_dataset, dataset_id] AS datasets "
+        "FROM datasets.pinned_version_map WHERE new_version = ANY(%s)",
+        (v2,),
+    )
+    pairs = {each for each in versions if not isinstance(each, str)}
+    pairs |= {
+        (dataset, cast(str, row["old_version"]))
+        for row in bound
+        for dataset in cast("list[str]", row["datasets"])
+    }
+    rows = tx.fetch_all(
+        f"SELECT a.posted_spec_id, n.version FROM datasets.spec_alias a JOIN {_PAIRS} "
+        "ON a.served_spec_id = n.dataset",
+        _columns(pairs),
+    )
+    posted = {(cast(str, row["posted_spec_id"]), cast(str, row["version"])) for row in rows}
+    return {*versions, *pairs, *posted}
+
+
+def groupings_of(tx: Transaction, pairs: Set[tuple[str, str]]) -> set[tuple[str, str]]:
+    rows = tx.fetch_all(
+        f"SELECT r.subject_id, r.content_version FROM datasets.version_record r JOIN {_PAIRS} "
+        "ON r.subject_id = n.dataset AND r.base_content_version = n.version",
+        _columns(pairs),
+    )
+    return {(cast(str, row["subject_id"]), cast(str, row["content_version"])) for row in rows}
+
+
+def is_recorded(tx: Transaction, pair: tuple[str, str]) -> bool:
+    row = tx.fetch_one(
+        "SELECT 1 AS known FROM datasets.version_record "
+        "WHERE subject_id = %s AND content_version = %s "
+        "UNION ALL SELECT 1 FROM datasets.version_revocation "
+        "WHERE subject_id = %s AND content_version = %s LIMIT 1",
+        (*pair, *pair),
+    )
+    return row is not None
+
+
+_PAIRS = "unnest(%s::text[], %s::text[]) AS n(dataset, version)"
+
+
+def _columns(pairs: Set[tuple[str, str]]) -> tuple[list[str], list[str]]:
+    named = sorted(pairs)
+    return [dataset for dataset, _ in named], [version for _, version in named]
+
+
 def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> list[PinnedPair]:
-    """Write the v1 revocation (`datasets.version_revocation`) of every v1 pair the map maps to
-    `version_id`, and return the pairs this call revoked. A pair revoked before keeps its row.
-    Another v1 dataset's record of the same old `cv_` stays unrevoked."""
+    """Revoke every v1 pair mapped to `version_id`, returning those newly revoked.
+
+    Another dataset's record of the same old `cv_` stays.
+    """
     rows = tx.fetch_all(
         "SELECT old_dataset, old_version FROM datasets.pinned_version_map WHERE new_version = %s",
         (version_id,),
@@ -156,8 +208,7 @@ def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> lis
 
 
 def revoke_pairs(tx: Transaction, pairs: Sequence[tuple[str, str, str]]) -> set[tuple[str, str]]:
-    """Write the v1 revocation of each (dataset, version, reason) of `pairs` that has a record,
-    and return the pairs this call revoked. A pair revoked before keeps its row."""
+    """Pairs with no record are skipped. Returns those newly revoked."""
     if not pairs:
         return set()
     datasets, versions, reasons = zip(*pairs, strict=True)
@@ -179,13 +230,10 @@ def revoke_pairs(tx: Transaction, pairs: Sequence[tuple[str, str, str]]) -> set[
 def withdrawn_references(
     tx: Transaction, references: Set[VersionReference], *, exclude_withdrawal: str | None = None
 ) -> set[VersionReference]:
-    """The `references` that name a withdrawn version. A `cv_` is withdrawn when it has a
-    `withdrawal` row. A v1 pair is when the pair, or the version it groups or cuts, is revoked
-    (`datasets.version_revocation`) or is mapped to a withdrawn version. As for a v1 read, a
-    pair under a posted id is also looked up under each served id bound to it.
+    """The `references` that name a withdrawn version, posted ids included.
 
-    When classifying a replacement, ignore that withdrawal and only those legacy
-    revocations caused solely by it. An older or unattributed revocation still wins.
+    `exclude_withdrawal` ignores that withdrawal and revocations caused solely by it, to classify a
+    replacement.
     """
     versions = sorted(
         ref for ref in references if isinstance(ref, str) and ref != exclude_withdrawal
@@ -241,7 +289,6 @@ def withdrawn_references(
 
 
 def revoked_pairs(tx: Transaction, pairs: Set[tuple[str, str]]) -> set[tuple[str, str]]:
-    """Those of the v1 `pairs` that have a revocation of their own."""
     if not pairs:
         return set()
     datasets, versions = zip(*sorted(pairs), strict=True)
@@ -255,10 +302,11 @@ def revoked_pairs(tx: Transaction, pairs: Set[tuple[str, str]]) -> set[tuple[str
 
 
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
-    """Every revoked v1 pair the map maps to a v2 version with no withdrawal, by version: v1
-    does not serve the pair, and v2 serves its kept version. A pair revoked before a build
-    issued the version again is left out: the operator named the version alone, and the pair stays
-    revoked. One revoked after that is owed a takedown of the version."""
+    """Revoked v1 pairs mapped to a v2 version with no withdrawal, which v2 still serves.
+
+    A pair revoked before a build issued the version again is left out, as the operator named the
+    version alone.
+    """
     rows = tx.fetch_all(
         "SELECT r.subject_id, r.content_version, m.new_version FROM datasets.version_revocation r "
         "JOIN datasets.pinned_version_map m "
@@ -282,11 +330,16 @@ __all__ = [
     "PinnedMapping",
     "PinnedPair",
     "get_pinned_mapping",
+    "groupings_of",
     "insert_pinned_mapping",
+    "is_recorded",
+    "names_of",
+    "pairs_of_versions",
     "pinned_version_under",
     "pinned_versions_under",
     "revoke_pairs",
     "revoke_pinned_pairs",
     "revoked_pairs",
     "revoked_unwithdrawn",
+    "versions_of_pairs",
 ]

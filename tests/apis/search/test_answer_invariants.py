@@ -1,41 +1,9 @@
-"""Ten invariants of an answer, each checked on the cells of one grid.
+"""Ten invariants of an answer, each checked on the cells of one grid: the first door and the
+resubmit door over the fixture world of `_answer_invariants_world`.
 
-A cell is a route (standard, or a role route with named or discovered destinations, read per
-pair or in bulk), a row set, an answer kind, a unit request, a date request, the preview on
-or off, a facet pin and an order of the two named places. Each cell runs the first door and
-the resubmit door over the fixture world (`_answer_invariants_world`), and each door's
-region is assembled into the part the wire returns, whose Specs carry their rendered
-sentences. Every check compares two things the engine computed, or one of them with the rows
-the world holds, and returns one message per disagreement naming both sides:
-
-- `i1_plan_is_the_source`: the sentence, sources, scope, facets, dates, counts and the
-  `year_unavailable` departure agree with each other and with the preview, and read the
-  same with the preview off.
-- `i2_door_equality`: an answer and its unchanged resubmit state the same things.
-- `i3_one_election`: the answer, a datasets read of its Spec and every unit decision elect
-  the same source.
-- `i4_dates`: `latest` names the latest year served, and an answer holds data exactly when
-  the world holds a point in the years asked.
-- `i5_provenance_less_dispatch`: a top facet with no provenance is served, and a read that
-  binds no provenance still refuses it.
-- `i6_nearest_real_is_the_relaxed_answer`: a suggestion states what the relaxed query
-  answers.
-- `i7_one_sentence_names_the_answer`: the pipeline streams no sentence of its own, and the
-  part's one sentence names the Spec its response states.
-- `i8_place_order_independence`: both orders of the named places answer and request alike.
-- `i9_latency`: no door makes a request or a serial step beyond the same door at c669cc874
-  where that door gave the same answer, and beyond a bound of its own where it did not.
-- `i11_download_is_the_datasets_read`: the rows and years a Spec states for its file are
-  the ones a datasets read of its Spec reads.
-- `i10_election_warnings`: a door warns an election warning exactly when it runs the
-  election: a first answer warns `family_total_absent` for exactly the Specs it holds whose
-  member is not its family's total, a resubmit warns it only where it elects again among
-  the walked family, and no resubmit warns `slot_defaulted`.
-
-The grid test runs a strength-4 covering array of the cells (`GRID`,
-`_grid_cells.ANSWER_INVARIANTS`), and every cell under `DFO_FULL_GRIDS=1`. `i9_latency`
-holds a door to a recorded bound, so it runs on the covering array's cells only
-(`checks_for`), and every other invariant runs on every cell the test runs.
+The grid runs the covering array `_grid_cells.ANSWER_INVARIANTS`, or every cell under
+`DFO_FULL_GRIDS=1`. `i9_latency` holds a door to a recorded bound, so it runs on the covering
+array's cells only.
 """
 
 from __future__ import annotations
@@ -116,8 +84,6 @@ _CLOCK_YEAR = 2026
 PREVIEWS = (True, False)
 PINS = ("none", "provenance", "unit")
 ORDERS = ("dcid_order", "reversed")
-# The source a provenance pin names in each row set: the one a dateless election passes
-# over, or the only one.
 _PIN_SOURCE = {
     "overlap": ALT,
     "projection": PROJ,
@@ -155,17 +121,11 @@ class Cell:
 
 
 def cannot_exist(cell: Cell) -> str | None:
-    """Why no request forms `cell`, or None when one does."""
     if cell.order == "reversed" and cell.route.startswith("discovered"):
         return "a discovered route names no place, so it has one order"
     if cell.pin == "unit" and cell.unit != "none":
         return "an identity's unit axis holds a request or a ref, never both"
     return None
-
-
-# ---------------------------------------------------------------------------
-# What an answer states.
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -202,7 +162,6 @@ class Stated:
     preview_truncated: bool
 
     def facet(self, axis: str) -> tuple[str | None, str | None]:
-        """The `(ref, selection)` stated on `axis`. A missing axis states neither."""
         return next(((ref, sel) for a, ref, sel in self.facets if a == axis), (None, None))
 
     def dimension(self, label: str) -> int | None:
@@ -214,8 +173,6 @@ _STATED: dict[int, tuple[Answer, tuple[Stated, ...]]] = {}
 
 
 def statements(answer: Answer) -> tuple[Stated, ...]:
-    """What each Spec of `answer` states on the wire, in the order of `answer.specs`, read
-    once per answer."""
     if id(answer) not in _STATED:
         read = tuple(_read_statements(spec) for spec in answer.specs)
         _STATED[id(answer)] = (answer, read)
@@ -227,10 +184,6 @@ def _stat_vars(spec: Spec) -> tuple[str, ...]:
 
 
 def _read_statements(spec: Spec) -> Stated:
-    """One wire Spec's statements. Its sentence is the wire `rendered_sentence`, which is
-    its token plan read in order; `year_unavailable` holds the years shown by each
-    `year_unavailable` departure the Spec raises
-    (`engine.departures.spec_departure_facts`)."""
     resolved = spec.resolved
     plan = resolved.sentence_plan or []
     assert resolved.rendered_sentence == "".join(token.text for token in plan)
@@ -291,7 +244,6 @@ def _read_statements(spec: Spec) -> Stated:
 
 
 def differences(a: Stated, b: Stated, *, ignoring: frozenset[str] = frozenset()) -> list[str]:
-    """Each field `a` and `b` state differently, as `field: a's value against b's`."""
     return [
         f"{f.name}: {getattr(a, f.name)!r} against {getattr(b, f.name)!r}"
         for f in fields(Stated)
@@ -299,21 +251,15 @@ def differences(a: Stated, b: Stated, *, ignoring: frozenset[str] = frozenset())
     ]
 
 
-# Warnings about the query's wording. A resubmit posts the prices the first answer defaulted,
-# so it has nothing to default.
+# Warnings about the query's wording. A resubmit posts the prices the first answer defaulted.
 _QUERY_WARNINGS = frozenset({"default_not_declared"})
 
-# Warnings an election raises: a slot a declared default fixed, and a member that is not its
-# family's total. A first answer elects, and so does a resubmit whose member walk settles a
-# family wider than the members it posts. `i10_election_warnings` holds each door to them.
-# `membership_unverified` describes the identity's member walk, which every door runs, so
-# the doors' comparisons hold it equal.
+# Warnings an election raises, which `i10_election_warnings` holds to each door.
+# `membership_unverified` is raised by every door's member walk, so door comparisons keep it.
 _ELECTION_WARNINGS = frozenset({"family_total_absent", "slot_defaulted"})
 
 
 def outcome(answer: Answer) -> tuple:
-    """What an answer states outside its Specs: its status, reason, window-gap fact and
-    warnings, or the refusal or error it raised."""
     if answer.result is None:
         return ("refused", answer.refusal, answer.error)
     result = answer.result
@@ -334,10 +280,6 @@ def outcome(answer: Answer) -> tuple:
 def _status(answer: Answer) -> str:
     return answer.result.status if answer.result is not None else "refused"
 
-
-# ---------------------------------------------------------------------------
-# The doors of a cell.
-# ---------------------------------------------------------------------------
 
 FIRST, PINNED, RESUBMIT, WINDOWED = (
     "the first answer",
@@ -380,8 +322,6 @@ def _resubmit_door(
     pin: tuple[str, str] | None = None,
     window: str | None = None,
 ) -> Answer:
-    """`spec`'s identity posted back, with `pin` (an axis and a ref) or the window of the
-    date request `window` added. Two Specs that post the same payload share one answer."""
     payload = spec.definition.model_dump_json()
     key = (world, preview, spec.spec_id, payload, _stat_vars(spec), pin, window)
     if key not in _RESUBMITS:
@@ -409,14 +349,6 @@ def _identity_window(date: str) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class Doors:
-    """The answers of one cell.
-
-    `opened` holds the answers the cell is about: the first door's, or under a pin each
-    resubmit that adds the pin to one of the first door's Specs. `again` pairs each Spec an
-    opened answer states with the unchanged resubmit of it. When the first door states no
-    Spec, `windowed` is the resubmit that asks the dateless answer's Spec for the cell's
-    years, with the cell's pin."""
-
     cell: Cell
     world: World
     first: Answer
@@ -425,7 +357,6 @@ class Doors:
     windowed: Answer | None
 
     def answers(self) -> Iterator[tuple[str, Answer]]:
-        """Every answer of the cell, named by its door."""
         for answer in self.opened:
             yield (FIRST if self.cell.pin == "none" else PINNED), answer
         for _opened, _index, answer in self.again:
@@ -443,9 +374,7 @@ def _pin(cell: Cell) -> tuple[str, str] | None:
 
 
 def doors(cell: Cell) -> Doors:
-    """The cell's answers. A world whose member walk fails opens the first door alone: a
-    resubmit elects its members by that walk, so each of its doors fails retryably
-    (`test_membership_authority`)."""
+    """A resubmit elects by the member walk, so a world whose walk fails opens the first door alone."""
     world = _world(cell.route, cell.row_set, cell.kind)
     first = _first_door(world, cell.order, cell.date, cell.preview, cell.unit)
     if not world.walk_settles:
@@ -476,17 +405,11 @@ def doors(cell: Cell) -> Doors:
     return Doors(cell=cell, world=world, first=first, opened=opened, again=again, windowed=windowed)
 
 
-# ---------------------------------------------------------------------------
-# What the world holds.
-# ---------------------------------------------------------------------------
-
 type Years = tuple[int | None, int | None]
 _EVERY_YEAR: Years = (None, None)
 
 
 def _asked(date: str) -> Years | None:
-    """The years a date request asks for: every year for a query naming no date, None for
-    `latest`."""
     request = DATES[date]
     if request is None:
         return _EVERY_YEAR
@@ -495,8 +418,6 @@ def _asked(date: str) -> Years | None:
 
 
 def _read(date: str) -> Years | None:
-    """The years a date request reads: an open end stops at the clock, and a query naming
-    no date reads every year."""
     asked = _asked(date)
     if asked is None or asked == _EVERY_YEAR:
         return asked
@@ -512,7 +433,6 @@ def _within(year: int, years: Years | None) -> bool:
 def _held_years(
     world: World, stat_var: str, *, provenance: object = any, unit: object = any
 ) -> dict[str, set[int]]:
-    """Each place's years of `stat_var`, on the facets of one source or unit when named."""
     held: dict[str, set[int]] = {}
     for row in world.rows:
         facet_provenance, facet_unit = FACETS[row.facet_id]
@@ -535,7 +455,6 @@ def _holds_points(world: World, stat_var: str, years: Years | None, **facets: ob
 
 
 def _admitted(cell: Cell) -> dict[str, object]:
-    """The facets a cell's native unit request and pin admit, as `_held_years` filters."""
     admitted: dict[str, object] = {}
     if cell.unit == "native":
         admitted["unit"] = USD
@@ -543,10 +462,6 @@ def _admitted(cell: Cell) -> dict[str, object]:
         admitted[pin[0]] = pin[1]
     return admitted
 
-
-# ---------------------------------------------------------------------------
-# I1. The plan is the source.
-# ---------------------------------------------------------------------------
 
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 _SCOPE_COUNT = re.compile(r"across the (\d+) (?:recipient|provider)s? with data")
@@ -558,7 +473,6 @@ def _main_clause(sentence: str) -> str:
 
 
 def _sources_named(byline: str) -> tuple[str, ...]:
-    """The sources a sentence's byline names, in the order it names them."""
     found = [
         (match.start(), dcid)
         for dcid, label in SOURCE_LABELS.items()
@@ -597,9 +511,6 @@ def _sentence_years(spec: Stated) -> list[int]:
 
 
 def _dates_agree(spec: Stated) -> Iterator[str]:
-    """The years the sentence names against coverage's window, the span of the variables'
-    date ranges and the headline. An answer to a query naming no date states no window, and
-    its sentence dates the span its variables hold."""
     years = _sentence_years(spec)
     spans = {
         (int(start[:4]), int(end[:4])) for _sv, start, end in spec.date_ranges if start and end
@@ -631,9 +542,6 @@ def _scope_agrees(spec: Stated) -> Iterator[str]:
 
 
 def _year_departure_agrees(cell: Cell, spec: Stated) -> Iterator[str]:
-    """Each `year_unavailable` departure's years shown against coverage's window, and a
-    clipped closed range against whether the Spec raises one. The years a no-data answer's
-    series holds are checked against the world by `_window_gap_fact_agrees`."""
     asked = _asked(cell.date)
     for shown in spec.year_unavailable:
         if shown is not None and spec.window is not None and None not in spec.window:
@@ -658,8 +566,6 @@ def _year_departure_agrees(cell: Cell, spec: Stated) -> Iterator[str]:
 
 
 def _preview_agrees(cell: Cell, world: World, spec: Stated) -> Iterator[str]:
-    """The statements of one Spec against the series its preview serves, and those series
-    against the rows the world holds."""
     if spec.preview is None or spec.preview_omitted is not None or spec.preview_truncated:
         return
     served = [s for s in spec.preview if s.dates]
@@ -682,7 +588,6 @@ def _preview_agrees(cell: Cell, world: World, spec: Stated) -> Iterator[str]:
     points = [(s, date) for s in served for date in s.dates]
     years = sorted({int(date[:4]) for _s, date in points})
     if years and spec.window is None and _asked(cell.date) == _EVERY_YEAR:
-        # A query naming no date states no window: its sentence dates what it serves.
         if _sentence_years(spec) != sorted({years[0], years[-1]}):
             yield (
                 f"the preview serves {years[0]} to {years[-1]} and the sentence dates "
@@ -715,7 +620,6 @@ def _preview_agrees(cell: Cell, world: World, spec: Stated) -> Iterator[str]:
         held = _held_years(world, series.stat_var, provenance=series.provenance, **unit)
         in_years = {year for year in held.get(series.place or "", set()) if _within(year, read)}
         served_years = {int(date[:4]) for date in series.dates}
-        # `latest` serves one point of a series, a range every point in its years.
         if not served_years <= in_years or (read is not None and served_years != in_years):
             yield (
                 f"the preview serves {sorted(served_years)} of {series.provenance} at "
@@ -724,8 +628,6 @@ def _preview_agrees(cell: Cell, world: World, spec: Stated) -> Iterator[str]:
 
 
 def _spans(world: World, stat_vars: Iterable[str], **facets: object) -> set[tuple[int, int]]:
-    """The span each facet of `stat_vars` runs across the places, on the facets of one
-    source or unit when named."""
     spans = set()
     for stat_var, facet_id in itertools.product(stat_vars, FACETS):
         provenance, unit = FACETS[facet_id]
@@ -743,10 +645,6 @@ def _spans(world: World, stat_vars: Iterable[str], **facets: object) -> set[tupl
 
 
 def _window_gap_fact_agrees(cell: Cell, world: World, door: str, answer: Answer) -> Iterator[str]:
-    """A no-data answer's `year_unavailable` fact (`RegionResult.window_gap_fact`) against
-    the years asked and the spans the world's series run. A resubmit that finds no
-    observation in the years asked, of a variable whose admitted facets hold rows in other
-    years, carries the fact."""
     result = answer.result
     asked = _asked(cell.date)
     if result is None or result.status != "no_data":
@@ -776,9 +674,6 @@ def _window_gap_fact_agrees(cell: Cell, world: World, door: str, answer: Answer)
 
 
 def _scope_warning_agrees(answer: Answer) -> Iterator[str]:
-    """A scope count in a response's warning against the scope each of its Specs lists. No
-    warning counts an empty scope: a response that lists no member resolved across none. A
-    response that states no Spec serves no member, so its warning counts none."""
     if answer.result is None:
         return
     specs = statements(answer)
@@ -802,9 +697,6 @@ def _scope_warning_agrees(answer: Answer) -> Iterator[str]:
 
 
 def i1_plan_is_the_source(run: Doors) -> list[str]:
-    """Every statement an answer makes agrees with its other statements, with what its
-    preview serves and with the rows the world holds, and the same answer with the preview
-    off states the same."""
     cell, world = run.cell, run.world
     found: list[str] = []
     for door, answer in run.answers():
@@ -838,15 +730,7 @@ def i1_plan_is_the_source(run: Doors) -> list[str]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# I2. Door equality.
-# ---------------------------------------------------------------------------
-
-
 def i2_door_equality(run: Doors) -> list[str]:
-    """An answer and the unchanged resubmit of each Spec it states say the same things; an
-    answer with no Spec and the resubmit asking the dateless Spec for the same years end
-    alike, warnings included."""
     found: list[str] = []
     door = FIRST if run.cell.pin == "none" else PINNED
     for opened, index, again in run.again:
@@ -856,7 +740,6 @@ def i2_door_equality(run: Doors) -> list[str]:
             )
             continue
         first, second = statements(opened)[index], statements(again)[0]
-        # A candidates response carries no preview on its Specs.
         ignoring = _PREVIEW_FIELDS if first.preview is None else frozenset()
         found += [
             f"{door} against its unchanged resubmit states {difference}"
@@ -876,19 +759,12 @@ def i2_door_equality(run: Doors) -> list[str]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# I3. One election.
-# ---------------------------------------------------------------------------
-
 _READS: dict[tuple, tuple[str | None, str | None, int, Years | None] | str] = {}
 
 
 def _mint_request(world: World, stat_var: str, identity: dict) -> MaterialisationRequest:
-    """The request a mint of an identity with no facet binding makes: its entities under
-    the variable's declared roles, and its window, an open end stopping at the clock
-    (`dfo_data_tools.materialise.vocabulary.window.election_window`)."""
-    # Imported here: the recorder runs this module on a copy of c669cc874, whose
-    # `dfo_data_tools.materialise.vocabulary.window` holds no `election_window`, and measures no datasets read there.
+    # Imported here: the recorder also runs this module on a copy of c669cc874, which has no
+    # `election_window`.
     from dfo_data_tools.materialise.vocabulary.window import election_window
 
     window = identity["requested_window"]
@@ -913,14 +789,6 @@ def _mint_request(world: World, stat_var: str, identity: dict) -> Materialisatio
 def _datasets_read(
     world: World, spec: Spec
 ) -> tuple[str | None, str | None, int, Years | None] | str:
-    """The source and unit a datasets read of `spec`'s identity elects, the rows it reads
-    and the first and last years they span (None with no row), or the name of the refusal
-    it raises.
-
-    The read builds its request from the identity alone
-    (`dfo_apis.datasets.identities.adapter.to_materialisation_request`) and previews it as a mint elects
-    (`dfo_data_tools.materialise.run.pipeline.materialise_preview`). For an identity with no facet binding the request
-    equals the one a mint makes (`_mint_request`)."""
     identity = spec.definition.identity.model_dump(mode="json", exclude_none=True)
     stat_var = spec.resolved.members[0].ref.ref
     key = (world, stat_var, json.dumps(identity, sort_keys=True))
@@ -964,9 +832,6 @@ def _datasets_read(
 
 
 def _unserved_places_stated(world: World, spec: Stated) -> Iterator[str]:
-    """An answer naming places serves one group across them, and states as unserved
-    (`ResolvedSpec.unserved_entities`) exactly the named places its preview serves no
-    point at."""
     if world.discovered or spec.preview is None:
         return
     if spec.preview_omitted is not None or spec.preview_truncated:
@@ -983,10 +848,6 @@ def _unserved_places_stated(world: World, spec: Stated) -> Iterator[str]:
 
 
 def i3_one_election(run: Doors) -> list[str]:
-    """The source an answer cites is the source a datasets read of its Spec elects, the
-    election a mint runs, and the source every unit decision behind the answer elects. The
-    rows that read returns lie inside the years the answer states. A named place the one
-    group does not serve is stated as unserved, at each door that previews."""
     cell, world = run.cell, run.world
     found: list[str] = []
     for door, answer in run.answers():
@@ -994,7 +855,6 @@ def i3_one_election(run: Doors) -> list[str]:
             found += [f"in {door}, {message}" for message in _unserved_places_stated(world, said)]
             read = _datasets_read(world, spec)
             if isinstance(read, str):
-                # A provenance-less top facet refuses a read that binds no provenance (`i5`).
                 if read != DefaultFacetUndefinedError.__name__ or said.sources:
                     found.append(
                         f"{door} cites {said.sources} and a datasets read of its Spec raises {read}"
@@ -1038,16 +898,7 @@ def i3_one_election(run: Doors) -> list[str]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# I4. Dates.
-# ---------------------------------------------------------------------------
-
-
 def i4_dates(run: Doors) -> list[str]:
-    """`latest` names the latest year the cited sources hold at the places served, every
-    cited source holds a point in the years read, and an answer holds data exactly when the
-    world holds a point there, so a wholly future window answers from the facet holding
-    those years."""
     cell, world = run.cell, run.world
     read = _read(cell.date)
     found: list[str] = []
@@ -1079,8 +930,8 @@ def i4_dates(run: Doors) -> list[str]:
                 )
             ]
     if cell.unit == "converting" or cell.kind == "nearest_real":
-        # A converting request serves whichever facets a recipe reaches, and a nearest-real
-        # world's asked variable holds no row: `i1` and `i6` cover what those answers serve.
+        # A converting request serves any facet a recipe reaches, and a nearest-real world's asked
+        # variable has no row: `i1` and `i6` cover those.
         return found
     admitted = _admitted(cell)
     if cell.pin == "none":
@@ -1091,8 +942,7 @@ def i4_dates(run: Doors) -> list[str]:
                 f"{FIRST} is {outcome(run.first)[:3]} and {len(with_points)} variables "
                 f"hold a point of {admitted or 'any facet'} in the years {cell.date} reads"
             )
-    # Under a unit request a pinned source in another unit converts, so only an answer with
-    # no unit request is held to the pinned facet's own points.
+    # Under a unit request a pinned source in another unit converts.
     pinned = run.opened if cell.pin != "none" and cell.unit == "none" else ()
     for said, answer in zip(statements(run.first), pinned, strict=False):
         holds = any(_holds_points(world, stat_var, read, **admitted) for stat_var in said.stat_vars)
@@ -1104,15 +954,7 @@ def i4_dates(run: Doors) -> list[str]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# I5. Provenance-less top facets.
-# ---------------------------------------------------------------------------
-
-
 def i5_provenance_less_dispatch(run: Doors) -> list[str]:
-    """A Spec that states no source, because the facet its plan elected carries no
-    provenance, still serves that facet's points, by facet id, and names no source; a
-    datasets read of the Spec, which binds no provenance, still refuses."""
     found: list[str] = []
     for door, answer in run.answers():
         for spec, said in zip(answer.specs, statements(answer), strict=True):
@@ -1138,22 +980,12 @@ def i5_provenance_less_dispatch(run: Doors) -> list[str]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# I6. Nearest-real.
-# ---------------------------------------------------------------------------
-
-
 def i6_nearest_real_is_the_relaxed_answer(run: Doors) -> list[str]:
-    """A nearest-real suggestion states what the same query answers with the relaxed
-    binding left out, and an answer that found no observation at its named places suggests
-    exactly the Specs that query answers with. A preview either side states as timed out is
-    not compared. One missing with no reason is."""
     cell = run.cell
     if cell.kind != "nearest_real" or cell.pin != "none":
         return []
     suggestions = run.first.specs
     if not suggestions and (run.world.discovered or outcome(run.first)[1] != "no_observations"):
-        # A relaxation probes the named places of an answer that found no observation.
         return []
     relaxed = _first_door(
         _world(cell.route, cell.row_set, cell.kind, True),
@@ -1180,28 +1012,7 @@ def i6_nearest_real_is_the_relaxed_answer(run: Doors) -> list[str]:
     ]
 
 
-# ---------------------------------------------------------------------------
-# I7. The bind-stage sentence.
-# ---------------------------------------------------------------------------
-
-
-def i7_one_sentence_names_the_answer(run: Doors) -> list[str]:
-    """The first door's pipeline streams no sentence: the part's one sentence goes out with
-    the response, built from the part the response states
-    (`sentence_events.response_sentence_events`)."""
-    first = run.first
-    if first.recorder.sentences:
-        return [f"{FIRST} streamed sentences at requests {first.recorder.sentences}"]
-    return []
-
-
-# ---------------------------------------------------------------------------
-# I8. Place order.
-# ---------------------------------------------------------------------------
-
-
 def _without_timings(value: Any) -> Any:
-    """`value` without the step timings (`ms`) a trace records."""
     if isinstance(value, dict):
         return {k: _without_timings(v) for k, v in value.items() if k != "ms"}
     if isinstance(value, list):
@@ -1210,8 +1021,6 @@ def _without_timings(value: Any) -> Any:
 
 
 def i8_place_order_independence(run: Doors) -> list[str]:
-    """The same named places in the other order give the same answer, warnings, requests and
-    serial depth at every door."""
     cell = run.cell
     if cell.order == "dcid_order":
         return []
@@ -1248,10 +1057,6 @@ def i8_place_order_independence(run: Doors) -> list[str]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# I9. Latency.
-# ---------------------------------------------------------------------------
-
 _FIXTURES = Path(__file__).parents[2] / "fixtures"
 _BASE_PATH = _FIXTURES / "answer_invariants_requests_c669cc874.json"
 _BRANCH_PATH = _FIXTURES / "answer_invariants_requests_uncompared.json"
@@ -1270,11 +1075,6 @@ _RESUBMIT_DOORS = frozenset({PINNED, RESUBMIT, WINDOWED})
 
 
 def measured(answer: Answer) -> dict[str, Any]:
-    """What I9 keeps of one answer: its outcome, the series, points and omission each Spec's
-    preview serves, its requests by client method and its serial depth, the requests and
-    depth of its nearest-real relaxations' member walks, the requests of its alternates'
-    and re-election siblings' member walks, and the requests and depth of its Specs'
-    facet-option builds."""
     served = []
     for spec in answer.specs:
         observations = spec.resolved.observations
@@ -1305,8 +1105,6 @@ def _measurements(path: Path) -> dict[str, Any]:
 
 
 def _measurement(path: Path, cell: Cell, door: str, index: int) -> dict[str, Any] | None:
-    """The measurement `path` holds for one door of `cell`, None when it holds none. A
-    door's list holds None at each position the file does not hold."""
     held = _measurements(path)
     indices = held["doors"].get(str(cell), {}).get(DOOR_KEYS[door], ())
     record = indices[index] if index < len(indices) else None
@@ -1325,13 +1123,6 @@ def requests_beyond(
     granted: Mapping[str, int] | None = None,
     granted_steps: int = 0,
 ) -> Iterator[str]:
-    """Each way `now` requests more or runs deeper than `limit`, past the reads of the
-    member walks its nearest-real relaxations, alternates and re-election siblings ran
-    beyond those `limit` records, the reads of its facet-option builds beyond those
-    `limit` records, the serial steps by which its deepest relaxation walk and its deepest
-    facet-option build exceed `limit`'s (`measured`), and the reads `granted` and the serial
-    steps `granted_steps` add. The walks of alternates and siblings run beside the elected
-    shape's, so they earn no serial step."""
     none = {"requests": {}, "depth": 0}
     walk, held = now.get("relaxation_walk", none), limit.get("relaxation_walk", none)
     facets = now.get("facet_options", none)
@@ -1359,9 +1150,6 @@ def requests_beyond(
 
 
 def _rate_table_reads(now: dict[str, Any]) -> dict[str, int]:
-    """The rate-table reads a door made, each counted once (`Recorder.counts`): the table
-    load its bound-unit gate makes to check that every served row converts
-    (`convertibility.unit_coverage`)."""
     return {
         request: count
         for request, count in now["requests"].items()
@@ -1370,14 +1158,9 @@ def _rate_table_reads(now: dict[str, Any]) -> dict[str, int]:
 
 
 def _batched_type_read(now: dict[str, Any], limit: dict[str, Any]) -> dict[str, int]:
-    """The batched reads a door makes in place of per-node reads `limit` holds. A resubmit
-    reads the types of its posted places in one request
-    (`promote_places._phase_where_places`), and grounding reads the types of a Spec's bound
-    entities in one request and the labels of those types in one more
-    (`grounding._ground_entities_and_sources`), where the recorded door read each node in
-    turn. A door is granted at most one batched read for each per-node read it no longer
-    makes, so it never makes more requests than `limit`. Empty for a door that makes as
-    many per-node reads as `limit`."""
+    """A resubmit and grounding read types in one batched request where c669cc874 read each node, so
+    a door is granted at most one batched read per per-node read it drops.
+    """
     granted = {
         batch: limit["requests"].get(single, 0) - now["requests"].get(single, 0)
         for single, batch in ((_TYPE_READ, _TYPE_BATCH_READ), (_TYPE_LABEL_READ, _LABEL_READ))
@@ -1386,11 +1169,6 @@ def _batched_type_read(now: dict[str, Any], limit: dict[str, Any]) -> dict[str, 
 
 
 def _role_kind_read(door: str, now: dict[str, Any], limit: dict[str, Any]) -> dict[str, int]:
-    """The read a resubmit makes after its label read to type the flow-role entities the code
-    index lists on no axis they are posted on (`dfo_apis.search.models.terms.role_kinds.check_role_kinds`), one
-    request and one serial step. The grid's places are no party of the fixture index, so a
-    resubmit door makes it, and no other door does. Empty for a door that made no such read
-    beyond `limit`."""
     read = now["requests"].get(_ROLE_KIND_READ, 0) - limit["requests"].get(_ROLE_KIND_READ, 0)
     return {_ROLE_KIND_READ: 1} if door in _RESUBMIT_DOORS and read > 0 else {}
 
@@ -1402,13 +1180,9 @@ def _names_read_in_place_of_labels(
     batched: Mapping[str, int],
     role_kind: Mapping[str, int],
 ) -> dict[str, int]:
-    """The `node_arcs_many` reads a door makes in place of label reads it is allowed and does
-    not make. A provenance's name reads through the citation rule (`materialise.
-    provenance_doc.read_source_names`) in one `node_arcs_many` request, where the recorded
-    door read it in one `node_labels_batch` request. A door is granted one such read for each
-    label read `limit` and the batched reads (`_batched_type_read`) allow it beyond the ones it
-    makes, past its role-kind read (`_role_kind_read`), so its requests never total more than
-    those `limit` allows."""
+    """A provenance's name reads in one `node_arcs_many` request where c669cc874 used
+    `node_labels_batch`, so a door may swap label reads for these without exceeding the total.
+    """
     unused = (
         limit["requests"].get(_LABEL_READ, 0)
         + batched.get(_LABEL_READ, 0)
@@ -1424,10 +1198,8 @@ def _names_read_in_place_of_labels(
 
 
 def _pair_read_in_place_of_bulk(now: dict[str, Any], limit: dict[str, Any]) -> dict[str, int]:
-    """Grant a pair read only when a narrowed discovered scope drops a bulk read.
-
-    A source pin can leave one recipient below the bulk cap. Each removed bulk
-    request permits one per-pair request; retained bulk requests permit none.
+    """A source pin can leave one recipient below the bulk cap, so each removed bulk read permits
+    one per-pair read.
     """
     count = min(
         now["requests"].get(_PAIR_READ, 0),
@@ -1439,12 +1211,6 @@ def _pair_read_in_place_of_bulk(now: dict[str, Any], limit: dict[str, Any]) -> d
 def held_grants(
     door: str, now: dict[str, Any], limit: dict[str, Any]
 ) -> tuple[dict[str, int], int]:
-    """The reads and serial steps `door` may make beyond a recorded door with its answer:
-    batched reads in place of per-node reads (`_batched_type_read`), pair reads in place of
-    bulk reads (`_pair_read_in_place_of_bulk`), node reads in place of label reads
-    (`_names_read_in_place_of_labels`), and a resubmit's role-kind read with its one step
-    (`_role_kind_read`). `i9_latency` and the record's rewrite both hold a door by
-    these."""
     role_kind_read = _role_kind_read(door, now, limit)
     batched = _batched_type_read(now, limit)
     granted = Counter(batched | _pair_read_in_place_of_bulk(now, limit) | role_kind_read)
@@ -1455,16 +1221,6 @@ def held_grants(
 
 
 def _preview_reads(cell: Cell, answer: Answer) -> list[dict[str, Any]]:
-    """The reads a door's preview may add to the same door with the preview off, as the
-    request lists and serial steps it may choose between.
-
-    A preview serving no series reads nothing. A per-pair read makes one GET per series and
-    one label read after them. Under a unit request each series first plans its conversion
-    in two reads of materialise's graph, six when it converts, and a converting preview
-    loads the rate table in two reads. A bulk route may instead make one bulk read and one
-    label read. Converting, it plans each StatVar from the reads its unit gate made, and
-    between the two reads its request's view of the rate cache rereads the table's refresh
-    date. The catalogue lists the rate table, so no label read carries it."""
     series = [s for said in statements(answer) for s in said.preview or ()]
     if not series:
         return [{"requests": {}, "depth": 0}]
@@ -1490,8 +1246,6 @@ def _preview_reads(cell: Cell, answer: Answer) -> list[dict[str, Any]]:
 
 
 def _preview_bound(cell: Cell, answer: Answer, now: dict[str, Any], off: dict[str, Any]) -> str:
-    """How the door requests beyond its preview-off door and every list its preview may
-    add, empty when one list covers it."""
     found = ""
     for reads in _preview_reads(cell, answer):
         limit = {
@@ -1511,9 +1265,6 @@ def _preview_bound(cell: Cell, answer: Answer, now: dict[str, Any], off: dict[st
 
 
 def _window_answer_reads(cell: Cell, door: str, answer: Answer) -> list[str]:
-    """The requests a first or windowed door made once its ground phase began, when it
-    answers that its window holds no point and suggests nothing: the answer states no label,
-    so the phase may read only what its unit decision reads from materialise's graph."""
     result = answer.result
     if (
         door not in _GROUND_PHASES
@@ -1533,54 +1284,12 @@ def _window_answer_reads(cell: Cell, door: str, answer: Answer) -> list[str]:
 def i9_latency(run: Doors) -> list[str]:
     """No door makes a request or runs a serial step it did not need.
 
-    Each door is measured (`measured`) and held to the first of these that applies:
-
-    - The door of the same cell, door and position at c669cc874, when that door gave the
-      same outcome and served the same rows: no more requests of any kind and no deeper
-      serial chain. `answer_invariants_requests_c669cc874.json` holds every door of the grid
-      measured there.
-    - For a door c669cc874 answered differently or not at all, the measurement recorded for
-      it on this branch in `answer_invariants_requests_uncompared.json`, under the same
-      condition. That file holds the covering array's doors with no comparable door at
-      c669cc874 and either no preview-off door with their outcome or a record held from
-      before one matched. A re-recording keeps an entry while its door passes it, drops one
-      c669cc874 now bounds, and replaces one only with `--grow`.
-      `_answer_invariants_record` regenerates both files and refuses a list that grows.
-
-    A preview-on door is also held to its own preview-off door plus the reads its preview
-    may make (`_preview_reads`), which is the whole bound of one neither file answers for.
-    A door none of these bounds fails.
-
-    A door whose nearest-real relaxations walk their members may exceed its bound by those
-    walks' reads and by the serial steps of the deepest walk alone, since the walks run side
-    by side (`grounding._walked_relaxations`).
-
-    A door whose alternates or re-election siblings walk their members may exceed its bound
-    by those walks' reads, and by no serial step: the walks start beside the elected
-    shape's (`phase_place_materialise._start_alternate_walks`).
-
-    A door may exceed its bound by the reads its Specs' facet options make
-    (`option_coverage._maybe_build_facet_options`), built for every Spec whose coverage is
-    not streamed, and by the serial steps of its deepest build.
-
-    A first or windowed door answering that its window holds no point makes no request
-    once its ground phase begins, beyond its unit decision's reads
-    (`_window_answer_reads`).
-
-    A door may make a batched read in place of each per-node type or type-label read its
-    bound holds (`_batched_type_read`), and a resubmit one read and one serial step typing its
-    flow-role entities for their roles' kinds (`_role_kind_read`).
-
-    A discovered bulk source pin may narrow the scope below the bulk cap, replacing each
-    removed bulk read with at most one pair read (`_pair_read_in_place_of_bulk`).
-
-    A door held to c669cc874 may exceed it by one load of each rate table it reads
-    (`_rate_table_reads`). Its bound-unit gate loads them to refuse a conversion the tables
-    cannot serve before the answer is definite, a check c669cc874 left to the preview.
-
-    The grid holds one creditor and two debtors. An open role with 1, 5 and 40 members is
-    covered by `test_read_plan_invariants.py::
-    test_an_open_origin_preview_makes_one_read_per_debtor_however_many_creditors`."""
+    A door is held to the same door at c669cc874 where that gave the same answer, else to its record
+    in `answer_invariants_requests_uncompared.json`, and a preview-on door also to its preview-off
+    door plus `_preview_reads`. `_answer_invariants_record` regenerates both files and refuses a
+    list that grows without `--grow`. Member walks and facet-option builds run side by side or
+    beside the elected shape, so their reads are granted, and so are `held_grants`.
+    """
     cell = run.cell
     found: list[str] = []
     off_doors: dict[tuple[str, int], Answer] = {}
@@ -1627,11 +1336,6 @@ def i9_latency(run: Doors) -> list[str]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# I10. Election warnings.
-# ---------------------------------------------------------------------------
-
-
 def _election_warnings(answer: Answer, code: str) -> list[str]:
     if answer.result is None:
         return []
@@ -1639,9 +1343,7 @@ def _election_warnings(answer: Answer, code: str) -> list[str]:
 
 
 def _is_window_answer(result: RegionResult) -> bool:
-    """An answer for data outside the years asked: no Spec, `no_observations`, and the
-    `year_unavailable` fact naming the years asked and the span the elected member's series
-    runs."""
+    """An answer for data outside the years asked."""
     return (
         not result.specs
         and result.no_data_reason == "no_observations"
@@ -1650,12 +1352,6 @@ def _is_window_answer(result: RegionResult) -> bool:
 
 
 def _expected_family_warnings(world: World, answer: Answer) -> list[str]:
-    """The `family_total_absent` messages an answer's election raises: one for each Spec the
-    part holds (its own, a flagged match, an alternate match) whose one member is not its
-    family's total (`World.lacks_total`), and one for an answer for data outside the years
-    asked (`_is_window_answer`) whose elected member is not. A
-    nearest-real suggestion is a Spec of another query, whose own first answer raises its
-    warning."""
     result = answer.result
     if result is None:
         return []
@@ -1672,19 +1368,11 @@ def _expected_family_warnings(world: World, answer: Answer) -> list[str]:
 
 
 def i10_election_warnings(run: Doors) -> list[str]:
-    """A door warns an election warning exactly when it runs the election. A first answer
-    warns `family_total_absent` for exactly the Specs it holds whose member is not its
-    family's total, and so does a nearest-real suggestion's own first answer, the relaxed
-    query's. A resubmit posts the member and any default. When the mint's member walk
-    settles, the resubmit holds the walked family and elects again among it, so it warns
-    `family_total_absent` where the first answer of the query its Spec answers does: the
-    relaxed query's for a nearest-real suggestion. When the walk fails, no resubmit
-    answers (`doors`). The world declares no slot default, so no door
-    warns `slot_defaulted`. The comparisons between doors leave these warnings out
-    (`outcome`), and this check states where each belongs.
-
-    The first door warns `membership_unverified` in a world whose walk fails, and no door
-    does in a world whose walk settles."""
+    """A first answer warns `family_total_absent` for the Specs whose member is not its family's
+    total. A resubmit whose walk settles elects again among the walked family, so it warns where
+    the first answer of its Spec's query does. The world declares no slot default, so no door
+    warns `slot_defaulted`.
+    """
     cell = run.cell
     first_answers = [(FIRST, run.world, run.first)] if cell.pin == "none" else []
     relaxed_world = (
@@ -1722,15 +1410,7 @@ def i10_election_warnings(run: Doors) -> list[str]:
     return found
 
 
-# ---------------------------------------------------------------------------
-# I11. Download facts.
-# ---------------------------------------------------------------------------
-
-
 def i11_download_is_the_datasets_read(run: Doors) -> list[str]:
-    """The rows and years a Spec states for its file (`ResolvedSpec.download`) are those a
-    datasets read of its Spec reads: the same rows when stated exact, at least as many when
-    stated as an upper bound. A Spec whose read refuses has no file to state."""
     found: list[str] = []
     for door, answer in run.answers():
         for spec in answer.specs:
@@ -1766,7 +1446,6 @@ CHECKS: dict[str, Callable[[Doors], list[str]]] = {
     "I4": i4_dates,
     "I5": i5_provenance_less_dispatch,
     "I6": i6_nearest_real_is_the_relaxed_answer,
-    "I7": i7_one_sentence_names_the_answer,
     "I8": i8_place_order_independence,
     "I9": i9_latency,
     "I10": i10_election_warnings,
@@ -1774,16 +1453,10 @@ CHECKS: dict[str, Callable[[Doors], list[str]]] = {
 }
 
 
-# ---------------------------------------------------------------------------
-# The grid.
-# ---------------------------------------------------------------------------
-
 BLOCKS = list(itertools.product(ROUTES, ROW_SETS, KINDS, UNIT_TEXT, DATES))
 
 
 def cells(route: str, row_set: str, kind: str, unit: str, date: str) -> Iterator[Cell]:
-    """Every cell of one route, row set, kind, unit request and date request: the product
-    of previews, pins and place orders, the dcid order first."""
     for preview, pin, order in itertools.product(PREVIEWS, PINS, ORDERS):
         yield Cell(route, row_set, kind, unit, date, preview, pin, order)
 
@@ -1808,9 +1481,6 @@ GRID: Grid[Cell] = Grid(
 
 
 def _cells_run() -> dict[tuple[str, ...], list[Cell]]:
-    """The cells the grid test runs, by block in `BLOCKS` order, each block's cells in
-    `cells` order: the committed covering array (`_grid_cells.ANSWER_INVARIANTS`), or every
-    cell a request can form under `DFO_FULL_GRIDS=1`."""
     run: dict[tuple[str, ...], list[Cell]] = {}
     for cell in GRID.run(_grid_cells.ANSWER_INVARIANTS):
         run.setdefault((cell.route, cell.row_set, cell.kind, cell.unit, cell.date), []).append(cell)
@@ -1819,13 +1489,10 @@ def _cells_run() -> dict[tuple[str, ...], list[Cell]]:
 
 CELLS_RUN = _cells_run()
 
-# The cells `i9_latency` checks: the covering array its recorded bound holds.
 I9_CELLS = frozenset(_grid_cells.ANSWER_INVARIANTS)
 
 
 def checks_for(cell: Cell) -> dict[str, Callable[[Doors], list[str]]]:
-    """The checks the grid test runs on `cell`: every check in `CHECKS`, less I9 on a cell
-    outside the covering array."""
     return {
         invariant: check
         for invariant, check in CHECKS.items()
@@ -1848,10 +1515,6 @@ def door_loop() -> Iterator[None]:
 def recorded_engine(
     monkeypatch, search_settings, day_long_reads, door_loop
 ) -> Callable[[str], None]:
-    """The engine as the grid runs it: its hand-offs carry the recorder's logical clock,
-    its unit decisions are logged, and the pair cap sends a bulk route to its bulk read.
-    Under `day_long_reads`, a loaded machine cuts no read of one door that another door makes.
-    Returns the function that sets the cap for a route."""
     fixture_world.carry_logical_clock(monkeypatch)
     fixture_world.log_unit_decisions(monkeypatch)
     fixture_world.log_phases(monkeypatch)
@@ -1867,10 +1530,6 @@ def recorded_engine(
 def test_every_cell_holds_every_invariant(
     recorded_engine, route: str, row_set: str, kind: str, unit: str, date: str
 ) -> None:
-    """Each cell the grid runs (`CELLS_RUN`) runs its doors once and every invariant's
-    check reads them. The cells of one block share their first doors. A
-    failure lists one line per disagreement: the cell, the invariant and the two statements
-    that disagree. I9 runs on the covering array's cells only (`checks_for`)."""
     recorded_engine(route)
     failures: list[str] = []
     for cell in CELLS_RUN[route, row_set, kind, unit, date]:
@@ -1884,8 +1543,6 @@ def test_every_cell_holds_every_invariant(
 def test_a_suggestion_whose_preview_times_out_says_so(
     recorded_engine, monkeypatch: pytest.MonkeyPatch, cut_short: type[Exception]
 ) -> None:
-    """A suggestion's preview read that crosses its deadline, at SDMX or at the graph, leaves
-    a stated omission and no warning, which I6 accepts. I6 still reports a suggestion with neither a preview nor a reason."""
     recorded_engine("named_pair")
     cell = Cell(
         "named_pair", "other_unit", "nearest_real", "none", "since", True, "none", "dcid_order"
@@ -1920,7 +1577,6 @@ def test_a_suggestion_whose_preview_times_out_says_so(
 
 
 _PREVIEWING: contextvars.ContextVar[bool] = contextvars.ContextVar("previewing", default=False)
-# What each client of the world raises for a read past its deadline, and for a failed one.
 _LOST = {
     "graph": (GraphDeadlineFailure, GraphReadFailure),
     "sdmx": (TimeoutError, GraphInfraError),
@@ -1934,9 +1590,6 @@ _LOST = {
 def test_an_answer_outlives_each_read_its_preview_loses(
     recorded_engine, monkeypatch: pytest.MonkeyPatch, route: str, unit: str
 ) -> None:
-    """Each read the preview makes fails in turn, once past its deadline and once outright.
-    The answer comes back with the coverage of the whole one, and its preview has the same
-    figures or states why it has none. Nothing stores it."""
     recorded_engine(route)
     record, build = fixture_world._record, dispatch._build_observations
     made: list[tuple[str, str]] = []
@@ -2020,10 +1673,6 @@ def test_a_bulk_read_substitution_does_not_excuse_extra_pair_reads_or_serial_dep
 
 
 def test_the_grid_skips_only_combinations_no_request_can_form() -> None:
-    """Of the full product of routes, row sets, kinds, unit requests, date requests,
-    previews, pins and place orders, the grid leaves out two kinds of combination, each
-    for a stated reason: a reversed order on a route that names no place, and a unit pin
-    beside a unit request."""
     skipped = [
         (cell, reason)
         for block in BLOCKS
@@ -2043,8 +1692,6 @@ def test_the_grid_skips_only_combinations_no_request_can_form() -> None:
 
 
 def test_i9_checks_exactly_the_committed_cells() -> None:
-    """Every committed cell runs I9 beside every other check, and every other cell runs
-    every check but I9."""
     committed = frozenset(_grid_cells.ANSWER_INVARIANTS)
     every = [cell for _row, cell in GRID.cells()]
     assert committed <= {str(cell) for cell in every}
@@ -2127,12 +1774,7 @@ def test_a_rerecord_keeps_a_held_record_its_door_passes(
     written: str | None,
     grows: bool,
 ) -> None:
-    """`_answer_invariants_record.rerecord` keeps a door's held record while the door passes
-    I9 against it, so a re-record never loosens the bound: a facet-option read the old
-    record lacks leaves the old record, which still refuses a fourth label read outside a
-    facet build, and a held door its preview-off door now bounds stays held. A door the
-    base record now bounds drops. A door added, not measured, answering differently or
-    exceeding its record grows the list."""
+    """A re-record must never loosen the bound."""
     cell = "route/preview_on/pin_none"
     key = (cell, "resubmit", 0)
     held = {} if old is None else {key: old}
@@ -2146,8 +1788,6 @@ def test_a_rerecord_keeps_a_held_record_its_door_passes(
 
 
 def test_the_recorder_lists_only_committed_doors_at_their_positions(tmp_path: Path) -> None:
-    """`_answer_invariants_record` lists the doors of the committed cells alone, and a door
-    whose earlier position is bounded keeps its own position in the written list."""
     committed, other = sorted(_grid_cells.ANSWER_INVARIANTS)[:2]
     same = {"outcome": ["definite", None, None, None], "served": [], "requests": {}, "depth": 1}
     changed = {**same, "served": [[1, 3, None]]}
@@ -2167,8 +1807,7 @@ def test_the_recorder_lists_only_committed_doors_at_their_positions(tmp_path: Pa
 
 
 def test_the_committed_cells_cover_every_four_values_a_request_can_form() -> None:
-    """Every four factor values that some cell a request can form holds, some committed
-    cell holds too, and every committed cell is one a request can form. A factor value
-    added to the grid fails this until `python -m tests._covering_array` regenerates
-    `_grid_cells.ANSWER_INVARIANTS`."""
+    """A factor value added to the grid fails this until `python -m tests._covering_array`
+    regenerates the cells.
+    """
     assert not (gaps := uncovered(GRID, _grid_cells.ANSWER_INVARIANTS)), "\n".join(gaps)

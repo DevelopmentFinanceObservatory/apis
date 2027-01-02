@@ -1,10 +1,6 @@
 """The years of its inputs that each step of an evaluated tree takes, as far as they reach the last
-step.
-
-A step that gives one value for each year passes on the years that the steps over it keep. One that
-takes several years together, or chooses between them, takes every year it asks for, whatever is kept
-of its result. One over two sides, such as a `share`, has a row only for a year that both sides have,
-and takes no other year of either.
+step. A step that takes several years together, or chooses between them, takes every year it asks
+for. A two-sided step takes only years that both sides have.
 """
 
 from __future__ import annotations
@@ -18,15 +14,12 @@ from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.analysis.builds.absent_years import passes
 
 ALL_YEARS = frozenset(range(3000))
-"""What a step that states no period takes."""
 
 
 def years_read(
     tree: Mapping[str, Any], *, held: Mapping[int, frozenset[int]]
 ) -> tuple[list[frozenset[int]], dict[int, frozenset[int]]]:
-    """The years that each derived node of the evaluated `tree` takes, by the node's index
-    (`run.evaluate.EvaluatedStep.node`), and those read of each root, by the root's. `held` are the
-    years that the rows of each root name, by its index. A root that it lacks can have any."""
+    """`held` are the years that the rows of each root name, by index. A root it lacks can have any."""
     steps: list[frozenset[int]] = []
     roots: dict[int, frozenset[int]] = {}
 
@@ -46,8 +39,7 @@ def years_read(
 
 
 def _named(node: Mapping[str, Any], held: Mapping[int, frozenset[int]]) -> frozenset[int]:
-    """The years that the rows of `node` can name, every year for one whose rows do not each name a
-    year of its input."""
+    """Every year for rows that do not each name a year of their input."""
     if "root" in node:
         return held.get(node["root"], ALL_YEARS)
     if _joins_years(node["op_spec"]):
@@ -57,7 +49,6 @@ def _named(node: Mapping[str, Any], held: Mapping[int, frozenset[int]]) -> froze
 
 
 def _joins_years(op_spec: Mapping[str, Any]) -> bool:
-    """Whether a step takes several years together, or chooses between them."""
     parameters = op_spec["parameters"]
     match op_spec["verb"]:
         case Verb.AGGREGATE:
@@ -68,7 +59,6 @@ def _joins_years(op_spec: Mapping[str, Any]) -> bool:
 
 
 def _taken(op_spec: Mapping[str, Any], kept: frozenset[int]) -> frozenset[int]:
-    """The years a step takes, of whose result the steps over it read the years `kept`."""
     parameters = op_spec["parameters"]
     match op_spec["verb"]:
         case Verb.FILTER:

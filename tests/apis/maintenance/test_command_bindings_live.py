@@ -1,18 +1,10 @@
-"""Every `datasets-maintenance` command starts with no graph release and no origin catalogue
-bound, as the maintenance job starts it, and binds what it reads in the run given here.
+"""Every `datasets-maintenance` command runs with no graph release or catalogue bound, as the job
+starts it, and binds what it reads. The suite otherwise binds a release, which hides a command
+that binds none.
 
-The suite's other tests run under a bound release (`tests/conftest.py`), which hides a command
-that binds none. Here each command of `COMMANDS` runs in an empty context, over migrated
-Postgres databases holding one live pin and one version that no pin holds and a conversation
-cites, with `ai`'s copy of each frame. The release and the catalogue are the process services,
-reading published builds. The storage and Cloud Tasks clients are doubles, and the graph and SDMX
-addresses refuse connections.
-
-The test proves less than its table's length suggests. A command marked `idle` finds no row, so a
-read it makes for each row is never tried. And only a read that raises `ReleaseNotBound` or
-`CatalogueNotBound` is seen: `bound_release_or_none`, `current_build_id` and
-`current_source_scope` answer a fallback when nothing is bound and raise nothing, so a command
-that uses one of them unbound passes.
+This proves less than it seems: a read made per row is not tried for an `idle` command, and a read
+that falls back when nothing is bound (`bound_release_or_none`, `current_build_id`,
+`current_source_scope`) passes.
 """
 
 from __future__ import annotations
@@ -43,8 +35,6 @@ from dfo_data_tools.release.serving import service as release_service
 from tests.apis.maintenance.test_cited_frames_live import _ai_copy
 from tests.apis.maintenance.test_maintenance import job_env  # noqa: F401 (fixture)
 from tests.apis.maintenance.test_pin_migration_live import _OLD, _PRINCIPAL, _other_dataset, _pin
-from tests.apis.maintenance.test_warning_backfill import _OUT, _row, _warning
-from tests.apis.maintenance.test_warning_backfill_live import _insert
 from tests.apis.presentation.components.test_component_write_crash_live import (
     presentation,  # noqa: F401 (fixture)
 )
@@ -58,7 +48,6 @@ from tests.apis.stores.database.live_database import (
 from tests.apis.v2.test_versions_live import _rig
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
-# The old id a conversation alone cites, and one that names no dataset.
 _UNPINNED = "spec_" + "3" * 32
 _COMMIT = "a" * 40
 _OPS = "ops_" + "1" * 32
@@ -68,9 +57,9 @@ _REHEARSED = "--bucket working --snapshot snapshot.json --snapshot-sha256 {snaps
 
 
 class Run(NamedTuple):
-    """One run of a command: its flags, filled from the seeded store's names, and its exit
-    status, with the reason for one that is not 0. `idle` says which row the command looks for
-    and the store lacks: such a run shows only what the command reads before its first row."""
+    """`idle` names the row the command looks for and the store lacks, so the run shows only what
+    the command reads before its first row.
+    """
 
     flags: str = ""
     exits: int = 0
@@ -78,9 +67,8 @@ class Run(NamedTuple):
     idle: str = ""
 
 
-# Every command of `cli.build_parser`, in the order the test runs them: the two that keep
-# cited frames come first, so the rest read a store holding kept versions. A command a
-# throwaway store cannot run takes a string in place of its `Run`, the reason in one line.
+# Every command of `cli.build_parser`, the two that keep cited frames first, so the rest read kept
+# versions. A string in place of a `Run` is why a throwaway store cannot run it.
 COMMANDS: dict[str, Run | str] = {
     "admin migrate-pins": Run(),
     "admin backfill-cited-frames": Run(_CITED),
@@ -97,25 +85,20 @@ COMMANDS: dict[str, Run | str] = {
         exits=1, because="the graph refuses the names of the kept version, which has none"
     ),
     "admin map-components": Run("--drain", idle="no card or share is saved"),
+    "admin check-cited-files": Run(),
     "admin check-old-shares": Run(
         "gs://working/old-shares.json",
         exits=1,
         because="no share is saved, so the listed one is missing",
     ),
-    "admin purge": Run("--question aid", idle="no answer is remembered"),
     "admin delete-expired-pinned": Run(idle="no version has expired"),
     "admin takedown": Run(
-        f"{{kept}} --reason test --serving {_COMMIT} --dry-run",
-        exits=4,
-        because="the seeded definition has a graph role with no v2 form, so its v2 id is not known",
+        f"{{kept}} --reason test --rows variable=SV --serving {_COMMIT} --dry-run",
+        exits=1,
+        because="no row of the kept version is one of those",
     ),
     "admin lift-block": Run(
         f"{_UNPINNED} --reason test --by test", exits=1, because="the dataset has no block"
-    ),
-    "admin withhold-rows": Run(
-        f"cv_{'9' * 32} --rows variable=SV --by test --apply",
-        exits=1,
-        because="no block of the version stands",
     ),
     "admin list-excluded-versions": Run(),
     "admin mark-stale": Run("--all --before {now}"),
@@ -126,37 +109,25 @@ COMMANDS: dict[str, Run | str] = {
     ),
     "admin erase-taken-down-shares": Run("--apply", idle="no share is saved"),
     "sweep": Run(idle="no object has expired"),
-    "sweep-export-claims": Run(idle="no claim is open"),
     "recover": Run(),
     "reconcile-slot-holds": Run(idle="no share is live"),
     "age-operations": Run(idle="no row is old enough"),
     "refresh-live-components": Run(idle="component writes are off, so it returns at once"),
-    "backfill-frame1": Run(idle="no version has a frame1 copy"),
-    "settle": Run(),
-    "rewrite-warnings": Run(idle="no warning is in the formats it rewrites"),
     "check-families": Run(),
-    "backfill-descriptions": Run(),
-    "backfill-within-sets": Run("--apply", idle="no definition binds a set of codes"),
     "remint-card-descriptions": Run("--apply --all", idle="no card is saved"),
-    "backfill-frame-summed": Run(idle="no version is derived"),
-    "backfill-party-kind-coverage": Run(),
     "backfill-reporters-combined": Run(),
     "diff-recipes": Run("--report {tmp}/diff.jsonl", idle="no version has a recipe"),
     "record-recipe-golden": Run("--out {tmp}/golden", idle="no version has a recipe"),
     "normalise-recipes": Run("--runner-since 2026-01-01T00:00:00Z", idle="no version has a recipe"),
     "rekey-left-out-recipes": Run(idle="no version has a recipe"),
     "restore-recipes": Run("--run absent", exits=1, because="no run left a pre-image"),
-    "render-ahead": Run(idle="no dataset has a head an analysis read"),
     "list-frame-references": Run("--out {tmp}/frames.jsonl", idle="no card or share is saved"),
     "reference-gate": Run(idle="no card or share is saved"),
     "take-down-share": Run("abcd1234", idle="no share is saved"),
-    # Last, so no other command reads the row `_old_warning` writes for it.
-    "backfill-warnings": Run(exits=1, because="the graph refuses the read its row needs"),
 }
 
 
 def _commands(parser: argparse.ArgumentParser, prefix: str = "") -> Iterator[str]:
-    """The name of each command `parser` takes, a nested one as `admin NAME`."""
     nested = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]
     if not nested:
         yield prefix.strip()
@@ -170,8 +141,6 @@ def test_every_command_is_in_the_table():
 
 
 def _rehearsal() -> tuple[bytes, bytes]:
-    """A snapshot of one `ops_` reference under the identity rules the image serves, and the
-    report that maps it."""
     rules = identity_runtime.runtime_rules()
     snapshot = json.dumps(
         {
@@ -194,8 +163,6 @@ def _rehearsal() -> tuple[bytes, bytes]:
 
 
 def _seed(tmp_path: Path) -> tuple[FakeGCSClient, dict[str, str]]:
-    """Write the pin, the unpinned version and every command's input objects, and return the storage
-    client holding the buckets with the names `COMMANDS` fills its flags from."""
     pool = ConnectionPool(connect=connect_live, size=6)
     store = LiveDatasetStore(connections=pool)
     try:
@@ -259,17 +226,6 @@ def _seed(tmp_path: Path) -> tuple[FakeGCSClient, dict[str, str]]:
     }
 
 
-def _old_warning() -> None:
-    """Write one version with the warning sentence `backfill-warnings` rewrites. With no such
-    row the command returns before it binds anything."""
-    pool = ConnectionPool(connect=connect_live, size=1)
-    try:
-        row = _row(_warning([_OUT]), zero=[_OUT], subject_id="spec_" + "6" * 32)
-        _insert(LiveDatasetStore(connections=pool), row)
-    finally:
-        pool.close_all()
-
-
 @pytest.fixture
 def seeded(
     live_database,  # noqa: F811
@@ -279,8 +235,6 @@ def seeded(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[dict[str, str]]:
-    """The job's environment over the seeded store, and the names `COMMANDS` fills its flags
-    from."""
     client, names = _seed(tmp_path)
     monkeypatch.setattr(storage, "Client", lambda *args, **kwargs: client)
     monkeypatch.setattr(tasks_v2, "CloudTasksClient", MagicMock)
@@ -289,7 +243,6 @@ def seeded(
         row = tx.fetch_one("SELECT current_database() AS name")
     assert row is not None
     monkeypatch.delenv("DATASET_STORE_INSTANCE_CONNECTION_NAME")
-    # `job_env` leaves this one, and with it the pool dials Cloud SQL.
     monkeypatch.delenv("PRESENTATION_STORE_INSTANCE_CONNECTION_NAME", raising=False)
     for prefix, database in (
         ("DATASET_STORE", datasets["DATASET_STORE_DATABASE"]),
@@ -305,7 +258,6 @@ def seeded(
             monkeypatch.setenv(f"{prefix}_{name}", value)
     refused = "http://127.0.0.1:9"
     for name, value in {
-        # The buckets the seeded location rows name.
         "DATASETS_ARTIFACT_BUCKET_WORKING": "working",
         "DATASETS_ARTIFACT_BUCKET_PINNED": "pinned",
         "DFO_TAKEDOWN_COMPONENTS": "true",
@@ -322,10 +274,8 @@ def seeded(
         "GOOGLE_APPLICATION_CREDENTIALS": os.devnull,
     }.items():
         monkeypatch.setenv(name, value)
-    identity_runtime.opens_new_definitions.cache_clear()
     with release_service.singleton.isolated(), catalogue_service.singleton.isolated():
         yield names
-    identity_runtime.opens_new_definitions.cache_clear()
 
 
 # Slow: it builds and seeds two databases once, then runs every command over them.
@@ -335,8 +285,7 @@ def seeded(
     reason="set both live store DSNs",
 )
 def test_each_command_binds_what_it_reads(seeded, monkeypatch: pytest.MonkeyPatch):
-    """Each command exits as the table says and reads no release or catalogue it has not
-    bound, a read whose error it catches and counts among them."""
+    """A read whose error the command catches counts as unbound too."""
     unbound: list[str] = []
     for error in (ReleaseNotBound, CatalogueNotBound):
         monkeypatch.setattr(
@@ -347,12 +296,9 @@ def test_each_command_binds_what_it_reads(seeded, monkeypatch: pytest.MonkeyPatc
     for command, run in COMMANDS.items():
         if isinstance(run, str):
             continue
-        if command == "backfill-warnings":
-            _old_warning()
         unbound.clear()
         argv = [*command.split(), *run.flags.format(**seeded).split()]
         try:
-            # An empty context binds nothing, whatever the suite's fixtures bind.
             status: object = contextvars.Context().run(cli.main, argv)
         except Exception as exc:
             status = type(exc).__name__

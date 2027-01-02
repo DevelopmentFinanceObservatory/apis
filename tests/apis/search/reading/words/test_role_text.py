@@ -1,5 +1,3 @@
-"""Tests the role-text lexicon and its check against door-supplied flow axes."""
-
 from __future__ import annotations
 
 import pytest
@@ -102,8 +100,6 @@ def test_every_member_axis_reads_the_role_a_phrase_asks_every_member_of(
 def test_breakdown_axis_reads_the_role_a_phrase_lists_member_by_member(
     phrase: str, axis: RoleAxis | None, every_member: RoleAxis | None
 ) -> None:
-    """`every_member_breakdown_axis` reads only the each and every phrases, which ask for
-    the breakdown under any operation."""
     query = f"aid to Kenya {phrase}"
     assert breakdown_axis(phrase, query=query) == axis
     assert every_member_breakdown_axis(phrase, query=query) == every_member
@@ -125,7 +121,6 @@ class TestUnrecognised:
 
 class TestDeclaredRoleNamesDoNotDrift:
     def test_every_axis_placed_role_name_resolves_to_its_own_axis(self) -> None:
-        """Every directional role in `dfo_data_tools.platform.vocabulary.declared_roles` maps to the same axis here."""
         checked = 0
         for role_name in KNOWN_ROLE_NAMES:
             axis = axis_for_role(role_name)
@@ -176,27 +171,17 @@ def test_contradicts_true_when_opposite_preposition_immediately_precedes_span() 
 
 
 def test_contradicts_false_at_position_zero_with_nothing_preceding() -> None:
-    """Kenya opens the query -- there is no preceding token to check, so no
-    contradiction is possible regardless of the asserted axis."""
     assert contradicts("Kenya aid", span="Kenya", axis="origin", party=None) is False
 
 
 def test_contradicts_does_not_veto_the_substring_collision_pair() -> None:
-    """ "aid to South Sudan from Sudan" -- Sudan is the donor (origin), South
-    Sudan the recipient (destination). A wider scan would score Sudan
-    "destination" by matching the "South Sudan" substring; contradicts must
-    not fire for either entity's own (correct) door-supplied axis, since it
-    anchors on each entity's own verbatim span, never on a substring match
-    that could confuse "Sudan" with "South Sudan"."""
+    """Each entity is anchored on a separate span, so "Sudan" is not read from inside "South Sudan"."""
     query = "aid to South Sudan from Sudan"
     assert contradicts(query, span="Sudan", axis="origin", party=None) is False
     assert contradicts(query, span="South Sudan", axis="destination", party=None) is False
 
 
 def test_contradicts_checks_every_occurrence_of_the_span() -> None:
-    """ "Kenya announced a plan; aid flows to Kenya from Norway" -- Kenya's
-    first mention has nothing preceding it, but contradicts must still
-    catch a genuine conflict at a later occurrence."""
     query = "Kenya announced a plan; aid flows to Kenya from Norway"
     assert contradicts(query, span="Kenya", axis="origin", party=None) is True
     assert contradicts(query, span="Kenya", axis="destination", party=None) is False
@@ -209,28 +194,19 @@ def test_contradicts_handles_multi_word_spans() -> None:
 
 
 def test_contradicts_does_not_veto_a_second_unrelated_mention_of_the_same_place() -> None:
-    """A scan that returns True whenever ANY occurrence is preceded by an
-    opposite-direction preposition would let a second, unrelated mention of
-    the same place veto a correct, unambiguous answer. Kenya's first
-    occurrence ("from Kenya") supports origin; its second, unrelated
-    occurrence ("traveling to Kenya for meetings") would -- read alone --
-    contradict origin. A supporting occurrence anywhere means the query does
-    state that axis somewhere, so there is nothing to veto."""
+    """A supporting occurrence anywhere means the query states that axis, so an unrelated second
+    mention of the place vetoes nothing.
+    """
     query = "Aid from Kenya to Uganda, with officials traveling to Kenya for meetings next month"
     assert contradicts(query, span="Kenya", axis="origin", party=None) is False
 
 
 def test_contradicts_does_not_veto_a_second_unrelated_mention_reversed_order() -> None:
-    """Same shape as above, with the order of the two mentions reversed:
-    India's donor mention comes first, the unrelated "to India" mention
-    comes second."""
     query = "Donors from India increased funding, with delegates traveling to India for meetings."
     assert contradicts(query, span="India", axis="origin", party=None) is False
 
 
 def test_contradicts_still_fires_when_the_query_states_only_the_opposite_axis() -> None:
-    """contradicts is not inert: a query that states ONLY the opposite
-    direction, with no supporting occurrence anywhere, still vetoes."""
     assert contradicts("aid to Kenya", span="Kenya", axis="origin", party=None) is True
     assert (
         contradicts("aid to Kenya, and also aid to Kenya", span="Kenya", axis="origin", party=None)
@@ -250,9 +226,6 @@ def test_unrecognised_role_text_warning_uses_stable_code() -> None:
 
 
 class TestDebtParties:
-    """A creditor or a debtor draws no contradiction; a source, a recipient or a place with
-    no party keeps the preposition veto."""
-
     @pytest.mark.parametrize(
         ("query", "span", "axis", "party"),
         [
@@ -291,8 +264,6 @@ class TestDebtParties:
     def test_the_parsed_door_reads_the_party_from_role_text(
         self, role_text: str, contradicted: bool
     ) -> None:
-        """A debt party word ("creditor", or its synonym "lender") exempts a parsed origin
-        after "to"; "donor" and "from" name the axis and no debt party."""
         part = ParsedPart(
             variable_text="external debt arrears to",
             entities=[ParsedEntity(text="China", role_text=role_text)],
@@ -310,9 +281,6 @@ class TestDebtParties:
     ],
 )
 def test_a_partyless_origin_after_to_is_read_against_its_familys_party(family, contradicted):
-    """A role posted with no party reads the party its flow family places on its axis: "to"
-    before the origin contradicts aid's source but names a debt's creditor, and with the
-    family unknown no party is known, so nothing is contradicted."""
     role = DoorRole(axis="origin", span="China", preceding=("to",))
     parties = axis_parties(family, "origin")
     assert role_contradicted(role, query="debt to China", parties=parties) is contradicted

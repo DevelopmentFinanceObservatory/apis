@@ -1,5 +1,4 @@
-"""The accessors read the packaged contract, and a missing record set fails
-loudly rather than reading as an empty suite."""
+"""A missing record set must fail rather than read as an empty suite."""
 
 from __future__ import annotations
 
@@ -17,12 +16,6 @@ def test_every_rule_file_is_listed() -> None:
     rules_dir = dfo_client_contract.contract_dir() / "rules"
     files = {p.stem for p in rules_dir.glob("*.json")} - {"rules.schema"}
     assert files == set(dfo_client_contract.RULES)
-
-
-def test_the_served_document_names_its_commit() -> None:
-    source = dfo_client_contract.served_source()
-    assert dfo_client_contract.openapi()["openapi"].startswith("3.")
-    assert len(source["commit"]) == 40
 
 
 def test_website_route_tombstones_publish_disjoint_patterns_and_recovery_only_rows() -> (
@@ -48,7 +41,6 @@ def test_website_route_tombstones_publish_disjoint_patterns_and_recovery_only_ro
 
 
 def test_records_load() -> None:
-    assert dfo_client_contract.scenarios()
     assert dfo_client_contract.ref_examples()
     assert dfo_client_contract.saved_file_examples()
     assert dfo_client_contract.saved_file_schema()["title"] == "Saved file"
@@ -59,7 +51,6 @@ def test_records_load() -> None:
 @pytest.mark.parametrize(
     "load",
     [
-        contract.scenarios,
         contract.ref_examples,
         contract.saved_file_examples,
         contract.provenance_examples,
@@ -68,7 +59,6 @@ def test_records_load() -> None:
 def test_an_empty_record_set_is_a_hard_failure(
     load: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "scenarios").mkdir()
     (tmp_path / "refs").mkdir()
     (tmp_path / "saved-files").mkdir()
     (tmp_path / "provenance").mkdir()
@@ -90,8 +80,9 @@ def test_client_codes_are_sorted_and_listed_once() -> None:
 
 
 def test_client_code_tables_share_codes_only_with_the_refusal_codes() -> None:
-    """A client or proxy code may share a refusal code's spelling, which the
-    validator holds to the same meaning; no other two tables share a code."""
+    """A shared client or proxy code must mean what the refusal code means, which the validator
+    checks.
+    """
     tables = {
         name: {row["code"] for row in table["codes"]}
         for name, table in (

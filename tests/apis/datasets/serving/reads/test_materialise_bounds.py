@@ -1,5 +1,3 @@
-"""Materialisation ceilings report the unit used to measure the overage."""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -22,10 +20,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 
 
 class _AlwaysCapExceededSdmxClient:
-    """A minimal SDMX client double whose `stream_data_batches()` raises a chosen cap error.
-
-    Coverage supplies facet candidates, so tests call only the fetch method.
-    """
+    """Coverage supplies facet candidates, so tests call only the fetch method."""
 
     def __init__(self, *, cap_kind: str, cap: int, observed: int) -> None:
         self._cap_kind = cap_kind
@@ -44,7 +39,6 @@ class _AlwaysCapExceededSdmxClient:
 
 
 def test_byte_cap_exceeded_labels_the_detail_in_bytes_not_rows():
-    """A byte-cap refusal labels `observed` in bytes."""
     stat_var = "dcid:BoundsTestByteCap"
     facet = Facet(
         facet_id="facet1",
@@ -82,7 +76,7 @@ def test_byte_cap_exceeded_labels_the_detail_in_bytes_not_rows():
             coverage=_coverage_index([(stat_var, _RECIPIENT)]),
         )
 
-    assert excinfo.value.code == "over_ceiling"
+    assert excinfo.value.code == "too_many_rows"
     assert excinfo.value.detail is not None
     assert "1048576 bytes" in excinfo.value.detail
     assert "1048576 rows" not in excinfo.value.detail

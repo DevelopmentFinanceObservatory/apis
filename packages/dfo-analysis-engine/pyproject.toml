@@ -7,14 +7,9 @@ requires-python = ">=3.12"
 dependencies = [
     "pyarrow>=26.0.1",
     "pydantic>=2.14.4",
-    # rolling.py and recipe.py hash their preimages as RFC 8785 canonical JSON.
     "rfc8785>=0.1.4",
-    # The verbs read and build `dfo_frame_grammar.Frame`, which holds its rows as an
-    # Arrow table behind the `arrow` extra.
     "dfo-spec-kit-frame-grammar[arrow]",
-    # identity.py canonicalizes an op-spec with `dfo_spec_kit.identity.canonicalize`.
     "dfo-spec-kit",
-    # summary.py bounds a verb call's summary by `dfo_client_contract.analysis_summary`.
     "dfo-spec-kit-client-contract",
 ]
 

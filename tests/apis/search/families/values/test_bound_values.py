@@ -1,8 +1,3 @@
-"""`bound_values_from_bindings` covers empty values, missing properties, excluded kinds, and
-collisions where the later binding wins. The family memo (`resolved_family`) keeps one entry
-per deciding query and stays within its row bound.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -48,8 +43,9 @@ def _binding(
     kind: DraftBindingKind = "value",
     evidence: DraftBindingEvidence = "mentioned",
 ) -> SlotBindingDraft:
-    """A draft, built unvalidated: the bind response refuses a value or set draft naming no
-    dcid at parse, and these rows hold the reader to drafts code builds without that check."""
+    """Built unvalidated: the bind response refuses a value or set draft naming no dcid, and these
+    rows hold the reader to drafts built without that check.
+    """
     return SlotBindingDraft.model_construct(
         axis="how",
         property_dcid=prop,
@@ -63,8 +59,6 @@ def _binding(
 def _reference_standard_dict_comprehension(
     bindings: Sequence[SlotBindingDraft],
 ) -> dict[str, list[str]]:
-    """standard.py's earlier implementation, reproduced independently (a dict
-    comprehension, later binding wins the key on collision)."""
     return {
         b.property_dcid: list(b.value_dcids)
         for b in bindings
@@ -75,19 +69,11 @@ def _reference_standard_dict_comprehension(
 def _reference_role_resolve_inline_loop(
     bindings: Sequence[SlotBindingDraft],
 ) -> dict[str, list[str]]:
-    """role_resolve.py's earlier implementation, reproduced independently (an
-    explicit loop assigning into a dict, later binding wins the key on
-    collision)."""
     bound_values: dict[str, list[str]] = {}
     for b in bindings:
         if b.property_dcid and b.kind in ("value", "set") and b.value_dcids:
             bound_values[b.property_dcid] = list(b.value_dcids)
     return bound_values
-
-
-# ---------------------------------------------------------------------------
-# Every case must agree across all three implementations.
-# ---------------------------------------------------------------------------
 
 
 def _assert_all_agree(bindings: list[SlotBindingDraft]) -> dict[str, list[str]]:
@@ -112,20 +98,17 @@ def test_ordinary_set_binding():
 
 
 def test_empty_value_dcids_is_excluded():
-    """An empty `value_dcids` names no value, despite being schema-valid."""
     bindings = [_binding("concept", [])]
     assert _assert_all_agree(bindings) == {}
 
 
 def test_missing_property_dcid_is_excluded():
-    """A constraint with `property_dcid=None` contributes no key, regardless of its values."""
     bindings = [_binding(None, ["X"])]
     assert _assert_all_agree(bindings) == {}
 
 
 def test_kind_unbound_is_excluded():
     bindings = [_binding("concept", ["X"], kind="unbound", evidence="mentioned")]
-    # Unbound drafts have empty values. The predicate excludes by kind alone.
     assert _assert_all_agree(bindings) == {}
 
 
@@ -135,10 +118,6 @@ def test_kind_absent_is_excluded():
 
 
 def test_two_bindings_same_property_second_wins():
-    """The collision case: two bindings naming the same property_dcid. Both
-    reference implementations build the map with an ordinary dict/dict-comp
-    keyed assignment, so the later binding's value_dcids silently overwrites
-    the earlier one's."""
     bindings = [
         _binding("concept", ["X"]),
         _binding("concept", ["Y"]),
@@ -147,7 +126,6 @@ def test_two_bindings_same_property_second_wins():
 
 
 def test_collision_with_an_excluded_binding_between_keeps_the_last_real_one():
-    """An empty binding between two real bindings leaves the later value as the winner."""
     bindings = [
         _binding("concept", ["X"]),
         _binding("concept", []),
@@ -166,10 +144,6 @@ def test_mixed_realistic_binding_list():
     ]
     assert _assert_all_agree(bindings) == {"concept": ["Y"], "scheme": ["A", "B"]}
 
-
-# ---------------------------------------------------------------------------
-# The family memo keys on the deciding query and holds a bounded number of rows.
-# ---------------------------------------------------------------------------
 
 _EDU_ODA_SLOTS: dict[str, SlotBinding] = {
     "crsPurpose": ("value", "CRSPurposeCode11110"),
@@ -190,7 +164,6 @@ _EDU_ODA = FamilyQuery(
     slots=_EDU_ODA_SLOTS,
     source=None,
 )
-# The same with modality bound to project-type interventions: one row.
 _EDU_ODA_PROJECTS = replace(
     _EDU_ODA,
     slots={**_EDU_ODA.slots, "crsCooperationModality": ("value", "CRSCooperationModalityC01")},
@@ -198,8 +171,9 @@ _EDU_ODA_PROJECTS = replace(
 
 
 def test_an_unbound_slot_no_row_declares_shares_the_familys_memo_entry():
-    """An options request may leave slots unbound that no row of the five-tuple declares.
-    They do not change the family, so both queries read one memoised family."""
+    """An options request may leave slots unbound that no row declares; they do not change the
+    family.
+    """
     index = get_index()
     widened = replace(_EDU_ODA, slots={**_EDU_ODA.slots, "undeclaredProperty": ("unbound",)})
 
@@ -218,8 +192,6 @@ def test_an_unbound_slot_no_row_declares_shares_the_familys_memo_entry():
     ],
 )
 def test_the_family_memo_holds_at_most_its_row_bound(monkeypatch, headroom, between, kept):
-    """With room for 15 rows the education family stays memoised. A bound below its size
-    keeps it out, and a later one-row family evicts it."""
     monkeypatch.setattr(measure_families, "FAMILY_CACHE_ROWS", 15 + headroom)
     index = get_index()
 
@@ -231,8 +203,6 @@ def test_the_family_memo_holds_at_most_its_row_bound(monkeypatch, headroom, betw
 
 
 def test_a_memo_key_has_a_fixed_size_and_one_entry_per_query():
-    """A key is a digest, so a query that binds thousands of refs costs the same 32 bytes
-    as one that binds a single value, and different queries keep separate entries."""
     index = get_index()
     refs = tuple(f"CRSPurposeCode{n}" for n in range(10_000))
     huge = replace(_EDU_ODA, slots={**_EDU_ODA.slots, "crsPurpose": ("set", refs)})
@@ -285,9 +255,6 @@ def test_queries_that_differ_in_any_field_get_different_memo_keys(other):
 def test_prepared_index_views_answer_a_first_request_without_scanning_the_index(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The app prepares the code index's views at startup, so the first resolve to read a
-    five-tuple's rows or role-class facts, or whether the index carries a five-tuple, builds
-    nothing."""
     index = get_index()
     for cache in (
         members.five_tuple_rows_cache,

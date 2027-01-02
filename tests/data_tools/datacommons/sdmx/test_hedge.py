@@ -1,6 +1,3 @@
-"""Hedged `/data` reads. The first success or lasting client error decides, and each request
-gets at most one duplicate."""
-
 from __future__ import annotations
 
 import gc
@@ -64,9 +61,9 @@ class _ClosingStream(httpx.SyncByteStream):
 
 
 class _StalledFirstRequest(httpx.BaseTransport):
-    """The first request for each variable waits for `release` and answers 1. Every later
-    one answers 2 at once. Variables in `stall_every` stall on every request, and a variable
-    in `gates` waits for its own event in place of `release`."""
+    """A variable's first request waits for `release` (or its event in `gates`) and answers 1; later
+    ones answer 2 at once. Variables in `stall_every` stall every time.
+    """
 
     def __init__(self, *, stall_every: frozenset[str] = frozenset()) -> None:
         self.stall_every = stall_every
@@ -134,20 +131,18 @@ def test_a_stalled_request_is_answered_by_its_duplicate_and_the_loser_frees_its_
     )
     timings = PhaseTimings()
 
-    # Each read returns its duplicate's answer while its first request is still stalled. The
-    # stalled losers hold no hedge slot, so more reads hedge than there are hedge slots.
+    # Stalled losers keep no hedge slot, so more reads hedge than there are slots.
     with collecting(timings):
         assert [_value(client, variable) for variable in hedged] == ["2"] * len(hedged)
     assert transport.requests == Counter(dict.fromkeys(hedged, 2))
     counts = timings.count_snapshot()
     assert (counts["sdmx_hedges"], counts["sdmx_hedge_wins"]) == (len(hedged), len(hedged))
 
-    # Each stalled first request gave its total slot back when its race was decided and runs
-    # on in a loser place.
+    # Each stalled request gave its total slot back and runs on in a loser place.
     assert _total_slots_free(client, len(hedged))
     assert client._sender._running_losers == len(hedged)
 
-    # The losers' responses are closed unread once they arrive.
+    # Losers' responses are closed unread.
     transport.release.set()
     for stream in transport.stalled_streams:
         assert stream.closed.wait(timeout=5)
@@ -159,7 +154,7 @@ def test_a_read_waits_for_its_own_answer_while_every_hedge_slot_is_taken():
     client = SdmxClient(base_url=_BASE_URL, transport=transport, hedge_after=_HEDGE_AFTER)
 
     with ThreadPoolExecutor(max_workers=HEDGE_SLOTS + 1) as pool:
-        # Both sends of each holder stall, so the holders keep every slot.
+        # Both sends stall, so the holders keep every slot.
         held = [pool.submit(_value, client, variable) for variable in holders]
         _wait_until(lambda: all(transport.requests[variable] == 2 for variable in holders))
         unhedged = pool.submit(_value, client, "V_unhedged")
@@ -177,10 +172,9 @@ def test_hedging_pauses_while_the_losers_still_running_reach_the_cap_and_resumes
     transport.gates = {variable: threading.Event() for variable in [*losers, "V_unhedged"]}
     client = SdmxClient(base_url=_BASE_URL, transport=transport, hedge_after=_HEDGE_AFTER)
 
-    # Each read is answered by its duplicate and leaves its first request running as a loser.
     assert [_value(client, variable) for variable in losers] == ["2"] * len(losers)
 
-    # With the cap reached, a slow read sends no duplicate and waits for its own answer.
+    # With the cap reached, a slow read sends no duplicate.
     with ThreadPoolExecutor(max_workers=1) as pool:
         unhedged = pool.submit(_value, client, "V_unhedged")
         time.sleep(4 * _HEDGE_AFTER)
@@ -188,7 +182,7 @@ def test_hedging_pauses_while_the_losers_still_running_reach_the_cap_and_resumes
         transport.gates["V_unhedged"].set()
         assert unhedged.result(timeout=5) == "1"
 
-    # Once one loser settles, the next slow read hedges again.
+    # One loser settling frees the hedge.
     transport.gates[losers[0]].set()
     _wait_until(lambda: losers[0] in transport.streams)
     assert transport.streams[losers[0]].closed.wait(timeout=5)
@@ -200,8 +194,7 @@ def test_hedging_pauses_while_the_losers_still_running_reach_the_cap_and_resumes
 
 
 def test_a_chunked_read_sends_each_slow_chunk_at_most_twice():
-    """Every request takes four hedge intervals. Each chunk's request is sent at most
-    twice, and the extra sends total no more than the hedge slots."""
+    """Every request takes four hedge intervals."""
     variables = [f"V{i:09d}" for i in range(4)]
     lock = threading.Lock()
     requests: Counter[str] = Counter()
@@ -300,7 +293,6 @@ def test_a_read_whose_two_sends_fail_raises_the_first_requests_error():
 
 @pytest.mark.parametrize("sends", [1, 2])
 def test_a_failed_send_is_freed_without_a_garbage_collection(sends):
-    """The request fails at once and alone, or after its duplicate has failed."""
     sender = HedgedSender(
         hedge_after=None if sends == 1 else _HEDGE_AFTER,
         timeout=5,
@@ -379,8 +371,7 @@ def test_closing_the_client_waits_for_a_losing_send_to_settle():
 
 
 def _failing_thread_start(monkeypatch, *, failing_start: int) -> list[threading.Thread]:
-    """Make the `failing_start`-th `Thread.start` raise as when no thread can be created, and
-    return every thread that started."""
+    """Makes that `Thread.start` raise, as when no thread can be created."""
     real_start = threading.Thread.start
     started: list[threading.Thread] = []
     starts = 0
@@ -453,7 +444,6 @@ def test_a_client_error_from_either_send_raises_without_waiting_for_the_other(fa
             requests["sent"] += 1
             send = "primary" if requests["sent"] == 1 else "duplicate"
         if send == "primary":
-            # The primary outlasts the hedge interval so a duplicate is sent.
             time.sleep(2 * _HEDGE_AFTER)
         if send == failing_send:
             return httpx.Response(404, text="no such variable")
@@ -490,7 +480,7 @@ def test_a_race_ends_when_the_read_deadline_passes():
     assert time.monotonic() - started < _BEFORE_A_STALL_ENDS
     assert transport.requests["V0"] == 2
 
-    # Both abandoned sends have their responses closed when they arrive.
+    # Both abandoned sends are closed on arrival.
     transport.release.set()
     _wait_until(lambda: len(transport.stalled_streams) == 2)
     assert all(stream.closed.wait(timeout=5) for stream in transport.stalled_streams)
@@ -553,7 +543,7 @@ def test_a_race_ends_when_a_sibling_chunk_fails():
     assert excinfo.value.upstream_status == 400
     assert requests[stalled] == 2
 
-    # The stalled chunk leaves its race, but its first send keeps its slot until it settles.
+    # The first send keeps its slot until it settles.
     time.sleep(4 * _HEDGE_AFTER)
     assert not _total_slots_free(client, len(variables))
     release.set()
@@ -561,8 +551,7 @@ def test_a_race_ends_when_a_sibling_chunk_fails():
 
 
 def test_concurrent_reads_never_run_more_losers_than_the_cap():
-    """With one loser place left, two slow reads reach the hedge decision together and only
-    one of them sends a duplicate."""
+    """One loser place is left."""
     transport = _StalledFirstRequest()
     losers = [f"L{i}" for i in range(HEDGE_LOSER_CAP - 1)]
     racers = ["R0", "R1"]
@@ -582,7 +571,7 @@ def test_concurrent_reads_never_run_more_losers_than_the_cap():
 
 
 def test_a_request_answered_after_the_hedge_interval_sends_no_duplicate(monkeypatch):
-    """A primary that answers between the hedge interval and the hedge decision wins alone."""
+    """The primary answers between the hedge interval and the hedge decision."""
     transport = _StalledFirstRequest()
     client = SdmxClient(base_url=_BASE_URL, transport=transport, hedge_after=_HEDGE_AFTER)
     real_hedge_timeout = client._sender._hedge_timeout
@@ -600,8 +589,7 @@ def test_a_request_answered_after_the_hedge_interval_sends_no_duplicate(monkeypa
 
 
 def test_a_wait_on_an_unhedged_request_ends_when_a_sibling_chunk_fails():
-    """With every hedge slot taken, a slow chunk waits on its request alone, and a sibling's
-    failure still ends that wait."""
+    """Every hedge slot is taken."""
     variables = [f"V{i:09d}" for i in range(2)]
     failing, stalled = variables
     lock = threading.Lock()
@@ -613,7 +601,6 @@ def test_a_wait_on_an_unhedged_request_ends_when_a_sibling_chunk_fails():
         with lock:
             requests[variable] += 1
         if variable == failing:
-            # Fail once the stalled chunk is past its hedge interval.
             _wait_until(lambda: requests[stalled] == 1)
             time.sleep(4 * _HEDGE_AFTER)
             return httpx.Response(400, text="bad request")
@@ -647,11 +634,7 @@ def test_a_wait_on_an_unhedged_request_ends_when_a_sibling_chunk_fails():
 
 @pytest.mark.parametrize("duplicates", ["stall", "answer"])
 def test_reads_never_run_more_sends_than_the_slots_and_the_loser_cap(duplicates):
-    """Every first request stalls past its read's deadline. When duplicates stall too, every
-    read is abandoned and each send keeps its total slot or loser place until it settles. When
-    duplicates answer at once, each decided race's request runs on in the winner's place and
-    the reads that find no place left are abandoned. Either way the sends running together
-    never exceed `total_concurrency` plus `HEDGE_LOSER_CAP`."""
+    """Sends running together never exceed `total_concurrency` plus `HEDGE_LOSER_CAP`."""
     total = 2
     release = threading.Event()
     lock = threading.Lock()
@@ -703,8 +686,7 @@ def test_reads_never_run_more_sends_than_the_slots_and_the_loser_cap(duplicates)
 
 @pytest.mark.parametrize("ending", ["stopped", "deadline"])
 def test_a_guarded_race_wakes_when_its_read_ends_without_polling(monkeypatch, ending):
-    """With the slot poll interval far beyond the test, the race still ends at once when the
-    read is stopped or its deadline passes."""
+    """The slot poll interval is far beyond the test."""
     monkeypatch.setattr(concurrency, "SLOT_POLL_INTERVAL", 30)
     guard = DeadlineGuard(time.monotonic() + 0.1 if ending == "deadline" else None)
     unanswered: Future[httpx.Response] = Future()
@@ -720,7 +702,7 @@ def test_a_guarded_race_wakes_when_its_read_ends_without_polling(monkeypatch, en
 
 
 class _GatedStream(httpx.SyncByteStream):
-    """Yields the header row, then waits for `gate` before the rest of the body."""
+    """Yields the header row, then waits for `gate`."""
 
     def __init__(self, body: bytes) -> None:
         self._body = body
@@ -736,8 +718,7 @@ class _GatedStream(httpx.SyncByteStream):
 
 
 def test_a_losing_response_is_closed_unread_while_the_winners_body_is_still_read():
-    """The duplicate wins and its body is read slowly. The stalled request's 200 arrives
-    meanwhile and is closed and its loser place freed before the winner's body is read."""
+    """The loser's 200 arrives while the winner's body is being read."""
     transport = _StalledFirstRequest()
     winner_stream = _GatedStream(_body("V0", "2"))
 
@@ -766,8 +747,7 @@ def test_a_losing_response_is_closed_unread_while_the_winners_body_is_still_read
 
 
 def test_a_duplicate_that_wins_after_its_request_ended_holds_no_loser_place_while_its_body_is_read():
-    """The request answers 503 after the duplicate was sent, and the duplicate answers later.
-    No send is left running, so the winner's slow body read counts against no loser place."""
+    """The request fails after the duplicate was sent, so no send is left to take a loser place."""
     winner_stream = _GatedStream(_body("V0", "2"))
     duplicate_sent = threading.Event()
     lock = threading.Lock()

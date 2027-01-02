@@ -1,5 +1,3 @@
-"""Metered search routes return the address bucket with token failures, without taking it."""
-
 import pytest
 from fastapi.testclient import TestClient
 

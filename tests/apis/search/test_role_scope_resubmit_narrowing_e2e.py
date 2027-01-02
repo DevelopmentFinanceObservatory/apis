@@ -1,15 +1,9 @@
-"""End-to-end tests for role-index narrowing on role-bearing resubmission.
-Synthetic fixtures cover facet validation, sources, and scope narrowing."""
-
 from __future__ import annotations
 
 import asyncio
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    ResubmitIdentityPayload,
-)
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
@@ -23,8 +17,9 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FIXTURE_PROVENANCE,
@@ -82,9 +77,6 @@ def facet(
 
 
 def _declaring_arcs() -> dict:
-    """A bilateral creditor/debtor flow shape -- discovery runs on the
-    recipient (debtor) axis when no entity is posted, mirroring
-    test_role_scope_pipeline_e2e.py's own fixture shape."""
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -104,9 +96,6 @@ def _coverage_seed(
     member_facet_ids: dict[str, str] | None = None,
     years: list[int] | None = None,
 ) -> list[CoverageRow]:
-    """Seed one coverage row per recipient, with the donor axis unbound.
-
-    Override facet IDs for per-member metadata; years default to [2020]."""
     member_facet_ids = member_facet_ids or {}
     row_years = years if years is not None else [2020]
     return [
@@ -124,8 +113,6 @@ def nodes(*, resolve: dict[str, str], label_dcids: list[str]) -> dict:
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
@@ -139,9 +126,6 @@ def fresh_discover(
     date_request: DateRequest | None = None,
     coverage: CoverageSnapshot | None = None,
 ):
-    """A fresh, unfiltered discovered-scope resolve_variable() call -- the
-    Spec a real client would have already downloaded and now edits with a
-    facets binding, echoed via ResubmitIdentityPayload below."""
     graph = FakeGraph(
         nodes=nodes(resolve=resolve, label_dcids=label_dcids),
         detect={"aid disbursed": {"svs": [SV_DCID], "cosine_scores": [0.9]}},
@@ -176,18 +160,16 @@ def _resubmit_with_facets(
     facets: dict,
     coverage: CoverageSnapshot | None = None,
 ):
-    """Echo `fresh_spec`'s own identity back through resolve_spec_resubmit,
-    adding `facets` as a fresh binding this edit posts -- no facet axis is
-    bound in the base, so this is a genuine new constraint."""
+    """No facet axis is bound in the base, so `facets` is a new constraint."""
     graph = FakeGraph(
         nodes=nodes(resolve=resolve, label_dcids=label_dcids), detect={}, resolve={}, obs={}
     )
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {**fresh_spec.definition.identity.model_dump(mode="python"), "facets": facets or None}
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=echo,
         graph=graph,
@@ -213,7 +195,7 @@ def _resubmit_with_source_slot(
     identity_facets = {"provenance": IdentityBindingValue(ref=source_dcid)}
     if facets:
         identity_facets.update(facets)
-    echo = ResubmitIdentityPayload(
+    echo = DefinitionPayload(
         identity=BaseIdentity.model_validate(
             {
                 **fresh_spec.definition.identity.model_dump(mode="python"),
@@ -221,7 +203,7 @@ def _resubmit_with_source_slot(
             }
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=echo,
         graph=graph,
@@ -232,7 +214,6 @@ def _resubmit_with_source_slot(
 
 
 def test_unit_binding_narrows_which_sources_are_cited(monkeypatch):
-    """Binding USD keeps Kenya's tuple, citing one source and one recipient."""
     rows = _coverage_seed([KEN, NOR], member_facet_ids={KEN: "fA", NOR: "fB"}, years=[2021])
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
@@ -287,14 +268,6 @@ def test_unit_binding_narrows_which_sources_are_cited(monkeypatch):
 
 
 def test_measurement_method_binding_narrows_which_sources_are_cited(monkeypatch):
-    """Two discovered recipients whose role tuples share no facet_id but
-    disagree on measurement_method: KEN/Census/source-A, NOR/Estimate/source-B.
-    Binding facets.measurementMethod="dcAggregate/Census" drops NOR's role
-    tuple (same _narrow_candidate_by_metadata mechanism as the unit case, at
-    the "measurementMethod" axis instead), so resolved_sources cites only
-    source/A, the sources dimension recounts to 1, the recipients dimension
-    recounts to 1, and resolved.scope.members narrows to KEN alone.
-    """
     rows = _coverage_seed([KEN, NOR], member_facet_ids={KEN: "fA", NOR: "fB"})
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
@@ -354,38 +327,10 @@ def test_measurement_method_binding_narrows_which_sources_are_cited(monkeypatch)
     assert [m.ref for m in spec.resolved.scope.members] == [KEN]
 
 
-# test_unit_binding_narrows_a_shared_facet_id_to_its_matching_role_tuples
-# deleted here: it proved a SHARED facet_id disagreeing on unit/provenance
-# across role tuples, a real shape a bilateral SDMX read could produce.
-# CoverageIndex.facet_metadata carries exactly one unit/provenance per
-# facet_id, no per-role-tuple grain at all (see retrieval/role_scope.py's
-# own docstring), so that shape can no longer arise on a coverage-built role
-# index -- distinct metadata now always means distinct facet_id, the
-# premise test_unit_binding_narrows_which_sources_are_cited above already
-# covers.
-
-
-# Three tests naming the old per-scope omitted-index flag deleted here (one
-# proving a degraded facets/preview carrier that kept has_data, one proving
-# a bound-unit scope_too_broad refusal, one proving a bound-source
-# scope_too_broad refusal): each drove a raised SdmxCapExceededError through
-# sdmx.role_facet_index, the read that used to build discover_role_scope's
-# own role_index_by_sv on re-discovery. That read is gone -- role_index_by_sv
-# is a local build off confirmed_coverage now (retrieval/role_scope.py's
-# docstring), which cannot cap-trip. Materialised no longer carries a
-# per-scope omitted-index flag at all, and none of the three outcomes (a
-# degraded facets/preview carrier, a bound-unit scope_too_broad refusal, or
-# a bound-source scope_too_broad refusal) can be reached from a resubmit's
-# own re-discovery any more.
-
-
 @pytest.mark.parametrize("source_dcid, expected_error", [("source/B", True), ("source/A", False)])
 def test_dateless_source_slot_is_validated_against_the_role_index(
     monkeypatch, source_dcid, expected_error
 ):
-    """A source slot must be checked from the role index even without a
-    requested window or observations preview, and point any mismatch at the
-    slot rather than the facets map."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         _coverage_seed([KEN]),
@@ -434,10 +379,8 @@ def test_dateless_source_slot_is_validated_against_the_role_index(
 def test_source_slot_and_unit_must_share_one_role_tuple(
     monkeypatch, source_dcid, unit, expected_error
 ):
-    """Source A/EUR and source B/USD are not interchangeable bindings.
-
-    The role index must reject a source-A-plus-USD request even though each
-    member appears independently, while retaining the two same-tuple controls.
+    """Source A/EUR and source B/USD are not interchangeable: A with USD is rejected though each
+    appears.
     """
     rows = _coverage_seed([KEN, NOR], member_facet_ids={KEN: "fA", NOR: "fB"})
     _auto_coverage_index_1 = patch_coverage(
@@ -497,10 +440,8 @@ def test_source_slot_and_unit_must_share_one_role_tuple(
     ],
 )
 def test_unavailable_role_scope_facet_refuses_from_role_index(monkeypatch, facets, axis, missing):
-    """A placeless role-scope resubmit has no subject entity for the normal
-    facet endpoint. Its discovered role index must therefore refuse a bound
-    unit, measurement method, or provenance that none of its tuples carries,
-    rather than finalising a definite empty scope.
+    """A placeless resubmit has no subject entity for the facet endpoint, so the discovered role
+    index must refuse.
     """
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch, _coverage_seed([KEN]), role_names=ROLE_NAMES
@@ -544,10 +485,6 @@ def test_unavailable_role_scope_facet_refuses_from_role_index(monkeypatch, facet
 
 
 def test_role_scope_facet_set_requires_every_member_from_every_stat_var(monkeypatch):
-    """The role-index path shares facet_refusal's all-set-members contract:
-    a present USD does not cover a posted USD/EUR set when the discovered
-    tuple index has no EUR candidate.
-    """
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch, _coverage_seed([KEN]), role_names=ROLE_NAMES
     )
@@ -596,7 +533,6 @@ def test_role_scope_facet_set_requires_every_member_from_every_stat_var(monkeypa
     ],
 )
 def test_available_role_scope_facet_still_resolves_definite(monkeypatch, facets):
-    """A matching facet remains a definite placeless role-scope answer."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         _coverage_seed([KEN]),

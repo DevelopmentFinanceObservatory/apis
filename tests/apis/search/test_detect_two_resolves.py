@@ -1,6 +1,6 @@
-"""Recall's two resolves: ours and the UN System Data Commons', each admitted by the request's
-catalogue before its own `SEARCH_DETECT_K` cut and kept apart, with `un_system_unavailable`
-when UN reads name places its front door refuses."""
+"""Recall's two resolves, ours and the UN's, are each admitted by the catalogue before its
+`SEARCH_DETECT_K` cut and kept apart.
+"""
 
 from __future__ import annotations
 
@@ -60,8 +60,7 @@ _WITHHELD = "Count_Death_Upto5Years_WithheldSource"
 
 
 def _catalogue(*, un_system_enabled: bool = True):
-    """Admits the CRS variable (DFO), the base mortality variable (WDI) and the WHO variable
-    its UN tables hold. `_WITHHELD` is withheld and the UN tables hold no ILO variable."""
+    """`_WITHHELD` is withheld and the UN tables have no ILO variable."""
     return restrictive_catalogue(
         provenances=[
             provenance_row("provenance/OECDCreditorReportingSystem", DFO),
@@ -97,9 +96,6 @@ def _body(*candidates: tuple[str, float]) -> dict:
             }
         ]
     }
-
-
-# -- admission and the split --
 
 
 def test_our_leg_is_cut_at_detect_k_and_holds_no_un_candidate() -> None:
@@ -143,8 +139,6 @@ def test_a_failed_un_leg_leaves_no_un_candidates_and_marks_the_detection() -> No
     assert detection.un.result() is None
 
 
-# -- rival index families --
-
 _GE = "GrantEquivalent_FinancialFlow_Disbursement"
 _CRS_GE = tuple(f"{_GE}_CRSPurposeCode{code}_Nominal" for code in (110, 120, 130))
 _DAC1_GE_BILATERAL = f"{_GE}_DAC1AidType1015_DACTypeOfFinanceGrants_Nominal"
@@ -167,8 +161,7 @@ def _ge_row(dcid: str, provenance: str, roles: tuple[str, ...], **codes: str) ->
 
 
 def _grant_equivalent_index() -> CodeIndex:
-    """One grant-equivalent five-tuple published by three families: CRS by donor and
-    recipient, DAC1 by donor, its narrower row first in index order, and DAC2b."""
+    """CRS by donor and recipient, DAC1 by donor with its narrower row first, and DAC2b."""
     crs = "provenance/OECDCreditorReportingSystem"
     pair = ("financingProvider", "financingRecipient")
     return CodeIndex(
@@ -218,9 +211,6 @@ def _grant_equivalent_index() -> CodeIndex:
 def test_the_cut_gains_the_family_holding_the_totals_of_its_hits(
     ours: tuple[DetectedSV, ...], admitted: list[tuple[str, float]]
 ) -> None:
-    """CRS hits, by donor and recipient, fill the cut, and DAC1, by donor alone, joins
-    through its broadest row at the best CRS score. DAC2b publishes on the CRS roles and adds
-    nothing, and a DAC1 hit adds neither family on more roles."""
     detection = admit_legs(
         DetectLegs(ours=ours, un=()),
         catalogue=restrictive_catalogue(),
@@ -232,12 +222,7 @@ def test_the_cut_gains_the_family_holding_the_totals_of_its_hits(
     assert detection.hits == detection.candidates
 
 
-# -- the live client --
-
-
 class _Resolves:
-    """Answers `/v2/resolve` per deployment through a patched `dfo_data_tools.datacommons.graph.client.GraphClient.post`."""
-
     def __init__(
         self,
         *,
@@ -472,20 +457,19 @@ def test_un_resolves_past_the_pool_bound_queue_on_its_threads(monkeypatch, bind_
 
 
 class _FrozenMonotonic:
-    """A `time.monotonic` that reads `now` until a test moves it."""
+    """A `time.monotonic` that moves only when a test moves it."""
 
     def __init__(self) -> None:
         self.now = time.monotonic()
 
     def time_module(self) -> types.SimpleNamespace:
-        """The `time` module with this clock as its `monotonic`."""
         return types.SimpleNamespace(monotonic=lambda: self.now, sleep=time.sleep)
 
 
 def test_a_un_resolve_that_expires_in_the_queue_sends_no_request(
     monkeypatch, bind_catalogue
 ) -> None:
-    """Patched at the HTTP client, below `dfo_data_tools.datacommons.graph`'s pre-send deadline check."""
+    """Patched below the pre-send deadline check."""
     bind_catalogue(_catalogue())
     release = threading.Event()
     un_started = threading.Semaphore(0)
@@ -500,9 +484,8 @@ def test_a_un_resolve_that_expires_in_the_queue_sends_no_request(
         return httpx.Response(200, json=_body((_UN_MORTALITY, 0.8)))
 
     monkeypatch.setattr(httpx.Client, "post", post)
-    # The deadline reads `time.monotonic` in the client that sets it and the one that checks it.
-    # Both read a clock that moves only when the test moves it, so the running resolves cannot
-    # expire before they send, however slowly their workers start.
+    # The client that sets the deadline and the one that checks it read `time.monotonic`, so a
+    # frozen clock stops resolves expiring before they send.
     clock = _FrozenMonotonic()
     for module in (
         graph_client,
@@ -544,8 +527,6 @@ def test_the_detect_cache_keys_on_the_catalogue(monkeypatch, bind_catalogue) -> 
     assert without_un.un.result() == ()
 
 
-# -- the answer --
-
 _QUERY = "fertility rate in Kenya"
 
 
@@ -559,8 +540,6 @@ def _codes(response) -> list[str]:
 
 
 def test_a_failed_un_resolve_leaves_an_answer_unwarned_and_storable() -> None:
-    """Our pass answers, so the UN pool, which only fills a no-data gap, could not have
-    changed the answer: it neither warns nor stays out of the response cache."""
     baseline = offline_resolve(make_request(_QUERY), materialise_graph=member_walk_reader())
     failed_un = FakeGraph(un_detect=dict.fromkeys(_recorded()))
 
@@ -583,8 +562,7 @@ def test_a_failed_un_resolve_leaves_an_answer_unwarned_and_storable() -> None:
 
 
 class _RefusingUnGraph(FakeGraph):
-    """Reports the UN front door refusing Greece on every facet read, as the origin client
-    does when a UN read names it."""
+    """As the origin client does when a UN read names a refused place."""
 
     def observation_facets_batch(
         self, stat_vars, entities, needs_dates=False, *, max_bytes=None, deadline=None
@@ -601,9 +579,6 @@ def test_an_answer_whose_un_reads_met_a_refused_place_names_it() -> None:
     warnings = [w for p in response.parts for w in p.warnings if w.code == "un_system_unavailable"]
     assert len(warnings) == 1
     assert "country/GRC" in warnings[0].message
-
-
-# -- fixture replay and recording per leg --
 
 
 def test_fake_graph_replays_each_resolve_and_admits_them() -> None:

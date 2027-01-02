@@ -1,10 +1,5 @@
-"""The members a role-bearing answer lists are the ones the mint serves.
-
-`role_resolve.role_members_served` keeps only members the mint's walk can admit
-(`_mint_admits`): a member asserting a constraint whose value node does not resolve fails
-the walk's own test (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`), so it is dropped before the
-role-class election. A member whose constraints are unknown takes no part in the election
-and is kept. The last test runs the mint's walk over the same members.
+"""A role-bearing answer lists only members the mint's walk can admit; one with unknown constraints
+takes no part in the role-class election and is kept.
 """
 
 from __future__ import annotations
@@ -32,7 +27,6 @@ _PAIR = ("financingProvider", "financingRecipient")
 
 
 def _arcs(roles: tuple[str, ...], **constraints: str | None) -> dict:
-    """Graph arcs of a member; a constraint given `None` has a value node with no dcid."""
     return {
         "constraintProperties": {"nodes": [{"dcid": p} for p in constraints]},
         "observationProperties": {"nodes": [{"dcid": r} for r in roles]},
@@ -116,9 +110,9 @@ def test_the_mint_serves_the_total_beside_an_unresolved_member_of_another_role_s
 
 
 def test_a_member_declaring_a_constraint_with_no_value_arc_is_not_listed():
-    """`Other` lists `indicator` in constraintProperties and carries no `indicator` arc. The
-    mint's walk rejects it for the absent value, so it does not read as the total of
-    `Total`, and both sides serve `Total`."""
+    """`Other` lists `indicator` in constraintProperties and has no such arc, so it does not read as
+    the total of `Total`.
+    """
     other = {
         "constraintProperties": {"nodes": [{"dcid": "indicator"}]},
         "observationProperties": {"nodes": [{"dcid": r} for r in _RECIPIENT]},

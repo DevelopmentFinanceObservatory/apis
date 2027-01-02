@@ -60,7 +60,6 @@ _RESOLVES_IN_FLIGHT: Final[int] = 8
 
 
 def _hits(graph: GraphClient, query: str, *, catalogue: CatalogueSnapshot) -> list[str]:
-    """The query's recall hits, as `cut_hits` leaves them, that the build lists."""
     body = graph.post(
         "/v2/resolve",
         {"nodes": [query], "resolver": "indicator", "target": settings().resolve_target},
@@ -80,7 +79,6 @@ def _origin(dcid: str, catalogue: CatalogueSnapshot) -> str | None:
 def sample_hits(
     graph: GraphClient, queries: list[str], *, catalogue: CatalogueSnapshot, per_origin: int
 ) -> dict[str, str]:
-    """Up to `per_origin` DFO and `per_origin` base recall hits, each mapped to its origin."""
     with ThreadPoolExecutor(max_workers=_RESOLVES_IN_FLIGHT) as pool:
         found = pool.map(lambda query: _hits(graph, query, catalogue=catalogue), queries)
         hits = dict(zip(queries, found, strict=True))
@@ -131,8 +129,6 @@ def _labels_and_types(graph: GraphClient, dcids: list[str]) -> dict[str, dict[st
 
 
 def record(graph: GraphClient, variables: Mapping[str, str]) -> dict:
-    """The recording: each variable's origin, arcs, label and type, and each node its arcs
-    name with its label and type."""
     dcids = sorted(variables)
     arcs: dict[str, dict[str, list[str]] | None] = {}
     arc_names: dict[str, set[str]] = {}

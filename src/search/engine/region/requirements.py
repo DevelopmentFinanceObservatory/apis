@@ -1,18 +1,9 @@
-"""The request's requirements, judged against the part's final answers.
+"""Judge what the request asks for against the part's final answers.
 
-Each term the request names is recorded once in the part's ledger
-(`state.ResolveState.requirements`): a code term the bindings leave unapplied, a measure
-value the elected shape does not include, a value the request names by its graph label, a query record of the elected reading no binding covers,
-a value the bind drafted on a slot the elected reading lacks, a value unbinding drops and a
-value a resubmit posts (`state.Requirement`). Nothing departs when a requirement is
-recorded. Once the final answer is known, `judge` judges each final answer, the one answer,
-a refusal's flagged or alternate match, the answer a refusal that judged none is about
-(`phase_shared.settle_unjudged_refusal`) or every survivor of a candidate set, on its shape and
-bindings, and every disclosure derives from that one judgement: each answer's trace terms
-(`answer_terms`), a refusal's terms, which equal its flagged match's trace
-(`settle_answer`, `settle_flagged`), and the departures the part emits at its pipeline's
-exit (`with_requirement_departures`). A refusal before the bindings are final names the
-requirements only an answer can meet (`settle_unanswered`), and the rest depart.
+Each requirement is recorded once in the part's ledger and nothing departs then. `judge` judges
+every final answer on its shape and bindings, and all disclosures (trace terms, refusal terms,
+departures) derive from that one judgement, so they agree. A refusal before the bindings are final
+names only the requirements that only an answer can meet.
 """
 
 from __future__ import annotations
@@ -56,29 +47,22 @@ from search.engine.region.state import (
 )
 
 if TYPE_CHECKING:
-    from search.engine.region.promote_state import _PromoteState
+    from search.engine.region.definition_state import _DefinitionState
 
-# A final answer: its shape and the bindings it is read under.
 type Answer = tuple[ShapeDraft, Sequence[SlotBindingDraft]]
 
-# How one answer stands on a requirement. A requirement no answer is judged on, and a code
-# on a property the answer's shape lacks, are outside it.
+# `outside`: no answer judged, or a code on a property the answer's shape lacks.
 type Outcome = Literal["met", "unmet", "outside"]
 
 
 @dataclass(frozen=True)
 class Judgement:
-    """The judgement of a part's final answers on its `requirements` (`judge`).
-    `outcomes[i][j]` is how answer `i` stands on requirement `j`. `slot_terms[i][j]`, where
-    set, is the term answer `i` uses for requirement `j` instead of its original term (`_value_term`).
-    `refused` are the terms a `qualifier_not_bound` refusal names, empty when the part does
-    not refuse.
+    """The judgement of a part's final answers. `outcomes[i][j]` is answer `i` on requirement `j`,
+    and `slot_terms[i][j]`, where set, replaces that term for the answer.
 
-    Requirements sharing a phrase are judged together: an answer leaves the phrase unmet
-    when it leaves one of them unmet, meets it when it meets one and leaves none unmet, and
-    is outside it otherwise. The phrase is named by its most specific requirement
-    (`_specificity`), whatever order the ledger recorded them in, and departs as
-    `departures` decides."""
+    Requirements sharing a phrase are judged together: unmet if any is unmet, met if one is met and
+    none unmet.
+    """
 
     requirements: tuple[Requirement, ...]
     outcomes: tuple[tuple[Outcome, ...], ...]
@@ -95,7 +79,7 @@ class Judgement:
         }
 
     def met_phrases(self) -> frozenset[str]:
-        """The phrases every judged answer meets, empty when no answer was judged."""
+        """Empty when no answer was judged."""
         if not self.outcomes:
             return frozenset()
         return frozenset.intersection(
@@ -110,8 +94,6 @@ class Judgement:
         )
 
     def terms(self, answer: int) -> tuple[ResolvedQualifier, ...]:
-        """The phrases answer `answer` leaves unmet, in ledger order, each named by the term
-        of its most specific requirement the answer leaves unmet."""
         slot_terms = self.slot_terms[answer] if self.slot_terms else {}
         terms: dict[str, int] = {}
         for j, (requirement, outcome) in enumerate(
@@ -128,13 +110,9 @@ class Judgement:
         return tuple(slot_terms.get(j, self.requirements[j].term) for j in terms.values())
 
     def met_exclusions(self) -> frozenset[str]:
-        """The phrases marked for exclusion that every answer leaves out, as the
-        request wrote them. An answer leaves a phrase out when it binds the value binding
-        repair bound for it (`state.named_exclusion_requirement`), or when it leaves out
-        every run of its words that names codes (`excluded_run`): it meets the run's rule on
-        every property the run names. A property the answer's shape lacks is summed over, so
-        a run naming one is not left out, and neither is a run of two systems the answer
-        meets on one. Empty when no answer was judged."""
+        """The excluded phrases every answer leaves out. A property the answer's shape lacks is
+        summed over, so that run is not left out.
+        """
         runs: dict[str, dict[str, list[int]]] = {}
         named: dict[str, list[int]] = {}
         for j, requirement in enumerate(self.requirements):
@@ -161,25 +139,13 @@ class Judgement:
         )
 
     def departures(self) -> tuple[Departed, ...]:
-        """The departures that disclose each phrase some answer does not meet and the
-        refusal does not name, each such phrase once.
+        """The departures that disclose, once each, every phrase some answer does not meet and the
+        refusal does not name.
 
-        A requirement's departure or the one disclosing it `alone` discloses every
-        phrase whose requirement includes its warning (the values of one property unbinding
-        drops together share one), so phrases sharing a departure are decided together
-        (`_disclosing`): of the departures that disclose only phrases needing it, a group
-        takes one joined departure when it discloses exactly the phrases needing it, else
-        each such phrase's departure disclosing it alone. Of two departures disclosing the
-        same phrases, the one whose requirement some answer leaves unmet wins, then the
-        most specific (`_specificity`), then the requirement's `departure` over its `alone`. A phrase
-        every departure of which also discloses a met or refused phrase departs nothing.
-        A `generic` departure names no phrase, so it discloses the phrases of its
-        requirements that need it and no other departure discloses, whatever the others.
-        The choice does not depend on the ledger's order. The departures follow it.
-
-        With no answer, what the bindings leave unapplied departs: every requirement but a
-        query record of the elected reading and a value that refuses, which are unmet only
-        against an answer."""
+        A phrase every departure of which also discloses a met or refused phrase departs nothing.
+        The choice does not depend on the ledger's order. With no answer, every requirement departs
+        except those only an answer can meet.
+        """
         settled = {normalize(term.text) for term in self.refused} | self.met_phrases()
         needing = {
             requirement.phrase
@@ -192,9 +158,7 @@ class Judgement:
                 or not _met_only_by_an_answer(requirement.rule)
             )
         }
-        # Each departure a requirement includes, the one for the requirement (`departure`) and the one it
-        # discloses alone (`alone`), with the departure's rank on that requirement: unmet
-        # by some answer first, then the most specific, then its departure.
+        # Rank: unmet by some answer first, then most specific, then `departure` over `alone`.
         carriers: dict[WarningKey, list[tuple[tuple[bool, int, bool], int, Departed]]] = {}
         for j, requirement in enumerate(self.requirements):
             unmet = any(outcomes[j] == "unmet" for outcomes in self.outcomes)
@@ -206,8 +170,7 @@ class Judgement:
             key: frozenset(self.requirements[j].phrase for _rank, j, _departure in held)
             for key, held in carriers.items()
         }
-        # A departure stands for the best ranked of its carriers, which within one rank
-        # include the same departure.
+        # Carriers of one rank include the same departure.
         lead = {key: max(held, key=lambda carrier: carrier[0]) for key, held in carriers.items()}
         chosen = {
             key: (min(j for _rank, j, _departure in carriers[key]), lead[key][2])
@@ -222,8 +185,6 @@ class Judgement:
 
 
 def _disclosure_groups(covers: Mapping[WarningKey, frozenset[str]]) -> list[set[WarningKey]]:
-    """The departure keys of `covers`, grouped where they disclose a phrase in common,
-    directly or through other keys."""
     groups: list[tuple[set[WarningKey], set[str]]] = []
     for key, phrases in covers.items():
         joined = [group for group in groups if not group[1].isdisjoint(phrases)]
@@ -244,10 +205,9 @@ def _disclosing(
     *,
     rank: Callable[[WarningKey], tuple[bool, int, bool]],
 ) -> tuple[WarningKey, ...]:
-    """The keys of `group` that disclose its phrases in `needing`, each once, from the keys
-    disclosing only phrases in `needing`: the best ranked key disclosing exactly the needed
-    phrases, or the best ranked key for each phrase when no such key exists. If joined
-    keys overlap on a shared value label, use one key per phrase."""
+    """The keys that disclose the group's needed phrases: one joined key where it discloses exactly
+    those, else the best ranked key per phrase.
+    """
     eligible = sorted(key for key in group if covers[key] <= needing)
     wanted = frozenset().union(*(covers[key] for key in group)) & needing
     if whole := [key for key in eligible if covers[key] == wanted]:
@@ -260,32 +220,21 @@ def _disclosing(
 
 
 def excluded_run(rule: RequirementRule) -> str | None:
-    """The run of words naming excluded codes that `rule` judges
-    (`CodeRule.excluded`, a `MeasureRule`'s on its code), `None` for any other rule."""
     if isinstance(rule, MeasureRule):
         return rule.code.excluded
     return rule.excluded if isinstance(rule, CodeRule) else None
 
 
 def rule_departs_only(rule: RequirementRule) -> bool:
-    """Whether a requirement of `rule` is something the request specifies to leave out
-    (`excluded_run`). An answer that leaves it unmet still answers, so no trace term and no
-    refusal names it."""
+    """An excluded term left unmet still answers, so no trace term or refusal names it."""
     return excluded_run(rule) is not None
 
 
 def _met_only_by_an_answer(rule: RequirementRule) -> bool:
-    """Whether a requirement of `rule` can be met only by an answer that applies it: a
-    query record of the elected reading and a value the request names. With no answer
-    judged, nothing met them, so a refusal names them (`settle_unanswered`), and every
-    other requirement departs (`Judgement.departures`)."""
     return rule == "unbound" or isinstance(rule, ValueRule)
 
 
 def _specificity(rule: RequirementRule) -> int:
-    """How specifically a requirement of `rule` names its phrase: a code or measure value on
-    a slot, then a query record of the elected reading, then a value named by its graph
-    label, then a term no answer is judged on."""
     if isinstance(rule, CodeRule | MeasureRule):
         return 3
     if rule == "unbound":
@@ -302,42 +251,12 @@ def judge(
     uncovered: Sequence[tuple[ResolvedQualifier, ...] | None] = (),
 ) -> Judgement:
     """Judge each of `answers` on its shape and bindings against every requirement.
-    `served[i]` is the price basis of the unit request answer `i` is served under, None
-    when it is served under none. An empty `served` serves every answer under none.
-    `uncovered[i]` has the records of the words answer `i` leaves unread, its coverage
-    records read on the members its read served (`phase_election.judge_answer_coverage`),
-    None for the elected answer's, which are those of `state`'s query records. An empty
-    `uncovered` reads every answer on the elected answer's.
 
-    A `CodeRule` is met when the answer's bindings bind one of its codes or a descendant on
-    its property, unmet when the answer's shape has the property and binds none of them,
-    and outside an answer whose shape lacks it. An `excluded` `CodeRule` reads the other way
-    (`CodeRule`), and an answer that leaves it unmet names no term for it
-    (`rule_departs_only`). A `MeasureRule` is met when the answer's
-    shape or a value its bindings bind includes the measure value (`answer_reads_measure`),
-    else judged as its `CodeRule`. An `excluded` one is unmet when the answer includes it or
-    is served under a unit request whose price basis reads as it, met when the answer states
-    another value on the axis or is served under a unit request at other prices, and outside
-    an answer that states no value on the axis and is served under none, which sums over it
-    (`shape_reads_measure_axis`). A price-basis `CodeRule`, alone or a `MeasureRule`'s, is
-    also met by an answer served under a unit request whose price basis reads as one of its
-    codes (`_serves_price_basis`). A `ValueRule` is met or unmet as
-    `phase_rank_bind.judge_value_requirements` decides, and an answer leaving it unmet
-    names it by its slot when its shape has one (`_value_term`). A value of a drafted set
-    (origin ``set_value``) is met when the answer's bindings or some selected member include
-    it, or the answer leaves its set unmet, and is outside an answer that meets the set by
-    membership without it, so it departs and refuses nothing. A `ValueRule` naming only values the
-    answer's bindings removed from a set the bind drafted (`SlotBindingDraft.narrowed_out`) is
-    outside the answer. Each value's requirement (`phase_election.require_narrowed_out`)
-    departs it and refuses nothing, so "male" in "male and female literacy rate" does not
-    refuse a reading whose family contains only Female. A query record of the elected
-    reading no binding covers ("unbound") is unmet on every answer, but for a coverage
-    record, which an answer names by its record of the phrase (`_unbound_outcome`), and
-    a term no answer is judged on (`None`) is outside
-    every answer. A requirement that does not refuse (`Requirement.refuses`) is outside an
-    answer that leaves it unmet, so it departs and refuses nothing. An answer is outside
-    each requirement of an excluded run that names only codes its
-    shape cannot bind (`_unread_exclusions`)."""
+    `served[i]` is the price basis of answer `i`'s unit request. `uncovered[i]` records the words it
+    leaves unread, None for the elected answer's. A shape that states no value on a measure axis
+    sums over it, so it leaves nothing out. A drafted set's value, a value only the bind model read
+    and any requirement that does not refuse are disclosed and never refused.
+    """
     requirements = tuple(requirements)
     answers = tuple(answers)
     served = tuple(served) or (None,) * len(answers)
@@ -358,7 +277,6 @@ def judge(
         narrowed_out = {
             (binding.property_dcid, value) for binding in bindings for value in binding.narrowed_out
         }
-        # The drafted sets this answer leaves unmet, whose values it discloses nothing for.
         unmet_sets = [
             r.rule.values
             for r in values
@@ -383,8 +301,8 @@ def judge(
                     prices is not None and _serves_price_basis(rule.code, prices)
                 )
                 if rule.code.excluded is not None:
-                    # A shape that states no value on the axis sums over it, so it leaves
-                    # nothing out, unless a unit request states its prices.
+                    # A shape with no value on the axis sums over it, unless a unit request states
+                    # its prices.
                     priced = prices is not None and rule.code.property_dcid == PRICE_BASIS_AXIS
                     if reads:
                         answer.append("unmet")
@@ -395,13 +313,12 @@ def judge(
                 else:
                     answer.append("met" if reads else _code_outcome(rule.code, held, bound))
             elif isinstance(rule, ValueRule) and requirement.origin == "set_value":
-                # A value of a drafted set: met when the answer applies it or leaves the
-                # whole set unmet, which the refusal names; else disclosed, never refused.
+                # Met when applied, or when the whole set is unmet, which the refusal names.
+                # Otherwise disclosed only.
                 set_unmet = any(rule.values <= drafted for drafted in unmet_sets)
                 applies = id(requirement) not in unmet_values
                 answer.append("met" if applies or set_unmet else "outside")
             elif isinstance(rule, ValueRule) and rule.values <= narrowed_out:
-                # Disclose values narrowed out of a drafted set as separate departures.
                 answer.append("outside")
             elif isinstance(rule, ValueRule):
                 if id(requirement) in unmet_values:
@@ -418,7 +335,6 @@ def judge(
             else:
                 answer.append("outside")
             if not requirement.refuses and answer[-1] == "unmet":
-                # A value only the bind model read is disclosed and refuses nothing.
                 answer[-1] = "outside"
                 named.pop(j, None)
         unread = _unread_exclusions(requirements, shape_datasets(shape))
@@ -439,12 +355,9 @@ def judge(
 def _unbound_outcome(
     requirement: Requirement, records: Mapping[str, ResolvedQualifier] | None
 ) -> tuple[Outcome, ResolvedQualifier | None]:
-    """How an answer stands on a query record of the elected reading no binding covers,
-    and the answer's record it names the phrase by, if any: unmet, but for a coverage
-    record (evidence ``"uncovered"``), which an answer meets unless the coverage rule
-    records its phrase on the answer's read, `records` by phrase, and names by that
-    record, so each answer names the codes of its vocabulary. With no read judged
-    (`records` None) it is unmet and named by the ledger's term."""
+    """A coverage record (evidence `uncovered`) is met unless the coverage rule records its phrase
+    on this answer's read, so each answer names the codes of its vocabulary.
+    """
     if requirement.term.evidence != "uncovered" or records is None:
         return "unmet", None
     record = records.get(requirement.phrase)
@@ -454,12 +367,9 @@ def _unbound_outcome(
 def _value_term(
     term: ResolvedQualifier, rule: ValueRule, shape: ShapeDraft, held: frozenset[str]
 ) -> ResolvedQualifier | None:
-    """The term an answer of `shape` that leaves the value requirement named `term` unmet
-    names it by when the shape has a slot on a property of `rule`'s values: the words
-    unbound on that slot, naming its values by their graph labels, as an unbound code is
-    named. The age group slot of the infant mortality rate names Infant, so "infant" is a
-    category it leaves unbound. `None` when the shape has no such slot, where `term`, which
-    names no code at all (``no_vocabulary``), stands."""
+    """The term naming a value left unmet on a shape that has a slot for it, else None and the
+    original term stands.
+    """
     slots = sorted({prop for prop, _value in rule.values} & held)
     if not slots:
         return None
@@ -478,10 +388,9 @@ def _value_term(
 
 
 def _serves_price_basis(rule: CodeRule, prices: PriceBasis) -> bool:
-    """Whether an answer served under a unit request at `prices` meets the price-basis
-    `rule`: the reading of one of its codes has the measure value that states those
-    prices (`PRICES_BY_QUALIFIER`). Constant prices meet `RealValue` and `InflationAdjusted`,
-    current prices meet `Nominal`, and no unit request meets `PurchasingPowerParity`."""
+    """Constant prices meet `RealValue` and `InflationAdjusted`, current prices meet `Nominal`, and
+    no unit request meets `PurchasingPowerParity`.
+    """
     if rule.property_dcid != PRICE_BASIS_AXIS:
         return False
     index = get_measure_index()
@@ -495,15 +404,9 @@ def _serves_price_basis(rule: CodeRule, prices: PriceBasis) -> bool:
 def _unread_exclusions(
     requirements: Sequence[Requirement], datasets: Collection[str]
 ) -> frozenset[tuple[str, str]]:
-    """Each excluded phrase, with each run of it, that names on code
-    systems only codes a shape built from the rows of `datasets` cannot bind
-    (`qualifier_lookup.bindable_codes`), codes that occur only in other datasets' rows. Such a
-    shape reads no code in the run's words, so its answer is outside the run's
-    requirements, as every answer is outside a phrase a word of which names no code
-    (`state.exclusion_requirements`). "excluding police" names `CRSPurposeCode15132`, which
-    only IATI rows contain, so a CRS answer neither meets nor leaves it unmet. The phrase's
-    other runs are judged as they stand. In "excluding education and police" a CRS answer
-    binding education (`CRSPurposeCode110`) leaves "education" unmet."""
+    """Excluded runs naming only codes a shape from `datasets` cannot bind, which leave its answer
+    outside the requirement: "excluding police" names a code only IATI rows have.
+    """
     index = get_index()
     bindable = bindable_codes(index, datasets=datasets)
     reads: dict[tuple[str, str], bool] = {}
@@ -539,8 +442,6 @@ def _code_outcome(rule: CodeRule, held: frozenset[str], bound: Mapping[str, set[
 def _in_reading_order(
     reading: Sequence[ResolvedQualifier], unmet: Sequence[ResolvedQualifier]
 ) -> list[ResolvedQualifier]:
-    """The elected reading's bound records and the terms `unmet`, each unmet phrase in the
-    place of the reading's record of it, the rest after them in order."""
     pending = {normalize(term.text): term for term in unmet}
     terms: list[ResolvedQualifier] = []
     for record in reading:
@@ -552,8 +453,7 @@ def _in_reading_order(
 
 
 def _reading(state: ResolveState, bindings: Sequence[SlotBindingDraft]) -> list[ResolvedQualifier]:
-    """The elected reading's query records when `bindings` are `state.bindings`,
-    since an alternate or a measure sibling binds its values from its representative."""
+    """Only when `bindings` are the elected ones, since an alternate binds from its representative."""
     return state.query_qualifiers if bindings is state.bindings else []
 
 
@@ -565,11 +465,6 @@ def answer_terms(
     served: PriceBasis | None = None,
     uncovered: tuple[ResolvedQualifier, ...] | None = None,
 ) -> list[ResolvedQualifier]:
-    """The query terms the trace of an answer of `shape` read under `bindings`, served
-    under a unit request at `served` prices (None for none) and whose coverage records contain
-    `uncovered` (None for the elected answer's, `judge`) records: the elected reading's
-    bound records when `bindings` are the elected ones, and the term of each requirement
-    the answer leaves unmet (`judge`)."""
     unmet = judge(
         state.requirements,
         [(shape, bindings)],
@@ -587,9 +482,6 @@ def refusal_terms(
     *,
     served: PriceBasis | None = None,
 ) -> tuple[ResolvedQualifier, ...]:
-    """The terms a `qualifier_not_bound` refusal on an answer of `shape` read under
-    `bindings` and served under a unit request at `served` prices names: every term of its
-    trace (`answer_terms`) that is not bound."""
     return _unbound(answer_terms(state, shape, bindings, served=served))
 
 
@@ -605,12 +497,9 @@ def settle_answer(
     served: PriceBasis | None = None,
     uncovered: tuple[ResolvedQualifier, ...] | None = None,
 ) -> tuple[ResolvedQualifier, ...]:
-    """Judge the part's one final answer, of `shape` read under `bindings`, served under
-    a unit request at `served` prices (None for none, as a refusal serving no Spec) and
-    whose coverage records have `uncovered` (None for the elected answer's, `judge`), and
-    keep the judgement for the part's departures (`ResolveState.judgement`). Return the
-    terms its refusal names (`refusal_terms`), empty when the answer meets every requirement
-    it can be judged on. A refused term departs nothing beside the refusal."""
+    """Judge the one final answer, keep the judgement, and return the terms its refusal names. A
+    refused term does not also depart.
+    """
     judgement = judge(
         state.requirements,
         [(shape, bindings)],
@@ -630,23 +519,18 @@ def settle_flagged(
     *,
     uncovered: tuple[ResolvedQualifier, ...] | None = None,
 ) -> list[ResolvedQualifier]:
-    """Judge the flagged or alternate match a refusal other than `qualifier_not_bound`
-    includes, of `shape` read under `bindings` and whose coverage records have `uncovered`
-    (None for the elected answer's, `judge`), and keep the judgement for the part's
-    departures. The refusal names no term, so each requirement the match leaves unmet
-    departs. Return the terms its trace records (`answer_terms`)."""
+    """Judge the match a refusal other than `qualifier_not_bound` includes. That refusal names no
+    term, so each unmet requirement departs.
+    """
     judgement = judge(state.requirements, [(shape, bindings)], state=state, uncovered=(uncovered,))
     state.judgement = judgement
     return _in_reading_order(_reading(state, bindings), judgement.terms(0))
 
 
 def settle_unanswered(state: ResolveState) -> tuple[ResolvedQualifier, ...]:
-    """Settle a `qualifier_not_bound` refusal that returns before any answer is judged, and
-    keep its judgement for the part's departures. Return the terms it names beside its
-    records: each phrase of a requirement that refuses and only an answer can meet
-    (`_met_only_by_an_answer`), named by its most specific such requirement, in ledger
-    order. No answer met them, so the refusal names them, and every other requirement
-    departs."""
+    """Settle a `qualifier_not_bound` refusal made before any answer is judged: it names what only
+    an answer could meet, and the rest departs.
+    """
     named: dict[str, Requirement] = {}
     for requirement in state.requirements:
         # A value of a drafted set is named by the set's requirement.
@@ -673,31 +557,26 @@ def settle_candidate_set(
     served: Sequence[PriceBasis | None] = (),
     uncovered: Sequence[tuple[ResolvedQualifier, ...] | None] = (),
 ) -> None:
-    """Judge a candidate set, each surviving answer on its shape and bindings, served
-    under a unit request at its `served` prices and on its coverage records, `uncovered`
-    (`judge`), and keep the judgement for the part's departures. The client chooses among
-    the answers and can weigh an omission, so the set refuses nothing, and a requirement
-    departs unless every answer meets it."""
+    """A candidate set refuses nothing, since the client chooses among the answers. A requirement
+    departs unless every answer meets it.
+    """
     state.judgement = judge(
         state.requirements, answers, state=state, served=served, uncovered=uncovered
     )
 
 
-def settle_posted(state: _PromoteState) -> tuple[ResolvedQualifier, ...]:
-    """Judge a resubmit's answer on the values it posts and cannot apply
-    (`unrealisable.drop_posted_values`), and keep the judgement for its departures. A posted
-    identity's values are what the caller stated, so each is required: a posted set whose
-    other values the answer applies still refuses on the one it filtered out. Return the
-    terms its refusal names."""
+def settle_posted(state: _DefinitionState) -> tuple[ResolvedQualifier, ...]:
+    """Posted values are what the caller stated, so each is required, even one filtered from a
+    posted set.
+    """
     judgement = judge(state.requirements, [(state.shape_draft, state.bindings)])
     refused = judgement.terms(0)
     state.judgement = dataclasses.replace(judgement, refused=refused)
     return refused
 
 
-def posted_refusal_terms(state: _PromoteState) -> tuple[ResolvedQualifier, ...]:
-    """The terms a resubmit's refusal would name on its answer (`settle_posted`), without
-    keeping the judgement."""
+def posted_refusal_terms(state: _DefinitionState) -> tuple[ResolvedQualifier, ...]:
+    """`settle_posted`'s terms, without keeping the judgement."""
     return judge(state.requirements, [(state.shape_draft, state.bindings)]).terms(0)
 
 
@@ -706,10 +585,9 @@ def with_requirement_departures(
     requirements: Sequence[Requirement],
     judgement: Judgement | None,
 ) -> RegionResult:
-    """`result` with the departure of each requirement its final answers leave unmet
-    (`Judgement.departures`), the one place a requirement departs. A part whose final
-    answer was never judged departs what its bindings leave unapplied. A warning the result
-    already names is not repeated, and a fact it already names under that warning stays."""
+    """The one place a requirement departs. A part never judged departs what its bindings leave
+    unapplied.
+    """
     departed = (judgement or judge(requirements, ())).departures()
     if not departed:
         return result
@@ -723,10 +601,7 @@ def with_requirement_departures(
 
 
 def record_reading(state: ResolveState, records: Sequence[ResolvedQualifier]) -> None:
-    """Set `records`, the elected shape's query records over the final bindings
-    (`phase_rank_bind._resolve_query_qualifiers`), as `state.query_qualifiers`, and record
-    each one no binding covers as a requirement (`_record_unbound`), replacing the previous
-    reading's."""
+    """Replaces the previous reading's unbound requirements."""
     state.query_qualifiers = list(records)
     state.requirements = _record_unbound(
         tuple(r for r in state.requirements if r.rule != "unbound"), state.query_qualifiers
@@ -736,17 +611,13 @@ def record_reading(state: ResolveState, records: Sequence[ResolvedQualifier]) ->
 def coverage_records(
     state: ResolveState, own: tuple[ResolvedQualifier, ...] | None
 ) -> tuple[ResolvedQualifier, ...]:
-    """The coverage records of an answer: `own`, a candidate's, else the elected reading's."""
     if own is not None:
         return own
     return tuple(q for q in state.query_qualifiers if q.evidence == "uncovered")
 
 
 def record_coverage(state: ResolveState, records: Sequence[ResolvedQualifier]) -> None:
-    """Record each of `records`, the coverage records of a candidate the part offers
-    beside or in place of the elected answer (`phase_election.judge_answer_coverage`), as
-    the elected reading's are (`_record_unbound`), unless a requirement already has its
-    phrase, where that requirement judges the words on each answer (`judge`)."""
+    """A record whose phrase already has a requirement is skipped, as that one judges the words."""
     held = {r.phrase for r in state.requirements}
     state.requirements = _record_unbound(
         state.requirements, [record for record in records if normalize(record.text) not in held]
@@ -756,10 +627,9 @@ def record_coverage(state: ResolveState, records: Sequence[ResolvedQualifier]) -
 def record_headline(
     state: ResolveState, unread: tuple[ResolvedQualifier, ...], *, elected: bool
 ) -> tuple[ResolvedQualifier, ...]:
-    """Record the words `unread` of one answer (`headline_word.unread_headline`) and return
-    those it is refused on. In refuse mode each is a requirement (`record_coverage`). In log
-    mode (`SearchSettings.qualifier_coverage`) none refuses, and the `elected` answer's join
-    the terms the pass logs (`ResolveState.would_refuse`)."""
+    """Returns the words the answer is refused on. In log mode (`SearchSettings.qualifier_coverage`)
+    none refuses.
+    """
     if settings().qualifier_coverage != "refuse":
         if elected:
             state.would_refuse = (*state.would_refuse, *unread)
@@ -771,10 +641,7 @@ def record_headline(
 def _record_unbound(
     requirements: tuple[Requirement, ...], records: Iterable[ResolvedQualifier]
 ) -> tuple[Requirement, ...]:
-    """`requirements` with each of `records` no binding covers recorded as a requirement
-    (rule "unbound", `judge`). A record whose phrase a code or value requirement names adds
-    nothing: that requirement judges the words on each answer. Each departs
-    `measure_not_applied` cleared by the slot of the one property its rows name."""
+    """A record whose phrase a code or value requirement names adds nothing."""
     judged = {
         r.phrase for r in requirements if isinstance(r.rule, CodeRule | MeasureRule | ValueRule)
     }
@@ -799,9 +666,6 @@ def _record_unbound(
 
 
 def _strays(requirements: Iterable[Requirement]) -> list[Requirement]:
-    """The requirements of the values the bind drafted on slots the elected reading lacks
-    and a recorded term supports (`phase_rank_bind._stray_requirements`), one per
-    property."""
     return [
         r
         for r in requirements
@@ -810,9 +674,6 @@ def _strays(requirements: Iterable[Requirement]) -> list[Requirement]:
 
 
 def stray_values(requirements: Iterable[Requirement]) -> frozenset[tuple[str, str]]:
-    """The (property, value) pairs the bind drafted on slots the elected reading lacks and a
-    recorded term supports (`phase_rank_bind._stray_requirements`), which the request
-    names though no binding of the elected reading contains them."""
     return frozenset(
         pair
         for r in _strays(requirements)
@@ -824,22 +685,16 @@ def stray_values(requirements: Iterable[Requirement]) -> frozenset[tuple[str, st
 def meets_stray_values(
     requirements: Iterable[Requirement], shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> bool:
-    """Whether an answer of `shape` read under `bindings` meets every value the bind drafted
-    on a slot the elected reading lacks (`stray_values`), judged as the ledger judges a
-    value (`phase_rank_bind.judge_value_requirements`). The request identifies each such value,
-    so it has every answer, the elected reading included. The values drafted on one slot
-    are one requirement, met by membership as a set bound on a slot reads: by an answer
-    every member of which applies one of them (`measure_election.applies_one_of`), which is the
-    alternate guard's rule for a member (`AlternateJudge._stray_refusal`)."""
+    """Whether the answer meets every value drafted on a slot the elected reading lacks. The request
+    names each, so every answer needs it, by the membership rule the alternate guard uses.
+    """
     return not judge_value_requirements(_strays(requirements), shape, bindings)
 
 
 def met_measure_phrases(judgement: Judgement | None) -> frozenset[str]:
-    """The phrases of the measure values every final answer `judgement` judged includes
-    (`MeasureRule`), which binding repair can bind after election. The part admits them, so
-    no raw-text warning names a measure value its answer applies. An excluded rule is met
-    only by an answer whose shape states a value on the axis other than the one excluded
-    (`judge`), so a phrase leaving out a value of an axis the answer sums over stays out."""
+    """Measure values every judged answer includes, which binding repair can bind after election, so
+    no raw-text warning names them.
+    """
     if judgement is None:
         return frozenset()
     measures = {r.phrase for r in judgement.requirements if isinstance(r.rule, MeasureRule)}
@@ -847,8 +702,6 @@ def met_measure_phrases(judgement: Judgement | None) -> frozenset[str]:
 
 
 def unbinding_phrases(requirements: Iterable[Requirement]) -> frozenset[str]:
-    """The normalised words of each departure unbinding records
-    (`unrealisable.unbind_unrealisable`), the phrases the part's answer reads without."""
     return frozenset(
         normalize(r.departure[1].asked)
         for r in requirements

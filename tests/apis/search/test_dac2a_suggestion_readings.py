@@ -1,9 +1,6 @@
 """A nearest-real suggestion and a flagged match that settle on DAC2a's bilateral composite are
-minted as it from their own build, and no population read follows them.
-
-Both elect their provider reading at the read they are built over (`reading.elect_at_read`)
-and read within the population the reading binds, as the part's definite answer does, so the
-composite spec_id they carry is the one a resubmit of their definition answers under.
+minted from their build, with no further population read, under the spec_id a resubmit answers
+under.
 """
 
 from __future__ import annotations
@@ -36,11 +33,11 @@ from dfo_apis.search.retrieval.materialise import role_resolve
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.region import (
+    definition_read,
     grounding,
     phase_place_materialise,
     phase_shared,
     reading,
-    resubmit,
 )
 from search.engine.region.result import (
     RegionResult,
@@ -60,12 +57,12 @@ from tests.apis.search.test_dac2a_destination_populations import (
     _coverage,  # noqa: F401 (autouse fixture)
     base_identity,
     counted,
+    definition_request,
     ended_state,
     fake_sdmx,
     graph_with_parties,
     patched_coverage,
     resolve_resubmit,
-    resubmit_request,
     table_reads,
     years_short,
 )
@@ -87,21 +84,17 @@ def _provenance(spec: Spec) -> str | None:
 
 @pytest.fixture
 def population_reads(monkeypatch: pytest.MonkeyPatch) -> list[TableRead]:
-    """Every read of a part's table from here on (`_table_reads`). It holds the fresh H1
-    answer's one read within the population and none by a suggestion or flagged match built
-    over it."""
+    """Holds the fresh H1 answer's one read and none by a suggestion or match."""
     return table_reads(monkeypatch)
 
 
-# The fresh H1 answer's own read, the only table read a suggestion or match beside it leaves.
+# The fresh H1 answer's read.
 _ANSWER_READ = [("answer", True)]
 
 
 @pytest.fixture
 def fresh_state(monkeypatch: pytest.MonkeyPatch) -> Callable[[], ResolveState]:
-    """The state a fresh H1 answer (France, every recipient open, over the bilateral
-    composite) ends its pass with: its shape, bindings and place, and the read that elected
-    the composite."""
+    """The state a fresh H1 answer ends its pass with."""
 
     def run() -> ResolveState:
         state = ended_state(monkeypatch, "H1")
@@ -112,8 +105,6 @@ def fresh_state(monkeypatch: pytest.MonkeyPatch) -> Callable[[], ResolveState]:
 
 
 def _level_suggestion(state: ResolveState, monkeypatch: pytest.MonkeyPatch) -> NearestRealSpec:
-    """The one level suggestion of `state`'s elected shape under the same bindings, the aid
-    type the bilateral default reads among them, read as the part's read is."""
     read = state.mat_result
     monkeypatch.setattr(role_resolve, "graph_confirm_resolve", lambda **kwargs: read)
     level = (
@@ -133,9 +124,6 @@ def _coded(state: ResolveState, code: str) -> list[Warning]:
 def test_a_flagged_match_settling_on_the_bilateral_composite_is_minted_as_it(
     fresh_state: Callable[[], ResolveState], population_reads: list[Spec]
 ) -> None:
-    """The match carries the composite it is minted as on its own result, and its whole-total
-    warnings read the identity its rows were read for. The part's own answer's composite
-    (`ResolveState.minted`) stays as the answer phase minted it."""
     state = fresh_state()
     answered = state.minted
     assert answered is not None
@@ -155,8 +143,6 @@ def test_a_flagged_match_settling_on_the_bilateral_composite_is_minted_as_it(
 def test_a_flagged_match_minted_as_the_composite_states_the_scope_warning_as_its_own(
     fresh_state: Callable[[], ResolveState],
 ) -> None:
-    """The part's read is the match's, so its `role_scope_defaulted` warning, counted over the
-    composite's parties, is unkeyed until the match is built and keyed to it afterwards."""
     state = fresh_state()
     (stated,) = _coded(state, "role_scope_defaulted")
     assert stated.spec_id is None
@@ -174,8 +160,7 @@ def test_a_flagged_match_minted_as_the_composite_states_the_scope_warning_as_its
 def test_a_flagged_match_elects_and_decides_off_the_event_loop(
     fresh_state: Callable[[], ResolveState], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The match's election and scope read coverage and scan families, so they run on a
-    worker thread, off the event loop the refusal is built on."""
+    """The election and scope read scan coverage, so they run off the event loop."""
     state = fresh_state()
     state.reading = None
     ran: list[tuple[str, bool]] = []
@@ -206,12 +191,9 @@ def test_a_flagged_match_whose_composite_refuses_its_read_says_it_reads_total_od
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A flagged match whose elected composite refuses its table read is read nowhere, so it
-    is the table's Spec, and it says it reads total ODA because its scope could not be
-    decided, keyed to its own spec_id. The refusal is logged once and noted as a degraded
-    read once, at the election. The match's identity chooses the bilateral composite, as the
-    part's did, and the reading's undecided choice differs from it by design, which is no
-    election fault (`reading._checked`), so the check notes nothing more."""
+    """The reading's undecided choice differs from the identity's by design, so `reading._checked`
+    notes nothing more.
+    """
     state = fresh_state()
     assert state.reading is not None
     bilateral = state.reading.choice
@@ -244,9 +226,7 @@ def test_a_flagged_match_whose_composite_refuses_its_read_says_it_reads_total_od
 def test_a_discarded_flagged_match_leaves_its_election_s_degraded_read_behind(
     fresh_state: Callable[[], ResolveState], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A flagged match whose part read nothing and whose composite cannot be minted is
-    minted as none, so no answer stands on its election: a degraded read the election noted
-    is dropped with the match, as its scope's own are."""
+    """The degraded read the election noted is dropped with the match."""
     state = fresh_state()
     state.reading = None
     elect = phase_shared.elect_at_read
@@ -260,7 +240,7 @@ def test_a_discarded_flagged_match_leaves_its_election_s_degraded_read_behind(
         raise RuntimeError("mint failed")
 
     monkeypatch.setattr(phase_shared, "elect_at_read", noting)
-    monkeypatch.setattr(resubmit, "composite_mint", raising)
+    monkeypatch.setattr(definition_read, "composite_mint", raising)
 
     with recording_degraded_reads() as record:
         match = asyncio.run(phase_shared._elected_flagged_match(state))
@@ -273,18 +253,16 @@ def test_a_discarded_flagged_match_leaves_its_election_s_degraded_read_behind(
 def test_a_flagged_match_whose_composite_cannot_be_minted_fails_closed(
     fresh_state: Callable[[], ResolveState], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A flagged match read within the bilateral population whose composite cannot be
-    minted has no label for its rows to stand under, so the table's Spec, which would say
-    they are total ODA, is not built. The refusal fails closed as the definite answer does
-    (`phase_answer.failed_closed`): no_data `facet_not_available`, with nothing the match
-    raised left on the part."""
+    """Rows read within the population have no label, so the table's Spec must not be built; it
+    fails closed.
+    """
     state = fresh_state()
     before = list(state.warnings)
 
     def raising(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("mint failed")
 
-    monkeypatch.setattr(resubmit, "composite_mint", raising)
+    monkeypatch.setattr(definition_read, "composite_mint", raising)
 
     refused = asyncio.run(phase_shared._elected_flagged_match(state))
 
@@ -318,9 +296,6 @@ def test_a_refusal_that_read_nothing_keeps_its_own_reason_when_no_composite_can_
     fresh_state: Callable[[], ResolveState],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A refusal raised before the part reads (`ResolveState.reading` is None) labels no rows,
-    so where the composite its flagged match elects cannot be minted, the match is minted as
-    none and the refusal keeps its own reason and match, noting no degraded read."""
     state = fresh_state()
     state.reading = None
     state.declined = Interpretation(
@@ -328,15 +303,14 @@ def test_a_refusal_that_read_nothing_keeps_its_own_reason_when_no_composite_can_
     )
 
     async def unsuggested(*_args: object, **_kwargs: object) -> None:
-        """No nearest-real suggestion, whose own read within the population would note its
-        lost mint."""
+        """The suggestion's read within the population would note its lost mint."""
 
     monkeypatch.setattr(phase_place_materialise, "_nearest_real_for", unsuggested)
 
     def raising(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("mint failed")
 
-    monkeypatch.setattr(resubmit, "composite_mint", raising)
+    monkeypatch.setattr(definition_read, "composite_mint", raising)
 
     with recording_degraded_reads() as record:
         refused = asyncio.run(refuse(state))
@@ -349,14 +323,12 @@ def test_a_refusal_that_read_nothing_keeps_its_own_reason_when_no_composite_can_
 
 
 def test_a_resubmit_refusal_s_flagged_match_is_the_composite() -> None:
-    """A composite posted with a destination that holds no row in its population refuses
-    `no_observations` with the composite as its flagged match."""
     posted = base_identity(BILATERAL).model_copy(
         update={"entities": {"origin": [FRA], "destination": [KEN]}, "open_roles": None}
     )
 
     response = offline_resolve(
-        resubmit_request(posted),
+        definition_request(posted),
         graph=graph_with_parties(),
         llm=ScriptedLLM(VARIABLE),
         sdmx=fake_sdmx(),
@@ -375,21 +347,18 @@ def test_a_nearest_real_suggestion_settling_on_the_bilateral_composite_is_minted
     population_reads: list[Spec],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The suggestion states its own `role_scope_defaulted` warning, keyed to it, as a
-    resubmit of its definition states it."""
+    """The suggestion states its warning keyed to it, as a resubmit does."""
     state = fresh_state()
     read = state.mat_result
     opened_within: list[Any] = []
 
     def confirmed(**kwargs: Any) -> Any:
-        """The relaxed query's own read, answered as the part's read of the population."""
         opened_within.append(kwargs["within"])
         return read
 
     monkeypatch.setattr(role_resolve, "graph_confirm_resolve", confirmed)
 
-    # The level relaxation reads the elected shape under the same bindings, the aid type the
-    # bilateral default reads among them.
+    # The level relaxation reads the elected shape under the same bindings, the aid type included.
     level = (
         state.shape_draft,
         Relaxation(axis="what", property_dcid="measurementDenominator", dropped_value_dcids=["x"]),
@@ -413,10 +382,7 @@ def test_a_nearest_real_suggestion_settling_on_the_bilateral_composite_is_minted
 def test_each_reading_the_bilateral_default_cannot_reach_says_so_under_its_own_spec_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Over every donor with bilateral destinations covering fewer years than the answer, the
-    part reads total ODA, and a nearest-real suggestion and a flagged match of it, each
-    elected at its own read, each carry `bilateral_reading_unavailable` keyed to its own
-    spec_id, though their messages match."""
+    """The messages match, yet each needs the warning under its spec_id."""
     years_short(monkeypatch)
     state = ended_state(monkeypatch, "H6")
     assert state.reading is not None and state.reading.table is None
@@ -438,10 +404,7 @@ def test_a_netting_basis_relaxation_elects_the_bilateral_composite_as_its_resubm
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Dropping nettingBasis leaves an unbound slot in the suggestion's identity. The election
-    reads that slot as the mint does, so the suggestion settles on the bilateral composite,
-    reads within its population, passes the after-read monitor with no log, and a resubmit of
-    its definition answers under its spec_id."""
+    """Dropping nettingBasis leaves an unbound slot, which the election must read as the mint does."""
     state = fresh_state()
     read = state.mat_result
     opened_within: list[Any] = []
@@ -483,13 +446,9 @@ def test_a_netting_basis_relaxation_elects_the_bilateral_composite_as_its_resubm
 def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
     scenario: str, held: dict[tuple[str, str, str], int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A part naming no destination reads the bilateral composite at the population's total
-    (`_DEVELOPING`) inside its read alone (`reading.ReadBinding`): its place after the read and
-    the where slot of its bindings name no destination, as before the read. A nearest-real
-    suggestion read at that place elects there, reads at the total in its own read and mints
-    an identity binding no destination, as the composite the answer is minted as binds
-    none, while it lists the total among its entities as the answer does
-    (`reading.roles_read`)."""
+    """The total is read inside the read alone (`reading.ReadBinding`): the place and where slot
+    name no destination, though the entities list the total.
+    """
     patched_coverage(monkeypatch, held)
     before: list[ResolveState] = []
     task = phase_place_materialise._materialise_task
@@ -509,8 +468,7 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
         assert place.roles.obs_destination_dcid != DEVELOPING
     assert not [b for b in state.bindings if b.axis == "where" and b.value_dcids]
 
-    # The relaxation reads at the part's own place, as for a shape installed with its
-    # settled context alone (`grounding._relaxation_place`).
+    # The relaxation reads at the part's place.
     state.unsettled_place = None
     read = state.mat_result
     subjects: list[list[str]] = []
@@ -540,10 +498,7 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
 def test_a_standard_relaxation_reads_with_the_totals_its_reading_binds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A relaxation read through the standard route reads the totals the reading it elected
-    binds on the axes the part leaves out (`reading.ReadBinding.entities`), as the answer's
-    own read does (`phase_place_materialise._materialise_task`), so a suggestion minted as
-    the composite reads the rows it is labelled with."""
+    """A standard-route relaxation reads the totals its reading binds, as the answer's read does."""
     patched_coverage(monkeypatch, AT_TOTAL)
     state = ended_state(monkeypatch, "D2", sdmx=fake_sdmx(AT_TOTAL))
     assert state.reading is not None and state.reading.totals

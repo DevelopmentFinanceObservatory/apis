@@ -1,5 +1,3 @@
-"""Component CSV and PNG use the same observations and preserve the series grain."""
-
 import csv
 import io
 from itertools import pairwise
@@ -22,7 +20,6 @@ from dfo_apis.v2.component_export import (
 
 
 def _drawn_text(monkeypatch) -> list[str]:
-    """Each text the PNGs drawn from now on print, in order."""
     text: list[str] = []
     draw_text = ImageDraw.ImageDraw.text
 
@@ -164,8 +161,6 @@ def test_native_line_preview_joins_a_recorded_estimate_continuation():
 
 
 def test_the_enrichment_columns_of_served_rows_are_not_roles():
-    """`stat_var_label`, each role's label, code and party columns and each facet's label sit beside
-    the columns they describe and are not roles of their own."""
     columns = (
         "stat_var",
         "provider",
@@ -214,7 +209,6 @@ def test_a_resolved_chart_is_labelled_by_its_series_names_and_never_their_ids(
     chart = {"resolved_payload": {"component": {"series": series}}}
     text = _drawn_text(monkeypatch)
     component_png({"kind": kind, "payload": {"rows": [], "chart": chart}})
-    # The line under the title joins the one period of the bars to their unit.
     assert expected <= {part for one in text for part in one.split(" · ")}
     assert not [one for one in text if "s_" in one or "series_id" in one]
     assert text.count("series") <= 1
@@ -263,7 +257,6 @@ def test_a_countable_unit_agrees_with_its_number(monkeypatch, unit, value, expec
 
 
 def test_a_key_number_says_what_it_is_the_figure_of(monkeypatch):
-    """The dataset of the figure can have those of other donors."""
     text = _drawn_text(monkeypatch)
     row = {
         "stat_var": "dcid:Aid",
@@ -366,7 +359,6 @@ def test_a_table_names_a_ratio_of_money_as_its_rows_do(monkeypatch):
     ("label", "shown"),
     [
         ("Current PPP dollars per Person", "Current PPP dollars per Person"),
-        # The label of a quotient whose cell names its units states its prices alone.
         ("In current prices", "USDollar per Person"),
         (None, "USDollar per Person"),
     ],
@@ -428,7 +420,6 @@ def test_two_long_names_that_differ_late_print_the_words_that_differ(monkeypatch
     series = [each for each in text if each.startswith("Off")]
     assert ["gross" in each for each in series] == [True, False]
     assert ["net" in each for each in series] == [False, True]
-    # With no title of its own, the image has the dataset's, and the unit is the one its rows state.
     assert text[0] == "Aid to Kenya"
     assert "Current US dollars" in {part for each in text for part in each.split(" · ")}
 
@@ -501,8 +492,6 @@ def test_bars_of_ranks_drawn_from_rows_have_rank_1_first(monkeypatch):
 
 
 def _marks(monkeypatch, axis, values, *, kind="line"):
-    """The height of each number of the value axis, and of each point of the line, drawn with
-    `axis`."""
     printed, points = {}, []
     draw_text, draw_line = ImageDraw.ImageDraw.text, ImageDraw.ImageDraw.line
 
@@ -570,8 +559,6 @@ def test_the_value_axis_of_a_line_ends_at_its_stated_range(monkeypatch, scale, b
 def test_bars_start_at_zero_or_at_the_edge_of_a_range_without_it(
     monkeypatch, scale, bounds, lengths, named
 ):
-    """The length of the bars of 40 and 80, as a share of the value axis. Bars with names lie
-    across the image, and bars of periods stand."""
     bars = []
     draw_bar = ImageDraw.ImageDraw.rectangle
 

@@ -1,5 +1,3 @@
-"""The declared member lists of regions (`pack.place_members`)."""
-
 from __future__ import annotations
 
 import importlib.resources
@@ -85,8 +83,7 @@ def test_every_region_of_the_policy_is_declared_and_the_continents_share_no_coun
 
 
 def test_no_two_lists_of_one_group_disagree():
-    """A figure sums the policy's members and the double-counting check reads these lists, so a
-    second list of one group would let a country be summed and called outside it."""
+    """A second list of one group could let a country be summed and called outside it."""
     policy, known = shared_membership_policy(), place_members()
     groups = {
         group.ref: countries_of(policy, group.ref) for group in policy if group.kind == "group"
@@ -100,10 +97,9 @@ def test_no_two_lists_of_one_group_disagree():
     }
     assert not {ref: held for ref, held in copies.items() if held}
     for ref in known.members_of:
-        # A member in both is a list to give up, since `also` only adds what the policy lacks.
+        # `also` only adds what the policy lacks.
         assert not known.also.get(ref, frozenset()) & (groups[known.members_of[ref]] or frozenset())
     for ref, left in known.past.items():
-        # Read from the lists themselves: `past_countries` leaves out a country still listed.
         assert not left & (declared_countries(policy, ref) or frozenset()), ref
 
 
@@ -141,12 +137,11 @@ def test_a_group_with_no_list_takes_the_policys_members():
 
 
 def test_every_group_that_changes_says_whether_its_past_members_are_known():
-    """A group no row describes would add up beside a country that has left it."""
+    """An undescribed group would add up beside a country that has left it."""
     raw = json.loads(_FILE.read_text(encoding="utf-8"))
     policy = shared_membership_policy()
     kinds = {membership.ref: policy.kind_of(membership.ref) for membership in policy}
-    # The lists UN M49, the graph or a place's own name gives do not change, and nor do the
-    # policy's regions and continents.
+    # These lists, and the policy's regions and continents, do not change.
     fixed = {"m49", "graph", "own_name"}
     changing = {ref for ref, kind in kinds.items() if kind == "group"} | {
         ref

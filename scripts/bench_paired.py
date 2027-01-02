@@ -41,7 +41,6 @@ _MIB = 1024 * 1024
 
 
 def _frame(role: str, stat_var: str, rows: int, *, seed: int) -> pa.Table:
-    """`rows` cells of `stat_var` by `role` and year, in place-major order."""
     rng = random.Random(seed)
     columns = derive_columns((role,))
     return pa.table(

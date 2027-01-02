@@ -1,5 +1,3 @@
-"""Checks that Search and Datasets share one `RateTableCache` per surface-build call."""
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -18,16 +16,10 @@ _SURFACE_GATE_ENVIRONMENT_VARIABLES = (
     "DFO_DATASETS_SURFACE",
     "DFO_GRAPH_SURFACE",
     "DFO_PRESENTATION_SURFACE",
-    "DFO_SKILLS_SURFACE",
 )
 
 
 class _SpyRateTableCache(RateTableCache):
-    """Same admission behaviour as the real cache; records every instance
-    built through this constructor so a test can assert exactly one was
-    built and identify which one.
-    """
-
     instances: ClassVar[list[_SpyRateTableCache]] = []
 
     def __init__(self) -> None:
@@ -49,9 +41,7 @@ def _spy_rate_table_cache(monkeypatch: pytest.MonkeyPatch):
 
 
 def _fake_search_surface(**kwargs: object):
-    # Same stub test_datasets_surface_gate.py uses: no live LLM/graph/SDMX
-    # client, so building the app needs no GEMINI_API_KEY or network. Records
-    # every kwarg deployed_surfaces()/all_surfaces() pass through.
+    # Stub Search clients, recording the kwargs passed.
     _captured_search_surface_kwargs.append(kwargs)
     return search_surface(
         graph=FakeGraph(),
@@ -75,7 +65,6 @@ _captured_datasets_surface_kwargs: list[dict[str, object]] = []
 
 @pytest.fixture(autouse=True)
 def _stub_datasets_surface(monkeypatch: pytest.MonkeyPatch):
-    # The real factory builds the Surface and its routes; clients start in door lifespans.
     real_datasets_surface = datasets_api_app.datasets_surface
     _captured_datasets_surface_kwargs.clear()
 

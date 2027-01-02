@@ -1,14 +1,6 @@
-"""One election under a year range, whoever runs it.
-
-`dfo_data_tools.materialise.facets.facets.rank_candidates` ranks a candidate by the places it holds a point at in
-the window, then by the window years its span covers, from `earliest_date` and
-`latest_date`, which a dated facet read, an undated probe and a coverage candidate all
-carry, then by its count. So the search answer, a mint of its unpinned Spec, a datasets read
-of its identity and the unit decision behind a converting preview name the same facet, at
-one place and across several.
-
-Zeta holds a long series for 1970 to 2021 (52 points) and a short one for 2020 to 2022 (3
-points). Inside 2020 to 2022 the short series covers three years and the long one two.
+"""Every election under a year range names the same facet: the answer, a mint, a datasets read and
+the unit decision. Zeta has a long series for 1970 to 2021 (52 points) and a short one for 2020
+to 2022 (3 points).
 """
 
 from __future__ import annotations
@@ -137,9 +129,6 @@ def _search_answer() -> Spec:
 
 
 def test_a_search_answer_and_a_mint_of_its_spec_serve_the_same_source() -> None:
-    """The answer cites the short series, and a preview of its unpinned identity, the
-    selection a mint runs, elects the short series too. A probe reads no dates unless it
-    asks, and the preview's range window asks."""
     spec = _search_answer()
     identity = spec.definition.identity
 
@@ -171,9 +160,6 @@ def test_a_search_answer_and_a_mint_of_its_spec_serve_the_same_source() -> None:
 
 
 def test_a_datasets_read_with_a_range_elects_as_the_answer_does() -> None:
-    """A datasets read builds its request from the identity alone
-    (`dfo_apis.datasets.identities.adapter.to_materialisation_request`), window included, and its preview
-    elects the short series. With no window it elects the long one on count."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_OBS)
     shape = StatVarShape(
         stat_var=f"dcid:{_PERSON}",
@@ -237,10 +223,6 @@ def _dollar_facet(facet_id: str, provenance: str, years: list[str], *, dated: bo
 
 @pytest.mark.parametrize("from_answer", [False, True], ids=["probe", "answer_facets"])
 def test_a_converting_unit_decision_dispatches_the_facet_the_plan_cites(from_answer: bool) -> None:
-    """Kenya holds the long and the short series in US dollars, and the request asks for
-    euros over 2020 to 2022. The plan cites the short series, and the unit decision the
-    converting preview dispatches elects it too: over an undated probe, and over the dated
-    facets the answer read, where it makes no probe at all."""
     dated = [
         _dollar_facet("f-long", _LONG, _LONG_YEARS, dated=True),
         _dollar_facet("f-short", _SHORT, _SHORT_YEARS, dated=True),
@@ -283,8 +265,7 @@ def test_a_converting_unit_decision_dispatches_the_facet_the_plan_cites(from_ans
 
 
 _GHA = "country/GHA"
-# What one place holds: each facet's id, source and years. The fifth row's long series
-# holds nothing from 2011 to 2021, a gap across the 2015 to 2020 window its span covers.
+# Per facet: id, source, years. The fifth has a gap from 2011 to 2021, which its span covers.
 _HELD: list[tuple[tuple[str, str, Sequence[int]], ...]] = [
     (("f-long", _LONG, range(2005, 2023)), ("f-short", _SHORT, range(2019, 2022))),
     (("f-short", _SHORT, range(2000, 2024)), ("f-long", _LONG, range(2018, 2021))),
@@ -321,10 +302,6 @@ _TWO_PLACE_WINDOWS: dict[str, tuple[TimeWindow | str | None, dict]] = {
 def test_at_two_places_every_election_names_the_answers_one_group(
     kenya: int, ghana: int, window: str
 ) -> None:
-    """Whatever Kenya and Ghana hold and whatever the window, the answer's plan elects one
-    group for the variable across both places, and a mint of its unpinned identity, a
-    datasets read of that identity and the unit decision, over their own probe, which reads
-    dates under a range alone, and over the plan's own probes, all select that group."""
     years, requested_window = _TWO_PLACE_WINDOWS[window]
     held = {_KEN: _HELD[kenya], _GHA: _HELD[ghana]}
 

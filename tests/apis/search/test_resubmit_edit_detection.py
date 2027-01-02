@@ -1,7 +1,4 @@
-"""A named family's elected members follow the posted identity. These tests use
-real fixture-index members for the CRS health-purpose family to pin no-op,
-window, destination, and rollup/leaf edits without a posted seed.
-"""
+"""A named family's elected members follow the posted identity, with no posted seed."""
 
 from __future__ import annotations
 
@@ -10,11 +7,11 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, identity_shape_for
 from dfo_apis.search.families.values.measure_election import identity_query
 from dfo_apis.search.families.values.measure_families import measure_family_partitions
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
     ROLE_NAMES,
@@ -77,8 +74,6 @@ def _synthetic_shape() -> ShapeDraft:
 
 
 def elected_members(purpose: str) -> tuple[str, ...]:
-    """Return the fixture-index members of the elected partition of the health-family
-    identity under `purpose`, read with the query of that identity."""
     _spec_id, identity = health_base(purpose=purpose)
     partitions = measure_family_partitions(
         _synthetic_shape(), get_index(), get_measure_index().axes, identity_query(identity)
@@ -96,7 +91,6 @@ def member_rows_of(dcids) -> list:
 
 
 def health_graph(member_rows, *, places: list[str]) -> FakeGraph:
-    """Build member nodes and the named purpose rollup needed for grounding."""
     rollup_label = get_index().code_by_dcid(PURPOSE_ROLLUP).label
     nodes: dict[str, dict] = {PURPOSE_ROLLUP: {"label": rollup_label}}
     for place in places:
@@ -130,7 +124,6 @@ def sdmx_for(dcids, place_dcid: str) -> FakeSdmxClient:
 
 
 def coverage_for(dcids, place_dcid: str, monkeypatch):
-    """Build coverage rows for each dcid at the requested recipient."""
     rows = [(sv, "f1", "country/USA", place_dcid, [2020]) for sv in dcids]
     index = patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(dcids, ROLE_NAMES))
     return FakeCoverageService(index).snapshot()
@@ -159,10 +152,6 @@ def health_base(*, purpose: str, place: str = _KEN, window: TimeWindow | None = 
 
 
 class TestNoOpAndCoveredEdits:
-    """The production defect itself: a byte-for-byte no-op resubmit posting
-    `crsPurpose=CRSPurposeCode120` (the rollup), with no seed at all --
-    membership comes entirely from the fixture code index's own election."""
-
     def test_noop_resubmit_of_the_rollup_bound_identity_resolves_definite(self, monkeypatch):
         _base_spec_id, base_identity = health_base(purpose=PURPOSE_ROLLUP)
         member_dcids = elected_members(PURPOSE_ROLLUP)
@@ -171,8 +160,8 @@ class TestNoOpAndCoveredEdits:
         sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=base_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=base_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -194,9 +183,6 @@ class TestNoOpAndCoveredEdits:
         assert purpose_slot.binding.value.ref.ref == PURPOSE_ROLLUP
 
     def test_window_only_edit_over_the_same_rollup_binding_resolves(self, monkeypatch):
-        """Narrowing the requested window alone, with `crsPurpose` re-posted
-        unedited (still the rollup), must not be blocked by a false
-        crsPurpose edit."""
         _base_spec_id, _base_identity = health_base(
             purpose=PURPOSE_ROLLUP, window=TimeWindow(start_year=2015)
         )
@@ -212,8 +198,8 @@ class TestNoOpAndCoveredEdits:
         sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=edited_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=edited_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -229,9 +215,6 @@ class TestNoOpAndCoveredEdits:
     def test_destination_edit_over_the_same_rollup_binding_resolves_bound_to_the_new_place(
         self, monkeypatch
     ):
-        """Editing the destination alone (KEN -> ETH), with `crsPurpose`
-        re-posted unedited (still the rollup), must not be blocked by a
-        false crsPurpose edit, and must resolve bound to ETH."""
         _base_spec_id, _base_identity = health_base(purpose=PURPOSE_ROLLUP, place=_KEN)
         edited_identity = make_base(
             _HEALTH_SHAPE,
@@ -245,8 +228,8 @@ class TestNoOpAndCoveredEdits:
         sdmx = sdmx_for(member_dcids, _ETH)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=edited_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=edited_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -265,13 +248,7 @@ class TestNoOpAndCoveredEdits:
 
 
 class TestRollupLeafEditDetectionBothDirections:
-    """Edits elect membership from the posted identity: rollup-to-leaf narrows
-    the family, and leaf-to-rollup widens it.
-    """
-
     def test_rollup_to_leaf_edit_is_detected_and_narrows_to_the_leaf_members(self, monkeypatch):
-        """Changing the purpose from its rollup to a leaf elects that leaf's
-        smaller member set."""
         _base_spec_id, _base_identity = health_base(purpose=PURPOSE_ROLLUP)
         edited_identity = make_base(
             _HEALTH_SHAPE,
@@ -285,8 +262,8 @@ class TestRollupLeafEditDetectionBothDirections:
         sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=edited_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=edited_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,
@@ -309,8 +286,6 @@ class TestRollupLeafEditDetectionBothDirections:
         assert purpose_slot.binding.value.ref.ref == _PURPOSE_LEAF
 
     def test_leaf_to_rollup_edit_is_detected_and_widens_to_the_rollup_members(self, monkeypatch):
-        """Changing a leaf to its rollup elects the rollup's full member set,
-        then resolves with the rollup binding."""
         _base_spec_id, _base_identity = health_base(purpose=_PURPOSE_LEAF)
         edited_identity = make_base(
             _HEALTH_SHAPE,
@@ -324,8 +299,8 @@ class TestRollupLeafEditDetectionBothDirections:
         sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
-        inp = ResubmitIdentityPayload(identity=edited_identity)
-        region = resolve_spec_resubmit(
+        inp = DefinitionPayload(identity=edited_identity)
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=graph,

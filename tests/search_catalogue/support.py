@@ -1,6 +1,3 @@
-"""The origin catalogue sample build, resolve responses, a fake engine and a
-sample search catalogue build for the search catalogue tests."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -49,7 +46,6 @@ from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
 
 def origin_snapshot(base: Path) -> CatalogueSnapshot:
-    """`tests.data_tools.indexes.origin_catalogue.support`'s sample build, published under `base`."""
     uri = base.as_uri()
     publish_sample(uri)
     return load_catalogue(uri)
@@ -61,9 +57,6 @@ def definite(
     role: EntityRoleKey = "observationAbout",
     points: int = 3,
 ) -> ResolveResponse:
-    """A resolution with one definite part resolving `stat_vars` and `place`
-    in `role`, whose preview carries `points` points of the first at
-    `place` in `role`."""
     spec = minimal_spec()
     spec["resolved"]["entities"] = [{"ref": place, "role": role}]
     spec["resolved"]["stat_vars"] = {"member_count": len(stat_vars)}
@@ -87,8 +80,6 @@ def definite(
 
 
 def serving(response: ResolveResponse, *stat_vars: str) -> ResolveResponse:
-    """`response` with each definite part's Spec serving `stat_vars`, as the engine states
-    them off the wire (`ResolvedSpec.members`)."""
     assert isinstance(response, Resolution)
     members = [
         StatVar(
@@ -121,8 +112,6 @@ def omitted(
     place: str = "country/KEN",
     role: EntityRoleKey = "observationAbout",
 ) -> ResolveResponse:
-    """A resolution with one definite part resolving `stat_var` and `place`
-    in `role`, whose preview the engine omitted for `reason`."""
     response = definite(stat_var, place=place, role=role).model_dump(mode="json")
     response["parts"][0]["spec"]["resolved"]["observations"] = {
         "series": [],
@@ -148,19 +137,15 @@ def catalogue_answer() -> ResolveResponse:
 
 
 def timed_out(response: ResolveResponse) -> ResolveResponse:
-    """`response` as a partial the soft deadline cut short."""
     diagnostics = response.diagnostics.model_copy(update={"timed_out": True})
     return response.model_copy(update={"diagnostics": diagnostics})
 
 
 type Answer = ResolveResponse | Exception
-"""A response the fake engine returns, or an exception it raises."""
 
 
 @dataclass(frozen=True, slots=True)
 class Elected:
-    """What the fake engine resolves a query to by default."""
-
     stat_var: str
     place: str
     role: EntityRoleKey = "observationAbout"
@@ -168,9 +153,7 @@ class Elected:
 
 @dataclass
 class FakeEngine:
-    """Answers a query from `first` the first time it is sent, then from
-    `answers`, else with a definite part electing `elected[query]`, and
-    records every query it was sent. An `Exception` answer is raised."""
+    """Answers from `first` on a query's first send, then `answers`, else elects `elected[query]`."""
 
     elected: dict[str, Elected]
     answers: dict[str, Answer] = field(default_factory=dict)
@@ -202,7 +185,6 @@ _INPUTS = BuildInputs(
 
 
 def sample_catalogue(version: str = "20260930T000000Z-00000001") -> CatalogueArtifact:
-    """A build with two examples, Kenya offering one and Tuvalu none."""
     aid = AidCounts(donors=3, recipients=5, years=YearRange(first=1990, last=2024))
     return CatalogueArtifact(
         catalogue_version=version,
@@ -263,7 +245,6 @@ def sample_catalogue(version: str = "20260930T000000Z-00000001") -> CatalogueArt
 
 
 def publish_catalogue(uri: str, artifact: CatalogueArtifact | None = None) -> CatalogueArtifact:
-    """Publishes `artifact` (the sample by default) over whatever `uri` holds."""
     artifact = artifact or sample_catalogue()
     _, generation = read_pointer(uri)
     assert publish(uri, artifact, expected_generation=generation)

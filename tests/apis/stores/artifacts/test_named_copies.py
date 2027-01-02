@@ -1,6 +1,3 @@
-"""`GcsNamedCopies`: create-only copies between two buckets under one name, judged by size
-and the SHA-256 stamped on the copy."""
-
 import hashlib
 
 import pytest

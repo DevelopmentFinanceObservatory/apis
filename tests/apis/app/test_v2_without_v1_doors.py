@@ -1,5 +1,3 @@
-"""Exercise the application lifespans with the legacy HTTP routers omitted."""
-
 import socket
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import copy_context
@@ -20,7 +18,7 @@ import dfo_apis.graph.app as graph
 import dfo_apis.presentation.app as presentation
 import dfo_apis.v2.mount as mount
 from dfo_apis.citations import CITE_PREFIX
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.store.shares import ShareNotFound
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
@@ -63,6 +61,12 @@ from tests.apis.v2.test_versions_live import (
 from tests.apis.v2.token_support import install_signer
 from tests.fixtures import FakeGraph, make_resolver
 from tests.search_catalogue.support import origin_snapshot
+from tests.service_accounts import (
+    accepting_test_tokens,
+    granting,
+    principal_environment,
+    service_headers,
+)
 
 store = versions.store
 component_database = write_fixtures.presentation
@@ -73,25 +77,24 @@ _RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
 
 
 def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
-    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
+    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
-    surfaces = entry.deployed_surfaces(with_doors=False)
+    surfaces = entry.deployed_surfaces()
     assert {surface.name for surface in surfaces} == {
         "search",
         "datasets",
         "graph",
         "presentation",
     }
+    routes = {route.path for surface in surfaces for route in surface.router.routes}
+    assert routes == set()
     for surface in surfaces:
         assert surface.capability_version
-        assert not surface.router.routes
-        assert not surface.registry_endpoints
         assert not surface.public_paths
 
 
 @pytest.mark.parametrize(
-    "mount_search",
+    "datasets",
     [
         pytest.param(
             False,
@@ -103,21 +106,19 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         True,
     ],
 )
-def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
-    monkeypatch, mount_search
-):
-    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", str(mount_search).lower())
-    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
-    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "scope-test")
+@pytest.mark.usefixtures("_test_tokens")
+def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(monkeypatch, datasets):
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", str(datasets).lower())
+    for name, value in principal_environment({"scope-test": Grant.publish}).items():
+        monkeypatch.setenv(name, value)
     path = "/internal/search/stated-scope"
     client = TestClient(entry.create_v2_app())
     body = {"texts": ["total US ODA"]}
-    accepted = {"x-dfo-principal": "scope-test"}
+    accepted = service_headers("scope-test")
     control = client.post(path, json=body, headers=accepted)
     for old_path in ("/api/search/stated-scope", "/api/search/stated-scope-read"):
         assert client.post(old_path, json=body, headers=accepted).status_code == 404
-    if not mount_search:
+    if not datasets:
         assert control.status_code == 404
         return
 
@@ -131,9 +132,14 @@ def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
     assert path not in client.get("/openapi.json").json()["paths"]
 
 
+@pytest.fixture
+def _test_tokens():
+    with accepting_test_tokens():
+        yield
+
+
 @contextmanager
 def _serve_v2():
-    """Start the stripped image's Uvicorn factory over a loopback socket."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -169,19 +175,16 @@ def _install_surfaces(
     components,
     feed=None,
     stored_shares=None,
-    grants=(),
+    grants=None,
 ):
     runtime = replace(
         rig.runtime,
-        principals=Principals(
-            header="x-dfo-principal",
-            secrets=(("first-party-secret", Grant.publish), (_REFRESH, Grant.refresh), *grants),
+        principals=granting(
+            {"first-party": Grant.publish, _REFRESH: Grant.refresh, **(grants or {})}
         ),
     )
     serve_catalogue(origin_snapshot(tmp_path))
-    for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
-        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
-    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
+    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
     monkeypatch.setenv("DFO_WORKER_SURFACE", "false")
@@ -222,7 +225,6 @@ def _install_surfaces(
             cell.set(None)
 
     monkeypatch.setattr(datasets, "open_deps", open_deps)
-    monkeypatch.setattr(datasets, "follow_stamp_moves", lambda *_: lambda: None)
     monkeypatch.setattr(mount, "open_live_runtime", open_runtime)
     allowance = Ledger()
     present = presentation.presentation_surface
@@ -271,8 +273,7 @@ def _install_surfaces(
 
 
 def _rows(store) -> dict[str, list[str]]:
-    """The rows, as text, of every table the store's role can read, without the count of a caller's
-    requests, which every metered read adds to."""
+    """The count of a caller's requests is left out, since every metered read adds to it."""
     with store.transaction() as tx:
         tables = tx.fetch_all(
             "SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables "
@@ -303,19 +304,19 @@ _NOT_HELD = {
     "/internal/presentation/datasets/{id}/versions/{cv}/recipe",
     "/internal/presentation/datasets/{id}/versions/{cv}/files/{digest}",
     "/internal/presentation/datasets/{id}/versions/{cv}/download",
+    "/internal/presentation/exports/{id}",
     "/v2/graph/node/members",
     "/internal/graph/codes",
     "/internal/graph/schema/terms/un_system",
     "/internal/graph/schema/node",
 }
-"""The GET routes that answer an error in `test_question_to_chart`, whose fixtures hold no share,
-v1 card, calculation, published search catalogue, group, code system or UN graph."""
+"""GET routes that answer an error here, whose fixtures hold no share, v1 card, calculation,
+published catalogue, group, code system or UN graph.
+"""
 
 
 def _every_get_changes_no_row(client, stores, ids) -> None:
-    """Call each GET route of the contract, and compare the databases' rows before and after.
-    `ids` names the first path parameter by the path part before it. A use moves a dataset's
-    `last_used_at` once a day, so the sweep starts with one two days old."""
+    """A use moves a dataset's `last_used_at` once a day, so the sweep starts with one two days old."""
     chosen = {
         "axis": "unit",
         "name": "Kenya",
@@ -355,7 +356,7 @@ def _every_get_changes_no_row(client, stores, ids) -> None:
                 digest="sha256:" + "0" * 64,
             ),
             params=params,
-            headers={"x-dfo-principal": _RECORDS if "/records/" in path else _REFRESH},
+            headers=service_headers(_RECORDS if "/records/" in path else _REFRESH),
         )
         if served.is_error:
             refused[path] = served.text
@@ -364,8 +365,6 @@ def _every_get_changes_no_row(client, stores, ids) -> None:
 
 
 class _Journey(NamedTuple):
-    """The served v2 app with a chart of the version that a question's dataset built."""
-
     client: httpx.Client
     rig: _Rig
     components: LiveDatasetStore
@@ -377,14 +376,11 @@ class _Journey(NamedTuple):
 
 
 @contextmanager
-def _question_to_chart(tmp_path, serve_catalogue, monkeypatch, request, shares=None, grants=()):
-    """Answer `QUESTION`, build its dataset and chart it, all over HTTP. `shares` gives the stores
-    of the share routes from the rig and the component database, and `grants` more first-party
-    secrets."""
+def _question_to_chart(tmp_path, serve_catalogue, monkeypatch, request, shares=None, grants=None):
     request.getfixturevalue("_shared_resolvekit_pack")
     _enable_v2_identity(monkeypatch, request)
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    monkeypatch.setenv("RECORDS_PRINCIPAL", _RECORDS)
+    for name, value in principal_environment({_RECORDS: Grant.records}).items():
+        monkeypatch.setenv(name, value)
     database = request.getfixturevalue("store")
     components = request.getfixturevalue("component_database")
     owner = install_signer(tmp_path, monkeypatch)()
@@ -458,13 +454,13 @@ _BOTH_STORES = pytest.mark.skipif(
 
 @pytest.mark.live
 @_BOTH_STORES
-@pytest.mark.usefixtures("live_database")
+@pytest.mark.usefixtures("live_database", "_test_tokens")
 def test_question_to_chart(tmp_path, serve_catalogue, monkeypatch, request):
     with _question_to_chart(tmp_path, serve_catalogue, monkeypatch, request) as made:
         client, dataset, version = made.client, made.dataset, made.version
         drawing = client.get(
             COMPONENT_DRAWING.format(component_id=made.chart),
-            headers={"x-dfo-principal": _REFRESH},
+            headers=service_headers(_REFRESH),
         )
         assert drawing.status_code == 200, drawing.text
         card = drawing.json()
@@ -540,7 +536,7 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
         assert denied.json()["code"] == "unauthenticated"
         missing = client.get(
             "/internal/presentation/shares/Ab3dEf7h/history",
-            headers={"x-dfo-principal": _REFRESH},
+            headers=service_headers(_REFRESH),
         )
         assert missing.status_code == 404, missing.text
         assert missing.json()["code"] == "not_found"
@@ -553,7 +549,7 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
                     "payload": payload,
                     "write_token": "t" * 43,
                 },
-                headers={"x-dfo-principal": _REFRESH},
+                headers=service_headers(_REFRESH),
             )
             assert unreadable.status_code == 400, unreadable.text
             assert unreadable.json()["pointer"] == "/payload/parts"
@@ -583,9 +579,9 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
         component = client.get(f"/v2/components/{NOTE}")
         assert component.status_code == 200 and component.json()["id"] == NOTE, component.text
         cv = job.json()["result"]["version"]
-        first_party = {"x-dfo-principal": _REFRESH}
-        # The component store double knows only the `/v2/components` reads, so a drawing it
-        # cannot serve answers 500: the route is mounted either way.
+        first_party = service_headers(_REFRESH)
+        # The component store double knows only the `/v2/components` reads, so an unserved drawing
+        # answers 500: the route is mounted either way.
         probe = TestClient(app, raise_server_exceptions=False)
         for path, params in (
             (CATALOGUE_PATH, {}),
@@ -596,45 +592,39 @@ def test_v2_without_v1_doors(live_database, tmp_path, serve_catalogue, monkeypat
             (NAMES_PATH, {"name": "Kenya"}),
         ):
             served = probe.get(path, params=params, headers=first_party)
-            # The note comes from no v1 card, so its legacy projection is missing. A route that is
-            # not mounted fails the two checks below.
+            # The note comes from no v1 card, so its legacy projection is missing.
             unmapped = path == LEGACY_PATH.format(component_id=NOTE)
             assert (served.status_code == 404) is unmapped, (path, served.text)
             refused = probe.get(path, params=params)
             assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), path
-            # The publish secret is a valid proof without the refresh grant.
-            forbidden = probe.get(
-                path, params=params, headers={"x-dfo-principal": "first-party-secret"}
-            )
+            forbidden = probe.get(path, params=params, headers=service_headers("first-party"))
             assert (forbidden.status_code, forbidden.json()["code"]) == (403, "forbidden"), path
         cited = client.get(f"{CITE_PREFIX}/{cv}")
         assert cited.status_code != 404, cited.text
 
 
+@pytest.mark.usefixtures("_test_tokens")
 def test_graph_explorer_can_authenticate_without_a_dataset_runtime(monkeypatch):
     monkeypatch.delenv("DFO_PUBLIC_SITE_URL", raising=False)
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
     monkeypatch.setenv("DFO_PRESENTATION_SURFACE", "false")
     monkeypatch.setenv("DFO_GRAPH_SURFACE", "true")
-    monkeypatch.setenv("DFO_V2_MOUNT_GRAPH", "true")
     monkeypatch.setenv("DFO_DATASETS_SURFACE", "false")
-    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
-    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", "reader")
+    for name, value in principal_environment({"reader": Grant.refresh}).items():
+        monkeypatch.setenv(name, value)
     client = TestClient(entry.create_v2_app())
     for route in ("/internal/graph/nodes", "/internal/graph/names", "/internal/graph/codes"):
         absent = client.get(route)
         assert (absent.status_code, absent.json()["code"]) == (401, "unauthenticated")
-        malformed = client.get(route, headers={"x-dfo-principal": "reader"})
+        malformed = client.get(route, headers=service_headers("reader"))
         assert (malformed.status_code, malformed.json()["code"]) == (400, "request_invalid")
     path = "/internal/graph/schema/check"
     refused = client.post(path, content=b"invalid")
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
-    accepted = client.post(path, json={"rows": []}, headers={"x-dfo-principal": "reader"})
+    accepted = client.post(path, json={"rows": []}, headers=service_headers("reader"))
     assert (accepted.status_code, accepted.json()["code"]) == (400, "request_invalid")
 
 
-def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypatch):
-    """Build the real app in a fresh interpreter so earlier imports cannot hide a dependency."""
+def test_v2_composition_in_a_fresh_interpreter(tmp_path, monkeypatch):
     import subprocess
     import sys
     from pathlib import Path
@@ -643,36 +633,31 @@ def test_v2_composition_with_the_listed_packages_unavailable(tmp_path, monkeypat
     from tests.data_tools.release.support import build_session_release
 
     root = Path(__file__).resolve().parents[3]
-    folders = [
-        line
-        for line in (root / "v1-folders.txt").read_text().splitlines()
-        if line and not line.startswith("#")
-    ]
-    assert folders and all(folder.startswith("src/") for folder in folders)
     catalogue = (tmp_path / "origin-catalogue").as_uri()
     release = (tmp_path / "release").as_uri()
     publish_sample(catalogue)
     build_session_release(release)
     monkeypatch.setenv("ORIGIN_CATALOGUE_URI", catalogue)
     monkeypatch.setenv("GRAPH_RELEASE_URI", release)
-    for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
+    for surface in ("GRAPH", "DATASETS", "PRESENTATION"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
-    for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
-        monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
     code = """
 import os
-import sys
-for folder in sys.argv[1:]:
-    sys.modules[folder.removeprefix('src/').removesuffix('.py').replace('/', '.')] = None
 from dfo_apis.app import create_v2_app
 from fastapi.testclient import TestClient
 client = TestClient(create_v2_app())
 paths = client.get('/v2/openapi.json').json()['paths']
-for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components', '/internal/graph/schema',
-              '/internal/presentation/shares', '/internal/presentation/shares/{id}/slots/{slot}',
-              '/internal/presentation/datasets/{id}/versions/{cv}/download',
-              '/internal/presentation/datasets/{id}/versions/{cv}/files/{digest}'):
+for route in ('/v2/graph/node', '/v2/search/resolve', '/v2/components'):
     assert route in paths, route
+for method, route in (('GET', '/internal/graph/schema'),
+                      ('POST', '/internal/presentation/shares'),
+                      ('GET', '/internal/presentation/shares/shr_a/slots/0'),
+                      ('GET', '/internal/presentation/datasets/spec_a/versions/cv_a/download'),
+                      ('GET', '/internal/presentation/datasets/spec_a/versions/cv_a/files/a')):
+    body = {} if method == 'POST' else None
+    reply = client.request(method, route, json=body)
+    # A route refuses the missing proof, or answers 503 while no lifespan runs. No route is 404.
+    assert reply.status_code in (401, 503), (route, reply.status_code, reply.text)
 os.environ["DFO_WORKER_SURFACE"] = "true"
 worker = create_v2_app()
 assert "/internal/datasets/operations/{operation_id}/run" in worker.openapi()["paths"]
@@ -680,6 +665,6 @@ from dfo_apis.maintenance.cli import build_parser
 assert build_parser().format_help()
 """
     result = subprocess.run(
-        [sys.executable, "-c", code, *folders], cwd=root, capture_output=True, text=True, timeout=90
+        [sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=90
     )
     assert result.returncode == 0, result.stderr

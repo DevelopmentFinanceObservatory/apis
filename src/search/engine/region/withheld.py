@@ -1,20 +1,9 @@
-"""The `withheld_by_registry` warning on a no-data answer.
+"""The `withheld_by_registry` warning on a no-data answer whose facets all come from provenances the
+origin catalogue does not admit.
 
-An observation group can come back empty because every facet with data comes from a provenance
-the origin catalogue does not admit. Telling that apart from no data at all costs one facet read
-with no domain filter, so each request runs it at most once. It runs for the first part that
-ends `no_observations` because no member of its elected subject-only shape has admitted data
-at the places it names (`NO_MEMBER_HAS_DATA_AT_PLACE`), and it covers that shape's elected
-statistical variables at those places. Every other no-data reason leaves the answer as it is, since admitted data may exist
-there. Role-bearing shapes are skipped because their indicators are DFO's and always admitted. A
-failed read, or one that cannot finish by the request deadline, leaves the answer as it is
-and notes the lost read (`degraded_reads.note_degraded_read`), so no cache stores it.
-
-The warning includes an `entity_unavailable` departure on the places, which names the withheld
-sources as every surface names a provenance (`refs.provenance_labels`). The name read runs after
-the re-read, under the same deadline. One that cannot finish by then leaves the sources out of
-the departure, and one that fails names the sources the catalogue lists alone. Either keeps the
-warning and notes the lost read.
+Telling costs an unfiltered facet read, so a request runs it at most once. Role-bearing shapes are
+skipped, as their indicators are DFO's and always admitted. A failed or late read leaves the answer
+as it is and notes the loss, so no cache stores it.
 """
 
 from __future__ import annotations
@@ -41,17 +30,13 @@ from search.engine.region.result import RegionResult, with_departure_facts
 
 _SUBJECT_ROLE: Final = "observationAbout"
 
-# The re-read ends this long before the request deadline. The fan-out cancels a leg still
-# running at the deadline and serves a placeholder in place of its answer, so the leg keeps
-# this time to queue the answer the re-read would only have annotated.
+# The fan-out cancels a leg running at the deadline and serves a placeholder, so end early enough to
+# queue the answer.
 _HANDOFF_RESERVE_S: Final = 0.25
 
 
 @runtime_checkable
 class WithheldReader(ProvenanceNameReader, Protocol):
-    """The re-read behind `withheld_by_registry` and the labels of what it finds, which
-    `LiveGraphClient` implements."""
-
     def withheld_provenances(
         self, variables: Sequence[str], entities: Sequence[str], *, deadline: float | None = None
     ) -> tuple[str, ...]: ...
@@ -60,9 +45,6 @@ class WithheldReader(ProvenanceNameReader, Protocol):
 async def _source_names(
     graph: WithheldReader, withheld: Sequence[str], *, deadline: float | None
 ) -> tuple[str, ...]:
-    """The names of the `withheld` provenances a name read finds by `deadline` or the
-    fail-open budget (`degraded_reads.fail_open_reads`), whichever ends first, empty when that
-    read fails or cannot finish by then (`refs.provenance_labels`)."""
     labels: dict[str, str] = {}
     with fail_open_reads(
         "withheld source labels",
@@ -81,8 +63,6 @@ def _earlier(bound: float, deadline: float | None) -> float:
 
 
 def elected_series(result: RegionResult) -> tuple[list[str], list[str]] | None:
-    """The elected statistical variables and requested places of a subject-only answer that has no data
-    because no elected member has admitted data at the places."""
     if (
         result.status != "no_data"
         or result.no_data_reason != "no_observations"
@@ -103,11 +83,6 @@ def elected_series(result: RegionResult) -> tuple[list[str], list[str]] | None:
 async def with_withheld_warning(
     result: RegionResult, graph: object, *, deadline: float | None
 ) -> RegionResult:
-    """Add `withheld_by_registry` to the first eligible no-data answer when the
-    catalogue withholds provenances for its elected variables at the named places. A `graph` without the re-read reads nothing. The re-read ends `_HANDOFF_RESERVE_S`
-    before `deadline`, the request's, or the fail-open budget after it starts
-    (`degraded_reads.fail_open_reads`), whichever comes first, and `result` stands unwarned
-    when it cannot finish by then."""
     if not isinstance(graph, WithheldReader):
         return result
     series = elected_series(result)
@@ -143,7 +118,7 @@ async def with_withheld_warning(
     if not facts:
         return warned
     sources = await _source_names(graph, withheld, deadline=bound)
-    # A subject-only answer names its places on one role, so one fact states them.
+    # A subject-only answer names places on one role, so there is one fact.
     (fact,) = facts
     return with_departure_facts(
         warned, {warning_key(warning): dataclasses.replace(fact, sources=sources)}

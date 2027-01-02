@@ -1,11 +1,4 @@
-"""Tests for how the dataset a variable asks for reaches its candidate shapes, its
-bindings, its slots and its sources.
-
-Shape candidacy keeps the shapes of the dataset a part names (`ResolveState.named_dataset`),
-or drops every opt-in dataset's shapes when it names none;
-`region.named_source` writes the source into the bindings a family is elected from, and
-`spec_build` binds the source slot from them.
-"""
+"""How the dataset a variable asks for reaches its candidate shapes, bindings, slots and sources."""
 
 from __future__ import annotations
 
@@ -39,7 +32,6 @@ from dfo_apis.search.families.values.walked_members import (
     bind_shared_values,
     canonical_pin_bindings,
     shape_invariants,
-    shape_pins,
 )
 from dfo_apis.search.models.spec.spec_id import build_spec_identity, facets_member, mint_identity
 from dfo_apis.search.models.terms.grammar import (
@@ -104,8 +96,6 @@ _COMMITMENTS = "FinancialObligation"
 
 
 def _aid_family_shape(identity: dict | None = None) -> ShapeDraft:
-    """The shape of `identity`, the education-aid identity by default, with every slot key
-    it declares."""
     identity = identity if identity is not None else education_aid_identity()
     _, definition = mint_identity(identity)
     assert isinstance(definition.shape, IdentityShapeSchema)
@@ -120,19 +110,16 @@ def _aid_family_shape(identity: dict | None = None) -> ShapeDraft:
 
 
 def _imputed_family_shape() -> ShapeDraft:
-    """The imputed multilateral table's shape, on its own `attributedAmount` five-tuple."""
     return _aid_family_shape(imputed_education_aid_identity())
 
 
 def _population_shape() -> ShapeDraft:
-    """A shape no declared dataset publishes."""
     return dataclasses.replace(
         _aid_family_shape(), pop_type_dcid="Person", meas_prop_dcid="count", meas_qual_dcid=None
     )
 
 
 def _commitments_shape() -> ShapeDraft:
-    """A second shape the CRS publishes, on its commitments five-tuple."""
     rows = [
         row
         for row in _INDEX.statvars
@@ -162,7 +149,6 @@ def _commitments_shape() -> ShapeDraft:
 
 
 def _naming(shape: ShapeDraft, source: str | None) -> ShapeDraft:
-    """`shape` naming the dataset `source`, as candidacy stamps it."""
     return dataclasses.replace(shape, named_dataset=source)
 
 
@@ -170,11 +156,6 @@ def _purpose(code: str) -> SlotBindingDraft:
     return SlotBindingDraft(
         axis="how", property_dcid="crsPurpose", kind="value", value_dcids=[code]
     )
-
-
-# ---------------------------------------------------------------------------
-# The named dataset in the bindings
-# ---------------------------------------------------------------------------
 
 
 def test_a_named_dataset_binds_the_source_the_family_query_reads():
@@ -209,11 +190,6 @@ def test_with_named_source_names_a_dataset_only_for_a_shape_it_publishes():
     assert with_named_source([], _naming(_population_shape(), CRS_PROVENANCE)) == []
 
 
-# ---------------------------------------------------------------------------
-# Shape candidacy
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("source", "kept"),
     [
@@ -227,9 +203,7 @@ def test_with_named_source_names_a_dataset_only_for_a_shape_it_publishes():
     ids=["unnamed", "opt-in-named", "default-named"],
 )
 def test_a_part_elects_from_the_shapes_of_the_dataset_it_names(source, kept):
-    """A part naming no dataset keeps every recalled shape, and the imputed table's shape,
-    which that table alone publishes, names it. A part naming a dataset keeps its dataset's
-    shapes alone, and so drops a shape no dataset publishes."""
+    """A part naming no dataset keeps every recalled shape; one naming a dataset drops the others."""
     shapes = {
         "aid": _aid_family_shape(),
         "imputed": _imputed_family_shape(),
@@ -238,8 +212,7 @@ def test_a_part_elects_from_the_shapes_of_the_dataset_it_names(source, kept):
     }
     candidates = _dataset_candidates(list(shapes.values()), part_scope(source))
 
-    # Candidacy stamps the datasets the part may answer from and the one it names, which
-    # enter equality.
+    # The stamped and named datasets enter equality.
     unstamped = [
         dataclasses.replace(shape, datasets=None, named_dataset=None) for shape in candidates
     ]
@@ -273,15 +246,10 @@ def test_bound_source_reads_one_source_axis_value_binding(bindings, source):
     assert shape_query(_aid_family_shape(), bindings, ()).source == source
 
 
-# ---------------------------------------------------------------------------
-# Slots, candidates and sources
-# ---------------------------------------------------------------------------
-
-
 def test_an_alternate_shape_is_materialised_under_the_dataset_its_shape_names(monkeypatch):
     """A candidate's bindings name the dataset its shape names (`ShapeDraft.named_dataset`),
-    whatever the elected bindings name, so beside an answer naming no dataset the imputed
-    shape's family and its source slot follow its table, as a question electing it does."""
+    whatever the elected bindings name.
+    """
     captured: list[list[SlotBindingDraft]] = []
 
     def _capture(shape, bindings, entities, **_kwargs):
@@ -313,12 +281,9 @@ def test_an_alternate_shape_is_materialised_under_the_dataset_its_shape_names(mo
 
 
 def test_an_alternate_whose_bindings_hold_the_pins_mints_the_canonical_spec_id(monkeypatch):
-    """An alternate takes its representative member's constraint values as bindings, so an
-    imputed alternate's member holds the aid type and the flow its table declares. Its
-    bindings keep both (`canonical_pin_bindings`), so its slots bind them, and its identity
-    (`build_spec_identity`) hashes to the canonical spec_id, which the same identity posted
-    with both unbound reaches too. The alternate stands beside an answer naming no dataset,
-    and names the table its shape names, as a question electing it does."""
+    """An alternate's bindings keep the pins its table declares (`canonical_pin_bindings`), so it
+    hashes to the canonical spec_id.
+    """
     captured: list[list[SlotBindingDraft]] = []
 
     def _capture(shape, bindings, entities, **_kwargs):
@@ -459,8 +424,6 @@ def test_the_sources_of_an_index_family_are_its_elected_dataset_alone(identity: 
 
 
 def test_an_answer_that_served_nothing_from_its_elected_dataset_names_no_source():
-    """The read serves the elected dataset's facets alone, so a source list without it
-    names no source the answer read."""
     sources = elected_sources(
         [_provenance(IMPUTED_PROVENANCE)], BaseIdentity.model_validate(education_aid_identity())
     )
@@ -489,10 +452,6 @@ def test_sources_pass_through_when_none_is_observed_or_the_index_elects_no_datas
     assert elected_sources([], BaseIdentity.model_validate(education_aid_identity())) == []
 
 
-# ---------------------------------------------------------------------------
-# The bind prompt
-# ---------------------------------------------------------------------------
-
 _PURPOSE_SLOT = SlotKeyDraft(axis="how", property_dcid="crsPurpose", label="sector")
 _AID_TYPE_SLOT = SlotKeyDraft(axis="how", property_dcid=AID_TYPE, label="aid type")
 
@@ -505,7 +464,6 @@ def _constraint_arcs(constraints: dict[str, str]) -> dict:
 
 
 def _imputed_arcs() -> dict[str, dict]:
-    """The arcs of the imputed table's education members, from the fixture index."""
     education = _INDEX.descendants("CRSPurposeCode110")
     return {
         row.dcid: _constraint_arcs(dict(row.constraint_properties))
@@ -538,10 +496,6 @@ def _aid_shape() -> ShapeDraft:
         representative_score=0.8,
     )
 
-
-# ---------------------------------------------------------------------------
-# Several datasets publishing one five-tuple
-# ---------------------------------------------------------------------------
 
 _WIDE = "provenance/Wide"
 _OTHER = "provenance/Other"
@@ -596,11 +550,9 @@ def _code_system(code_system: str) -> CodeSystemDeclaration:
 
 
 def _two_publisher_index() -> CodeIndex:
-    """The shared five-tuple is published by `_WIDE` and `_OTHER`, which serve by default
-    and carry the same properties, so they form one family, and by the opt-in `_NARROW`,
-    which alone carries `line` and so forms a family of its own. Every row holds `basis` G,
-    and each dataset declares it and its own `flow` as invariants. The opt-in `_ONLY` alone
-    publishes its own five-tuple."""
+    """`_WIDE` and `_OTHER` serve by default and form one family; the opt-in `_NARROW` alone has
+    `line`, so forms another; the opt-in `_ONLY` alone publishes its five-tuple.
+    """
     rows = (
         _publisher_row("wide_a", {"basis": "G", "flow": "F1", "sector": "A"}, _WIDE),
         _publisher_row("wide_b", {"basis": "G", "flow": "F1", "sector": "B"}, _WIDE),
@@ -640,7 +592,6 @@ def _two_publisher_index() -> CodeIndex:
 
 @pytest.fixture
 def two_publishers(monkeypatch) -> CodeIndex:
-    """`_two_publisher_index` in place of the fixture index wherever Search reads it."""
     index = _two_publisher_index()
     monkeypatch.setattr(bound_values_module, "get_index", lambda: index)
     monkeypatch.setattr(measure_election, "get_index", lambda: index)
@@ -657,8 +608,6 @@ def _publisher_shape(
     shape_id: str = "shared",
     datasets: tuple[str, ...] = (_WIDE, _OTHER),
 ) -> ShapeDraft:
-    """A shape as `derive_shapes` builds it on `five_tuple` for the family `datasets`
-    publish, with the slot keys and taxonomy of every row of that family."""
     population_type, measured_property = five_tuple
     rows = [
         row
@@ -692,7 +641,6 @@ def _publisher_shape(
 
 
 def _narrow_shape() -> ShapeDraft:
-    """The shape of `_NARROW`'s own family on the shared five-tuple."""
     return _publisher_shape(shape_id="narrow", datasets=(_NARROW,))
 
 
@@ -715,8 +663,6 @@ _BASE = "provenance/Base"
 
 
 def _scope_excluding(*datasets: str) -> DatasetScope:
-    """The scope of a part that excludes `datasets` and names nothing: every declared
-    dataset and a base provenance, less them."""
     return DatasetScope(
         allowed=frozenset({_WIDE, _OTHER, _NARROW, _ONLY, _BASE}) - set(datasets), named=False
     )
@@ -774,17 +720,9 @@ def _scope_naming(*provenances: str) -> DatasetScope:
 def test_a_part_keeps_the_shapes_its_datasets_publish_on_a_shared_five_tuple(
     two_publishers, scope, kept, datasets, named
 ):
-    """An unnamed part keeps every recalled shape. On the shared five-tuple, the family of
-    the publishers that are not opt-in answers from them alone; `_NARROW`'s own family, which only the opt-in `_NARROW` publishes, names
-    `_NARROW`, as the five-tuple the opt-in `_ONLY` alone publishes names `_ONLY`. A part
-    naming sources keeps the shapes they publish, beside others or alone, and names the one
-    dataset left to a shape. A shape the index does not carry
-    stays only when the scope allows a provenance the index declares no dataset for, since a
-    declared dataset publishes only the index's rows. Excluding a default publisher leaves
-    the other; excluding both drops the shared family's shape, and never opens the opt-in
-    `_NARROW` there, while each opt-in-only family stays, as imputed multilateral aid
-    excluding the CRS answers from the imputed table. Each kept shape carries the datasets
-    the part may answer it from."""
+    """A shape outside the index stays only where the scope allows an undeclared provenance.
+    Excluding default publishers never opens the opt-in `_NARROW`.
+    """
     shapes = [
         _publisher_shape(),
         _narrow_shape(),
@@ -805,9 +743,9 @@ def test_a_part_keeps_the_shapes_its_datasets_publish_on_a_shared_five_tuple(
     ids=["excluding-crs", "excluding-imputed"],
 )
 def test_imputed_multilateral_aid_excluding_the_crs_answers_from_the_imputed_table(excluded, kept):
-    """Only the opt-in imputed table publishes the imputed five-tuple, so a part that
-    excludes the CRS and names nothing keeps the imputed shape and names its table, as the
-    question with no exclusion does. Excluding the imputed table drops it."""
+    """Only the opt-in imputed table publishes the imputed five-tuple, so excluding the CRS keeps
+    it.
+    """
     scope = DatasetScope(allowed=frozenset(get_index().datasets) - {excluded}, named=False)
     imputed = dataclasses.replace(_imputed_family_shape(), sv_arc_facts=_imputed_arcs())
 
@@ -817,9 +755,7 @@ def test_imputed_multilateral_aid_excluding_the_crs_answers_from_the_imputed_tab
 
 
 def test_a_scope_leaving_no_shape_names_its_sources_and_the_opt_in_tables(monkeypatch):
-    """`_WIDE` and the opt-in `_SIDE` publish one family. Excluding `_WIDE` does not open
-    `_SIDE`, so candidacy keeps nothing, and the refusal names the excluded table and the
-    opt-in table a part must name to answer from it."""
+    """Excluding `_WIDE` does not open the opt-in `_SIDE` of the same family."""
     side = "provenance/Side"
     index = CodeIndex(
         stamp=_two_publisher_index().stamp,
@@ -866,8 +802,8 @@ _IDS = "provenance/WorldBankInternationalDebtStatistics"
 )
 def test_a_listed_five_tuple_stays_where_a_listed_row_is_in_scope(scope, kept):
     """The fixture index lists IDS's debt positions without declaring a dataset for them
-    (`CodeIndex.listed_statvars`). A shape on that five-tuple stays when the scope allows a
-    provenance a listed row carries, whatever else it allows."""
+    (`CodeIndex.listed_statvars`).
+    """
     position = dataclasses.replace(
         _aid_shape(),
         shape_id="position",
@@ -891,9 +827,9 @@ def test_a_listed_five_tuple_stays_where_a_listed_row_is_in_scope(scope, kept):
 def test_the_bind_model_sees_the_codes_of_every_dataset_the_part_may_answer_from(
     two_publishers, source, sectors, lines, members
 ):
-    """The taxonomy and the pre-bind member facts hold the rows of the named dataset, else
-    of every eligible publisher of the shape's family. The slot keys stay the family's, so
-    only `_NARROW`'s shape has a `line` slot."""
+    """The slot keys stay the family's, while the vocabulary is that of the datasets the part may
+    answer from.
+    """
     shape = _candidate(source)
     taxonomy = shape.slot_taxonomy or {}
 
@@ -909,9 +845,7 @@ def test_the_bind_model_sees_the_codes_of_every_dataset_the_part_may_answer_from
 def test_a_named_and_an_unnamed_part_on_one_five_tuple_keep_their_own_vocabularies(
     two_publishers,
 ):
-    """One derived shape kept by an unnamed part and by a part naming one dataset of its
-    family is two shapes, so a mapping keyed on them holds both vocabularies and both pin
-    sets."""
+    """One derived shape kept by two parts must be two mapping keys."""
     derived = _publisher_shape()
     unnamed = _dataset_candidates([derived], None)[0]
     named = _dataset_candidates([derived], part_scope(_WIDE))[0]
@@ -929,7 +863,6 @@ def test_a_named_and_an_unnamed_part_on_one_five_tuple_keep_their_own_vocabulari
         "how:flow": ["F1"],
         "how:sector": ["A", "B"],
     }
-    assert shape_pins(unnamed) != shape_pins(named)
 
 
 @pytest.mark.parametrize(
@@ -944,9 +877,9 @@ def test_a_named_and_an_unnamed_part_on_one_five_tuple_keep_their_own_vocabulari
 def test_the_bind_prompt_withholds_the_pins_every_dataset_of_the_part_holds(
     two_publishers, source, pins
 ):
-    """`_WIDE` and `_OTHER` pin `flow` to different values, so an unnamed part withholds
-    only `basis`, and a named part withholds every pin of its dataset. The election implies a
-    withheld pin, so nothing binds it."""
+    """`_WIDE` and `_OTHER` pin `flow` to different values, so an unnamed part withholds only
+    `basis`.
+    """
     shape = _candidate(source)
     props = {slot.property_dcid for slot in shape.slot_keys}
 
@@ -973,10 +906,7 @@ def test_the_bind_prompt_withholds_the_pins_every_dataset_of_the_part_holds(
 def test_the_identity_binds_the_invariants_only_of_the_dataset_its_part_names(
     two_publishers, source, sector, elected, pins, model_binds
 ):
-    """A draft that binds the elected dataset's invariants keeps them. One that leaves them
-    open keeps them open when the part names no dataset, since a later export may elect
-    another, and binds each when the part names the dataset. The query the other doors read
-    elects the same dataset and family as the one binding every pin."""
+    """A part naming no dataset keeps open invariants open, since a later export may elect another."""
     shape = _candidate(source)
     named = [source_binding(source)] if source else []
     pinned = [_value(prop, code) for prop, code in pins.items()]
@@ -1009,9 +939,6 @@ def test_the_identity_binds_the_invariants_only_of_the_dataset_its_part_names(
     ids=["elected-other", "named", "none-elected"],
 )
 def test_an_identity_states_the_pins_of_its_elected_dataset(two_publishers, slots, source, pinned):
-    """With no elected family, the pins are those every eligible dataset holds alike. An
-    identity's slots are its family's properties, so only one naming `_NARROW` has a
-    `line` slot."""
     identity: dict = {
         "identity_version": "spec1",
         "shape": {

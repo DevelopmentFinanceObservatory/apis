@@ -1,5 +1,3 @@
-"""Conversion formula, coverage gaps, projection rules, and scalar/vector parity."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -144,11 +142,6 @@ def _bit_exact(a: float, b: float) -> bool:
     return struct.pack("<d", a) == struct.pack("<d", b)
 
 
-# ---------------------------------------------------------------------------
-# The formula against a hand computation
-# ---------------------------------------------------------------------------
-
-
 def test_current_prices_formula_matches_hand_computation() -> None:
     rows = _member_rows([_row(year="2021", value="400")])
     exchange = _rates((_USD, 2021, 1.0, "actual"), (_KES, 2021, 112.0, "actual"))
@@ -194,8 +187,6 @@ def test_constant_prices_formula_matches_hand_computation() -> None:
 
 
 def test_the_deflator_entity_needs_no_exchange_rate_row() -> None:
-    """R appears only in the deflator terms, so a provider whose currency the
-    rate table lacks still converts."""
     rows = _member_rows([_row(provider="country/BEN", year="2020", value="50")])
     exchange = _rates((_USD, 2020, 1.0, "actual"), (_KES, 2015, 140.0, "actual"))
     deflator = _deflators(
@@ -228,11 +219,6 @@ def test_ids_recipe_deflates_by_the_debtor() -> None:
     )
     assert converted[VALUE_COLUMN].to_pylist()[0] == repr(10.0 * (80.0 / 100.0) * 1.0 / 1.0)
     assert converted["unit"].to_pylist()[0]["deflation_basis"] == "recipient"
-
-
-# ---------------------------------------------------------------------------
-# Identity, cross rate, currency keys
-# ---------------------------------------------------------------------------
 
 
 def test_usd_to_usd_is_an_identity() -> None:
@@ -301,11 +287,6 @@ def test_role_shaped_target_raises_usage_error_for_an_unmapped_entity() -> None:
         _convert(rows, target=target, exchange=_rates((_USD, 2022, 1.0, "actual")))
 
 
-# ---------------------------------------------------------------------------
-# Fallback
-# ---------------------------------------------------------------------------
-
-
 def test_fallback_substitutes_r_in_the_deflator_terms() -> None:
     rows = _member_rows([_row(provider="country/BEN", year="2020", value="500")])
     exchange = _rates((_USD, 2020, 1.0, "actual"), (_KES, 2015, 140.0, "actual"))
@@ -350,8 +331,9 @@ def test_null_v_row_is_neither_substituted_nor_counted_as_a_fallback() -> None:
 
 
 def test_r_present_but_missing_a_year_is_a_gap_not_a_fallback() -> None:
-    """Benin holds a deflator in 2015 alone, so its 2020 row is left out rather than read
-    through the fallback entity."""
+    """Benin has a deflator in 2015 alone, so its 2020 row is left out, not read through the
+    fallback.
+    """
     rows = _member_rows([_row(provider="country/BEN", year="2020", value="500")])
     exchange = _rates((_USD, 2020, 1.0, "actual"), (_KES, 2015, 140.0, "actual"))
     deflator = _deflators(("country/BEN", 2015, 90.0, "actual"))  # missing at t=2020
@@ -367,11 +349,6 @@ def test_r_present_but_missing_a_year_is_a_gap_not_a_fallback() -> None:
     assert (record.fallback_count, record.deflator_omitted) == (0, (("country/BEN", (2020,)),))
 
 
-# ---------------------------------------------------------------------------
-# Gap causes
-# ---------------------------------------------------------------------------
-
-
 def test_gap_rate_missing_names_the_currency_and_year() -> None:
     rows = _member_rows([_row(year="2023", value="10")])
     exchange = _rates((_KES, 2023, 120.0, "actual"))  # X[USD, 2023] missing
@@ -382,7 +359,6 @@ def test_gap_rate_missing_names_the_currency_and_year() -> None:
 
 
 def test_a_currency_with_no_rate_rows_refuses_rate_missing() -> None:
-    """A withdrawn currency resolves as a `CurrencyUnit` and refuses here."""
     rows = _member_rows([_row(year="2023", value="10")])
     with pytest.raises(RateCoverageGapError) as exc_info:
         _convert(
@@ -415,9 +391,7 @@ def test_a_currency_with_no_rate_rows_refuses_rate_missing() -> None:
 def test_a_missing_deflator_leaves_out_only_its_entitys_rows(
     benin_deflators, kept_years, omitted
 ) -> None:
-    """France holds every deflator; Benin lacks one, in a row's year or in the base year.
-    Only Benin's rows that read the missing value are left out, the rows kept convert in
-    their order, and the record names Benin with the years it lost."""
+    """France has every deflator; Benin lacks one, in a row's year or the base year."""
     rows = _member_rows(
         [
             _row(year="2019", value="10"),
@@ -443,8 +417,6 @@ def test_a_missing_deflator_leaves_out_only_its_entitys_rows(
 
 
 def test_every_row_missing_its_deflator_converts_none() -> None:
-    """A member whose every row lacks its deflator converts no row and names them all; the
-    request decides whether that refuses (`refuse_if_every_row_omitted`)."""
     rows = _member_rows([_row(year="2019", value="250")])
     exchange = _rates((_USD, 2019, 1.0, "actual"), (_KES, 2010, 78.0, "actual"))
     deflator = _deflators(("country/FRA", 2010, 88.0, "actual"))  # D[R, 2019] missing
@@ -467,8 +439,7 @@ def test_a_rate_gap_refuses_even_in_a_row_a_missing_deflator_leaves_out() -> Non
 
 
 def test_a_component_leaves_out_and_records_the_rows_whose_year_lacks_a_rate() -> None:
-    """2019 lacks both the native and the target rate, so its two rows count once each under
-    both keys. A null value reads no rate. The rows kept convert as they do alone."""
+    """2019 lacks both rates, so its two rows count once under each key. A null value reads no rate."""
     kept = [_row(year="2020", value="10"), _row(year="2021", value="20")]
     rows = _member_rows(
         [
@@ -516,8 +487,7 @@ def test_a_component_missing_its_base_year_rate_refuses() -> None:
 
 
 def test_a_row_with_no_deflator_entity_refuses_rather_than_leaving_it_out() -> None:
-    """A null cell on the deflator role names no entity the record could list, so the row
-    refuses `deflator_missing` even beside a row that converts."""
+    """A null deflator cell names no entity the record could list."""
     rows = _member_rows(
         [
             _row(year="2019", value="10"),
@@ -536,11 +506,6 @@ def test_a_row_with_no_deflator_entity_refuses_rather_than_leaving_it_out() -> N
         "deflator_missing",
         ("None@2010", "None@2019"),
     )
-
-
-# ---------------------------------------------------------------------------
-# Projections and forecast policy
-# ---------------------------------------------------------------------------
 
 
 def _projection_case(
@@ -651,11 +616,6 @@ def test_base_year_projected_outranks_rate_missing() -> None:
     assert exc_info.value.cause == "base_year_projected"
 
 
-# ---------------------------------------------------------------------------
-# Null V
-# ---------------------------------------------------------------------------
-
-
 def test_null_native_value_stays_null_and_is_not_a_gap() -> None:
     rows = _member_rows([_row(year="2099", value="")])  # no rate exists for 2099 at all
     converted, record = _convert(
@@ -689,11 +649,6 @@ def test_null_native_value_on_a_role_shaped_target_skips_the_currency_lookup() -
     assert record.projected_count == 0
 
 
-# ---------------------------------------------------------------------------
-# Unrecognized recipe fields, and caller-usage misuse
-# ---------------------------------------------------------------------------
-
-
 def test_unrecognized_forecast_policy_raises_upstream_response_error() -> None:
     rows = _member_rows([_row(year="2021", value="400")])
     with pytest.raises(UpstreamResponseError):
@@ -725,11 +680,6 @@ def test_constant_prices_requires_deflator_table_and_base_year(
         )
 
 
-# ---------------------------------------------------------------------------
-# Bit-for-bit replay: hand-picked adversarial values
-# ---------------------------------------------------------------------------
-
-
 def test_convert_scalar_current_is_left_to_right_not_reassociated() -> None:
     v, x_target_t, x_source_t = -489861948521.1566, -9129825816.118042, -101017870422.5238
     pinned = convert_scalar(v, prices="current", x_target_t=x_target_t, x_source_t=x_source_t)
@@ -753,10 +703,6 @@ def test_convert_scalar_constant_is_left_to_right_not_reassociated() -> None:
     assert pinned != reassociated
 
 
-# ---------------------------------------------------------------------------
-# Bit-for-bit replay: a >=10,000-row random sweep per price basis
-# ---------------------------------------------------------------------------
-
 _SWEEP_ROWS = 10_000
 _SWEEP_DISTINCT_YEARS = 50
 _EXTREME_SWEEP_VALUES: tuple[float, ...] = (-0.0, 0.0, 1e150, -1e150, 1e-150, -1e-150)
@@ -767,8 +713,6 @@ def _sweep_years() -> list[int]:
 
 
 def _sweep_values(rng: random.Random, count: int) -> list[float]:
-    """`count` native `V` values: hand-picked extremes (negative zero, very
-    large and very small magnitudes) plus uniformly random fill."""
     values = list(_EXTREME_SWEEP_VALUES)
     values += [rng.uniform(-1e9, 1e9) for _ in range(count - len(values))]
     return values
@@ -855,8 +799,7 @@ def test_bit_for_bit_sweep(sweep) -> None:
 
 @pytest.mark.parametrize("sweep", [_current_sweep, _constant_sweep])
 def test_bit_for_bit_sweep_matches_columnar_observed_values(sweep) -> None:
-    """`columnar.observed_values`, the parser `frame_build.py` runs on a
-    converted `OBS_VALUE` column, agrees bit for bit with `convert_scalar`."""
+    """`columnar.observed_values` is the parser `frame_build.py` runs on a converted `OBS_VALUE`."""
     converted, expected = sweep(random.Random(20260918))
     actual = cast("list[float]", observed_values(converted[VALUE_COLUMN]).to_pylist())
     _assert_bit_exact(actual, expected)
@@ -918,8 +861,6 @@ def test_merged_record_refuses_parts_under_different_trace_keys(
 
 
 class _CountedLookup(dict[tuple[str, int], tuple[float, str]]):
-    """A rate table's `lookup` counting its reads."""
-
     reads = 0
 
     def get(self, key, default=None):
@@ -943,8 +884,7 @@ class _CountedLookup(dict[tuple[str, int], tuple[float, str]]):
     ],
 )
 def test_term_values_reads_each_distinct_key_once(kind, at_base_year, expected_gaps, gap_rows):
-    """Each distinct (entity, year) is read once, and every row gets its key's value, gap row
-    and projected marker. A skipped row reads nothing."""
+    """A skipped row reads nothing."""
     lookup = _CountedLookup({("KEN", 2000): (1.5, "actual"), ("KEN", 2001): (2.5, "projected")})
     keys = ["KEN", "KEN", "KEN", None, "KEN", "KEN", "KEN", "KEN", "KEN"]
     years = [2000, 2001, 2002, 2001, 2000, 2001, 2000, 2002, 2000]
@@ -973,9 +913,9 @@ def test_term_values_reads_each_distinct_key_once(kind, at_base_year, expected_g
 
 
 def test_conversion_runs_without_numpy() -> None:
-    """`dfo_data_tools.materialise` declares numpy only under the `coverage` extra, and PyArrow's `to_numpy`
-    raises `ImportError` where numpy is absent, so a conversion runs in a process that
-    cannot import it. A subprocess, since numpy may already be loaded here."""
+    """`dfo_data_tools.materialise` declares numpy only under the `coverage` extra, and PyArrow's
+    `to_numpy` raises without it. A subprocess, since numpy may already be loaded.
+    """
     code = textwrap.dedent(
         """
         import sys

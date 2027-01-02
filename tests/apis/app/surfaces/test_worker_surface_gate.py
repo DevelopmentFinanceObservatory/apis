@@ -1,7 +1,3 @@
-"""Checks that `DFO_WORKER_SURFACE` mounts only the internal run route.
-The tests inspect route declarations without entering either app's lifespan.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -15,14 +11,12 @@ def _clear_surface_flags(monkeypatch: pytest.MonkeyPatch) -> None:
         "DFO_DATASETS_SURFACE",
         "DFO_GRAPH_SURFACE",
         "DFO_PRESENTATION_SURFACE",
-        "DFO_SKILLS_SURFACE",
         "DFO_WORKER_SURFACE",
     ):
         monkeypatch.delenv(var, raising=False)
 
 
 def _route_paths(app) -> set[str]:
-    """Resolve lazily mounted routes through OpenAPI and return their paths."""
     return set(app.openapi().get("paths", {}))
 
 
@@ -33,7 +27,6 @@ def test_worker_surface_mounts_only_the_run_route(monkeypatch: pytest.MonkeyPatc
 
     paths = _route_paths(app)
     assert "/internal/datasets/operations/{operation_id}/run" in paths
-    # No /api/* route of any kind -- no Search, no public Datasets surface.
     assert not any(path.startswith("/api/") for path in paths)
 
 
@@ -47,7 +40,6 @@ def test_worker_surface_truthy_values(monkeypatch: pytest.MonkeyPatch, value: st
 
 
 def test_api_app_documents_no_internal_routes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The ordinary app exposes its code registry and omits internal routes."""
     from search.engine.app import search_surface
     from tests.apis.search.support._fake_sdmx import FakeSdmxClient
     from tests.fixtures import FakeGraph, FakeLLM

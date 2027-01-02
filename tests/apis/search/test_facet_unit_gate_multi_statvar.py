@@ -1,9 +1,3 @@
-"""Checks per-StatVar unit availability through parsed and raw-text resolution.
-
-A `kind="set"` binding groups two StatVars in one spec. Each needs a satisfying facet, judged
-from the fetch path's availability evidence rather than the size-capped preview.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -85,12 +79,8 @@ _FIVE_TUPLE_ARCS = {
     "populationType": {"nodes": [{"dcid": "TestUnitGateActivity"}]},
     "measuredProperty": {"nodes": [{"dcid": "testUnitGateExpenditure"}]},
     "statType": {"nodes": [{"dcid": "measuredValue"}]},
-    # A bound unit request runs region/convertibility.py's own decision,
-    # which needs check_nominal to pass for a native `{USD,current}` match --
-    # declared here (not only on materialise_graph's own copy) so `graph`'s
-    # own re-derived five-tuple (region/candidates.py's enumerate_members,
-    # via _group_preview_sv_dcids) agrees with materialise_graph's, rather
-    # than the two graphs disagreeing on this family's own qualifier.
+    # The bound unit path calls `check_nominal`, so this graph declares the qualifier as
+    # `materialise_graph` does.
     "measurementQualifier": {"nodes": [{"dcid": "Nominal"}]},
 }
 
@@ -140,13 +130,6 @@ NODES = {
 
 
 def _member_arcs(node_arcs: dict) -> dict[str, tuple[str, ...]]:
-    """This fixture's own `{"prop": {"nodes": [{"dcid"|"value": ...}, ...]}}`
-    node-arc shape (as posted to `FakeGraph(nodes=...)` above), flattened into
-    the `{property: (dcid_or_value, ...)}` tuple form
-    `dfo_data_tools.indexes.statvar_members.types.MemberArcReader` (and `FakeGraphReader`'s own `arcs=`)
-    expect -- the SAME real graph state `graph` and `materialise_graph` both
-    read, materialise_double_from_obs' own facets-only constructor just
-    doesn't populate this half of it."""
     return {
         prop: tuple(n.get("dcid") or n.get("value") for n in entry["nodes"])
         for prop, entry in node_arcs.items()
@@ -176,8 +159,7 @@ def _set_bind_llm() -> object:
 
 
 def obs_facet(*, unit: str, value: float, provenance_id: str = _SOURCE_PROVENANCE) -> dict:
-    """One 2020 point under a facet id naming its source and unit, as the graph keys a facet
-    by both, so StatVars sharing a source and unit share the facet."""
+    """The facet id names source and unit, as the graph keys a facet by both."""
     return {
         "facetId": f"{provenance_id}/{unit}",
         "earliestDate": "2020",
@@ -196,9 +178,7 @@ _USD_ONLY = {"CurrencyUSD": {2020: 1.0}}
 def _sdmx_with_rate_anchor(
     obs: dict, rates: dict[str, dict[int, float]] = _USD_ONLY
 ) -> MaterialiseSdmxClient:
-    """Serves the observations in `obs` and an exchange-rate table holding `rates`, by
-    default only `CurrencyUSD`, whose absent `CurrencyEUR` row is a rate gap for SV_B.
-    """
+    """By default the rate table has no `CurrencyEUR` row, which is a rate gap for SV_B."""
     bodies: dict[str, str] = {}
     for key, facet_dicts in obs.items():
         sv, entity = key.split("|", 1)
@@ -231,7 +211,6 @@ def _sdmx_with_rate_anchor(
 
 
 def run(**kwargs):
-    """Resolve the test query over `obs` (`_resolution`)."""
     return asyncio.run(resolution(**kwargs))
 
 
@@ -245,11 +224,8 @@ def resolution(
     sdmx_obs: dict | None = None,
     rates: dict[str, dict[int, float]] = _USD_ONLY,
     include_observations: bool = True,
-    stream_observations: bool = False,
     nodes: dict = NODES,
 ):
-    """The resolve of the test query over `obs` and `nodes`; `sdmx_obs` overrides the rows the
-    SDMX double serves and `rates` the exchange-rate table."""
     detect_svs = [SV_A, SV_B]
     cosine_scores = [0.95, 0.9]
     if also_plausible_svs is not None:
@@ -263,7 +239,6 @@ def resolution(
     )
     materialise_graph, _unused_sdmx = materialise_double_from_obs(obs)
     materialise_sdmx = _sdmx_with_rate_anchor(obs if sdmx_obs is None else sdmx_obs, rates)
-    # Nominal facets and a DAC conversion recipe let unit planning reach the availability gate.
     materialise_graph._arcs = {
         SV_A: {**_member_arcs(NODES[SV_A]["arcs"]), **CONVERTIBLE_STAT_VAR_ARCS},
         SV_B: {**_member_arcs(NODES[SV_B]["arcs"]), **CONVERTIBLE_STAT_VAR_ARCS},
@@ -295,7 +270,6 @@ def resolution(
         coverage=empty_coverage_snapshot(),
         options=EngineOptions(
             include_observations=include_observations,
-            stream_observations=stream_observations,
             include_option_coverage=include_option_coverage,
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
@@ -305,11 +279,6 @@ def resolution(
 
 
 def test_single_shape_rate_gap_refuses_rate_coverage_gap():
-    """Neither StatVar holds pounds, so a pound request serves SV_B's euro facet: the two tie
-    on every count under one source and the euro unit sorts before the dollar. The recipe
-    converts it, and the rate table holds no pound rate for 2020. The gate
-    finds the gap from the plan before any read and refuses with the cause the conversion
-    would raise."""
     obs = {
         f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
         f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyEUR", value=5.0)],
@@ -324,11 +293,6 @@ def test_single_shape_rate_gap_refuses_rate_coverage_gap():
 
 
 def test_a_covered_conversion_answers_definite_without_an_observation_read(monkeypatch):
-    """A dollar request serves SV_A's native dollar facet and leaves SV_B, which holds only
-    euros, unserved, so the gate passes from the plan and the rate table alone; an answer
-    without a preview reads no observation. The Spec still lists both members, and the part
-    names SV_B as left out of the source it reads, on the set binding naming the members."""
-
     def _no_read(*args, **kwargs):
         raise AssertionError("the bound-unit gate must not read observations")
 
@@ -349,11 +313,6 @@ def test_a_covered_conversion_answers_definite_without_an_observation_read(monke
 
 
 def test_a_unit_gate_refusal_never_probes_coverage(monkeypatch):
-    """The unit gate returns before coverage probes.
-
-    Both probe entry points raise if reached.
-    """
-
     def _fail_if_called(*args, **kwargs):
         raise AssertionError("standard_option_coverage must not be reached")
 
@@ -372,15 +331,12 @@ def test_a_unit_gate_refusal_never_probes_coverage(monkeypatch):
         f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
         f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyEUR", value=5.0)],
     }
-    # A pound request with no pound rate refuses at the gate (`test_single_shape_rate_gap_…`).
     result = run(obs=obs, unit_text="GBP", include_option_coverage=True)
     assert result.status == "no_data"
     assert result.no_data_reason == "rate_coverage_gap"
 
 
 def test_single_shape_full_coverage_answers_definite_with_all_series():
-    """Both StatVars satisfy the USD request and contribute a series, so the part names no
-    member left out."""
     obs = {
         f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
         f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyUSD", value=20.0)],
@@ -395,9 +351,7 @@ def test_single_shape_full_coverage_answers_definite_with_all_series():
 
 
 def test_single_shape_empty_read_answers_from_the_plan():
-    """The coverage index holds SV_B's USD facet at Kenya, but its read returns no rows. The
-    gate decides from the plan, which serves both StatVars, so the answer is definite and
-    its preview holds SV_A's series alone, as an answer without a unit request does."""
+    """The gate decides from the plan, so SV_B's empty read still answers definite."""
     obs = {
         f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
         f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyUSD", value=20.0)],
@@ -417,9 +371,7 @@ def test_single_shape_empty_read_answers_from_the_plan():
 
 
 class SetPlusAltBindLLM:
-    """Elects the SET group (SV_A/SV_B, index 0) and flags the plain
-    aggregate alt shape (SV_C, index 1) as also_plausible -- the candidates
-    fan-out this drop test exercises."""
+    """Elects the SET group and flags the SV_C alternate as also plausible."""
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
@@ -440,11 +392,6 @@ class SetPlusAltBindLLM:
 
 
 def test_a_partly_served_candidate_stays_beside_the_full_alternate():
-    """A dollar request serves the SET candidate's SV_A, its native dollar facet, and leaves
-    SV_B, which holds only euros, unserved. The candidate stays beside the SV_C alternate,
-    which serves in full, so the answer offers both, and the part names SV_B as left out of
-    the SET reading's source, by that source and unit, so the text is true of the one reading
-    it concerns."""
     obs = {
         f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
         f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyEUR", value=5.0)],
@@ -467,9 +414,6 @@ def test_a_partly_served_candidate_stays_beside_the_full_alternate():
         "the unit and method read (US dollars)."
     ]
 
-
-# A role-bearing bulk scope: the role-pair product exceeds `obs_preview_max_pairs`, so the
-# preview ships at most `role_bulk_series_max` pairs. Availability comes from the coverage index.
 
 _ROLE_SV_A = "Test_UnitGateRole_SourceA"
 _ROLE_SV_B = "Test_UnitGateRole_SourceB"
@@ -516,9 +460,6 @@ _ROLE_NODES = {
 
 @dataclass(frozen=True)
 class _RoleFacet:
-    """A facet in `unit`, by default USD, holding one point a year in `years` at every
-    recipient."""
-
     facet_id: str = _ROLE_FACET
     provenance_id: str = _ROLE_PROVENANCE
     years: tuple[int, ...] = (2020,)
@@ -535,8 +476,6 @@ def _one_usd_facet(covered_svs: tuple[str, ...]) -> _RoleFacets:
 def _role_coverage(
     monkeypatch, covered_svs: tuple[str, ...], facets: _RoleFacets | None = None
 ) -> CoverageSnapshot:
-    """Coverage confirming each StatVar in `covered_svs` at both recipients under its
-    `facets`, by default one USD facet."""
     facets = facets if facets is not None else _one_usd_facet(covered_svs)
     index = patch_coverage(
         monkeypatch,
@@ -565,8 +504,6 @@ def _role_sdmx(
     raise_series: BaseException | None = None,
     facets: _RoleFacets | None = None,
 ) -> FakeSdmxClient:
-    """The bulk series read: a 1.0 point per covered pair in each year of its `facets`, by
-    default one 2020 USD point, or `raise_series`."""
     facets = facets if facets is not None else _one_usd_facet(covered_svs)
     return FakeSdmxClient(
         raise_series=raise_series,
@@ -601,12 +538,6 @@ def _run_role_bulk(
     facets: _RoleFacets | None = None,
     recipe_provenances: Sequence[str] = (_ROLE_PROVENANCE,),
 ):
-    """Resolve a two-StatVar role-bearing ask over Norway to Kenya and Uganda.
-
-    Coverage confirms both StatVars at both recipients under their `facets`, by default one
-    native USD facet, and the materialise reads serve the same pairs. Data under each of
-    `recipe_provenances` converts with the DAC recipe. The caller lowers the pair caps.
-    """
     covered_svs = (_ROLE_SV_A, _ROLE_SV_B)
     facets = facets if facets is not None else _one_usd_facet(covered_svs)
     coverage = _role_coverage(monkeypatch, covered_svs, facets)
@@ -687,7 +618,6 @@ def _run_role_bulk(
 def test_role_bulk_scope_answers_definite_when_every_statvar_is_confirmed(
     monkeypatch, search_settings
 ):
-    """The preview shows one pair of SV_A, yet coverage confirms both StatVars: definite."""
     search_settings(obs_preview_max_pairs=1, role_bulk_series_max=1)
     result = _run_role_bulk(monkeypatch, unit_text="US dollars", rates=_EUR_RATES)
     assert result.status == "definite", (
@@ -705,11 +635,6 @@ def test_role_bulk_scope_answers_definite_when_every_statvar_is_confirmed(
 def test_a_role_bulk_dollar_request_names_the_euro_member_it_leaves_out(
     monkeypatch, search_settings
 ):
-    """SV_A holds dollars and SV_B euros under another source, at every pair. A dollar
-    request elects SV_A's native dollars, so the bulk read serves SV_A alone and the part
-    names SV_B as left out of the source it reads, on the set binding naming the members.
-    Every member serving names none
-    (`test_role_bulk_scope_answers_definite_when_every_statvar_is_confirmed`)."""
     search_settings(obs_preview_max_pairs=1, role_bulk_series_max=4)
     facets = {
         _ROLE_SV_A: (_RoleFacet(),),
@@ -732,8 +657,6 @@ def test_a_role_bulk_dollar_request_names_the_euro_member_it_leaves_out(
 
 
 def test_role_bulk_display_read_failure_answers_from_coverage(monkeypatch, search_settings):
-    """Coverage confirms both StatVars, so a failed or timed-out series read is a display failure:
-    the answer is definite with the preview omitted and the failure's warning, not a 503."""
     search_settings(obs_preview_max_pairs=1, role_bulk_series_max=1)
     for exc, code in (
         (GraphInfraError("simulated SDMX failure"), OBSERVATIONS_BULK_FETCH_FAILED),
@@ -755,8 +678,6 @@ def test_role_bulk_display_read_failure_answers_from_coverage(monkeypatch, searc
 
 
 def test_converted_role_bulk_scope_previews_converted_points(monkeypatch, search_settings):
-    """A converted unit over a bulk role read converts the points it shows. One 2020 dollar
-    at 0.9 euros per dollar is 0.9 euros, stated in euros with its recipe."""
     search_settings(obs_preview_max_pairs=1, role_bulk_series_max=1)
     result = _run_role_bulk(monkeypatch, unit_text="euros", rates=_EUR_RATES)
     assert result.status == "definite", (
@@ -777,10 +698,8 @@ def test_converted_role_bulk_scope_previews_converted_points(monkeypatch, search
 
 _SHARED_PROVENANCE = "dc/base/UnitGateSharedSrc"
 
-# Each StatVar holds its own facet under the recipe's provenance over 2019 and 2020, and both
-# hold a shared facet under another provenance in 2020. Each StatVar on its own ranks its own
-# facet first, on its years; merged across both, the shared facet covers four pairs to each
-# own facet's two, so the bulk read serves the shared facet.
+# Each StatVar alone ranks a different facet first, but merged across both the shared facet covers
+# more pairs, so the bulk read serves the shared one.
 _SPLIT_FACETS = {
     sv: (
         _RoleFacet(facet_id=f"FRoleOwn{i}", years=(2019, 2020)),
@@ -793,10 +712,6 @@ _SPLIT_FACETS = {
 def test_role_bulk_converts_every_statvar_under_the_provenance_the_read_serves(
     monkeypatch, search_settings
 ):
-    """Each StatVar's unit decision ranks its own facet, but the bulk read serves the shared
-    one, whose provenance has a recipe. The gate checks the shared facet's rows, so the
-    conversion converts them under the shared provenance: both StatVars convert and show,
-    none left out for an election under another provenance."""
     search_settings(obs_preview_max_pairs=1, role_bulk_series_max=4)
     result = _run_role_bulk(
         monkeypatch,
@@ -823,8 +738,6 @@ def test_role_bulk_converts_every_statvar_under_the_provenance_the_read_serves(
 
 
 def test_a_role_bulk_conversion_names_the_statvar_it_leaves_out(monkeypatch, search_settings):
-    """SV_B declares no Nominal qualifier, so its conversion refuses: SV_A's pairs convert and
-    show, and a warning names SV_B under `observations_converted_scope_unsupported`."""
     search_settings(obs_preview_max_pairs=1, role_bulk_series_max=4)
     covered_svs = (_ROLE_SV_A, _ROLE_SV_B)
     unit = FacetSelection(
@@ -882,12 +795,7 @@ def test_a_role_bulk_conversion_names_the_statvar_it_leaves_out(monkeypatch, sea
     assert _ROLE_SV_B in warn.message
 
 
-# In the pipeline the unit election reads the same coverage index, so a StatVar the index lacks
-# never reaches the gate. These tests feed the gate a real bulk fetch over such an index.
-
-
 def _usd_election(*, converted: bool) -> dict[str, tuple[dict[str, FacetSelection], ...]]:
-    """Both StatVars elect the USD facet, natively or as the source of a euro conversion."""
     selection = FacetSelection(
         axis="unit",
         ref="CurrencyUSD",
@@ -908,8 +816,6 @@ def _role_bulk_gate(
     converted: bool,
     served: tuple[str, ...] = (_ROLE_SV_A, _ROLE_SV_B),
 ):
-    """Run the role-bearing bulk fetch for both StatVars, then the single-shape gate over the
-    StatVars the unit decision serves, `served`."""
     obs_entities = {"provider": [_NOR], "recipient": list(_RECIPIENTS)}
     sdmx = _role_sdmx(covered_svs)
     preview, plan = preview_and_plan(
@@ -938,9 +844,6 @@ def _role_bulk_gate(
 def test_role_bulk_gate_needs_one_served_statvar_confirmed(
     monkeypatch, search_settings, converted: bool, served: tuple[str, ...], reason: str | None
 ):
-    """Coverage holds SV_A's pairs and none of SV_B's. The gate passes while a StatVar the
-    unit decision serves is confirmed, as the mint serves a group with a member holding no
-    point, and refuses when none is."""
     search_settings(obs_preview_max_pairs=1, role_bulk_series_max=1)
     _obs, evidence, gate_reason, _sdmx = _role_bulk_gate(
         monkeypatch, covered_svs=(_ROLE_SV_A,), converted=converted, served=served
@@ -956,7 +859,6 @@ def test_converted_role_bulk_gate_confirms_from_the_native_index_without_a_read(
     observations, evidence, reason, sdmx = _role_bulk_gate(
         monkeypatch, covered_svs=(_ROLE_SV_A, _ROLE_SV_B), converted=True
     )
-    # Without the materialise clients the preview cannot convert, so it reads nothing.
     assert observations.omitted is not None
     assert observations.omitted.reason == OBSERVATIONS_CLIENTS_UNAVAILABLE
     assert evidence.confirmed == {_ROLE_SV_A, _ROLE_SV_B}

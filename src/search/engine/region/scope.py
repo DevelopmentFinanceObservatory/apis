@@ -1,9 +1,8 @@
 """Build resolved scopes from member dcids and graph labels and types.
 
-`build_scope` is pure. `fetch_scope_members` reads labels and types side by side over the
-union of member dcids, so a response with scopes waits for one graph call, however many
-specs it has. An answer's scope members are the ones its read plan serves
-(`stated_scope_members`), the list coverage counts its breadth dimension from.
+`build_scope` is pure. Labels and types are read once over the union of member dcids, so a response
+waits for one graph call however many specs it has. An answer's scope members are the ones its read
+plan serves, which coverage counts its breadth from.
 """
 
 from __future__ import annotations
@@ -24,19 +23,18 @@ if TYPE_CHECKING:
     from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_apis.search.retrieval.materialise.results import Materialised
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
-    from search.engine.events import SlotOptionsEvent
 
 
 def scope_axis(mat_result: Materialised) -> EntityRoleKey:
-    """Return `discovered_scope.axis`, or `observationAbout` for a standard scope."""
     if mat_result.discovered_scope is not None:
         return mat_result.discovered_scope.axis
     return "observationAbout"
 
 
 def scope_unsettled(mat_result: Materialised) -> bool:
-    """Whether the default place scope of any statistical variable the answer asked for is a
-    countries fallback this request alone took (`Materialised.default_scope`)."""
+    """Whether any asked `StatVar`'s default place scope is a countries fallback this request alone
+    took.
+    """
     return mat_result.default_scope is not None and not mat_result.default_scope.settled
 
 
@@ -48,10 +46,9 @@ def build_scope(
     *,
     unsettled: bool = False,
 ) -> ResolvedScope:
-    """Build a scope. Missing labels or types remain `None`. A place scope
-    (`observationAbout`) is in `scope_places` order, by dcid with Earth last, as the datasets
-    door states a default scope. A discovered role scope is sorted by dcid. `unsettled` is
-    `scope_unsettled` of the answer's resolve."""
+    """A place scope is ordered by `scope_places` (Earth last), as the datasets door states it. A
+    role scope is sorted by dcid.
+    """
     ordered = scope_places(member_dcids) if axis == "observationAbout" else sorted(member_dcids)
     return ResolvedScope(
         axis=axis,
@@ -68,12 +65,10 @@ def build_scope(
     )
 
 
-def stated_menus[MenuT: (SlotOptions, SlotOptionsEvent)](
-    menus: Iterable[MenuT], *, unsettled: bool
-) -> list[MenuT]:
-    """`menus`, whose options state no rows and no coverage where their answer's scope is
-    `unsettled` (`scope_unsettled`): a mint of a pick reads the places the answer lacks too.
-    An option that had rows is still marked `SlotOption.counted`."""
+def stated_menus(menus: Iterable[SlotOptions], *, unsettled: bool) -> list[SlotOptions]:
+    """Drop rows and coverage where the scope is unsettled, since a mint of a pick reads places the
+    answer lacks too.
+    """
     if not unsettled:
         return list(menus)
     uncounted = {"served_rows": None, "served_rows_exact": None, "coverage": None}
@@ -91,10 +86,9 @@ def stated_menus[MenuT: (SlotOptions, SlotOptionsEvent)](
 
 
 def stated_scope_members(mat_result: Materialised, plan: ReadPlan | None) -> list[str] | None:
-    """The members an answer lists as its defaulted scope: those `plan`, its read plan under
-    the request's facet filter, serves (`coverage.scope_members`), so the list has the
-    members the coverage breadth dimension counts. A carrier with no plan lists the members
-    its resolver recorded. None when no scope was defaulted."""
+    """The members `plan` serves, so they match those coverage counts. A carrier with no plan lists
+    those its resolver recorded.
+    """
     if mat_result.scope_member_dcids is None:
         return None
     if plan is None or mat_result.coverage_form is None:
@@ -105,11 +99,7 @@ def stated_scope_members(mat_result: Materialised, plan: ReadPlan | None) -> lis
 def fetch_scope_members(
     member_dcids: list[str], *, graph: EngineGraphClient
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Fetch labels and first types in two batches, side by side (`side_by_side`).
-    Empty input does not make any graph calls.
-
-    Callers pass the union of all specs' member dcids once per response.
-    """
+    """Callers pass the union of all specs' members once per response."""
     if not member_dcids:
         return {}, {}
     labels, types = side_by_side(

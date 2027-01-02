@@ -1,25 +1,17 @@
-"""A recorded call of a version 1 verb and the route 5 body that computes the same figures. Each
-row gives the verb and arguments a client sent, the derive steps that stand for them, and both
-are computed by the engine over the same frames, whose providers are the recorded `donor`
-column under the name a dataset gives it: the call as one node over its inputs, the steps
-as route 5 stores them and the derived build compiles them."""
-
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 
 import pytest
 
 from dfo_analysis_engine.definition.lines import Lines
 from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, kind_column
-from dfo_apis.datasets.analysis.builds.plan import CalculationPlan, compute_plan
+from dfo_apis.datasets.analysis.builds.plan import compute_plan
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, calculation_plan
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
-from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.datasets.analysis.runner.computing import Computed
 from dfo_apis.v2 import derive
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets._step_plans import computed as compute
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
@@ -27,7 +19,6 @@ _VERSIONS = {
     name: InputVersion(dataset_id=f"spec_{letter * 32}", version_id=f"cv_{letter * 32}")
     for name, letter in (("a", "a"), ("b", "b"))
 }
-# The word a derive names each recorded role column by.
 _WORDS = {
     "financingProvider": "provider",
     "financingRecipient": "recipient",
@@ -43,17 +34,7 @@ _MEMBERS = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _v2_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    identity_runtime.opens_new_definitions.cache_clear()
-    yield
-    identity_runtime.opens_new_definitions.cache_clear()
-
-
 def _frame(roles: tuple[str, ...], *, seed: int) -> object:
-    """A row a year from 2013 to 2022 for each combination of the members of `roles`, no two
-    alike."""
     lines: list[tuple[str, ...]] = [()]
     for role in roles:
         lines = [(*line, member) for line in lines for member in _MEMBERS[role]]
@@ -77,8 +58,6 @@ def _frame(roles: tuple[str, ...], *, seed: int) -> object:
 
 
 def _only(name: str, source: str, column: str, code: str, by: str = "period") -> list[dict]:
-    """The steps that give `source`'s rows of the one member `code` of `column`, by `by`, as the
-    step `name`: what a version 1 entity binding does inside its verb."""
     kept = {"column": column, "in": [code]}
     return [
         {"as": f"{name}_rows", "op": "filter", "input": source, "where": kept},
@@ -95,7 +74,6 @@ def _rank(source: str, **step: object) -> dict:
 
 
 def _renamed(verb: str, arguments: dict, left: str, right: str, name: str, **step: str) -> object:
-    """A call whose inputs name the matched column `left` and `right`, and its one step."""
     by = {_WORDS[left]: _WORDS[right]}
     return pytest.param(
         {"a": (left,), "b": (right,)},
@@ -106,7 +84,6 @@ def _renamed(verb: str, arguments: dict, left: str, right: str, name: str, **ste
     )
 
 
-# The role columns of each input, the verb, its recorded arguments, and the steps.
 _CALLS = [
     pytest.param(
         {"a": ("financingProvider", "financingRecipient")},
@@ -479,13 +456,7 @@ _CALLS = [
 ]
 
 
-def _figures(request: AnalysisRequest | CalculationPlan, frames: _Frames) -> list[tuple]:
-    """Each row's period, amounts and members, whatever its columns are named."""
-    computed = (
-        compute_plan(request, source=frames)
-        if isinstance(request, CalculationPlan)
-        else compute_analysis(request, source=frames)
-    )
+def _figures(computed: Computed) -> list[tuple]:
     rows = computed.evaluation.frame.table.to_pylist()
     figures = []
     for row in rows:
@@ -508,9 +479,7 @@ def test_a_verb_call_and_its_derive_give_the_same_figures(roles, verb, arguments
         side: {"spec_id": version.dataset_id, "content_version": version.version_id}
         for side, version in zip(("data", "other"), versions.values(), strict=False)
     }
-    call = AnalysisRequest.model_validate(
-        {"tree": {"verb": verb, "arguments": arguments, "inputs": sides}, "latest": False}
-    )
+    call = {"verb": verb, "arguments": arguments, "inputs": sides}
     lines = {
         name: Lines(keys=frozenset(_WORDS[role] for role in columns), base=True)
         for name, columns in roles.items()
@@ -530,7 +499,8 @@ def test_a_verb_call_and_its_derive_give_the_same_figures(roles, verb, arguments
         code_index=lambda: load_index(INDEX_FIXTURE),
     )
 
-    derived = _figures(calculation_plan(document, versions=versions, lines=lines), frames)
+    plan = calculation_plan(document, versions=versions, lines=lines)
+    derived = _figures(compute_plan(plan, source=frames))
 
     assert derived
-    assert derived == _figures(call, frames)
+    assert derived == _figures(compute(call, source=frames))

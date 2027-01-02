@@ -1,9 +1,7 @@
-"""Whether a calculation reads a source row that an operator named as wrong (`frames.withheld`).
+"""Whether a calculation reads a source row that an operator named as wrong.
 
-A stored version can have such a row: it was built before an operator named it, and only the
-versions a takedown lists are taken down. So an analysis or a grouping, on `/api` and on `/v2`,
-compares the rows of each base version under it, read in batches from its canonical Parquet file,
-before it publishes.
+A version built before the row was named can still have it, so an analysis or a grouping compares
+the rows of each base version under it before it publishes.
 """
 
 from __future__ import annotations
@@ -17,7 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN
 
-from dfo_apis.datasets.frames.withheld import of_sources, refused_rows
+from dfo_apis.datasets.frames.withheld import matching_rows, of_sources, refused_rows
 from dfo_apis.datasets.versions.manifests.description_facts import resolved_variables
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier, file_location
@@ -33,18 +31,16 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class BaseVersion:
-    """A version whose rows were read from a source: the `trace` and output `profile` it records,
-    and the tier and the name of its canonical Parquet `file`. Each is empty where the store has
-    none, as for an input with no record at all."""
+    """A version whose rows were read from a source."""
 
     trace: Mapping[str, object] = field(default_factory=dict)
     profile: Mapping[str, object] = field(default_factory=dict)
     file: tuple[Tier, str] | None = None
+    v1: tuple[str, str] | None = None
 
     @property
     def variables(self) -> frozenset[str] | None:
-        """The variables of its rows, `None` unless its profile says that the trace names every one
-        (`OutputProfile.stat_vars_within_trace`)."""
+        """`None` unless the profile says that the trace names every variable."""
         if self.profile.get("stat_vars_within_trace") is not True:
             return None
         return frozenset(variable for variable, _ in resolved_variables(self.trace)) or None
@@ -57,9 +53,9 @@ def refused_input(
     reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> WithheldRows | None:
-    """The first of `entries` that a stored row of `bases` matches. Where the rows of one cannot be
-    read, any entry that can be of it counts, since nothing shows that it is sound, and a warning
-    says so."""
+    """The first of `entries` that a stored row matches. A base that cannot be read counts as a
+    match.
+    """
     for base in bases if entries else ():
         variables = base.variables
         try:
@@ -90,10 +86,8 @@ def stored_row(
     reads: Mapping[Tier, NamedReads],
     index: CodeIndex | None,
 ) -> WithheldRows | None:
-    """The first of `entries` that a stored row of `base` matches. What the read of its file raises
-    is raised."""
     return refused_rows(
-        _stored_rows(base, reads),
+        stored_rows(base, reads),
         entries,
         trace=base.trace,
         index=index,
@@ -101,22 +95,34 @@ def stored_row(
     )
 
 
-def _stored_rows(base: BaseVersion, reads: Mapping[Tier, NamedReads]) -> Iterator[pa.Table]:
-    """The rows of `base` in batches, without its values. A `KeyError` says that it has no file, or
-    that `reads` lacks its tier."""
+def stored_matches(
+    base: BaseVersion,
+    entries: Collection[WithheldRows],
+    *,
+    reads: Mapping[Tier, NamedReads],
+    index: CodeIndex | None,
+) -> Iterator[pa.Table]:
+    for table in stored_rows(base, reads, values=True):
+        yield matching_rows(table, entries, trace=base.trace, index=index)
+
+
+def stored_rows(
+    base: BaseVersion, reads: Mapping[Tier, NamedReads], *, values: bool = False
+) -> Iterator[pa.Table]:
+    """A `KeyError` says that `base` has no file, or that `reads` lacks its tier."""
     if base.file is None:
         raise KeyError("parquet")
     tier, name = base.file
     with reads[tier].open_reader(name) as stored:
         file = pq.ParquetFile(stored)
         names = file.schema_arrow.names
-        columns = [STAT_VAR_COLUMN, *frame_entity_columns(names), TIME_PERIOD_COLUMN]
+        compared = [STAT_VAR_COLUMN, *frame_entity_columns(names), TIME_PERIOD_COLUMN]
+        columns = None if values else compared
         for batch in file.iter_batches(columns=columns):
             yield pa.Table.from_batches([batch])
 
 
 def v2_base(version: v2_versions.Version) -> BaseVersion:
-    """`version`, a v2 one with no inputs, as a `BaseVersion`."""
     return BaseVersion(
         trace=version.record.trace or {},
         profile=version.record.profile or {},
@@ -125,11 +131,14 @@ def v2_base(version: v2_versions.Version) -> BaseVersion:
 
 
 def bases_under(tx: Transaction, content_versions: Iterable[str]) -> list[BaseVersion]:
-    """The base versions that `content_versions` are, group or cut, or were computed from at any
-    depth, of either API. Two datasets with one `cv_` have the same rows, so a version is read
-    under each dataset that records it. One with no record is a `BaseVersion` with nothing. Each
-    level of inputs is read in one pass."""
+    """The base versions under `content_versions`, at any depth and of either API.
+
+    One `cv_` is read under each dataset that records it. What was made from a version with no
+    record comes last.
+    """
     bases: list[BaseVersion] = []
+    made: list[tuple[BaseVersion, set[str]]] = []
+    gone: set[str] = set()
     seen: set[str] = set()
     level = set(content_versions)
     while level:
@@ -140,29 +149,35 @@ def bases_under(tx: Transaction, content_versions: Iterable[str]) -> list[BaseVe
             found.add(cast(str, row["content_version"]))
             inputs = cast("list[str]", row["inputs"])
             below.update(inputs)
-            if not inputs:
-                tier = cast("str | None", row["tier"])
-                bases.append(
-                    BaseVersion(
-                        trace=_mapping(row["trace"]),
-                        profile=_mapping(row["output_profile"]),
-                        file=None if tier is None else (Tier(tier), cast(str, row["object_name"])),
-                    )
-                )
+            tier = cast("str | None", row["tier"])
+            base = BaseVersion(
+                trace=_mapping(row["trace"]),
+                profile=_mapping(row["output_profile"]),
+                file=None if tier is None else (Tier(tier), cast(str, row["object_name"])),
+                v1=(cast(str, row["subject_id"]), cast(str, row["content_version"])),
+            )
+            if inputs:
+                made.append((base, set(inputs)))
+            else:
+                bases.append(base)
         for version_id, version in v2_versions.get_versions(tx, sorted(level - found)).items():
             found.add(version_id)
             below.update(version.inputs.values())
-            if not version.inputs:
+            if version.inputs:
+                made.append((v2_base(version), set(version.inputs.values())))
+            else:
                 bases.append(v2_base(version))
-        bases += [BaseVersion() for _ in level - found]
+        gone |= level - found
         level = below - seen
-    return bases
+    return [
+        *bases,
+        *(BaseVersion() for _ in gone),
+        *(base for base, inputs in made if inputs & gone),
+    ]
 
 
-# Each `/api` version of a set, with the versions it groups, cuts or was computed from, which its
-# record or its recipe names, and its canonical frame file, the pinned copy before the working one.
 _RECORDS_SQL = """
-    SELECT v.content_version, v.trace, v.output_profile, file.tier, file.object_name,
+    SELECT v.subject_id, v.content_version, v.trace, v.output_profile, file.tier, file.object_name,
         ARRAY(
             SELECT v.base_content_version WHERE v.base_content_version IS NOT NULL
             UNION SELECT jsonb_array_elements_text(v.input_content_versions)
@@ -189,4 +204,12 @@ def _mapping(value: object) -> Mapping[str, object]:
     return cast("Mapping[str, object]", value) if isinstance(value, Mapping) else {}
 
 
-__all__ = ["BaseVersion", "bases_under", "refused_input", "stored_row", "v2_base"]
+__all__ = [
+    "BaseVersion",
+    "bases_under",
+    "refused_input",
+    "stored_matches",
+    "stored_row",
+    "stored_rows",
+    "v2_base",
+]

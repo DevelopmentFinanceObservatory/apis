@@ -1,50 +1,10 @@
-"""The `quotient_of` engine: one slice divided by another per key and
-period, in the unit the two sides compose.
+"""`quotient_of`: one slice divided by another per key and period, in the composed unit.
 
-Each side is summed as `share_of` sums it (`dfo_analysis_engine.paired_verbs.two_sided.
-sum_side`): `frame_ref` (or `denominator_frame_ref`) narrowed by an `entity`
-binding, unit and facets resolved over that slice, then one `sums.summed_total` per
-(key, period). `numerator_by` and `denominator_by` key the sum and pair the
-sides by column name as they do for `share_of`. An empty `denominator_by` is
-one pooled denominator every numerator key divides by.
-
-Units: any pair of sides divides, except for a caller whose `compare_units` finds two
-unlike units of money (`QuotientOfUnitMismatchError`). Every output row includes
-`ComposedUnit(numerator part, denominator part)`, where a side's part is its
-resolved unit, or `StatVarPart(<the side's StatVar>)` when none of its rows
-declares one (GDP in `dcid:USDollar` over `dcid:Count_Person` reads "US
-dollars per person"). A composed unit has one level, so a side whose
-resolved unit is itself composed refuses (`QuotientOfSideUnitUnsupportedError`).
-
-Facets: a quotient across two datasets differs in `provenance` and
-`measurementMethod` by construction, so an axis the sides disagree on, or
-that one side alone declares, is a warning. The result includes an axis only
-where both sides declare the same value (`dfo_analysis_engine.kernel.common.
-agreed_facets`, `sum_of`'s policy).
-
-Periods and keys follow the proceeding side of the partial-overlap policy in
-`dfo_analysis_engine.kernel.common`. Each numerator key divides over the periods it
-shares with its denominator group, and every (key, period) a paired key or
-its group has outside that intersection is recorded as a
-`period_unmatched` exclusion with its side. A numerator key with no
-denominator group is left out and recorded as `unmatched_key`, the reason
-`join` records for a key one side lacks. A matched cell whose denominator
-sums to exactly zero has no quotient: it is left out and recorded as
-`zero_denominator`, and nothing is divided by zero.
-
-A dropped key is a numerator key the result has no row for. There are
-three kinds, and `QuotientOfResult` names each: a key with no denominator
-group, a key sharing no period with its group, and a key whose every
-matched cell has a zero denominator.
-
-Three calls have no row to return and refuse: both sides have keys and none
-pairs (`QuotientOfNoKeyMatchedError`). No key shares a period with its
-group, or a side's slice has no row
-(`QuotientOfPeriodsDisjointError`), and every matched cell has a zero
-denominator (`QuotientOfZeroDenominatorError`).
-
-`stat_var` on every result row is the caller-supplied `stat_var`, the
-operation's ref, since one variable over another is a third.
+Any pair of units divides unless `compare_units` finds two unlike units of money. A side with no
+declared unit counts as its `StatVar`, and a composed side refuses. Facets that differ only warn,
+since two datasets differ by construction. Numerator keys with no group or shared period, and cells
+with a zero denominator, are left out and recorded. Refuses when nothing pairs, no period is shared
+or every denominator is zero.
 """
 
 from __future__ import annotations
@@ -124,10 +84,7 @@ from dfo_analysis_engine.verbs.side_read import SideRead, same_names
 
 
 class QuotientOfSideUnitUnsupportedError(Exception):
-    """`side` cannot be one part of a composed unit. `reason` is `composed`:
-    the side's resolved unit is itself a `ComposedUnit` (`unit`), a quotient
-    already, and a composed unit has no composed part.
-    """
+    """A quotient cannot be one part of another composed unit."""
 
     def __init__(self, *, side: Side, reason: Literal["composed"], unit: UnitCell) -> None:
         self.side = side
@@ -137,8 +94,7 @@ class QuotientOfSideUnitUnsupportedError(Exception):
 
 
 class QuotientOfUnitMismatchError(Exception):
-    """Both sides are money, in units the caller does not divide by each other
-    (`run_quotient_of`'s `compare_units`)."""
+    """Both sides are money in units `compare_units` does not divide."""
 
     def __init__(
         self,
@@ -157,12 +113,8 @@ class QuotientOfUnitMismatchError(Exception):
 
 
 class QuotientOfNoKeyMatchedError(Exception):
-    """Both sides have keys and no numerator key has a denominator group
-    under `denominator_by`'s mapping. `numerator_keys`/`denominator_keys` are
-    each side's sample of keys (`dfo_analysis_engine.paired_verbs.two_sided.key_sample`),
-    each as `(column, value)` pairs under that side's column names.
-    `numerator_key_count`/`denominator_key_count` are how many keys each side contains.
-    `totals_left_out` are the numerator's group totals that the denominator left out.
+    """No numerator key has a denominator group. `totals_left_out` are numerator group totals that
+    the denominator left out.
     """
 
     def __init__(
@@ -186,11 +138,8 @@ class QuotientOfNoKeyMatchedError(Exception):
 
 
 class QuotientOfPeriodsDisjointError(Exception):
-    """No numerator key shares a `time_period` with its denominator group.
-    `numerator_periods`/`denominator_periods` are every period the paired
-    keys and their groups contain, sorted. An empty tuple is a side whose
-    `entity` binding matched no rows; when a keyed side has no rows, the
-    other side's tuple is every period in its slice.
+    """No numerator key shares a period with its group. An empty tuple is a side that matched no
+    rows.
     """
 
     def __init__(
@@ -202,10 +151,7 @@ class QuotientOfPeriodsDisjointError(Exception):
 
 
 class QuotientOfZeroDenominatorError(Exception):
-    """Every matched (key, period) has a denominator that sums to exactly
-    zero, so the call has no quotient to return. `time_periods` are those
-    cells' periods, sorted; `cell_count` is how many cells there are.
-    """
+    """Every matched cell has a zero denominator."""
 
     def __init__(self, *, time_periods: Sequence[str], cell_count: int) -> None:
         self.time_periods = tuple(time_periods)
@@ -218,9 +164,7 @@ class QuotientOfZeroDenominatorError(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class PeriodQuotient:
-    """One matched (key, period)'s numerator and denominator sums and their
-    quotient, addressed by `time_period` and `key`. `key` is `()` for an
-    un-keyed call."""
+    """`key` is `()` for an un-keyed call."""
 
     time_period: str
     numerator_value: float
@@ -231,9 +175,6 @@ class PeriodQuotient:
 
 @dataclass(frozen=True, kw_only=True)
 class ZeroDenominatorCell:
-    """One matched (key, period) left out because its denominator sums to
-    exactly zero, with the numerator's sum there."""
-
     time_period: str
     numerator_value: float
     key: KeyPairs = ()
@@ -241,52 +182,12 @@ class ZeroDenominatorCell:
 
 @dataclass(frozen=True, kw_only=True)
 class QuotientOfResult:
-    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the
-    store and render the digest.
+    """A `quotient_of` result.
 
-    `facet_selections` are the axes both sides agree on, the ones the result
-    includes. Each side's selections are kept for the trace. Periods and
-    coverage read the keys that pair: `numerator_periods` and
-    `denominator_periods` are every period those keys and their denominator
-    groups contain, and `matched_periods` every period some key shares with its
-    group. A side's coverage fraction counts (key, period) cells: those a
-    key shares with its group, over those the side has for the keys that
-    pair. A pooled denominator group counts each of its periods once, and an
-    un-keyed call has one cell per period.
-
-    Three sorted tuples name the dropped keys, the numerator keys the frame
-    has no row for: `unmatched_keys`, with no denominator group;
-    `keys_without_shared_period`, which pair and do not share any period with their
-    group; and `keys_with_zero_denominator`, whose every shared period has a
-    zero denominator. `dropped_key_count` is their total, and with the keys
-    in `period_quotients` they are every numerator key. `keys_of_totals_left_out`
-    has the numerator keys that name a group total this call left out of the
-    denominator (`dfo_analysis_engine.paired_verbs.two_sided.keys_of_totals_left_out`).
-    `zero_denominator_cells` are the matched cells left out, whether or not
-    their key has another row. `coverage` counts the keys and periods the
-    result has and the entities each period's denominator sums
-    (`dfo_analysis_engine.paired_verbs.two_sided.ResultCoverage`).
-
-    `numerator_only_periods` and `denominator_only_periods` are, for each
-    key of a keyed call that has a row, the periods present on that side
-    and not on the other, sorted by key under `numerator_by`'s names. A key
-    with none is absent, and a pooled denominator has no periods of one
-    specific key, so `denominator_only_periods` is empty for it.
-
-    `numerator_pooled` and `denominator_pooled` have what each side's sums
-    pooled in each flow party role (`dfo_analysis_engine.kernel.common.PooledParties`),
-    read from the cells behind `frame`'s rows, so a cell left out adds nothing.
-    `reporters_summed` is the most overlapping reporters
-    (`overlapping_reporters`) one side's sum of two or more rows behind a row
-    adds together, every one those rows read (`columnar.group_cells`); a
-    ratio itself adds none. Each row's reporter cell continues the overlapping
-    reporters its numerator read, whose figure the row states; the denominator
-    only divides it.
-    `summed_reporters` has the distinct sets of them each value adding two or
-    more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
-    `reporter_cells` contains one reporter cell per row of `frame`, which names
-    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
-    None when no cell names any beside the member it shows.
+    Periods and coverage read only the keys that pair, over (key, period) cells. The three
+    dropped-key tuples and `period_quotients` together are every numerator key. A pooled denominator
+    has no per-key periods. `reporters_summed` is the most overlapping reporters one side's sum
+    adds, 0 for none; a row's reporter cell follows the numerator alone, whose figure it states.
     """
 
     frame: Frame
@@ -336,9 +237,6 @@ class QuotientOfResult:
 
 
 def _unit_part(side: Side, unit: UnitCell | None, *, stat_var: str) -> UnitPart:
-    """`side`'s part of the composed unit: its resolved unit, or the
-    `StatVar` it counts when no row declares one. Refuses
-    (`QuotientOfSideUnitUnsupportedError`) a unit that is itself composed."""
     if unit is None:
         return StatVarPart(stat_var)
     if isinstance(unit, ComposedUnit):
@@ -358,9 +256,7 @@ def _sum_side(
     summed: SummedRows | None = None,
     whole_lacks: Mapping[str, pa.Table] | None = None,
 ) -> SideSums:
-    """`sum_side` for `side`. A composed side refuses as `_unit_part`
-    refuses it (`QuotientOfSideUnitUnsupportedError`) whether its cells have
-    one row or several."""
+    """A composed side refuses whether its cells have one row or several."""
     try:
         return sum_side(
             frame,
@@ -395,20 +291,12 @@ def run_quotient_of(
     summed: SummedRows | None = None,
     compare_units: ComparesUnits | None = None,
 ) -> QuotientOfResult:
-    """Divide `numerator_frame`'s (narrowed by `numerator_entity`) sum by
-    `denominator_frame`'s (narrowed by `denominator_entity`) per matched
-    (key, period), labelling every result row `stat_var`. See the module
-    docstring for the unit, facet, period, key and zero-denominator
-    policies, and each raised exception's docstring for its refusal
-    condition. A side's sum or a quotient that overflows raises
-    `dfo_analysis_engine.paired_verbs.two_sided.NonFiniteCellError` with
-    `reason="overflow"`, and a `denominator_by` that leaves a `numerator_by`
-    column out raises `DenominatorByPartialError`, which
-    `QuotientOfOpSpec` refuses first.
-    `overlapping_reporters` names the member provenances whose accounts overlap,
-    which the result's `reporters_summed` counts. `memberships` is
-    `without_party_totals`'s `members`, for both sides. `summed` is told the rows of each side.
-    `compare_units` says which pairs of units it refuses to divide, none where it is not given.
+    """Divide the numerator's sum by the denominator's per matched (key, period), labelled
+    `stat_var`.
+
+    An overflow raises `NonFiniteCellError` with `reason="overflow"`; a `denominator_by` that omits
+    a `numerator_by` column raises `DenominatorByPartialError`. `memberships` is used as
+    `without_party_totals`'s members, and `summed` is told the rows of each side.
     """
     numerator_by = tuple(numerator_by)
     denominator_columns = denominator_key_columns(
@@ -461,14 +349,11 @@ def run_quotient_of(
             numerator_unit=numerator.unit, denominator_unit=denominator.unit, verdict=verdict
         )
 
-    # An un-keyed side has one implicit key, `()`, whatever it summed to.
-    # `sum_side` records only a key some row produced, so a slice with no
-    # rows is read here as that one key with no periods.
+    # `sum_side` records only keys that a row produced, so an empty un-keyed side is the key `()`
+    # with no periods.
     pooled = not denominator_columns
     numerator_keys = sorted(numerator.cells.keys) if numerator_by else [()]
-    # A keyed side whose slice has no row has no key to pair, which no
-    # `denominator_by` mapping changes, so it refuses as an un-keyed side
-    # with no rows does.
+    # A keyed side with no rows has no key to pair, so it refuses as an un-keyed one does.
     if (
         memberships is not None
         and not numerator_keys
@@ -517,9 +402,7 @@ def run_quotient_of(
     denominator_values = denominator.cells.value.take(pairing.matched_denominator)
     period_codes = numerator.cells.period.take(pairing.matched)
     periods = numerator.cells.periods
-    # A matched cell whose denominator sums to zero is left out. Every other
-    # one divides, and the first of them in order whose quotient overflows
-    # refuses as `divide_cell` refuses it.
+    # Zero denominators are left out. The first overflowing quotient in order refuses.
     zero = array_kernel("equal", denominator_values, 0.0)
     kept = array_kernel("invert", zero)
     quotients = array_kernel("divide", numerator_values, denominator_values)
@@ -550,12 +433,10 @@ def run_quotient_of(
         zero,
         keys=paired_keys,
     )
-    # A key whose every matched cell divides by zero has no row, so the
-    # periods present only on one side are not named against it.
+    # A key with only zero denominators has no row, so one-sided periods are not named for it.
     zero_keys = {tuple(zip(numerator_by, key, strict=True)) for key in keys_with_zero_denominator}
 
-    # Both sides have rows here, so each one's facet selections describe a
-    # real slice.
+    # Both sides have rows here, so each one's facet selections are real.
     shared_facets, facet_warnings = agreed_facets(
         numerator.facet_selections,
         denominator.facet_selections,
@@ -733,7 +614,6 @@ def run_quotient_of(
 
 
 def _ranks(cells: Cells, keys: Sequence[Key]) -> list[int]:
-    """Each of `cells.keys`' place among `keys`, -1 for one outside them."""
     places = {key: rank for rank, key in enumerate(keys)}
     return [places.get(key, -1) for key in cells.keys]
 
@@ -741,9 +621,6 @@ def _ranks(cells: Cells, keys: Sequence[Key]) -> list[int]:
 def _keys_with_zero_denominator(
     ranks: pa.Array, zero: pa.Array, *, keys: Sequence[Key]
 ) -> list[Key]:
-    """The `keys` whose every matched cell has a zero denominator, in order:
-    `ranks` is each matched cell's key as its place among `keys` and `zero`
-    whether its denominator is zero."""
     ranked, zeros = code_sums(ranks, array_kernel("cast", zero, pa.int64()))
     _, cells = code_sums(ranks, pa.repeat(pa.scalar(1, type=pa.int64()), len(ranks)))
     return [

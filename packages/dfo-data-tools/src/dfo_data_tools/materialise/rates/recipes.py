@@ -1,27 +1,7 @@
 """Resolve conversion recipes, validate convertibility, and map currencies and roles.
 
-A recipe id comes from a Provenance's `conversionRecipe` arc or, when it declares none,
-from the first of its Datasets that does, in `isPartOf` order (`elect_recipe`, which the
-search engine's conversion catalogue also calls). A declared dataset's id whose node elects
-none takes the recipe every member provenance elects (`member_folds.dataset_recipe_id`).
-`RECIPE_BODIES` supplies the deployment's body. Missing declarations raise
-`RecipeNotDeclaredError`. Multiple ids or an id without a body raise
-`UpstreamResponseError`.
-
-Conversion requires a `CurrencyUnit` facet unit, a `Nominal` `StatVar`, a
-recipe, and a `StatVar` population type in the recipe's `flow_population_types`.
-These checks run over node arcs the caller read once with
-`CONVERSION_NODE_PROPERTIES`; only a provenance that declares no recipe sends
-`resolve_recipe` back to the graph, for its Dataset. `resolve_deflator_role`
-requires exactly one declared role in the recipe's deflator-role set.
-`graph_role_for_spec_role` maps a request's role key to the `StatVar`'s declared graph
-role. An ISO code names `Currency<ISO>`. An entity
-resolves to the one currency whose `nationalCurrencyOf` names it. An entity with
-anything other than exactly one is unmapped, and the caller decides whether its rows
-are omitted or the request refuses (`currency_unmapped_error`).
-
-Facet selection, table loading, arithmetic, tracing, and content-version
-minting belong to their callers.
+Conversion needs a `CurrencyUnit` facet unit, a `Nominal` `StatVar`, a recipe, and a population type
+the recipe converts.
 """
 
 from __future__ import annotations
@@ -47,31 +27,20 @@ from dfo_data_tools.platform.wire.problem import Cause
 logger = logging.getLogger(__name__)
 
 MAX_NAMED_ENTITIES = 10
-"""Caps how many entity/currency dcids `RateCoverageGapError.entities`
-carries on the wire, matching `dfo_data_tools.materialise.facets.facets`' own
-`_MAX_ALTERNATIVES_PER_ISSUE` truncation convention."""
-
 _CURRENCY_UNIT_TYPE = "CurrencyUnit"
 _NOMINAL_QUALIFIER = "Nominal"
 
 DATASET_RECIPE_PROPERTIES: tuple[str, ...] = ("conversionRecipe",)
-"""The properties `resolve_recipe` reads from a Provenance's Datasets."""
 _MEMBER_RECIPE_PROPERTIES: tuple[str, ...] = ("conversionRecipe", "isPartOf", "typeOf")
-"""The properties `resolve_recipe` reads from a declared dataset's member provenances when the
-dataset's node elects no recipe. `typeOf` keeps every live node from coming back with no
-arcs."""
+"""`typeOf` keeps every live node from coming back with no arcs."""
 _CURRENCY_NODE_PROPERTIES: tuple[str, ...] = ("typeOf",)
 _OBSERVATION_PROPERTIES: tuple[str, ...] = ("observationProperties",)
 
 _NATIONAL_CURRENCY_OF = "nationalCurrencyOf"
-# A place with more than one currency refuses, so the reverse read needs only
-# enough room to see a second currency.
+# A place with more than one currency refuses, so room for a second is enough.
 _MAX_ENTITY_CURRENCIES = 2
 ENTITY_CURRENCY_READS_MAX = 16
-"""The most entity-currency reverse reads in flight at once. A role ask over every
-recipient of one donor names about 150 entities, so 16 lanes bring its serial depth to
-ten reads. It matches `dfo_data_tools.datacommons.graph.client.GraphClient`'s default per-call arc concurrency, well
-inside that client's connection pool."""
+"""Matches the graph client's default per-call arc concurrency, inside its connection pool."""
 
 CONVERSION_NODE_PROPERTIES: tuple[str, ...] = (
     "measurementQualifier",
@@ -80,18 +49,15 @@ CONVERSION_NODE_PROPERTIES: tuple[str, ...] = (
     "isPartOf",
     "typeOf",
 )
-"""The properties a conversion decision reads from its StatVar, provenance, and currency
-nodes, all in one node read. `typeOf` also keeps every live node from coming back with
-no arcs, which a multi-node graph read answers with a retry and a probe per node."""
+"""`typeOf` also stops a live node coming back with no arcs, which a multi-node read retries."""
 
 CONVERSION_DECISION_PROPERTIES: frozenset[str] = frozenset(
     (*CONVERSION_NODE_PROPERTIES, _NATIONAL_CURRENCY_OF)
 )
-"""Every property a conversion decision or an entity-currency lookup reads.
-None of them changes within one request, so a request may memoise them."""
+"""None changes within a request, so a request may memoise them."""
 
 type NodeArcs = Mapping[str, tuple[str, ...]] | None
-"""One node's arcs from a `node_arcs_many` read, `None` for a node the graph lacks."""
+"""`None` for a node the graph lacks."""
 
 
 def _values(arcs: NodeArcs, prop: str) -> tuple[str, ...]:
@@ -153,10 +119,6 @@ class NonCurrencyUnitError(MaterialisationError):
 
 
 def cause_from_recipe_error(exc: RecipeNotDeclaredError | RateCoverageGapError) -> Cause:
-    """Map `exc.cause` to `Cause.code`. Rate-gap errors also copy their
-    ordered, capped entity list and truncation flag; recipe errors include no
-    entities and leave `truncated` false.
-    """
     if isinstance(exc, RateCoverageGapError):
         return Cause(code=exc.cause, entities=list(exc.entities), truncated=exc.entities_truncated)
     return Cause(code=exc.cause)
@@ -169,12 +131,10 @@ def resolve_recipe(
     provenance_arcs: NodeArcs,
     deadline: float | None = None,
 ) -> ConversionRecipe:
-    """`elect_recipe` over the node's `provenance_arcs` and, when it declares no
-    `conversionRecipe`, its `isPartOf` Datasets' arcs. A declared dataset's id whose node
-    elects none converts under the recipe every member provenance elects the same way
-    (`member_folds.dataset_recipe_id`), read in one batch of the members and one of their
-    Datasets. Members electing different recipes, or one electing none, leave the dataset
-    `recipe_undeclared`. Only those fallbacks read `graph`.
+    """As `elect_recipe`, reading Datasets only when the node declares none.
+
+    A declared dataset whose node elects none takes the recipe every member elects; members that
+    differ leave it `recipe_undeclared`.
     """
     try:
         return _elected_recipe(
@@ -225,7 +185,6 @@ def _elected_recipe(
     provenance_arcs: NodeArcs,
     deadline: float | None,
 ) -> ConversionRecipe:
-    """`elect_recipe` over the node's arcs and its `isPartOf` Datasets'."""
     dataset_ids = recipe_datasets(provenance_arcs)
     dataset_arcs = (
         graph.node_arcs_many(dataset_ids, properties=DATASET_RECIPE_PROPERTIES, deadline=deadline)
@@ -238,8 +197,6 @@ def _elected_recipe(
 
 
 def recipe_datasets(provenance_arcs: NodeArcs) -> tuple[str, ...]:
-    """The Datasets whose arcs `elect_recipe` reads for a Provenance: its `isPartOf`
-    Datasets in the graph's order, or none when it declares its `conversionRecipe`."""
     if _values(provenance_arcs, "conversionRecipe"):
         return ()
     return _values(provenance_arcs, "isPartOf")
@@ -251,11 +208,10 @@ def elect_recipe(
     provenance_arcs: NodeArcs,
     dataset_arcs: Mapping[str, NodeArcs],
 ) -> ConversionRecipe:
-    """The recipe a Provenance converts under: its `conversionRecipe`, else that of the
-    first of its `recipe_datasets` that declares one, read from `dataset_arcs` (each read
-    with at least `DATASET_RECIPE_PROPERTIES`). No declaration raises
-    `RecipeNotDeclaredError(cause="recipe_undeclared")`; the chosen node naming several ids,
-    or an id missing from `RECIPE_BODIES`, raises `UpstreamResponseError`.
+    """The Provenance's recipe, else that of the first of its Datasets that declares one.
+
+    Raises `RecipeNotDeclaredError` for none, and `UpstreamResponseError` for several ids or one
+    without a body.
     """
     recipe_ids = _values(provenance_arcs, "conversionRecipe") or next(
         (
@@ -293,11 +249,9 @@ def resolve_convertible_recipe(
     provenance_arcs: NodeArcs,
     deadline: float | None = None,
 ) -> ConversionRecipe:
-    """Return the recipe after checking for a `Nominal` `StatVar`, a declared recipe, and a
-    population type the recipe converts, over arcs read with
-    `CONVERSION_NODE_PROPERTIES`. A missing qualifier, recipe, or convertible population
-    type raises `RecipeNotDeclaredError`. `graph` serves only the dataset-level recipe
-    fallback (`resolve_recipe`).
+    """The recipe, after checking the `StatVar` is `Nominal` and of a converted population type.
+
+    Raises `RecipeNotDeclaredError`.
     """
     check_nominal(stat_var_arcs, stat_var=stat_var)
     recipe = resolve_recipe(
@@ -308,11 +262,7 @@ def resolve_convertible_recipe(
 
 
 def check_nominal(stat_var_arcs: NodeArcs, *, stat_var: str) -> None:
-    """The converting path requires a positive `Nominal` qualifier on the
-    `StatVar`. Any other qualifier, or none, raises
-    `RecipeNotDeclaredError(cause="nominal_undeclared")`. Native satisfaction
-    uses `check_nominal_natively_satisfied` instead.
-    """
+    """Raises `RecipeNotDeclaredError` without a `Nominal` qualifier."""
     qualifiers = _values(stat_var_arcs, "measurementQualifier")
     if _NOMINAL_QUALIFIER in qualifiers:
         return
@@ -327,11 +277,7 @@ def check_nominal(stat_var_arcs: NodeArcs, *, stat_var: str) -> None:
 
 
 def check_nominal_natively_satisfied(stat_var_arcs: NodeArcs, *, stat_var: str) -> None:
-    """Native satisfaction permits `Nominal` or an absent qualifier because
-    no arithmetic runs. Any other declared qualifier raises
-    `RecipeNotDeclaredError(cause="nominal_undeclared")`. No provenance-level
-    nominality declaration applies on this path.
-    """
+    """An absent qualifier also passes, as no arithmetic runs."""
     qualifiers = _values(stat_var_arcs, "measurementQualifier")
     if not qualifiers or _NOMINAL_QUALIFIER in qualifiers:
         return
@@ -344,10 +290,7 @@ def check_nominal_natively_satisfied(stat_var_arcs: NodeArcs, *, stat_var: str) 
 def check_flow_population_type(
     stat_var_arcs: NodeArcs, *, stat_var: str, recipe: ConversionRecipe
 ) -> None:
-    """Refuse unless `stat_var`'s `populationType` is one the recipe converts.
-    A `StatVar` with no population type refuses too, since period-average
-    rates are wrong for a stock and the graph does not give any other way to tell.
-    """
+    """A missing population type also refuses, since period-average rates are wrong for a stock."""
     population_types = _values(stat_var_arcs, "populationType")
     if any(population_type in recipe.flow_population_types for population_type in population_types):
         return
@@ -359,10 +302,6 @@ def check_flow_population_type(
 
 
 def read_declared_roles(graph: GraphReader, stat_var: str) -> tuple[str, ...]:
-    """Read declared roles from `observationProperties`, using
-    `declared_roles`'s `observationAbout` default and degenerate-shape guard.
-    Pass the result to both role resolvers to avoid another graph read.
-    """
     arcs_by_id = graph.node_arcs_many([stat_var], properties=_OBSERVATION_PROPERTIES)
     stat_var_arcs = arcs_by_id.get(stat_var)
     observation_properties = (
@@ -372,10 +311,7 @@ def read_declared_roles(graph: GraphReader, stat_var: str) -> tuple[str, ...]:
 
 
 def resolve_deflator_role(recipe: ConversionRecipe, *, declared_roles: tuple[str, ...]) -> str:
-    """Return the sole declared role in the recipe's deflator-role set.
-    Zero or multiple matches raise `RecipeNotDeclaredError(cause="role_undeclared")`.
-    The role name comes from the graph. The observation row supplies its entity.
-    """
+    """Raises `RecipeNotDeclaredError` unless exactly one declared role is a deflator role."""
     matches = [role for role in declared_roles if role in recipe.deflator_entity_roles]
     if len(matches) != 1:
         raise RecipeNotDeclaredError(
@@ -390,11 +326,7 @@ def resolve_deflator_role(recipe: ConversionRecipe, *, declared_roles: tuple[str
 def deflation_basis(
     recipe: ConversionRecipe, *, role_sets: Iterable[tuple[str, ...]]
 ) -> DeflationBasis | None:
-    """Whose prices deflate a constant-price conversion under `recipe` of statistical variables declaring
-    `role_sets`, one tuple of declared roles per `StatVar`: the basis of the role
-    `resolve_deflator_role` settles for each (`ConversionRecipe.deflator_entity_roles`), as the
-    conversion deflates each row. `None` when a `StatVar` declares no single deflator role or
-    two statistical variables deflate on roles of different bases."""
+    """`None` when a `StatVar` has no single deflator role or their bases differ."""
     bases: set[DeflationBasis] = set()
     for roles in role_sets:
         try:
@@ -432,14 +364,10 @@ class RoleAxisConflictError(RecipeNotDeclaredError):
 
 
 def graph_role_for_spec_role(*, spec_role: SpecRole, declared_roles: tuple[str, ...]) -> str:
-    """Map a request role to the `StatVar`'s declared graph role. Check
-    `observationAbout` directly and flow axes through `roles_by_axis`.
-    This checks each `StatVar` even when the whole spec passes role-shape validation.
+    """The `StatVar`'s declared graph role for a request role key.
 
-    Missing axes raise `RoleAxisNotDeclaredError`. Ambiguous axes raise
-    `RoleAxisConflictError`. Both share cause `role_undeclared` and remain
-    `RecipeNotDeclaredError` subclasses for adapter handling. An invalid raw
-    `spec_role` raises `ValueError`.
+    Checks each `StatVar`, even when the whole spec passes. Raises `RoleAxisNotDeclaredError`,
+    `RoleAxisConflictError` or, for an invalid key, `ValueError`.
     """
     if spec_role == "observationAbout":
         if "observationAbout" not in declared_roles:
@@ -461,10 +389,8 @@ def graph_role_for_spec_role(*, spec_role: SpecRole, declared_roles: tuple[str, 
 
 
 def require_currency_unit(arcs: NodeArcs, *, currency: str) -> str:
-    """Return `currency` when its `arcs` type it `CurrencyUnit`, else raise
-    `NonCurrencyUnitError`. `Currency{ISO}` names an ISO 4217 code's node, and the type
-    check fences out base Data Commons nodes such as `USDollar`. Whether the currency
-    converts depends on its rate rows.
+    """The type check fences out base Data Commons nodes such as `USDollar`. Raises
+    `NonCurrencyUnitError`.
     """
     if _CURRENCY_UNIT_TYPE not in _values(arcs, "typeOf"):
         raise NonCurrencyUnitError(f"{cut(currency)!r} is not a CurrencyUnit node", unit=currency)
@@ -473,9 +399,7 @@ def require_currency_unit(arcs: NodeArcs, *, currency: str) -> str:
 
 @dataclass(frozen=True)
 class EntityCurrencies:
-    """Each mapped entity's one national currency, and the unmapped entities in input
-    order: those no currency names through `nationalCurrencyOf`, those several name, and
-    those whose reverse read was truncated."""
+    """`unmapped` keeps input order."""
 
     currency_by_entity: Mapping[str, str]
     unmapped: tuple[str, ...]
@@ -484,18 +408,11 @@ class EntityCurrencies:
 def resolve_entity_currencies(
     graph: GraphReader, *, entities: Sequence[str], deadline: float | None = None
 ) -> EntityCurrencies:
-    """Map each of `entities` to the one currency whose `nationalCurrencyOf` names it.
+    """Map each entity to the one currency whose `nationalCurrencyOf` names it.
 
-    Each entity's reverse read runs on a pool of at most `ENTITY_CURRENCY_READS_MAX`
-    threads under the caller's context and the one absolute `deadline`, so a wide role
-    ask costs its reads divided by the pool width in serial time. One node read then types
-    every distinct currency found. An entity named by no currency or by more than one, or
-    whose reverse read was truncated, is unmapped: the ontology compiler has each place
-    to one national currency, and the served graph enforces no cardinality, so the read
-    checks it again. An entity several currencies name, or whose read was truncated, breaks
-    that rule: each is logged at WARNING with the entity, the currencies read and whether the
-    read was truncated, so the graph fault behind its omitted rows can be found. A mapped
-    entity's currency the graph does not type `CurrencyUnit` raises `NonCurrencyUnitError`.
+    The graph enforces no cardinality, so several currencies or a truncated read leave the entity
+    unmapped and log a warning. Reads run concurrently under one `deadline`. Raises
+    `NonCurrencyUnitError` for a currency not typed `CurrencyUnit`.
     """
     unique = list(dict.fromkeys(entities))
     pages = _entity_currency_pages(graph, unique, deadline=deadline)
@@ -521,9 +438,6 @@ def resolve_entity_currencies(
 
 
 def currency_unmapped_error(entities: Iterable[str]) -> RateCoverageGapError:
-    """The `rate_coverage_gap`/`currency_unmapped` refusal of a conversion into each
-    entity's currency that does not leave any row to convert, naming the unmapped `entities`
-    in dcid order, capped as `RateCoverageGapError` caps them."""
     named = sorted(set(entities))
     return RateCoverageGapError(
         f"{len(named)} entities are named by no single currency through nationalCurrencyOf, "
@@ -534,10 +448,6 @@ def currency_unmapped_error(entities: Iterable[str]) -> RateCoverageGapError:
 
 
 def deflator_missing_error(omitted: Iterable[tuple[str, int]]) -> RateCoverageGapError:
-    """The `rate_coverage_gap`/`deflator_missing` refusal of a constant-price conversion
-    that does not leave any row to convert because the deflator table lacks every row's value,
-    naming each `(entity, year)` as `entity@year`, sorted and capped as
-    `RateCoverageGapError` caps them."""
     keys = sorted({f"{entity}@{year}" for entity, year in omitted})
     return RateCoverageGapError(
         f"the deflator table holds no value for {len(keys)} entity-year key(s), "
@@ -550,9 +460,7 @@ def deflator_missing_error(omitted: Iterable[tuple[str, int]]) -> RateCoverageGa
 def _entity_currency_pages(
     graph: GraphReader, entities: Sequence[str], *, deadline: float | None
 ) -> list[SubjectPage]:
-    """Each entity's `nationalCurrencyOf` subjects, in `entities` order. One entity reads
-    on the calling thread; more fan out over a bounded pool, and the first failed read
-    cancels the reads not yet started and raises."""
+    """The first failed read cancels those not yet started and raises."""
 
     def read(entity: str) -> SubjectPage:
         return graph.node_subjects(
@@ -577,8 +485,6 @@ def _entity_currency_pages(
 def _require_currency_units(
     graph: GraphReader, currencies: Sequence[str], *, deadline: float | None
 ) -> None:
-    """Raise `NonCurrencyUnitError` for the first of `currencies` the graph does not type
-    `CurrencyUnit`, reading every one in one node read."""
     if not currencies:
         return
     arcs_by_id = graph.node_arcs_many(

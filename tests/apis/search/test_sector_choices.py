@@ -1,5 +1,3 @@
-"""The names of `SECTOR_CHOICES` a part asks for aid by, and what reads them."""
-
 import gc
 import weakref
 
@@ -67,7 +65,6 @@ def test_a_part_asks_by_a_name_only_where_it_says_no_more(text, qualifiers, name
             "democracy and hospital",
             [[first, second] for first in ("15150", "151", "150") for second in ("12230", "12191")],
         ),
-        # 15150 lies in 151, and 151 in 150.
         ("democracy and governance", [["151"], ["150"]]),
         ("justice and security", [["15130", "152"], ["15130", "15210"], ["152"]]),
         ("refugee and emergency", [["930", "720"], ["930", "700"], ["720"], ["700"]]),
@@ -111,7 +108,7 @@ def test_a_name_of_one_reading_is_read_as_its_codes():
         # 113 and 11260 lie in 110, as do both sectors of "schools".
         ("aid for education and secondary education", [([], "aid for education")]),
         ("aid for education and schools", [([], "aid for education")]),
-        # "Health" is 120 and 130, which hold both meanings of "maternal health".
+        # "Health" is 120 and 130, which contain both meanings of "maternal health".
         ("aid for health and maternal health", [([], "aid for health")]),
     ],
 )
@@ -130,7 +127,6 @@ def test_official_names_in_the_list_stay_beside_the_codes(text, readings):
             "emergency food aid and refugees",
             [("emergency food aid", ["930"]), ("aid", ["720"])],
         ),
-        # Two meanings of one label are one.
         ("aid for humanitarian aid and emergency", [("aid for humanitarian aid", [])]),
     ],
 )

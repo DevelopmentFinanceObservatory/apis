@@ -1,7 +1,4 @@
-"""Unresolved constraint arcs remain distinct from absent arcs. Direct tests
-pin the classification, and a standard resubmit confirms that a widened,
-unresolved activitySource is reported only in `unresolved_slots`.
-"""
+"""Unresolved constraint arcs are distinct from absent arcs."""
 
 from __future__ import annotations
 
@@ -24,10 +21,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# TestMechanismDirect: unresolved_slots_from_arcs against hand-built arc data
-# ---------------------------------------------------------------------------
-
 _UNRESOLVED_NODE = {"nodes": [{"types": ["ProvisionalNode"], "provenanceId": "dc/base/Schema"}]}
 
 
@@ -49,9 +42,6 @@ class TestMechanismDirect:
         assert result == ["gender"]
 
     def test_resolved_property_is_not_reported(self):
-        """A resolved property is read_constraints' own business;
-        unresolved_slots_from_arcs only reports properties
-        read_unresolved_constraints finds."""
         slots = [_unbound_slot("how", "gender", "gender")]
         arcs = {
             "constraintProperties": {"nodes": [{"dcid": "gender"}]},
@@ -63,8 +53,6 @@ class TestMechanismDirect:
         assert result == []
 
     def test_genuinely_absent_property_is_not_reported(self):
-        """No arc at all for the property is the genuinely-absent case that
-        inapplicable_slots_from_arcs reports."""
         slots = [_unbound_slot("how", "gender", "gender")]
         arcs = {"constraintProperties": {"nodes": [{"dcid": "gender"}]}}
         result = unresolved_slots_from_arcs(
@@ -73,10 +61,6 @@ class TestMechanismDirect:
         assert result == []
 
     def test_bound_slot_never_reported_even_if_unresolved(self):
-        """Coherence invariant mirroring inapplicable_slots_from_arcs' own: a
-        bound (value/set) slot is excluded regardless of what the arcs say.
-        ResolvedSpec.unresolved_slots' own contract keeps the slot itself
-        reading 'unbound' in every reported case."""
         slots = [_value_slot("how", "gender", "gender", "Female")]
         result = unresolved_slots_from_arcs(
             slots=slots,
@@ -108,8 +92,6 @@ class TestMechanismDirect:
         assert result == []
 
     def test_disjoint_from_inapplicable_slots_from_arcs(self):
-        """A property present-but-unresolved on every member belongs to
-        exactly one of the two lists."""
         slots = [_unbound_slot("how", "gender", "gender")]
         arcs_by_sv = {"sv_unresolved": _arcs_with_unresolved_gender()}
         inapplicable = inapplicable_slots_from_arcs(

@@ -1,8 +1,3 @@
-"""A frame-layout file's move facts (`dfo_apis.datasets.frames.move_facts`): the wire model mirrors the
-engine's facts, `summed_read` states the refusal the summed read itself then makes, the
-manifest states the facts of the file it lists, and a later serve of the linked file states
-them again from its link."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -10,7 +5,6 @@ import logging
 import math
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
 from typing import Any, cast
 
 import pyarrow as pa
@@ -24,7 +18,6 @@ from dfo_analysis_engine.run.calls import admit, build_op_spec
 from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_apis.datasets.frames import move_facts
 from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout
-from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.models import manifest as manifest_models
 from dfo_apis.datasets.models.options import GroupbyOptions, MintOptions
 from dfo_apis.datasets.render import bundle, streaming
@@ -32,8 +25,6 @@ from dfo_apis.datasets.render import render_and_store as render_render_and_store
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import RenderedDefinition, render_and_store
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
-from dfo_apis.datasets.versions.storage import version_store
-from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -49,9 +40,9 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
+from tests.apis.datasets._render_inputs import PREPARED_AT, SITE, serving_facts_stamp
 from tests.apis.datasets._snapshot_doubles import _location
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets._v1_rows import facts_row
 from tests.apis.datasets.versions.manifests.test_manifest_schema_conformance import (
     _fully_populated_citation,
     _fully_populated_coverage,
@@ -136,7 +127,7 @@ _UNSUMMED_FINANCE = CodeSystemDeclaration(
 
 _A = _statvar("SV_A", _HEALTH.dcid)
 _B = _statvar("SV_B", _MALARIA.dcid)
-# Decodes as SV_A does, so a sum of both merges two measures.
+# Decodes as `SV_A` does, so a sum of both merges two measures.
 _A_TWIN = _statvar("SV_A_TWIN", _HEALTH.dcid)
 
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit", "provenance")
@@ -152,7 +143,6 @@ def _rows(stat_vars: tuple[str, ...]) -> list[tuple[object, ...]]:
     ]
 
 
-# Each case: the index, the StatVars with rows, the frame's provenances, and the refusal.
 _CASES = {
     "passes": (_index(_A, _B), ("SV_A", "SV_B"), ("p1",), None),
     "no_summable_axis": (
@@ -168,9 +158,8 @@ _CASES = {
         "stat_var_ambiguous",
     ),
     "index_gap": (_index(_A), ("SV_A", "SV_B"), ("p1",), "index_gap"),
-    # SV_B's code on an axis no sum collapses is not in the index: a gap, though the axis then
-    # holds two values across the members, which a frame-layout sum refuses after the gap
-    # check.
+    # `SV_B`'s code on an axis no sum collapses is not in the index: a gap, though the axis then has
+    # two values across the members, which a frame-layout sum refuses after the gap check.
     "index_gap_on_an_unsummed_axis": (
         CodeIndex(
             stamp=_STAMP,
@@ -224,14 +213,12 @@ def _render(
 ) -> RenderedDefinition:
     rows = _rows(stat_vars) if rows is None else rows
     return render_and_store(
-        # Two chunks, so the facts and the streamed sum each read the frame across them.
         facts_stamp=serving_facts_stamp(index),
         frame_chunks=frame_chunks_of(columns, [rows[:5], rows[5:]]),
         options=options,
         spec={"spec_id": "spec_move_facts"},
         provenance_refs=list(provenance_refs),
         citations={},
-        reproducing_call=None,
         content_version="sha256:" + "0" * 64,
         artifact_store=artifact_store if artifact_store is not None else FakeArtifactStore(),
         entity_columns=("recipient",),
@@ -242,7 +229,6 @@ def _render(
         ),
         pivot_max_output_cells=5_000_000,
         groupby_fold_max_rows=groupby_fold_max_rows,
-        prepared_at=PREPARED_AT,
         site=SITE,
         partial_years=partial_years,
         deadline=deadline,
@@ -285,7 +271,6 @@ def _summed_read(
     rows: list[tuple[object, ...]],
     applied_window: dict[str, object] | None = None,
 ) -> object:
-    """`render.check_summed_read` of the frame of `rows`, in two chunks."""
     return streaming.check_summed_read(
         frame_chunks_of(_COLUMNS, [rows[:5], rows[5:]])(),
         code_index=index,
@@ -306,7 +291,6 @@ def _checked_refusal(
     provenance_refs: tuple[str, ...],
     rows: list[tuple[object, ...]],
 ) -> str | None:
-    """The precondition `render.check_summed_read` refuses the frame of `rows` with."""
     try:
         _summed_read(index, stat_vars, provenance_refs, rows)
     except RollupNotSummableError as exc:
@@ -341,8 +325,6 @@ def _tap(
 def test_a_row_group_whose_cells_cannot_be_read_leaves_the_file_with_no_facts(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A struct cell has no distinct rows to read, so the tap logs the failure, stops
-    reading, and the file states no facts; the writer is not interrupted."""
     tap = _tap(_index(_A, _B), summed=False)
     group = pa.table(
         {
@@ -365,8 +347,9 @@ def test_a_row_group_whose_cells_cannot_be_read_leaves_the_file_with_no_facts(
 
 
 def test_a_summed_read_s_group_cells_keep_a_role_after_a_column_dropped_ahead_of_stat_var() -> None:
-    """The group cells drop the collapsed axes and the method and write the definition's ref
-    in place of `stat_var`, at its place among the columns left."""
+    """The group cells drop the collapsed axes and the method, and write the definition's ref in
+    place of `stat_var`.
+    """
     tap = _tap(_index(_A, _B), summed=True)
 
     tap.add(
@@ -396,9 +379,6 @@ def test_a_summed_read_s_group_cells_keep_a_role_after_a_column_dropped_ahead_of
 
 
 def test_a_tap_past_both_caps_holds_no_more_cells(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Once the file's cells and its summed read's group cells both pass the cap, the tap
-    reads no later row group's cells, and its facts are those each column's distinct values
-    give, with no check (`checked` false)."""
     monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", 2)
     monkeypatch.setattr(move_facts, "SLICE_ROWS", 1)
     tap = _tap(_index(_A, _B), summed=True)
@@ -423,10 +403,10 @@ def test_a_tap_past_both_caps_holds_no_more_cells(monkeypatch: pytest.MonkeyPatc
 @pytest.mark.parametrize(
     ("summed", "cap", "budget", "within", "past"),
     [
-        # One StatVar, two recipients, three years, one unit and one provenance hold eight
-        # values; a third recipient passes the budget past the cell cap.
+        # One `StatVar`, two recipients, three years, one unit and one provenance make eight values;
+        # a third recipient passes the budget past the cell cap.
         pytest.param(False, 2, 8, ("SV_A",), ("SV_A",), id="columns_past_the_cell_cap"),
-        # The summed read's group cells stay within the cap, and its StatVars pass the budget.
+        # The summed read's group cells stay within the cap, and its `StatVars` pass the budget.
         pytest.param(
             True, 100_000, 3, ("SV_A", "SV_B"), ("SV_C", "SV_D"), id="stat_vars_of_a_summed_read"
         ),
@@ -441,10 +421,9 @@ def test_a_read_whose_columns_pass_the_distinct_budget_states_no_facts(
     within: tuple[str, ...],
     past: tuple[str, ...],
 ) -> None:
-    """The tap holds at most `MOVE_FACTS_MAX_DISTINCT` of a file's StatVars, and past
-    `MOVE_FACTS_MAX_CELLS` at most as many of the values of the columns the facts read. A file
-    passing either states no facts, holds none of those values, and is no deferral, since its
-    bytes hold the same values at a later read."""
+    """A file passing either limit is no deferral, since its bytes give the same values at a later
+    read.
+    """
     monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", cap)
     monkeypatch.setattr(move_facts, "SLICE_ROWS", 1)
     # Set without `raising`, so a tap that reads no budget fails on what it holds.
@@ -480,8 +459,6 @@ def test_a_read_whose_columns_pass_the_distinct_budget_states_no_facts(
 
 
 def test_a_tap_whose_reads_took_its_budget_reads_no_later_row_group() -> None:
-    """Each read of a row group counts against the tap's reading budget, so once its reads
-    have taken it the tap reads no later group and its facts are deferred."""
     ticks = iter(range(100))
     tap = _tap(_index(_A, _B), summed=False, reading_budget_s=1.5, clock=lambda: next(ticks))
     group = pa.table(
@@ -500,8 +477,6 @@ def test_a_tap_whose_reads_took_its_budget_reads_no_later_row_group() -> None:
 
 
 def test_a_span_covering_a_partial_year_is_partial() -> None:
-    """A span is partly reported when any year it covers is, its end year included, so the
-    complete periods stop before the span that reaches 2023."""
     tap = _tap(_index(_A), summed=False, partial_years=frozenset({2023}))
     tap.add(
         pa.table(
@@ -533,7 +508,6 @@ def _made_refusal(
     provenance_refs: tuple[str, ...],
     rows: list[tuple[object, ...]],
 ) -> str | None:
-    """The precondition a render of the summed read of the frame of `rows` refuses with."""
     try:
         _render(index, stat_vars, provenance_refs, options=_SUMMED, rows=rows)
     except RollupNotSummableError as exc:
@@ -550,7 +524,7 @@ def test_summed_read_states_the_refusal_the_summed_read_makes(case: str) -> None
     facts = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE).artifact.move_facts
 
     assert stated == made == expected
-    # A frame-layout file with an undecoded StatVar reads as no frame, so it states no facts.
+    # A frame-layout file with an undecoded `StatVar` reads as no frame, so it states no facts.
     if expected != "index_gap":
         assert facts is not None and facts.summed_read is not None
         assert facts.summed_read.refusal == expected
@@ -567,9 +541,9 @@ def test_summed_read_states_the_refusal_the_summed_read_makes(case: str) -> None
 def test_a_sum_across_the_stat_vars_of_a_latest_frame_of_several_years_refuses(
     window: tuple[str, int, int], expected: str | None
 ) -> None:
-    """A `latest` frame a group minted before it elected one year for every member stores a
-    window of several years. A render's sum, the summed read and a frame file's facts all
-    refuse it."""
+    """A `latest` frame minted before a group elected one year for every member stores a window of
+    several years.
+    """
     kind, start, end = window
     applied = {"kind": kind, "start_year": start, "end_year": end, "origin": "query"}
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
@@ -598,8 +572,6 @@ def test_a_sum_across_the_stat_vars_of_a_latest_frame_of_several_years_refuses(
 def test_a_summed_read_that_sums_nothing_reads_no_more_of_a_frame_whose_stat_vars_it_was_given(
     monkeypatch: pytest.MonkeyPatch, counted: bool
 ) -> None:
-    """A read whose probe finds no axis to sum refuses from the StatVar count. Given the count
-    the tap read from the file, it reads the frame no further than its first slice."""
     monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", 2)
     index, stat_vars, provenance_refs, _refusal = _CASES["no_summable_axis"]
     rows = _rows(stat_vars)
@@ -632,10 +604,6 @@ def test_a_summed_read_that_sums_nothing_reads_no_more_of_a_frame_whose_stat_var
 def test_a_file_whose_render_price_holds_no_summed_read_defers_its_facts(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A render whose reservation was priced without the summed read's fold
-    (`pricing.render_with_facts`) runs no summed read: a file of two StatVars leaves its facts
-    unread, with no stamp and so no row stored, logged as skipped with no traceback, though the deadline leaves them
-    time. A file of one StatVar, which no root reads summed, states its facts."""
     caplog.set_level(logging.INFO, logger=move_facts.__name__)
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
 
@@ -656,9 +624,6 @@ def test_a_file_whose_render_price_holds_no_summed_read_defers_its_facts(
 
 
 def test_a_render_whose_summed_read_passes_the_fold_ceiling_defers_its_facts() -> None:
-    """A render priced for the summed read whose fold then passes the fold ceiling it runs
-    under leaves its facts unread, with no row stored, which the worker's refill reads under
-    its own larger ceiling."""
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
 
     past = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE, groupby_fold_max_rows=2)
@@ -682,11 +647,9 @@ def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
     step_s: float,
     steps: int,
 ) -> None:
-    """The facts check their deadline before each slice the summed read codes, before each
-    stage it folds and once the fold ends, so a fold whose slices or stages are slow runs one
-    step past the deadline at most, and the file states no facts, logged as skipped. The
-    render's clock is a fake one each slowed step moves by `step_s`; the deadline falls 0.25 s
-    after the write, and the summed read folds two stages. No summed cell is read past it."""
+    """The render's clock is a fake one that each slowed step moves by `step_s`; the deadline falls
+    0.25 s after the write, and the summed read folds two stages.
+    """
     clock = [1_000.0]
     monkeypatch.setattr(render_render_and_store, "monotonic", lambda: clock[0])
     monkeypatch.setattr(render, "monotonic", lambda: clock[0])
@@ -727,9 +690,7 @@ def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
 def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A summed read whose fold takes 3 s on the render's fake clock, past the 2 s budget
-    the facts once had and within `_MOVE_FACTS_BUDGET_S`, states its facts in the file and
-    leaves nothing unread for the worker."""
+    """3 s is within `MOVE_FACTS_BUDGET_S`."""
     clock = [1_000.0]
     monkeypatch.setattr(render_render_and_store, "monotonic", lambda: clock[0])
     monkeypatch.setattr(render, "monotonic", lambda: clock[0])
@@ -755,10 +716,9 @@ def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
 def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The tap reads the writer's row groups by the render's deadline less
-    `_MOVE_FACTS_MARGIN_S`, though its own budget is not spent: each group's read takes 0.5 s
-    on the render's fake clock and the margin leaves 1 s, so it reads two groups, the render
-    ends before its deadline, and the file's facts are unread."""
+    """Each group's read takes 0.5 s on the fake clock and the margin leaves 1 s, so it reads two
+    groups.
+    """
     clock = [1_000.0]
     monkeypatch.setattr(render_render_and_store, "monotonic", lambda: clock[0])
     monkeypatch.setattr(render, "monotonic", lambda: clock[0])
@@ -788,8 +748,6 @@ def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts
 def test_a_render_near_its_deadline_defers_only_facts_its_file_can_state(
     monkeypatch: pytest.MonkeyPatch, read_by_roots: bool
 ) -> None:
-    """A render left less than `_MOVE_FACTS_MARGIN_S` skips the facts. A file whose columns a
-    root reads leaves them unread; a file no root reads states none for good."""
     monkeypatch.setattr(
         render_render_and_store,
         "requests_default_enrichment_alone",
@@ -809,15 +767,11 @@ def test_a_render_near_its_deadline_defers_only_facts_its_file_can_state(
     assert (rendered.artifact.move_facts_stamp is None) is read_by_roots
 
 
-# The facts of a file of two StatVars describe the summed read an analysis root makes of
-# it, and the file itself when that read refuses.
 _UNRESOLVED = {"sum_over": "stat_var_unresolved"}
 _PASSING = {"sum_over": None}
 
 
 def _windowed(code: str | None) -> list[dict[str, object]]:
-    """The calls the facts of a recipient frame of 2021 to 2023, 2023 partial, state, each
-    refusing `code`."""
     return [
         {
             "verb": "rank",
@@ -910,8 +864,6 @@ _ROOT_REF = {"spec_id": "spec_" + "c" * 32, "content_version": "cv_" + "3" * 32}
 
 
 def _call_code(arguments: dict[str, Any], frame: Frame) -> str | None:
-    """The code `call_verb` refuses the call `arguments` over `frame`, a root, with, None when
-    it runs."""
     try:
         call_verb(
             build_op_spec({**arguments, "frame_ref": _ROOT_REF}),
@@ -923,9 +875,6 @@ def _call_code(arguments: dict[str, Any], frame: Frame) -> str | None:
 
 
 def _call_codes(frame: Frame, facts: manifest_models.MoveFactsModel) -> dict[str, str | None]:
-    """The refusal code of each shape `facts` describes, from `call_verb` over `frame`, run
-    as dfo-ai renders it: the sums, and a top five of each role in the last complete year,
-    and each call the facts state, sent with exactly its arguments."""
     through = facts.periods.complete_through
     assert through is not None and through.isdigit()
     codes = {
@@ -968,9 +917,6 @@ def _fact_codes(facts: manifest_models.MoveFactsModel) -> dict[str, str | None]:
 
 
 def test_a_file_of_several_stat_vars_states_the_facts_of_its_summed_read() -> None:
-    """The summed read of two StatVars is a frame of one, on which a rank and a sum over its
-    role pass. The file of both states the facts its summed read's own file states, and each
-    code is the one `call_verb` gives over the frame that file holds."""
     index, stat_vars, provenance_refs, _expected = _CASES["passes"]
     store = FakeArtifactStore()
     summed = _render(
@@ -982,7 +928,6 @@ def test_a_file_of_several_stat_vars_states_the_facts_of_its_summed_read() -> No
 
     assert (summed.move_facts.stat_vars, summed.move_facts.summed_read) == (1, None)
     assert unsummed.move_facts.model_copy(update={"summed_read": None}) == summed.move_facts
-    # The facts read the summed members' arcs, not the family ref the sum writes.
     assert (summed.move_facts.additive_across_entities, summed.move_facts.dimensionless) == (
         True,
         False,
@@ -996,8 +941,9 @@ def test_a_file_of_several_stat_vars_states_the_facts_of_its_summed_read() -> No
 
 
 def _growth_rows(stat_vars: tuple[str, ...], base: float) -> list[tuple[object, ...]]:
-    """Each StatVar's rows for two recipients: `base` in 2021, then 2.0, then 3.0 more for
-    each later StatVar, so the summed read goes from twice `base` to 7.0 for two."""
+    """`base` in 2021, then 2.0, then 3.0 more for each later `StatVar`, so the summed read goes
+    from twice `base` to 7.0 for two.
+    """
     return [
         (f"dcid:{stat_var}", recipient, year, value, "USD", "p1")
         for at, stat_var in enumerate(stat_vars)
@@ -1018,9 +964,7 @@ def _growth_rows(stat_vars: tuple[str, ...], base: float) -> list[tuple[object, 
 def test_a_file_s_stated_growth_reads_the_values_its_root_reads(
     stat_vars: tuple[str, ...], base: float, change: str
 ) -> None:
-    """A series from 0 has no base for a relative change, so the file's facts state the
-    absolute growth, read from the file's own values or from the totals of its summed read,
-    and that call runs over the frame the root reads."""
+    """A series from 0 has no base for a relative change."""
     index = _index(_A, _B)
     rows = _growth_rows(stat_vars, base)
     store = FakeArtifactStore()
@@ -1052,7 +996,6 @@ def test_a_file_s_stated_growth_reads_the_values_its_root_reads(
 
 
 def _sparse_rows(stat_vars: tuple[str, ...]) -> list[tuple[object, ...]]:
-    """Each StatVar's rows for three recipients, each reporting in one year of three."""
     return [
         (f"dcid:{stat_var}", recipient, year, 1.0, "USD", "p1")
         for stat_var in stat_vars
@@ -1063,8 +1006,6 @@ def _sparse_rows(stat_vars: tuple[str, ...]) -> list[tuple[object, ...]]:
 
 
 def test_a_sparse_summed_read_states_the_coverage_its_sum_over_a_role_refuses() -> None:
-    """Over the summed read of a sparse panel a sum by recipient and year covers a third of
-    its grid, which `call_verb` refuses `coverage_insufficient`."""
     index, stat_vars, provenance_refs, _expected = _CASES["passes"]
     store = FakeArtifactStore()
     rows = _sparse_rows(stat_vars)
@@ -1100,7 +1041,7 @@ def test_a_sparse_summed_read_states_the_coverage_its_sum_over_a_role_refuses() 
             _statvar("SV_MEDIAN", _HEALTH.dcid, stat_type="medianValue"), (), False, id="median"
         ),
         pytest.param(_statvar("SV_NO_TYPE", _HEALTH.dcid, stat_type=None), (), None, id="unknown"),
-        # A resolved StatVar of unknown arcs that holds no row decides nothing.
+        # A resolved `StatVar` of unknown arcs that has no row decides nothing.
         pytest.param(_A, ("SV_OFF_INDEX",), True, id="resolved_without_rows"),
     ],
 )
@@ -1146,16 +1087,14 @@ def test_a_summed_file_states_whether_the_stat_vars_its_sum_added_add(
     assert facts.additive_across_entities is additive
 
 
-@pytest.mark.parametrize(
-    "options",
-    [
-        pytest.param(MintOptions(format="csv", bundle=False), id="long_csv"),
-        pytest.param(_FRAME_FILE.model_copy(update={"bundle": True}), id="frame_bundle"),
-    ],
-)
-def test_a_file_an_analysis_root_does_not_read_states_no_move_facts(options: MintOptions) -> None:
+def test_a_file_an_analysis_root_does_not_read_states_no_move_facts() -> None:
     index, stat_vars, provenance_refs, _expected = _CASES["passes"]
-    rendered = _render(index, stat_vars, provenance_refs, options=options)
+    rendered = _render(
+        index,
+        stat_vars,
+        provenance_refs,
+        options=MintOptions(format="csv", bundle=False),
+    )
 
     assert rendered.artifact.move_facts is None
 
@@ -1174,8 +1113,6 @@ def test_a_file_an_analysis_root_does_not_read_states_no_move_facts(options: Min
 def test_a_frame_file_that_states_no_move_facts_logs_why_once(
     caplog: pytest.LogCaptureFixture, options: MintOptions, rows: list | None
 ) -> None:
-    """A frame-layout file no analysis root reads, or one with no rows, states no facts and
-    logs `MOVE_FACTS_SKIPPED_MARKER` once, so a file served with none has a line saying why."""
     index, stat_vars, provenance_refs, _expected = _CASES["passes"]
 
     with caplog.at_level(logging.INFO, logger=move_facts.logger.name):
@@ -1192,10 +1129,9 @@ def test_a_frame_file_that_states_no_move_facts_logs_why_once(
 @pytest.mark.parametrize(
     ("case", "cap", "checked"),
     [
-        # Twelve rows of two StatVars sum to six cells, which a cap of six holds.
+        # Twelve rows of two `StatVars` sum to six cells, which a cap of six allows.
         pytest.param("passes", 6, True, id="summed_cells_within_cap"),
         pytest.param("passes", 5, False, id="summed_cells_past_cap"),
-        # A refused sum leaves the twelve cells of the file's own frame.
         pytest.param("no_summable_axis", 12, True, id="unsummed_cells_within_cap"),
         pytest.param("no_summable_axis", 11, False, id="unsummed_cells_past_cap"),
     ],
@@ -1203,10 +1139,6 @@ def test_a_frame_file_that_states_no_move_facts_logs_why_once(
 def test_a_read_of_more_cells_than_the_cap_states_the_facts_its_columns_give(
     monkeypatch: pytest.MonkeyPatch, case: str, cap: int, checked: bool
 ) -> None:
-    """A read within the cap states its checked facts, with no `checked` member. A read past
-    it states the facts each column's distinct values give, which are the checked facts but
-    for each sum's code and the calls, with `checked` false: the summed read's past its cap,
-    and the file's own when its sum refuses."""
     index, stat_vars, provenance_refs, _expected = _CASES[case]
     reference = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE).artifact
     monkeypatch.setattr(move_facts, "MOVE_FACTS_MAX_CELLS", cap)
@@ -1232,9 +1164,9 @@ def test_a_read_of_more_cells_than_the_cap_states_the_facts_its_columns_give(
 
 
 def _overlapping_rows() -> list[tuple[object, ...]]:
-    """Two StatVars reporting the same recipients and years: their summed read holds four
-    cells of the eight rows, each the sum of two, and covers four of the nine cells of its
-    recipients and years."""
+    """Two variables report the same recipients and years, so their summed read has four cells of the
+    eight rows, each the sum of two, and covers four of the nine cells of its recipients and years.
+    """
     cells = (
         ("country/KEN", "2021"),
         ("country/KEN", "2022"),
@@ -1249,8 +1181,6 @@ def _overlapping_rows() -> list[tuple[object, ...]]:
 
 
 def test_the_cells_of_a_summed_read_state_the_facts_of_the_whole_summed_frame() -> None:
-    """The tap states the facts of a summed read from its cells, each held once. Each code
-    is the one `call_verb` gives over the whole frame the summed read's own file holds."""
     index, stat_vars, provenance_refs, _expected = _CASES["passes"]
     rows = _overlapping_rows()
     store = FakeArtifactStore()
@@ -1282,10 +1212,6 @@ _METHOD_COLUMNS = (*_COLUMNS, "measurementMethod")
 
 
 def test_a_summed_cell_adding_an_estimate_states_the_facts_of_its_estimated_total() -> None:
-    """Two StatVars whose 2023 values are one reported and one estimated sum to a total that
-    carries the estimated method (`reshape._estimated_total`). The facts read one method a
-    cell, as the summed read's own file holds, and each code is the one `call_verb` gives
-    over that file's frame."""
     index, stat_vars, provenance_refs, _expected = _CASES["passes"]
     rows = [
         (*row, "Estimated" if row[0] == "dcid:SV_B" and row[2] == "2023" else "Reported")
@@ -1336,8 +1262,8 @@ def _judged_entry(status: str, partial_period: str | None) -> dict[str, object]:
         pytest.param(None, None, id="unstated"),
         pytest.param([], frozenset(), id="judged_none_held"),
         pytest.param([_judged_entry("unknown", None)], frozenset(), id="judged_unknown_alone"),
-        # A version minted before versions stated their runs: the entry names 2023 as the
-        # year its partial period starts in, but not the last year its rows reach.
+        # A version minted before versions stated their runs: the entry names the year its partial
+        # period starts in, but not the last year its rows reach.
         pytest.param([_judged_entry("partial", "2023-06")], None, id="judged_before_runs"),
         pytest.param([_judged_entry("projected", "2024")], None, id="projected_before_runs"),
     ],
@@ -1383,22 +1309,11 @@ _STORED_FACTS = manifest_models.MoveFactsModel.model_validate(
 def test_a_link_states_stored_facts_only_for_its_bytes_and_key(
     digest: str, stamp: str | None, judged: str | None, stated: bool
 ) -> None:
-    """A row stores a file's facts beside its digest and the key they were read under: the
-    index's stamp and the version's judged digest. A link replaced by other bytes, an index
-    export and a re-judged version each find no row, and so state none."""
-    written = manifest_models.ArtifactEntryModel(
+    written = facts_row(
         artifact_digest="sha256:aaa",
-        rendering={},
-        bytes=1,
-        media_type="application/vnd.apache.parquet",
-        created_at="2026-01-01T00:00:00+00:00",
-        tier="working",
-        url="/x",
-        move_facts=_STORED_FACTS,
-        move_facts_stamp="index+1",
-        move_facts_judged="judged1",
-    ).stored_move_facts()
-    assert written is not None
+        key=manifest_models.FactsKey(stamp="index+1", judged="judged1"),
+        facts=_STORED_FACTS.model_dump(mode="json"),
+    )
     rendering = {"format": "parquet", "bundle": False, "layout": "frame"}
     location = _location(
         digest=digest,
@@ -1422,113 +1337,6 @@ def test_a_link_states_stored_facts_only_for_its_bytes_and_key(
     assert entry.move_facts_judged == judged
 
 
-_FRAME = {"format": "parquet", "bundle": False, "layout": "frame", "enrichment": "default"}
-
-
-def _facts_envelope(
-    digest: str, stamp: str, *, judged: str = "judged1", stated: bool = True
-) -> dict[str, object]:
-    return manifest_models.facts_row(
-        artifact_digest=digest,
-        key=manifest_models.FactsKey(stamp=stamp, judged=judged),
-        facts={"rows": 1} if stated else None,
-    )
-
-
-def _link(
-    store: FakeVersionRecordDatasetStore,
-    digest: str,
-    stamp: str | None,
-    *,
-    judged: str = "judged1",
-    stated: bool = True,
-) -> None:
-    """Link `digest` with the facts an index of `stamp` read under `judged`, none when not
-    `stated`, or with no read of them when `stamp` is `None`."""
-    with store.transaction() as tx:
-        version_store.insert_artifact(
-            tx,
-            subject_id="spec_move_facts",
-            content_version="cv_aaaaaaaaaaaaaaaa",
-            artifact=ArtifactRecord(
-                artifact_digest=digest,
-                rendering=dict(_FRAME),
-                media_type="application/vnd.apache.parquet",
-                move_facts=None
-                if stamp is None
-                else _facts_envelope(digest, stamp, judged=judged, stated=stated),
-            ),
-            now=datetime.now(UTC),
-        )
-
-
-def _stored_rows(store: FakeVersionRecordDatasetStore) -> list[object]:
-    """Every move facts row the version stores, by digest, stamp and judged digest."""
-    with store.transaction() as tx:
-        rows = tx.fetch_all(
-            "SELECT move_facts FROM datasets.move_facts ORDER BY artifact_digest, stamp, judged"
-        )
-    return [row["move_facts"] for row in rows]
-
-
-def test_two_stamps_of_one_file_each_keep_their_row() -> None:
-    """While a graph-index reload rolls out, renders under two code indexes write the facts of
-    one link's bytes: each keeps its own row, so neither stamp's serve finds the other's
-    facts in place of its own. A render of other bytes adds their row beside them."""
-    store = FakeVersionRecordDatasetStore()
-    with store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name) "
-            "VALUES ('sha256:aaa', 'pinned', 'b', 'o')"
-        )
-    _link(store, "sha256:aaa", "index+1")
-    _link(store, "sha256:aaa", "index+2")
-    _link(store, "sha256:aaa", "index+1")
-    _link(store, "sha256:bbb", "index+3")
-
-    assert _stored_rows(store) == [
-        _facts_envelope("sha256:aaa", "index+1"),
-        _facts_envelope("sha256:aaa", "index+2"),
-        _facts_envelope("sha256:bbb", "index+3"),
-    ]
-
-
-@pytest.mark.parametrize(
-    ("judged", "rows"),
-    [
-        pytest.param("judged1", 1, id="same_key"),
-        pytest.param("judged2", 2, id="version_re_judged"),
-    ],
-)
-def test_a_row_is_final_for_its_key(judged: str, rows: int) -> None:
-    """A row is final for its key: a later render of the same bytes under the same key that
-    finds the file states none keeps the stored row. A render under a re-judged version's
-    digest writes a row of its own beside it."""
-    store = FakeVersionRecordDatasetStore()
-    _link(store, "sha256:aaa", "index+1")
-    _link(store, "sha256:aaa", "index+1", judged=judged, stated=False)
-
-    stored = _stored_rows(store)
-    assert len(stored) == rows
-    assert stored[0] == _facts_envelope("sha256:aaa", "index+1")
-    if rows == 2:
-        assert stored[1] == _facts_envelope("sha256:aaa", "index+1", judged=judged, stated=False)
-
-
-def test_a_render_that_left_its_facts_unread_stores_no_row() -> None:
-    """A render that left its facts unread stores no row, whether the link held a row of its
-    bytes or not: a replacing link of the same bytes keeps the stored row, and a link of other
-    bytes has none."""
-    store = FakeVersionRecordDatasetStore()
-    _link(store, "sha256:aaa", "index+1")
-    _link(store, "sha256:aaa", None)
-    kept = _stored_rows(store)
-    _link(store, "sha256:bbb", None)
-
-    assert kept == [_facts_envelope("sha256:aaa", "index+1")]
-    assert _stored_rows(store) == kept
-
-
 @pytest.mark.parametrize(
     ("failed", "read"),
     [
@@ -1540,9 +1348,6 @@ def test_a_render_that_left_its_facts_unread_stores_no_row() -> None:
 def test_cells_whose_default_enrichment_cannot_be_read_have_no_root_view(
     failed: bool, read: bool
 ) -> None:
-    """The cells of a typed role take its type from the graph. After a read of the render
-    fails none is read, and the cells describe no frame a root reads. A render that read no
-    name reads none for them either, so its facts make no graph read."""
     cells = pa.table(
         {
             "stat_var": ["dcid:SV_A"],
@@ -1584,8 +1389,6 @@ def test_cells_whose_default_enrichment_cannot_be_read_have_no_root_view(
 
 
 def test_cells_lacking_only_party_fields_read_them_after_a_failed_graph_read() -> None:
-    """Party fields come from the code index, not the graph, so cells holding their role's
-    type read the party fields they lack though an earlier graph read of the render failed."""
     cells = pa.table(
         {
             "stat_var": ["dcid:SV_A"],
@@ -1618,8 +1421,6 @@ def test_cells_lacking_only_party_fields_read_them_after_a_failed_graph_read() -
 
 
 class _FailingTypeGraph(FakeMintGraphReader):
-    """A graph whose batched arc read moves `clock` by `read_s` and then fails."""
-
     def __init__(self, clock: list[float], read_s: float) -> None:
         super().__init__()
         self._clock = clock
@@ -1634,9 +1435,6 @@ class _FailingTypeGraph(FakeMintGraphReader):
 def test_a_type_read_that_runs_out_of_time_raises_a_timeout(
     monkeypatch: pytest.MonkeyPatch, read_s: float, timed_out: bool
 ) -> None:
-    """A type read that fails before the facts' deadline reads as a failed read, `None`. One
-    that ends past it, the deadline having passed while it read, raises `TimeoutError`, which
-    the facts log as skipped."""
     clock = [1_000.0]
     monkeypatch.setattr(render_render_and_store, "monotonic", lambda: clock[0])
     monkeypatch.setattr(render, "monotonic", lambda: clock[0])
@@ -1669,5 +1467,5 @@ def test_a_type_read_that_runs_out_of_time_raises_a_timeout(
         assert enrich() is None
 
 
-# A pinned StatVar off the code index, as the World Bank serves one: Kenya's gross national
-# income in US dollars, and that income per person.
+# A pinned `StatVar` off the code index, as the World Bank serves one: Kenya's gross national income
+# in US dollars, and that income per person.

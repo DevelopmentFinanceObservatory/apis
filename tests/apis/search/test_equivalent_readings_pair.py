@@ -1,7 +1,4 @@
-"""Checks that the electricity-access twin stays nested under its elected part after multi-variable composition.
-
-The pair uses real registry dcids with synthetic graph arcs.
-"""
+"""The electricity-access twin stays nested under its elected part after multi-variable composition."""
 
 from __future__ import annotations
 
@@ -25,8 +22,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _population_region() -> RegionResult:
-    """An unrelated definite region on a different five-tuple shape, standing
-    in for a second variable asked in the same request."""
+    """A region on another five-tuple, standing in for a second variable."""
     shape = shape_five_tuple("Person", "count")
     spec = conjoin_spec(shape, "total", sv_dcid="Count_Person")
     return RegionResult(
@@ -79,7 +75,5 @@ def test_twin_stays_nested_under_its_part_in_a_two_variable_combine():
     assert population_part.variable_text == "population"
     assert sv_refs(population_part.spec) == {"Count_Person"}
 
-    # The twin never surfaces as its own part: no part in the envelope elects
-    # undata/sdg/EG_ACS_ELEC as its leading spec.
     for part in response.parts:
         assert sv_refs(part.spec) != {ELEC_SDG}

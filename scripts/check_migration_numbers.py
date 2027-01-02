@@ -1,4 +1,4 @@
-"""Check both migration sequences independently across a PR merge."""
+"""Check both migration sequences separately across a PR merge."""
 
 import subprocess
 import sys

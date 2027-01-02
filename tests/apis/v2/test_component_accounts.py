@@ -1,5 +1,3 @@
-"""Only the verified website workload can transfer or withdraw an account."""
-
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -28,10 +26,10 @@ _SITE = {"x-dfo-service-token": identities._TOKEN}
 _MOVE = {"guest": "guest_" + "a" * 26, "user": "account"}
 
 
-def _client(*, writes=True, grant="component_accounts", source="account", ledger=None):
+def _client(*, grant="component_accounts", audience=identities._AUDIENCE, ledger=None):
     principals = Principals.resolve(
         settings=identities._settings(
-            principal_source=source, principal_accounts={grant: [identities._ACCOUNT]}
+            service_token_audience=audience, principal_accounts={grant: [identities._ACCOUNT]}
         )
     )
     runtime = SimpleNamespace(
@@ -40,9 +38,7 @@ def _client(*, writes=True, grant="component_accounts", source="account", ledger
         build_services=SimpleNamespace(copies=object()),
         ledger=lambda: ledger,
     )
-    inner = build_v2_app(
-        [RouteGroup.COMPONENTS], datasets=runtime, component_store=object(), component_writes=writes
-    )
+    inner = build_v2_app([RouteGroup.COMPONENTS], datasets=runtime, component_store=object())
     outer = FastAPI()
     mount_v2(outer, inner)
     private = {DELETE_ACCOUNT, KEY_USAGE, MOVE_GUEST, RESET_KEY_USAGE}
@@ -52,14 +48,15 @@ def _client(*, writes=True, grant="component_accounts", source="account", ledger
 
 @pytest.mark.parametrize("path", [DELETE_ACCOUNT, KEY_USAGE, MOVE_GUEST, RESET_KEY_USAGE])
 def test_account_grant_precedes_body_parsing(verify_accounts, path):
-    for client, headers in (
-        (_client(), {}),
-        (_client(grant="pin"), _SITE),
-        (_client(source="secret"), _SITE),
-        (_client(), {"x-dfo-service-token": "other.service.token"}),
+    for client, headers, refusal in (
+        (_client(), {}, (401, "unauthenticated")),
+        (_client(), {"x-dfo-service-token": "bad.token.value"}, (401, "unauthenticated")),
+        (_client(audience=""), _SITE, (401, "unauthenticated")),
+        (_client(grant="pin"), _SITE, (403, "forbidden")),
+        (_client(), {"x-dfo-service-token": identities._UNLISTED}, (403, "forbidden")),
     ):
         refused = client.post(path, content=b"bad", headers=headers)
-        assert (refused.status_code, refused.json()["code"]) == (403, "forbidden"), refused.text
+        assert (refused.status_code, refused.json()["code"]) == refusal, refused.text
         assert refused.headers["cache-control"] == "no-store"
 
 
@@ -95,19 +92,17 @@ def test_rejects_mismatched_namespaces_and_cross_site_requests(verify_accounts):
     )
 
 
-def test_freeze_stops_moves_but_permits_account_cleanup(monkeypatch, verify_accounts):
+def test_account_operations_answer_what_they_did(monkeypatch, verify_accounts):
     delete = Mock(return_value=AccountDeletion(withdrawn=501, cancelled=1))
     move = Mock(return_value=AccountMove(moved=1, cancelled=0))
     monkeypatch.setattr(operations, "delete_account", delete)
     monkeypatch.setattr(operations, "move_guest", move)
-    paused = _client(writes=False)
-    assert paused.post(MOVE_GUEST, headers=_SITE, json=_MOVE).status_code == 503
-    move.assert_not_called()
-    response = paused.post(DELETE_ACCOUNT, headers=_SITE, json={"user": "account"})
+    client = _client()
+    response = client.post(DELETE_ACCOUNT, headers=_SITE, json={"user": "account"})
     assert response.status_code == 200 and response.json()["withdrawn"] == 501
     assert response.headers["cache-control"] == "no-store"
     assert delete.call_args.kwargs["user"] == "account"
-    moved = _client().post(MOVE_GUEST, headers=_SITE, json=_MOVE)
+    moved = client.post(MOVE_GUEST, headers=_SITE, json=_MOVE)
     assert moved.status_code == 200 and moved.json()["moved"] == 1
     assert move.call_args.kwargs["guest"] == _MOVE["guest"]
 

@@ -1,13 +1,9 @@
-"""The stored versions of `/v2` and `/api` that have rows of a series the origin registry
-excludes: `datasets-maintenance admin list-excluded-versions`.
+"""`admin list-excluded-versions`: the stored versions that have rows of a series the origin
+registry excludes.
 
-An exclusion stops a version from being its dataset's current answer and leaves it readable by its
-id (`excluded_series`). This lists the versions to take down. It judges each stored version, not
-the newest alone, by the pairs its trace records (`excluded_series.excluded_pairs`), and a version
-with inputs by the traces of the versions it was computed from, at any depth.
-
-The run writes to no store and reads no graph and no bucket. It holds one page of versions at a
-time, with the records their inputs lead to, each page read in a read-only transaction of its own.
+Such a version stays readable by its id, so this lists the versions to take down. Every version is
+judged, not the newest alone, and one with inputs by the traces under it at any depth. Nothing is
+written.
 """
 
 from __future__ import annotations
@@ -30,16 +26,10 @@ from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.telemetry.job_output import failure_text
 
 PAGE_VERSIONS = 100
-"""The versions one page reads."""
-
 type Api = Literal["/v2", "/api"]
 type Pair = tuple[str, str | None]
-"""A variable the registry excludes and the provenance it is excluded under, `None` when the
-trace records no provenance."""
+"""`None` when the trace records no provenance."""
 type Unjudged = Literal["no_trace", "no_variables", "unreadable_trace", "input_not_stored"]
-"""Why a version is not judged: it stores no trace, its trace names no variable, its trace has
-another shape than a trace, or a version it was computed from has no row."""
-
 _PAGES: Mapping[Api, str] = {
     "/v2": "SELECT v.dataset_id AS dataset, v.id AS version, v.manifest -> 'trace' AS trace, "
     "ARRAY(SELECT jsonb_each_text.value FROM jsonb_each_text(v.inputs)) AS inputs, "
@@ -57,9 +47,6 @@ _PAGES: Mapping[Api, str] = {
 
 @dataclass(frozen=True)
 class _Record:
-    """What a version row states of its rows: its trace, and the ids of the versions it was
-    computed from."""
-
     trace: object
     inputs: tuple[str, ...]
 
@@ -80,9 +67,7 @@ class _Judgement:
 
 @dataclass
 class ListedVersions:
-    """What one run read. `excluded` versions have rows of an excluded pair.
-    `provenance_unknown` ones have an excluded variable and record no provenance, so they may
-    be sound. `not_judged` counts each version once, under its first reason in name order."""
+    """`provenance_unknown` versions may be sound. `not_judged` counts each version once."""
 
     read: Counter[Api] = field(default_factory=Counter)
     excluded: int = 0
@@ -93,9 +78,6 @@ class ListedVersions:
 def list_excluded_versions(
     store: DatasetStore, listed: ListedVersions, *, page_versions: int
 ) -> None:
-    """Judge every stored version, `/v2` first, each API in key order, and count it in `listed`.
-    Writes one `datasets_excluded_version_found` line for each version with an excluded pair, and
-    one `datasets_version_not_judged` warning for each it cannot judge."""
     for api, sql in _PAGES.items():
         after = ("", "")
         while True:
@@ -131,8 +113,6 @@ def _stored(row: Mapping[str, object]) -> _Stored:
 def _judged(
     tx: Transaction, api: Api, page: Sequence[_Stored]
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    """The fields of a line for each version of `page` with an excluded pair, then of one for each
-    that cannot be judged."""
     records = _input_records(tx, (each for stored in page for each in stored.record.inputs))
     judgements = [(stored, _judge(stored.record, records)) for stored in page]
     withdrawn = withdrawn_references(
@@ -174,8 +154,7 @@ def _reference(api: Api, stored: _Stored) -> VersionReference:
 
 
 def _drawn_or_kept(tx: Transaction, api: Api, stored: _Stored) -> dict[str, object]:
-    """The live holds of a `/v2` version by kind of holder, or for a `/api` one the `/v2` version
-    it is kept as, which a takedown takes in its place."""
+    """A takedown of an `/api` version takes the `/v2` version it is kept as."""
     if api == "/v2":
         holds = Counter(hold.holder_kind for hold in live_holds(tx, stored.version))
         return {"live_holds": dict(sorted(holds.items()))}
@@ -184,9 +163,9 @@ def _drawn_or_kept(tx: Transaction, api: Api, stored: _Stored) -> dict[str, obje
 
 
 def _input_records(tx: Transaction, version_ids: Iterable[str]) -> dict[str, list[_Record]]:
-    """The records each of `version_ids` names and those its own inputs lead to, by id. An id with
-    no row has an empty list. An input of a `/api` version is a bare content version, which can
-    name records of several datasets with the same rows."""
+    """An id with no row has an empty list. A bare content version can name records of several
+    datasets with the same rows.
+    """
     records: dict[str, list[_Record]] = {}
     wanted = set(version_ids)
     while wanted:
@@ -208,8 +187,6 @@ def _input_records(tx: Transaction, version_ids: Iterable[str]) -> dict[str, lis
 
 
 def _judge(record: _Record, records: Mapping[str, Sequence[_Record]]) -> _Judgement:
-    """The excluded pairs of `record` and of every version it was computed from, with the reasons
-    that keep any of them from being judged."""
     pairs: set[Pair] = set()
     unjudged: set[Unjudged] = set()
     seen: set[str] = set()
@@ -248,10 +225,7 @@ def _unjudged(trace: object) -> Unjudged | None:
 
 
 def list_excluded_versions_command() -> int:
-    """Run `list_excluded_versions` over the runtime store and write one
-    `datasets_excluded_versions_listed` line of totals. Exits 1 when a read failed, with
-    `complete` false and the counts up to there, or when a trace could not be read. A version
-    that records too little to judge leaves the exit at 0 and is in `not_judged`."""
+    """A version that records too little to judge leaves the exit at 0."""
     listed = ListedVersions()
     store = LiveDatasetStore(connections=shared_pool())
     complete = True

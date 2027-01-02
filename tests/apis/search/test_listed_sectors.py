@@ -1,5 +1,3 @@
-"""The sectors of a list that a reader cut, split or widened are asked for, or said."""
-
 from __future__ import annotations
 
 import pytest
@@ -19,8 +17,6 @@ def _part(measure: str, *codes: str, places=("Kenya",), qualifiers=()) -> Parsed
 
 
 def _read(query: str, parts: list[ParsedPart]) -> tuple[list[str], list[list[str]], set[str]]:
-    """The measures and codes of `parts` as corrected, and the words that they say they leave
-    out."""
     reading = read_parser_query(parts, query=query)
     said = {text for own in (*reading.unapplied, *reading.unread_sectors) for text in own}
     said |= {text for part in reading.parts for text in part.qualifiers}
@@ -38,7 +34,6 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
 @pytest.mark.parametrize(
     ("listed", "measures", "read"),
     [
-        # Cut, bare, and split without the flow.
         (_THREE, ["aid for basic health care"], [f"aid for {_ALL_THREE}"]),
         (_THREE, ["aid"], [f"aid for {_ALL_THREE}"]),
         (
@@ -54,7 +49,6 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
                 "aid for basic drinking water supply",
             ],
         ),
-        # The last of the parts that differ in their sectors alone takes the missing one.
         (
             "energy, education and tourism",
             ["ODA grants for energy", "ODA grants for tourism"],
@@ -65,7 +59,7 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
             ["aid for primary education"],
             ["aid for primary education and basic nutrition"],
         ),
-        # The question's own words stand in place of a wider sector, and for the search to refuse.
+        # The question's words stand in place of a wider sector, and for the search to refuse.
         (
             "primary education and basic health",
             ["aid for education and health"],
@@ -93,7 +87,6 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
             ["aid for energy"],
             ["aid for humanitarian aid and energy"],
         ),
-        # One noun for several, and lists with "sector" or a line for each.
         (
             "primary, secondary and higher education",
             ["aid for education"],
@@ -124,7 +117,6 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
             ["aid for secondary education"],
             ["aid for rural primary education and secondary education"],
         ),
-        # What another part asks for is no sector of the aid, but for one the list has too.
         (
             "energy, education and health, and education spending",
             ["aid for energy", "education spending"],
@@ -135,7 +127,6 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
             ["aid for health", "tourism arrivals"],
             ["aid for health and energy", "tourism arrivals"],
         ),
-        # A name of two readings, a possessive, and a sector around another.
         ("sanitation and energy", ["aid for sanitation"], ["aid for sanitation and energy"]),
         (
             "girls' education and tourism",
@@ -147,7 +138,6 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
             ["aid for multisector education & training"],
             ["aid for education and multisector education and training"],
         ),
-        # Another measure of the question keeps to itself, and a synonym of a purpose is one.
         (
             "health, energy and GDP",
             ["aid for health", "GDP"],
@@ -159,7 +149,6 @@ _ALL_THREE = "basic health care and primary education and basic drinking water s
             ["aid for rural and urban development"],
             ["aid for rural development and urban development"],
         ),
-        # The narrower sector first.
         (
             "basic nutrition and health",
             ["aid for basic nutrition"],
@@ -188,7 +177,6 @@ def test_names_replace_the_codes_a_reader_gave_for_them(query, part, codes) -> N
 @pytest.mark.parametrize(
     ("query", "measures", "said"),
     [
-        # Words of a sector's name that share no noun with the next item are an item.
         (
             "Aid to Kenya for gender equality and education",
             ["aid for education"],
@@ -204,15 +192,12 @@ def test_names_replace_the_codes_a_reader_gave_for_them(query, part, codes) -> N
             ["aid for energy and education"],
             {"infrastructure", "power"},
         ),
-        # A line that names no sector is no item.
         (
             "Aid to Kenya for health and education\nSource: OECD",
             ["aid for health and education"],
             set(),
         ),
-        # The reader's own word for an item is none it leaves out.
         ("Aid to Kenya for power and transport", ["aid for energy and transport sector"], set()),
-        # Another word of the question can ask for the sectors apart, or for something else.
         ("Does Kenya get more aid for energy or tourism?", ["aid for energy"], {"tourism"}),
         (
             "Which of health, education and energy gets the most aid to Kenya?",
@@ -237,16 +222,13 @@ def test_names_replace_the_codes_a_reader_gave_for_them(query, part, codes) -> N
             ["aid for education"],
             {"Health", "energy"},
         ),
-        # Two lists.
         (
             "Aid to Kenya for health and education and to Uganda for health and energy",
             ["aid for health", "aid for health"],
             {"education", "energy"},
         ),
-        # An item that names no sector.
         ("Aid to Kenya for tourizm, energy and health", ["aid for health"], {"tourizm", "energy"}),
         ("Aid to Kenya for energy and infrastructure", ["aid for energy"], {"infrastructure"}),
-        # An exclusion ends at the next flow or list.
         (
             "Excluding debt relief, aid to Kenya for health and education",
             ["aid for health"],
@@ -259,17 +241,14 @@ def test_names_replace_the_codes_a_reader_gave_for_them(query, part, codes) -> N
             ["aid for health"],
             set(),
         ),
-        # A list that neither "for" nor the flow introduces is of measures.
         ("ODA, remittances and FDI to Kenya", ["ODA", "FDI"], set()),
         ("Aid and tourism in Kenya", ["aid", "tourism"], set()),
-        # Words that ask for no other sector.
         ("Aid to Kenya for education, grants and loans", ["aid for education"], set()),
         ("Aid to Kenya for education, especially primary education", ["aid for education"], set()),
         ("Which donors lead health aid to Kenya?", ["health aid"], set()),
         ("Did health aid to Kenya fall after the election?", ["health aid"], set()),
         ("Aid to Kenya for health, bar chart", ["aid for health"], set()),
         ("When did aid to Kenya for health peak?", ["aid for health"], set()),
-        # A measure under another name may stand for the item.
         (
             "Energy use per capita and health aid to Kenya",
             ["electric power consumption", "health aid"],

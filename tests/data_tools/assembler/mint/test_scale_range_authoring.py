@@ -1,5 +1,3 @@
-"""Tests authored scales, ranges, constraints, and defaults on line and bar charts."""
-
 from __future__ import annotations
 
 import jsonschema
@@ -8,13 +6,12 @@ import pytest
 from dfo_data_tools.assembler.core.errors import ConstraintViolation
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.validate import component_registry
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from tests.data_tools.assembler._pipeline_support import bar_chart_intent, malaria_intent
+from tests.stored_components import create_component
 
 
 def _non_positive_frame():
-    """A negative observation for the log-scale constraint."""
     return build_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "4" * 32, content_version="cv_" + "5" * 32),
         role_keys=("recipient",),
@@ -34,10 +31,8 @@ def _non_positive_frame():
 
 
 def _write(intent, *, frame_store, revision_store, release_registry):
-    return write_component(
+    return create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -198,9 +193,8 @@ def test_authored_line_chart_scale_and_range_containing_data_resolve_and_validat
 def test_authored_bar_chart_scale_and_range_containing_data_resolve_and_validate(
     frame_store, revision_store, release_registry
 ):
-    # A half-open bound (only `max` set) contains the visible data without
-    # excluding zero, so `bar_zero_in_domain` stays quiet alongside
-    # `range_contains_visible_data`.
+    # A half-open `max` contains the data without excluding zero, so `bar_zero_in_domain` stays
+    # quiet.
     frame, intent = bar_chart_intent(scale="linear", range={"min": None, "max": 460})
     frame_store.put(resolved_frame=frame)
 

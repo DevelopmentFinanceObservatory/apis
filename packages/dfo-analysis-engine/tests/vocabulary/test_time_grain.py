@@ -1,6 +1,3 @@
-"""`time_grain`/`distinct_time_grains`: grain classification through the frame grammar's parser.
-`span_label`: the one cell covering a set of periods."""
-
 from __future__ import annotations
 
 import pytest

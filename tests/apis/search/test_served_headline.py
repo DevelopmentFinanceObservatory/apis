@@ -1,5 +1,3 @@
-"""Check that attaching delivered observations leaves the coverage-time headline alone."""
-
 from __future__ import annotations
 
 import pytest
@@ -69,9 +67,7 @@ def _dated_series(sv: str, origin: str, dates: list[str]) -> ObservationSeries:
 
 
 def test_delivered_series_leave_the_headline_as_coverage_counted_it():
-    """Coverage counts the facets the preview serves before any point is read, so a buffered
-    response keeps the headline a streamed `response` event already carried, whatever cut
-    of the population the preview delivers."""
+    """A buffered response must keep the headline a streamed `response` event already carried."""
     spec = _headline_spec()
     observations = _observations(
         [
@@ -106,11 +102,3 @@ def test_headline_is_unchanged_without_delivered_points():
         spec, (_observations([_dated_series("Test_SV", "country/CHN", [])]), None), []
     )
     assert attached.resolved.headline == spec.resolved.headline
-
-    not_shipped = _attach_observations(
-        spec,
-        (_observations([_dated_series("Test_SV", "country/CHN", ["2024"])]), None),
-        [],
-        include_points=False,
-    )
-    assert not_shipped.resolved.headline == spec.resolved.headline

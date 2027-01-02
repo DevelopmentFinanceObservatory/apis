@@ -14,7 +14,6 @@ from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.analysis.runner.requests import (
     FrameUnavailable,
     RecipeFrozen,
-    RecipeNotMigrated,
     RootNotStored,
     RootRecipeMissing,
     RootRenderingUnreadable,
@@ -90,13 +89,11 @@ def _standing(tx: Transaction, dataset_id: str, version_id: str) -> None:
 
 
 def _no_calculation(version_id: str) -> ProblemError:
-    """The refusal of a stored version that has no calculation on record, such as one read
-    straight from its source."""
     return ProblemError("not_found", detail=f"Version {version_id} has no recorded calculation.")
 
 
 def _inputs(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[str, Any]:
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with runtime.store.transaction() as tx:
         tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         if dataset_id.startswith("ops_") and version_id.startswith("ocv_"):
             _standing(tx, dataset_id, version_id)
@@ -135,9 +132,7 @@ def _inputs(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[
         }
 
 
-def _verify(
-    runtime: DatasetsRuntime, dataset_id: str, version_id: str, trace_id: str | None
-) -> dict[str, Any]:
+def _verify(runtime: DatasetsRuntime, dataset_id: str, version_id: str) -> dict[str, Any]:
     if runtime.verify_record is None:
         raise ProblemError("service_unavailable")
     if not (
@@ -166,7 +161,6 @@ def _verify(
                 services=runtime.build_services,
                 spec_id=dataset_id,
                 content_version=version_id,
-                trace_id=trace_id,
             )
         except (VerificationRecordMissing, RootRecipeMissing, RootNotStored):
             raise _no_calculation(version_id) from None
@@ -175,7 +169,7 @@ def _verify(
                 raise withdrawal_problem(tx, exc.withdrawal) from None
         except SnapshotRevoked:
             raise ProblemError("version_withdrawn") from None
-        except (RecipeFrozen, RecipeNotMigrated, RootRenderingUnreadable) as exc:
+        except (RecipeFrozen, RootRenderingUnreadable) as exc:
             return {"outcome": "rendering_unproven", "refusal_code": exc.code}
         except FrameUnavailable:
             raise ProblemError("version_expired") from None
@@ -183,7 +177,6 @@ def _verify(
             raise ProblemError("service_unavailable", retry_after=1) from None
         with runtime.store.transaction(deadline=deps.deadline) as tx:
             _standing(tx, dataset_id, version_id)
-    # Archived verification can include v1 pin instructions. Return only comparison facts.
     body = {
         "outcome": result.outcome,
         "frame_content_version": result.frame_content_version,
@@ -222,9 +215,7 @@ def records_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -
 
     @replay.post(_VERSION + "/verify", include_in_schema=False)
     async def verify(dataset_id: str, version_id: str, request: Request) -> Response:
-        return await read(
-            request, _verify, dataset_id, version_id, getattr(request.state, "trace_id", None)
-        )
+        return await read(request, _verify, dataset_id, version_id)
 
     router.include_router(replay)
     return router

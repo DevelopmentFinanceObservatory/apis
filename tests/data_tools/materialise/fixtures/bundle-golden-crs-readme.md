@@ -60,20 +60,14 @@ Cite the source as its publisher asks:
 
 and this extract:
 
-> Development Finance Observatory (2026). OECD Creditor Reporting System (CRS), 1973–2024 [dataset], version 5c9dfd. https://site.example/data?spec=spec_24e7ab259dcf221c56d7e76edeb977fd&v=cv_5c9dfd37e657d3a3c7000cc6acf49c43
+> Development Finance Observatory (2026). OECD Creditor Reporting System (CRS), 1973–2024 [dataset], version 5c9dfd. https://site.example/v/cv_5c9dfd37e657d3a3c7000cc6acf49c43
 
 ## Get this data again
 
 No API key is needed.
 
-- On the website: https://site.example/data?spec=spec_24e7ab259dcf221c56d7e76edeb977fd&v=cv_5c9dfd37e657d3a3c7000cc6acf49c43. The link keeps working, and this version's rows stay available as Parquet.
-- This exact version: `curl "https://site.example/api/datasets/spec_24e7ab259dcf221c56d7e76edeb977fd/cv_5c9dfd37e657d3a3c7000cc6acf49c43"` returns fresh download links. Files fetched only through the API are kept for 30 days from when they were made.
-- The latest data for the same definition: `curl "https://site.example/api/datasets/spec_24e7ab259dcf221c56d7e76edeb977fd?format=csv&bundle=true"`.
-- To rebuild it yourself, save the request body below as `request.json` and run `curl -X POST -H "Content-Type: application/json" -d @request.json https://site.example/api/datasets`.
-
-```json
-{"schema_version": 1, "input": {"kind": "spec_id", "spec_id": "spec_24e7ab259dcf221c56d7e76edeb977fd", "definition": {"schema_version": 1, "spec_id": "spec_24e7ab259dcf221c56d7e76edeb977fd", "identity": {"identity_version": "spec1", "shape": {"kind": "statvar_schema", "population_type": "FinancialFlow", "measured_property": "amount", "stat_type": "measuredValue", "measurement_qualifier": "Nominal"}, "slots": [{"property": "crsCooperationModality", "binding": {"state": "unbound"}}, {"property": "crsPurpose", "binding": {"state": "unbound"}}, {"property": "crsTypeOfFinance", "binding": {"state": "unbound"}}, {"property": "crsTypeOfFlow", "binding": {"state": "value", "ref": "CRSTypeOfFlow10"}}, {"property": "financialFlowType", "binding": {"state": "value", "ref": "Disbursement"}}, {"property": "nettingBasis", "binding": {"state": "value", "ref": "Gross"}}], "entities": {"destination": ["country/NGA"], "origin": ["country/DEU"]}, "requested_window": {"kind": "all"}}}}, "options": {"format": "csv", "bundle": true}}
-```
+- This exact version: `get this`.
+- The latest data as a CSV: `get latest`.
 
 ## Open the data
 

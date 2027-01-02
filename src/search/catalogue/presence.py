@@ -1,11 +1,5 @@
-"""The countries where an example's `StatVar` has data, which are the places a
-catalogue answer may fill its template with.
-
-A `StatVar` listed in the coverage index takes its places from the coverage rows,
-on the role the example's place fills. Any other `StatVar` takes them from
-the origin catalogue's base variable table. A `StatVar` with neither source,
-such as a DFO variable outside the coverage index or a UN System variable,
-has no known places, so the example is refused.
+"""The countries where an example's `StatVar` has data, which a catalogue answer may fill its
+template with.
 """
 
 from __future__ import annotations
@@ -23,8 +17,7 @@ type PresenceReason = Literal[
 
 
 class PresenceRefusal(Exception):
-    """An example whose places cannot be known, or whose default place has
-    no data."""
+    """An example whose places cannot be known, or whose default place has no data."""
 
     def __init__(self, reason: PresenceReason, detail: str) -> None:
         super().__init__(f"{reason}: {detail}")
@@ -35,8 +28,7 @@ class PresenceRefusal(Exception):
 def example_places(
     example: Example, *, catalogue: Catalogue, coverage: CoverageIndex
 ) -> frozenset[str]:
-    """The `country/` dcids where `example.stat_var` has data, its default
-    place among them. Raises `PresenceRefusal` otherwise."""
+    """Raises `PresenceRefusal` unless the default place is among them."""
     stat_var = example.stat_var
     in_coverage = stat_var in coverage.role_names
     if example.role is not None:

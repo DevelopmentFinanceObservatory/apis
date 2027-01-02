@@ -1,5 +1,3 @@
-"""The wording aliases generated from each group's own names."""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,8 +24,6 @@ from tests.data_tools.indexes.entity_resolution.conftest import FakeGraphLookup
 
 
 def test_each_wording_resolves_to_the_group_it_was_generated_for(shared_resolver):
-    """Resolving every generated text through the resolver gives the group it was built for,
-    whatever other entity shares a word of its name."""
     aliases = shared_resolver.group_wordings.aliases
     assert aliases
     resolver = EntityResolver(graph=FakeGraphLookup(nodes={}), shared=shared_resolver)
@@ -133,8 +129,7 @@ def _region_names(resolver, entity_ids):
 
 
 def test_every_region_name_has_its_pinned_adjective(shared_resolver):
-    """The adjective of every English name of every continent and UN subregion the pack
-    holds, the overrides included, so a new region name fails here until it is pinned."""
+    """A new region name fails here until its adjective is pinned."""
     regions = [m.entity_id for m in shared_resolver.policy if m.kind == "region"]
     names = shared_resolver.run(_region_names, shared_resolver.resolver, regions).result()
 
@@ -163,9 +158,7 @@ def test_a_region_wording_reads_the_regions_members(shared_resolver, text: str, 
 
 
 def test_curated_aliases_and_listed_names_are_not_generated(shared_resolver):
-    """A curated row keeps its key ("DAC countries" reads as the DAC itself), a text a record
-    lists resolves whole, and "AU" names Australia beside the African Union, so no wording
-    holds it."""
+    """ "AU" names Australia beside the African Union, so no wording has it."""
     wordings = shared_resolver.group_wordings
 
     assert {"dac countries", "g20 countries", "non-dac countries"}.isdisjoint(wordings.aliases)
@@ -189,10 +182,6 @@ def _patch(monkeypatch, *, listed, names, wordings=("{} countries", "{} members"
 
 
 def test_a_text_two_groups_or_another_entity_name_is_left_out(monkeypatch):
-    """Group A lists "Shared" and group B "SHARED", so both generate "shared countries";
-    "b members" is another entity's name; "a countries" is curated; B's name "Taken" lists
-    another entity first, so no wording holds it; "a members" is listed by A alone and A reads
-    as itself, so it is recorded as self-listed."""
     listed = {
         "A": ["groups/A"],
         "Shared": ["groups/A"],
@@ -227,9 +216,6 @@ def test_a_text_two_groups_or_another_entity_name_is_left_out(monkeypatch):
 
 
 def test_a_region_reads_as_members_and_a_group_keeps_a_text_both_generate(monkeypatch):
-    """Region R's name "Rana" and its adjective "Ranan" take the wordings and read as members
-    with no curated row. Group G's name "Ranan" generates "ranan countries" too, which stays
-    G's, as G reads it. R's name "R" lists G first, so no wording holds it."""
     listed = {"Rana": ["regions/R"], "R": ["groups/G"], "Ranan": ["groups/G"]}
     names = {"regions/R": ["Rana", "R"], "groups/G": ["Ranan"]}
     _patch(monkeypatch, listed=listed, names=names, wordings=("{} countries", "members of {}"))
@@ -257,8 +243,7 @@ def test_a_region_reads_as_members_and_a_group_keeps_a_text_both_generate(monkey
 
 
 def test_a_name_that_already_holds_a_set_noun_or_qualifier_is_not_worded(monkeypatch):
-    """A name ending in a set noun, a ", Total" suffix or a bracketed qualifier would build
-    "DAC countries countries" and the like, so no wording holds it."""
+    """Wording such a name would build "DAC countries countries" and the like."""
     names = ["Africa (DAC)", "DAC countries", "Donors, Total", "Plain"]
     listed = {name: ["groups/A"] for name in names}
     _patch(monkeypatch, listed=listed, names={"groups/A": names}, wordings=("{} countries",))
@@ -275,9 +260,6 @@ def test_a_name_that_already_holds_a_set_noun_or_qualifier_is_not_worded(monkeyp
 
 
 def test_a_wording_takes_the_reading_of_the_groups_curated_row(monkeypatch):
-    """ "G countries" is curated as the members of G, so "G member countries" and "G donors"
-    read as members; "H members" is curated for another group's name, so it gives H no reading
-    and "H countries", curated as the group itself, decides."""
     listed = {
         "G": ["groups/G"],
         "Group of G": ["groups/G"],
@@ -314,8 +296,6 @@ def test_a_resolvekit_error_on_a_listed_check_raises(monkeypatch):
 
 
 def test_a_groups_wordings_share_one_reading_across_its_names(monkeypatch):
-    """ "EU countries" is curated as members under the name "EU", so every wording of the other
-    name "European Union", member wording or not, reads as members too."""
     listed = {"EU": ["groups/E"], "European Union": ["groups/E"], "Union": ["groups/E"]}
     names = {"groups/E": ["EU", "European Union"]}
     curated = {"eu countries": QueryAlias(name="Union", members=True)}

@@ -1,8 +1,4 @@
-"""Check deploy triggers, guards, permissions, target selection, and step gates without a deploy.
-
-deploy.yml holds the steps. deploy-dev.yml and deploy-prod.yml call it and choose only the
-triggers and the GitHub Environment.
-"""
+"""Check the deploy workflows' triggers, guards, permissions and step gates without a deploy."""
 
 import json
 import os
@@ -28,7 +24,6 @@ def _workflow(name: str) -> dict:
 
 
 def _triggers(workflow: dict) -> dict:
-    """The `on:` mapping. PyYAML resolves the unquoted `on` key to True."""
     return workflow.get("on") or workflow[True]
 
 
@@ -45,7 +40,6 @@ def _named(name: str) -> dict:
 
 
 def test_dev_deploys_after_a_successful_ci_run_on_dev():
-    """Wait for successful CI so an older run cannot deploy after a newer commit."""
     workflow = _workflow("deploy-dev.yml")
     triggers = _triggers(workflow)
 
@@ -75,7 +69,6 @@ def test_prod_deploys_on_a_push_to_main_or_a_dispatch():
     [("deploy-dev.yml", "dev"), ("deploy-prod.yml", "production")],
 )
 def test_each_caller_names_its_environment(caller: str, environment: str):
-    """The branch and the trigger pick the environment."""
     job = _workflow(caller)["jobs"]["deploy"]
 
     assert job["uses"] == "./.github/workflows/deploy.yml"
@@ -90,13 +83,11 @@ def test_each_caller_names_its_environment(caller: str, environment: str):
 
 
 def test_prod_deploy_has_no_condition_beyond_its_triggers():
-    """A push to main or a dispatch deploys, and no other condition gates the job."""
     assert "if" not in _workflow("deploy-prod.yml")["jobs"]["deploy"]
 
 
 @pytest.mark.parametrize("path", sorted(_WORKFLOWS.glob("*.yml")), ids=lambda path: path.name)
 def test_no_workflow_chooses_its_behaviour_by_repository_owner(path: Path):
-    """The repository lives in one organisation, so events and branches decide what runs."""
     assert "repository_owner" not in path.read_text()
 
 
@@ -105,8 +96,8 @@ def test_no_workflow_chooses_its_behaviour_by_repository_owner(path: Path):
     [("deploy-dev.yml", "deploy-dev"), ("deploy-prod.yml", "deploy-production")],
 )
 def test_deploys_serialise_and_every_pending_run_executes_in_order(caller: str, group: str):
-    """A branch-wide group prevents overlapping migrations and service updates. `queue: max`
-    keeps pending runs, so a queued dispatch is never cancelled by the next one.
+    """A branch-wide group prevents overlapping migrations, and `queue: max` keeps a queued dispatch
+    from being cancelled by the next run.
     """
     concurrency = _workflow(caller)["concurrency"]
 
@@ -116,7 +107,6 @@ def test_deploys_serialise_and_every_pending_run_executes_in_order(caller: str, 
 
 
 def test_reusable_job_runs_in_the_callers_environment_with_the_permissions_it_needs():
-    """Tip CI queries need `actions: read`; WIF uses `id-token: write` for Cloud Run access."""
     workflow = _workflow("deploy.yml")
     call = _triggers(workflow)["workflow_call"]
     job = workflow["jobs"]["deploy"]
@@ -127,7 +117,6 @@ def test_reusable_job_runs_in_the_callers_environment_with_the_permissions_it_ne
 
 
 def test_target_resolution_checks_the_tip_when_it_differs_from_the_trigger():
-    """A workflow_run targets the CI-tested commit only when it matches the branch's queried tip."""
     target = _step("target")
     run = target["run"]
 
@@ -146,7 +135,6 @@ def test_target_resolution_checks_the_tip_when_it_differs_from_the_trigger():
 
 
 def test_a_push_or_dispatch_deploys_the_commit_it_ran_for():
-    """Anything but a workflow_run targets github.sha, skipping the tip/CI query."""
     run = _step("target")["run"]
 
     assert 'if [ "${{ github.event_name }}" != "workflow_run" ]; then' in run
@@ -154,7 +142,6 @@ def test_a_push_or_dispatch_deploys_the_commit_it_ran_for():
 
 
 def test_every_step_names_the_resolved_target():
-    """Checkout and build steps use the resolved target commit."""
     checkout_refs = [
         step["with"]["ref"]
         for step in _steps()
@@ -173,7 +160,6 @@ def test_every_step_names_the_resolved_target():
 
 
 def test_every_name_comes_from_the_environment_variables():
-    """No literal project, service, or job name survives, so prod never touches dev's resources."""
     text = (_WORKFLOWS / "deploy.yml").read_text()
     assert "dfo-dev" not in text
     assert "dev-fin-observatory" not in text
@@ -203,18 +189,15 @@ def test_every_name_comes_from_the_environment_variables():
             r"gcloud run (?:jobs|services) [\w-]+ (\S+ \S+ \S+)", step.get("run", "")
         )
     ]
-    # Only one of the two maintenance updates runs per deployment. The compatibility check's
-    # updates and executions run in deploy_compatibility.sh, and the artefact checks and the
-    # search catalogue build in cloud_run_job.sh.
-    # Eleven job update sites, eleven job executions, two service updates, two reads of the apis
-    # service and four traffic updates.
+    # Only one of the two maintenance updates runs per deployment. deploy_compatibility.sh and
+    # cloud_run_job.sh run the other job updates and executions.
     assert Counter(targets) == {
         **{
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
                 "JOB_DATASETS_MIGRATE": 2,
                 "JOB_PRESENTATION_MIGRATE": 2,
-                "JOB_DATASETS_MAINTENANCE": 7,
+                "JOB_DATASETS_MAINTENANCE": 3,
                 "JOB_DATASETS_REFERENCE_GATE": 1,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
@@ -246,8 +229,9 @@ def test_every_name_comes_from_the_environment_variables():
     ],
 )
 def test_each_job_moves_to_the_new_image_before_it_executes(update: str, execute: str):
-    """A fresh project's jobs start on a placeholder image, so an execute before the update
-    would run the placeholder and report success."""
+    """A fresh project's jobs start on a placeholder image, so an execute before the update would
+    run it and report success.
+    """
     names = [step.get("name") for step in _steps()]
     update_step = _named(update)
     match = re.search(r"gcloud run jobs update (\S+ \S+ \S+)", update_step["run"])
@@ -260,7 +244,6 @@ def test_each_job_moves_to_the_new_image_before_it_executes(update: str, execute
 
 
 def test_the_build_fetches_the_public_spec_kit_without_a_credential():
-    """The deploy mints no App token and passes the build no secret."""
     workflow = _workflow("deploy.yml")
     assert set(_triggers(workflow)["workflow_call"]) == {"inputs"}
     assert not any(step.get("uses", "").startswith("./.github/actions") for step in _steps())
@@ -276,10 +259,6 @@ _WAIT_SEARCH = "Wait for the search catalogue build and verify it"
 
 
 def test_checks_then_builds_run_before_the_stage_and_the_search_verify_before_traffic():
-    """Every job a check or build runs on holds the new image first, both migrations have
-    applied before the held id check, the graph release and search catalogue jobs move only once
-    the origin catalogue they read is published, and the search catalogue is verified before the
-    worker and traffic move."""
     names = [step.get("name") for step in _steps()]
     order = [
         "Run the datasets migration job",
@@ -306,8 +285,7 @@ def test_checks_then_builds_run_before_the_stage_and_the_search_verify_before_tr
     )
 
 
-# Executions of jobs named by their module, or `build` without one. Each start takes the next
-# code of `CODE_<name>` (the last one again when they run out). `nostart` starts nothing, and
+# Each start takes the next code of `CODE_<name>`, repeating the last. `nostart` starts nothing, and
 # `none` fails with no exit code.
 _EXECUTIONS_GCLOUD = """#!/bin/bash
 args="$*"
@@ -339,8 +317,6 @@ esac
 
 
 def _run_executions(name: str, tmp_path: Path, **env: str):
-    """Runs a step's script with the deploy's cloud_run_job.sh and returns the run, the
-    executions it started and waited for in order, and its outputs."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "gcloud").write_text(_EXECUTIONS_GCLOUD)
@@ -397,9 +373,6 @@ def _run_executions(name: str, tmp_path: Path, **env: str):
 def test_the_held_id_and_origin_checks_start_together_and_keep_their_own_verdicts(
     tmp_path: Path, held: str | None, origin: str, exit_code: int, output: str
 ):
-    """Both checks start before the first wait, and both are waited for before the held id check
-    can stop the deploy. Stale held ids warn; a check that reports nothing is never a pass. A
-    rollback, `held` None, starts no held id check."""
     ran, calls, written = _run_executions(
         _ORIGIN_CHECK,
         tmp_path,
@@ -467,8 +440,9 @@ def test_the_graph_and_search_checks_start_together_and_leave_the_verdict_to_lat
 def test_the_search_build_overlaps_the_stage_only_over_a_published_catalogue(
     tmp_path: Path, checks: str, codes: dict[str, str], exit_code: int, overlaps: bool
 ):
-    """A candidate staged over an empty root answers 503 on the catalogue route, so without
-    three clean checks the step waits for the build and a loadable catalogue."""
+    """A candidate staged over an empty root answers 503 on the catalogue route, so without three
+    clean checks the step waits for the build.
+    """
     ran, calls, outputs = _run_executions(
         _START_SEARCH,
         tmp_path,
@@ -513,10 +487,9 @@ def test_the_search_build_overlaps_the_stage_only_over_a_published_catalogue(
 def test_the_search_catalogue_step_runs_the_job_again_only_when_verify_exits_4(
     tmp_path: Path, build: str, codes: str, exit_code: int, reruns: int
 ):
-    """The step waits for the build the earlier step started, and verify decides whatever that
-    build's status. A release published after the build makes verify exit 4
-    (`release_mismatch`), and a later run builds it, so the step runs the job and verify again,
-    two more times at most. Another exit stops it at once."""
+    """A release published after the build makes verify exit 4 (`release_mismatch`), so the step
+    runs the job and verify again, at most twice more.
+    """
     ran, calls, _ = _run_executions(_WAIT_SEARCH, tmp_path, BUILD=build, CODE_search=codes)
 
     assert ran.returncode == exit_code, ran.stdout + ran.stderr
@@ -526,9 +499,9 @@ def test_the_search_catalogue_step_runs_the_job_again_only_when_verify_exits_4(
 
 
 def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_traffic():
-    """A job writes only its own image's format root, so the candidate job checks and builds
-    the new root before traffic moves, and the scheduled job, which keeps the root the serving
-    image reads fresh, moves only once traffic has."""
+    """A job writes only its image's format root. The scheduled job keeps the root the serving image
+    reads fresh, so it moves only once traffic has.
+    """
     names = [step.get("name") for step in _steps()]
     candidate = 'gcloud run jobs {} "${{{{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}}}"'
     point_candidate = "Point the origin catalogue candidate job at the new image"
@@ -544,8 +517,6 @@ def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_t
         if '"${{ vars.JOB_ORIGIN_CATALOGUE }}"' in step.get("run", "")
     ] == [point_scheduled]
     assert '"${{ vars.JOB_ORIGIN_CATALOGUE }}"' in _named(point_scheduled)["run"]
-    # The staged revision's image by digest, the string the decide and reconcile steps compare
-    # with the serving revision's image.
     assert "--image=${{ steps.stage.outputs.image }}" in _named(point_scheduled)["run"].replace(
         '"', ""
     )
@@ -581,14 +552,12 @@ def test_a_build_step_builds_once_then_verifies(
     status: int,
     executions: list[str],
 ):
-    """A failed build, or a failed verify of what it published, stops the deploy."""
     gcloud = tmp_path / "bin" / "gcloud"
     gcloud.parent.mkdir()
     gcloud.write_text(_FAKE_GCLOUD)
     gcloud.chmod(0o755)
     log = tmp_path / "gcloud.log"
     log.touch()
-    # The step, with workflow expressions filled in as Actions would.
     step = re.sub(r"\$\{\{[^}]*\}\}", "dev", _named(name)["run"])
 
     ran = subprocess.run(
@@ -611,7 +580,6 @@ def test_a_build_step_builds_once_then_verifies(
 
 
 def test_maintenance_job_moves_to_the_new_image_after_both_migrations():
-    """Its next run, scheduled or the settle below, finds the schema the new image expects."""
     names = [step.get("name") for step in _steps()]
     update = "Point the datasets maintenance job at the new image"
     run = _named(update)["run"]
@@ -630,8 +598,6 @@ def test_maintenance_job_moves_to_the_new_image_after_both_migrations():
 def test_v2_and_every_rollback_defer_maintenance_until_the_worker_step(
     tmp_path, environment, rollback
 ):
-    """On v2 and on a rollback the maintenance job moves with the worker, after the probe and
-    the second rollback check; elsewhere it moved after the migrations."""
     step = "Point the datasets worker at the new image"
     assert _named(step)["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
     assert _named(step)["env"]["ROLLBACK"] == (
@@ -645,33 +611,19 @@ def test_v2_and_every_rollback_defer_maintenance_until_the_worker_step(
     assert calls == expected
 
 
-def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_new_image():
-    """The previous image writes rows in the old shape, and versions without a description
-    record, until both services move, so the settle, the warning rewrite, the warning backfill
-    and then the description backfill run after the apis service moves, and they are the
-    deploy's only maintenance executions. The settle runs first, so its pin repair waits on
-    none of the others."""
+def test_the_deploy_runs_one_task_of_the_maintenance_job_once_traffic_has_moved():
     names = [step.get("name") for step in _steps()]
-    settle = "Settle rows the previous image wrote"
-    rewrite = "Rewrite warnings in an old format"
-    warnings = "Backfill warning counts"
     families = "Check every source has a family"
-    backfill = "Backfill description records"
     executions = [
         step.get("name")
         for step in _steps()
         if 'jobs execute "${{ vars.JOB_DATASETS_MAINTENANCE }}"' in step.get("run", "")
     ]
 
-    assert executions == [settle, rewrite, warnings, families, backfill]
-    assert "--args=settle" in _named(settle)["run"]
-    assert "--args=rewrite-warnings" in _named(rewrite)["run"]
-    assert "--args=backfill-warnings" in _named(warnings)["run"]
+    assert executions == [families]
     assert "--args=check-families" in _named(families)["run"]
-    assert "--args=backfill-descriptions" in _named(backfill)["run"]
-    for name in executions:
-        assert "--wait" in _named(name)["run"]
-    assert names.index("Move traffic to the candidate revision") < names.index(settle)
+    assert "--wait" in _named(families)["run"]
+    assert names.index("Move traffic to the candidate revision") < names.index(families)
 
 
 @pytest.mark.parametrize(
@@ -681,11 +633,7 @@ def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_n
             "JOB_DATASETS_MAINTENANCE",
             [
                 "Point the datasets maintenance job at the new image",
-                "Settle rows the previous image wrote",
-                "Rewrite warnings in an old format",
-                "Backfill warning counts",
                 "Check every source has a family",
-                "Backfill description records",
             ],
         ),
         (
@@ -697,11 +645,7 @@ def test_the_maintenance_job_settles_then_backfills_once_both_services_run_the_n
 def test_the_upfront_check_refuses_a_deploy_without_a_job_the_steps_need(
     name: str, steps: list[str]
 ):
-    """An environment that does not name the maintenance job or the origin catalogue candidate
-    job fails the check before the build, and the steps that use the job carry no guard of
-    their own."""
     image = _step("image")
-    # The check, with workflow expressions filled in as Actions would.
     check = re.sub(r"\$\{\{[^}]*\}\}", "dev", image["run"])
     assert image["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
     env = dict.fromkeys(image["env"], "set") | {"DEPLOY_ENVIRONMENT": "dev", name: ""}
@@ -734,12 +678,9 @@ _INDEX = json.dumps(
 
 
 def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
-    """Every deploy runs one order, and each step after the stage acts on the revision it
-    named: probe the tag URL, move traffic to it by name, settle and backfill, follow the
-    latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-19:] == [
+    assert names[-15:] == [
         "Check the store can still take the rollback target",
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
@@ -749,14 +690,10 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
-        "Settle rows the previous image wrote",
-        "Rewrite warnings in an old format",
-        "Backfill warning counts",
         "Check every source has a family",
-        "Backfill description records",
         "Follow the latest revision again",
         "Check the released image serves",
-        "Fail on a failed warning step",
+        "Fail on a failed jobs update or family check",
         "Follow the latest revision after a failure",
         "Return every job and the worker to the serving image",
     ]
@@ -777,7 +714,6 @@ case "$*" in
 esac
 """
 
-# `docker buildx imagetools inspect --raw` prints the pushed image index.
 _DOCKER = """#!/bin/bash
 echo "$INDEX"
 """
@@ -786,9 +722,6 @@ echo "$INDEX"
 def _run_step(
     name: str, tmp_path: Path, expressions: dict[str, str] | None = None, **env: str
 ) -> tuple[subprocess.CompletedProcess, list]:
-    """Runs a step's script with workflow expressions filled in as Actions would, from
-    `expressions` or else as `svc`, against a gcloud that records each call and a docker that
-    prints `INDEX`, and returns the gcloud calls without their region and project."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for tool, body in (("gcloud", _RECORDING_GCLOUD), ("docker", _DOCKER)):
@@ -811,7 +744,6 @@ def _run_step(
 
 
 def test_the_digest_step_reads_the_index_and_its_linux_amd64_manifest(tmp_path: Path):
-    """It runs right after the build, while the registry login is fresh."""
     output_file = tmp_path / "github_output"
     output_file.touch()
     names = [step.get("name") for step in _steps()]
@@ -826,7 +758,6 @@ def test_the_digest_step_reads_the_index_and_its_linux_amd64_manifest(tmp_path: 
     )
 
     assert ran.returncode == 0, ran.stderr
-    # Cloud Run records the linux/amd64 manifest's digest, so `image` names that one.
     assert output_file.read_text() == (f"digests=sha256:index sha256:aaa\nimage={_PUSHED}\n")
     assert _named("Read the pushed image's digests")["env"] == {
         "IMAGE": "${{ steps.image.outputs.image }}"
@@ -839,8 +770,8 @@ def test_the_digest_step_reads_the_index_and_its_linux_amd64_manifest(tmp_path: 
     ("latest", "image", "exit_code"),
     [
         ("svc-00002-bbb", _PUSHED, 0),
-        # An `infra` apply during the update created the latest revision from the previous
-        # image, so it is not probed.
+        # An `infra` apply during the update created the latest revision from the previous image, so
+        # it is not probed.
         ("svc-00002-bbb", "host/repo/dfo-apis@sha256:old", 1),
         ("", _PUSHED, 1),
     ],
@@ -849,9 +780,7 @@ def test_the_digest_step_reads_the_index_and_its_linux_amd64_manifest(tmp_path: 
 def test_the_stage_step_tags_and_outputs_the_created_revision_only_when_it_runs_the_pushed_image(
     tmp_path: Path, latest: str, image: str, exit_code: int
 ):
-    """The update leaves the template revision unnamed, since `--tag` would name it, and the
-    tag goes on the revision the update created once its digest is one the digest step read
-    after the build. The stage step reads no registry itself."""
+    """The update leaves the template revision unnamed, since `--tag` would name it."""
     output_file = tmp_path / "github_output"
     output_file.touch()
     assert "imagetools" not in _named("Stage the new revision with no traffic")["run"]
@@ -910,9 +839,9 @@ def test_traffic_moves_by_name_then_follows_the_latest_revision(
 
 
 def test_a_failure_after_the_move_makes_traffic_follow_the_latest_revision():
-    """Settle or backfill can fail after traffic is pinned by name, and an `infra` revision
-    must still take traffic until the next deploy. A cancelled run leaves traffic as it is,
-    since the move may not have reached Cloud Run."""
+    """The follow step can fail with traffic pinned by name, and an `infra` revision must still take
+    traffic. A cancelled run leaves traffic alone, since the move may not have reached Cloud Run.
+    """
     step = _named("Follow the latest revision after a failure")
 
     assert step["if"] == (
@@ -926,44 +855,27 @@ _SCHEDULED_JOB = "Point the scheduled jobs at the staged revision's image"
 
 
 @pytest.mark.parametrize(
-    ("scheduled", "rewrite", "backfill", "families", "named"),
+    ("scheduled", "families", "named"),
     [
-        ("success", "success", "success", "success", []),
-        ("success", "failure", "success", "success", ["Rewrite warnings in an old format"]),
-        ("success", "success", "failure", "success", ["Backfill warning counts"]),
-        (
-            "success",
-            "failure",
-            "failure",
-            "success",
-            ["Rewrite warnings in an old format", "Backfill warning counts"],
-        ),
-        ("failure", "success", "success", "success", [_SCHEDULED_JOB]),
-        ("success", "success", "success", "failure", ["Check every source has a family"]),
+        ("success", "success", []),
+        ("failure", "success", [_SCHEDULED_JOB]),
+        ("success", "failure", ["Check every source has a family"]),
+        ("failure", "failure", [_SCHEDULED_JOB, "Check every source has a family"]),
     ],
 )
-def test_a_failed_warning_step_fails_the_run_once_the_release_is_checked(
-    scheduled: str, rewrite: str, backfill: str, families: str, named: list[str]
+def test_a_failed_jobs_update_or_family_check_fails_the_run_once_the_release_is_checked(
+    scheduled: str, families: str, named: list[str]
 ):
-    """A warning step that fails leaves the description backfill, the follow step and the
-    release check to run, and the step after the release check fails the run naming it. The
-    follow step has succeeded by then, so the recovery step after a failure stays idle."""
-    rewrite_step = _step("rewrite_warnings")
-    backfill_step = _step("backfill_warnings")
-    assert rewrite_step["name"] == "Rewrite warnings in an old format"
-    assert backfill_step["name"] == "Backfill warning counts"
     scheduled_step = _step("scheduled_job")
     assert scheduled_step["name"] == _SCHEDULED_JOB
     families_step = _step("check_families")
     assert families_step["name"] == "Check every source has a family"
-    for step in (scheduled_step, rewrite_step, backfill_step, families_step):
+    for step in (scheduled_step, families_step):
         assert step["continue-on-error"] is True
     names = [step.get("name") for step in _steps()]
-    last = _named("Fail on a failed warning step")
+    last = _named("Fail on a failed jobs update or family check")
     assert names.index("Check the released image serves") + 1 == names.index(last["name"])
     assert last["env"] == {
-        "REWRITE_WARNINGS": "${{ steps.rewrite_warnings.outcome }}",
-        "BACKFILL_WARNINGS": "${{ steps.backfill_warnings.outcome }}",
         "CHECK_FAMILIES": "${{ steps.check_families.outcome }}",
         "SCHEDULED_JOB": "${{ steps.scheduled_job.outcome }}",
     }
@@ -973,8 +885,6 @@ def test_a_failed_warning_step_fails_the_run_once_the_release_is_checked(
         env={
             "PATH": "/usr/bin:/bin",
             "SCHEDULED_JOB": scheduled,
-            "REWRITE_WARNINGS": rewrite,
-            "BACKFILL_WARNINGS": backfill,
             "CHECK_FAMILIES": families,
         },
         capture_output=True,
@@ -982,26 +892,22 @@ def test_a_failed_warning_step_fails_the_run_once_the_release_is_checked(
         check=False,
     )
 
-    assert check.returncode == (1 if named else 0)
+    assert check.returncode == bool(named)
     errors = [line for line in check.stdout.splitlines() if line.startswith("::error::")]
-    assert [name for name in named if any(f"'{name}'" in line for line in errors)] == named
     assert len(errors) == len(named)
+    assert all(f"'{name}'" in line for name, line in zip(named, errors, strict=True))
 
 
 @pytest.mark.parametrize(
     ("entry", "image", "exit_code"),
     [
         ({"percent": 100, "latestRevision": True, "revisionName": "svc-00002-bbb"}, _PUSHED, 0),
-        # Traffic follows the latest revision, which `infra` created after the move from the
-        # released image.
         ({"percent": 100, "latestRevision": True, "revisionName": "svc-00003-ccc"}, _PUSHED, 0),
-        # An `infra` apply that overlapped the deploy put the previous image back.
         (
             {"percent": 100, "latestRevision": True, "revisionName": "svc-00001-aaa"},
             "host/repo/dfo-apis@sha256:old",
             1,
         ),
-        # An `infra` apply that refreshed during settle pinned traffic by name again.
         ({"percent": 100, "revisionName": "svc-00002-bbb"}, _PUSHED, 1),
         ({"percent": 50, "latestRevision": True, "revisionName": "svc-00002-bbb"}, _PUSHED, 1),
     ],
@@ -1029,22 +935,17 @@ def test_the_run_fails_unless_the_released_image_serves(
         ("warm", "true", 0),
         ("forbidden", "false", 0),
         ("slow", "false", 0),
-        # Both v2 and production move traffic only on a successful probe.
         ("slow", "true", 1),
         ("unavailable", "true", 1),
         ("error", "true", 1),
         ("", "true", 1),
         ("forbidden", "true", 1),
-        # A missing status is not a pass.
         ("", "false", 1),
     ],
 )
 def test_the_deploy_fails_on_a_warm_error_before_traffic_moves(
     status: str, required: str, exit_code: int
 ):
-    """The warm step calls the candidate revision as the deployer and records its outcome
-    without failing; the next step fails the deploy unless the outcome lets traffic move,
-    ahead of the traffic step."""
     warm = _step("warm")
     assert warm["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_warm.sh"'
     assert warm["env"]["SERVICE"] == "${{ vars.SERVICE_APIS }}"
@@ -1074,10 +975,6 @@ def test_the_deploy_fails_on_a_warm_error_before_traffic_moves(
 
 
 def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_step():
-    """The decide step reads the service and gates every later step on `deploy=true`, so a
-    run that deploys runs every step in order and a run that stopped part-way is recovered by
-    the next one from the start. Only the recovery step after a failure runs on another
-    condition."""
     decide = _step("decide")
     assert decide["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_decide.sh"'
     assert decide["env"]["TARGET"] == "${{ steps.target.outputs.sha }}"
@@ -1089,7 +986,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 40
+    assert len(later) == 36
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     forward = " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
     for step in later:
@@ -1119,12 +1016,6 @@ _SCHEDULED_JOBS = "${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }
 
 
 def test_the_scheduled_jobs_follow_the_serving_image_before_anything_moves():
-    """A run that stopped or failed after the traffic move leaves the origin catalogue job
-    behind, and a run whose runner was lost before it leaves the graph release and search
-    catalogue jobs on the new image, so the step after the decide step points each at the
-    serving image before the build, and the decide step reads the same jobs, and the reference
-    gate job, which moves only after traffic, to tell a finished deploy from one that left a job
-    behind."""
     steps = _steps()
     decide = _step("decide")
     reconcile = _step("reconcile")
@@ -1161,8 +1052,6 @@ _MOVE = "Move traffic to the candidate revision"
 def test_the_graph_release_and_search_catalogue_jobs_move_before_their_runs_and_traffic(
     update: str, execute: str
 ):
-    """Both scheduled jobs move to the pushed image by its linux/amd64 manifest digest before
-    their verify and build run on them, and before traffic moves."""
     names = [step.get("name") for step in _steps()]
     run = _named(update)["run"]
 
@@ -1179,12 +1068,6 @@ def test_the_graph_release_and_search_catalogue_jobs_move_before_their_runs_and_
 def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image(
     tmp_path: Path, recorded: str, gate: bool
 ):
-    """The decide step compares each scheduled job's image with the string the serving
-    revision records. The step after the traffic move points all three scheduled jobs at
-    the staged revision's image, so whichever digest Cloud Run recorded, the graph release
-    and search catalogue jobs, which took the manifest digest earlier, end on that string.
-    The reference gate job, from the placeholder image a fresh project starts with, ends on
-    it too, and an environment that names no gate job updates none and says so."""
     step = _named("Point the scheduled jobs at the staged revision's image")
     names = [s.get("name") for s in _steps()]
     assert names.index(step["name"]) == names.index(_MOVE) + 1
@@ -1221,9 +1104,6 @@ def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image
 
 
 def _repointed_before_the_move(rollback: bool) -> set[str]:
-    """Every job and service a deploy or a rollback points at the new image before traffic
-    moves: the update sites in the steps that run on that route, and the migration jobs the
-    compatibility check of a deploy points at its image, without the apis service."""
     names = [step.get("name") for step in _steps()]
     moved: set[str] = set()
     for step in _steps()[: names.index(_MOVE)]:
@@ -1247,17 +1127,14 @@ def _repointed_before_the_move(rollback: bool) -> set[str]:
                 re.fullmatch(r"\$\{\{ vars\.(\w+) \}\}", step["env"][key]).group(1)
                 for key in ("JOB_DATASETS", "JOB_PRESENTATION")
             }
-    # The stage step creates a revision that takes no traffic until the move.
     return moved - {"SERVICE_APIS"}
 
 
 @pytest.mark.parametrize("rollback", [False, True], ids=["deploy", "rollback"])
 def test_a_run_that_stops_before_traffic_moves_returns_everything_it_moved(rollback: bool):
-    """A run that fails or is cancelled before the move returns every job and service it
-    pointed at the new image, so the image that serves runs everything again. The two migration
-    jobs stay, since a rollback's check runs in the newest image deployed. On a rollback
-    only the three artefact jobs, which hold no store credential, move to the target before
-    the second check; the staged revision, whose startup writes to the store, comes after it."""
+    """The two migration jobs stay, since a rollback's check runs in the newest image deployed. The
+    staged revision writes to the store on startup, so it comes after the second rollback check.
+    """
     restore = _named(_RETURN_JOBS)
     names = [step.get("name") for step in _steps()]
     assert restore["if"] == (
@@ -1299,7 +1176,6 @@ def test_a_run_that_stops_before_traffic_moves_returns_everything_it_moved(rollb
 def test_the_return_step_returns_the_jobs_and_a_moved_worker(
     tmp_path: Path, worker_step: str, reconcile: int
 ):
-    """The worker goes back even when a job could not, and the step then fails."""
     restore = _named(_RETURN_JOBS)
     scripts = tmp_path / "scripts"
     scripts.mkdir()
@@ -1344,7 +1220,6 @@ def test_the_return_step_returns_the_jobs_and_a_moved_worker(
 def test_the_return_step_removes_the_candidate_tag_a_stopped_run_left(
     tmp_path: Path, stage_step: str, tags: str, removed: bool
 ):
-    """A refused or failed run leaves its staged revision without a URL of its own."""
     restore = _named(_RETURN_JOBS)
     assert restore["env"]["STAGE_STEP"] == "${{ steps.stage.outcome }}"
     scripts = tmp_path / "scripts"
@@ -1372,7 +1247,6 @@ def test_the_return_step_removes_the_candidate_tag_a_stopped_run_left(
 
 
 def test_a_deploy_that_stops_before_traffic_moves_returns_each_job_as_it_was(tmp_path: Path):
-    """The serving image may name a job's module otherwise, so the args go back with the image."""
     restore = _named(_RETURN_JOBS)
     serving = "host/repo/dfo-apis@sha256:old"
     names = re.findall(r"vars\.JOB_(\w+)", restore["env"]["JOBS"])
@@ -1467,8 +1341,6 @@ def test_a_job_whose_args_cannot_be_read_leaves_no_record(tmp_path: Path):
 
 
 def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():
-    """The probe calls no route that reaches the worker, so a failed probe leaves the worker on
-    the serving image."""
     names = [step.get("name") for step in _steps()]
 
     assert (
@@ -1479,13 +1351,10 @@ def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():
 
 
 def test_decide_step_forces_deploy_on_workflow_dispatch():
-    """Without FORCE, the decide step's live-vs-target comparison can decide a dispatched commit
-    needs no deploy, which defeats dispatch's purpose of forcing a redeploy."""
     assert _step("decide")["env"]["FORCE"] == "${{ github.event_name == 'workflow_dispatch' }}"
 
 
 def test_no_paths_filter_or_parent_resolution_remain():
-    """Deployment decisions compare the target with the commit Cloud Run serves."""
     for step in _steps():
         assert not step.get("uses", "").startswith("dorny/paths-filter")
 
@@ -1505,8 +1374,6 @@ def test_docker_context_only_allows_named_data_files():
             "!src/**/*.md",
             "!packages/dfo-analysis-engine/src/**/*.py",
             "!packages/dfo-data-tools/src/**/*.py",
-            # Every v2 client scenario the generator writes, so a new one needs no edit here.
-            "!packages/client-contract/src/dfo_client_contract/scenarios-v2/*.json",
         }:
             continue
         path = rule[1:]
@@ -1517,7 +1384,6 @@ def test_docker_context_only_allows_named_data_files():
 
 @pytest.mark.skipif(not shutil.which("docker"), reason="requires Docker BuildKit")
 def test_deploy_auth_files_stay_out_of_the_docker_context(tmp_path: Path):
-    """Build only empty stand-ins. Compare Docker's actual output with the package inputs."""
     root = _WORKFLOWS.parents[1]
     context = tmp_path / "context"
     context.mkdir()

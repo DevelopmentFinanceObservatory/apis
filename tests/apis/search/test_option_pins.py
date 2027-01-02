@@ -1,13 +1,8 @@
 """Facet options under a request-form unit are judged with the units the decision elected.
 
-One StatVar at Kenya carries a euro facet under a provenance that declares the DAC recipe,
-and a pound facet under another provenance with no conversion recipe. A request for current
-US dollars elects the euro facet, which converts, so pinning the first provenance beside that
-request is admitted; the pound facet holds no elected unit, so pinning the second is refused.
-A first resolve, a candidate and a resubmit each build their option pins through
-`convertibility.option_pins`, and each offers the first provenance alone. Testing the request
-literally against the euro facet would withhold the first; dropping the request would offer
-the second.
+The euro facet has a DAC recipe and the pound facet none, so pinning the first provenance beside a
+current-dollar request is admitted and the second refused. Testing the request literally would
+withhold the first; dropping it would offer the second.
 """
 
 from __future__ import annotations
@@ -20,10 +15,10 @@ import pytest
 from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from search.engine.region.candidate_options import _candidate_facet_probe
+from search.engine.region.definition_finalize import _definition_facet_probe
 from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.option_coverage import _facet_options
 from search.engine.region.phase_answer import _answer_facet_probe
-from search.engine.region.promote_finalize import _promote_facet_probe
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
 
@@ -145,6 +140,6 @@ def test_a_resubmit_offers_only_the_provenance_its_elected_unit_admits():
     )
     mat_result = SimpleNamespace(sv_dcids=[_SV], preview_years=None, member_facts=None)
 
-    probe = _promote_facet_probe(cast(Any, state), cast(Any, mat_result))
+    probe = _definition_facet_probe(cast(Any, state), cast(Any, mat_result))
 
     assert _offered_provenances(probe) == [_PROVENANCE]

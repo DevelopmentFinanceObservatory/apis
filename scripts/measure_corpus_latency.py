@@ -36,17 +36,20 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from dfo_apis.search.models.request import ResolveRequest
+from dfo_apis.search.models.request import ResolveOptions, ResolveRequest
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.runtime.clients.spend import unmetered
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
+from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
+from search.eval.v2_requests import described_identity
 
 if TYPE_CHECKING:
     from dfo_apis.search.models.response import ResolveResponse
     from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 
-    ResolveCallable = Callable[[ResolveRequest], Awaitable[ResolveResponse]]
+    ResolveCallable = Callable[[ResolveRequest | DescribeRequest], Awaitable[ResolveResponse]]
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_OUT = _REPO_ROOT / "baselines" / "eval-latency.json"
@@ -57,12 +60,7 @@ _ERROR_STATUS = "error"
 
 
 def _acquire_latency_resolvekit() -> SharedResolver:
-    """Acquire resolvekit before probing so cache setup errors fail at startup.
-
-    Without a cache dir `acquire_shared()` raises `RuntimeError`, which `probe_case` would
-    record as an ordinary error outcome. The pack builds offline under gitignored ``runs/``
-    with ``RESOLVEKIT_OFFLINE=1``.
-    """
+    """So cache setup errors fail at startup and are not recorded as case errors."""
     os.environ["RESOLVEKIT_OFFLINE"] = "1"
     if not os.environ.get("RESOLVEKIT_CACHE_DIR"):
         default_dir = _REPO_ROOT / "runs" / "measure_corpus_latency_resolvekit"
@@ -72,17 +70,13 @@ def _acquire_latency_resolvekit() -> SharedResolver:
 
 
 def default_selection(cases: list[Case]) -> list[Case]:
-    """Return id-sorted cases whose ``why`` carries a timing claim."""
     return sorted(
         (case for case in cases if _DEADLINE_MENTION_RE.search(case.why)), key=lambda case: case.id
     )
 
 
 def select_cases(cases: list[Case], ids: str | None) -> list[Case]:
-    """Select comma-separated ids sorted by id, or the default set when `ids` is None.
-
-    Select ids present in the corpus. `main` exits when no requested id matches.
-    """
+    """The default set when `ids` is None."""
     if ids is None:
         return default_selection(cases)
     wanted = {case_id.strip() for case_id in ids.split(",") if case_id.strip()}
@@ -90,15 +84,11 @@ def select_cases(cases: list[Case], ids: str | None) -> list[Case]:
 
 
 def _outcome_label(response: ResolveResponse) -> str:
-    """Return a resolution's status, or the kind of a catalogue or declined answer."""
     return response.status if response.kind == "resolution" else response.kind
 
 
 def summarize_runs(runs: list[dict]) -> dict:
-    """Aggregate run times, statuses, warning codes, and timeout flags for one case.
-
-    `status_flip` ignores ``error`` outcomes. Empty runs produce zero min/max times.
-    """
+    """`status_flip` ignores `error` outcomes."""
     seconds = [run["seconds"] for run in runs]
     statuses = [run["status"] for run in runs]
     warning_codes = sorted({code for run in runs for code in run["warning_codes"]})
@@ -124,13 +114,20 @@ def _run_record(seconds: float, *, status: str, warning_codes: list[str], timed_
     }
 
 
-async def probe_case(case: Case, *, runs: int, resolve: ResolveCallable) -> dict:
-    """Run the eval-built request sequentially.
+def _engine_request(request: dict) -> ResolveRequest | DescribeRequest:
+    identity = described_identity(request)
+    if identity is None:
+        return ResolveRequest.model_validate(request)
+    entry = DescribeEntry(dataset_id=identity_spec_id(identity), identity=identity)
+    return DescribeRequest(
+        input=DescribeInput(entry=entry),
+        response_options=ResolveOptions.model_validate(request["response_options"]),
+    )
 
-    A raised call records ``error``, empty warnings, and ``timed_out=False``. Later runs continue.
-    `resolve` is injected for live calls and tests.
-    """
-    request = ResolveRequest.model_validate(build_request(case))
+
+async def probe_case(case: Case, *, runs: int, resolve: ResolveCallable) -> dict:
+    """A raised call records `error` and later runs continue."""
+    request = _engine_request(build_request(case))
     records = []
     for _ in range(runs):
         start = time.monotonic()
@@ -159,7 +156,6 @@ async def probe_case(case: Case, *, runs: int, resolve: ResolveCallable) -> dict
 
 
 def _write_artifact(path: Path, artifact: dict) -> None:
-    """Write JSON with sorted keys for stable output."""
     path.write_text(json.dumps(artifact, indent=2, sort_keys=True) + "\n")
 
 
@@ -172,10 +168,7 @@ async def measure(
     deadline_seconds: float,
     engine_build: str,
 ) -> dict:
-    """Measure cases sequentially and save after each one for resumable runs.
-
-    `resolve` and `engine_build` are injected for offline tests.
-    """
+    """Saves after each case, so a run can resume."""
     artifact = {
         "measurement": _MEASUREMENT,
         "runs_per_case": runs,
@@ -195,7 +188,6 @@ async def measure(
 
 
 def render_report(artifact: dict) -> str:
-    """Render per-case time ranges and statuses, flagging deadline overruns and status flips."""
     deadline = artifact["deadline_seconds"]
     cases: dict[str, dict] = artifact["cases"]
     lines = [
@@ -287,7 +279,7 @@ def main() -> None:
             print(f"  {case.id}")
         return
 
-    # Delay engine imports until after --dry-run. They bind model settings from the environment.
+    # Engine imports bind model settings from the environment, so delay them past --dry-run.
     from dfo_apis.search.runtime.config import settings
     from search.engine.core import resolve_async
     from search.eval.live_clients import live_engine_clients, skills_index_snapshot
@@ -299,13 +291,12 @@ def main() -> None:
     from dfo_data_tools.indexes.binding.release import bound_served_release
     from dfo_data_tools.release.serving.service import get_release_service
 
-    # The resolver's entity pack holds the served release's records.
+    # The resolver's entity pack contains the served release's records.
     with bound_served_release(get_release_service()):
         shared_resolvekit = _acquire_latency_resolvekit()
     try:
         print(f"Probing {len(selected)} case(s), {args.runs} runs each -> {args.out}")
         # The eval request asks for skills, so time the served path with the index in place.
-        # live_engine_clients binds the run's catalogue around the build and every request.
         with live_engine_clients() as (graph, _sdmx):
             skills_index = skills_index_snapshot(graph)
             artifact = asyncio.run(

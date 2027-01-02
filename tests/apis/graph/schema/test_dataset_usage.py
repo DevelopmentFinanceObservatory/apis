@@ -1,6 +1,3 @@
-"""`build_usage` over a small code index, coverage and Provenance nodes, and the route that
-serves it."""
-
 from __future__ import annotations
 
 import asyncio
@@ -255,9 +252,6 @@ def test_reordered_inputs_give_the_same_body() -> None:
     assert _built(_index(*reversed(_ROWS)), reordered) == _built()
 
 
-# The route
-
-
 @dataclass
 class _Manifest:
     build_id: str
@@ -270,8 +264,6 @@ class _Snapshot:
 
 
 class _FakeCoverage:
-    """Stands in for `ServedCoverage`; the route reads `snapshot()`. Set `build` to swap it."""
-
     def __init__(self, build: _Snapshot) -> None:
         self.build = build
 
@@ -280,7 +272,7 @@ class _FakeCoverage:
 
 
 def _coverage_of(unit: str) -> _Snapshot:
-    """A coverage build of its own id, since the route's memo outlives one test."""
+    """A separate build id, since the route's memo outlives one test."""
     provenance = next(iter(get_index().variables_by_provenance))
     return _Snapshot(
         index=_FakeCoverageIndex(
@@ -295,9 +287,6 @@ def _units(response) -> list[list[str]]:
 
 
 class _LabelledReader(FakeGraphNodeReader):
-    """Holds a name and description for one Provenance of the bound index and records the
-    `node_arcs_many` reads."""
-
     def __init__(self, provenance: str) -> None:
         super().__init__(
             nodes={provenance: {"name": ("Graph name",), "description": ("Graph prose.",)}}
@@ -374,8 +363,9 @@ def test_the_body_is_built_once_per_coverage_build(monkeypatch: pytest.MonkeyPat
 def test_a_request_refreshes_a_stale_generation_before_it_reads_the_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A generation change only a refresh discovers clears the entry before the request
-    looks it up, so the second request builds again."""
+    """A generation change that only a refresh discovers must clear the entry before the request
+    looks it up.
+    """
 
     class _Stale(FakeGeneration):
         pending: str | None = None
@@ -472,7 +462,6 @@ def test_shape_fields_are_five_tuple_fields_and_statvar_row_attributes() -> None
 
 
 def _ledger_usage_index() -> CodeIndex:
-    """The Ledger index (`tests.data_tools.materialise._ledger`) with a row under each declared dataset."""
     index = ledger_index()
     return CodeIndex(
         stamp=index.stamp,

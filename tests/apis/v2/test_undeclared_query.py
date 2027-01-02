@@ -1,5 +1,3 @@
-"""A query parameter an operation does not declare is refused on every route the `/v2` app mounts."""
-
 from __future__ import annotations
 
 import re
@@ -11,7 +9,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from dfo_apis.v2 import component_accounts, components, service
+from dfo_apis.v2 import service
 from dfo_apis.v2.checks import query_parameters
 from dfo_apis.v2.mount import CITATION_PREFIX, RouteGroup, build_v2_app
 from dfo_apis.v2.problems import include_routes
@@ -24,9 +22,7 @@ _TEMPLATE = re.compile(r"\{[^}]*\}")
 
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch) -> FastAPI:
-    """Every group, with each first-party caller admitted."""
-    for module in (service, components, component_accounts):
-        monkeypatch.setattr(module, "granted_route_class", lambda _check: CheckedBodyRoute)
+    monkeypatch.setattr(service, "granted_route_class", lambda _check: CheckedBodyRoute)
     return _every_group(monkeypatch)
 
 

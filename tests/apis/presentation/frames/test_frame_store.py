@@ -1,5 +1,3 @@
-"""Checks `LiveFrameStore` with in-memory snapshot, artifact, graph, and reference fakes."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -38,13 +36,12 @@ from dfo_apis.datasets.admission.retention_admission import (
 )
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.recipes.store import RunWarnings
-from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key
+from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.versions.manifests.description_record import collapse_steps, served_record
+from dfo_apis.datasets.versions.manifests.description_record import served_record
 from dfo_apis.datasets.versions.manifests.manifest import version_document
-from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.presentation.frames import cache as frames_cache
 from dfo_apis.presentation.frames import citations as frames_citations
 from dfo_apis.presentation.frames import decode, frame_store, refs
@@ -67,12 +64,13 @@ from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
 )
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation
-from dfo_apis.stores.artifacts.store import ArtifactSink, CopyBounds, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.store import ArtifactSink, StoredArtifact, Tier
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.database.v2_versions import LIVE_SHARE_REFERENCE_KIND
 from dfo_apis.stores.database.version_facts import FrameLineage, ManifestFacts, VersionFacts
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
+    ReferenceWrite,
     Revocation,
     SnapshotRevoked,
     StoredArtifactLocation,
@@ -98,7 +96,6 @@ from dfo_data_tools.assembler.core.ports import (
 from dfo_data_tools.assembler.intents.bind import series_label
 from dfo_data_tools.assembler.intents.resolve import resolve_selectors
 from dfo_data_tools.assembler.mint.provenance import partial_period
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.assembler.testing.frames import (
     build_frame_doc,
@@ -131,6 +128,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, read_frame1
 from dfo_data_tools.materialise.reads import provenance_doc
@@ -144,6 +142,7 @@ from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.caller import Caller
+from tests.apis.datasets._description_doubles import summed_steps
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.data_tools.indexes.code_index.aid_identity import (
@@ -162,11 +161,9 @@ from tests.data_tools.materialise._canonical_frame import (
 )
 from tests.data_tools.release.support import release_at_revision
 from tests.fixtures.provenance import arc_targets
+from tests.stored_components import create_component
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
-
-
-# -- Fakes ------------------------------------------------------------------
 
 
 @dataclass
@@ -215,8 +212,6 @@ class _FakeSnapshotReader:
 
 
 class _BufferedSink(io.BytesIO):
-    """An in-memory sink that stores the result when `open_put` commits."""
-
     def __init__(self) -> None:
         super().__init__()
         self._result: StoredArtifact | None = None
@@ -231,8 +226,6 @@ class _BufferedSink(io.BytesIO):
 
 
 class _FakeArtifactStore:
-    """Implement the artifact operations used by `LiveFrameStore`."""
-
     def __init__(
         self,
         *,
@@ -245,8 +238,6 @@ class _FakeArtifactStore:
         self.copy_raises = copy_raises
 
     def seed(self, *, tier: Tier, data: bytes) -> str:
-        """Test setup helper, not part of the `ArtifactStore` Protocol:
-        stores `data` under its own digest, returns the digest."""
         digest = "sha256:" + hashlib.sha256(data).hexdigest()
         self.objects[(tier, digest)] = data
         return digest
@@ -295,8 +286,6 @@ class _FakeArtifactStore:
     ) -> str:
         raise NotImplementedError("not exercised by LiveFrameStore")
 
-    copy_lands_within = CopyBounds().lands_within
-
     def location(self, digest: str, *, tier: Tier) -> ArtifactLocation | None:
         if (tier, digest) not in self.objects:
             return None
@@ -339,14 +328,6 @@ class _FakeArtifactStore:
 
 
 class FakeGraphReader:
-    """Record batched node reads and optionally fail the whole batch: one holding a dcid in
-    `raise_for`, or one asking for exactly `raise_for_properties`. A dcid in `arcs` answers
-    with those arcs, any other with its `labels` entry as its `name`. A dcid in `unread`
-    answers `None` and is held as unread on the bound read tally, as the graph client leaves a
-    dcid it answers empty past its probe budget. With `probes_within_budget`, a batch read
-    given a probe budget holds as unread each dcid it answers empty past that budget. Its
-    generation stamp is `generation`'s, unknown by default."""
-
     def __init__(
         self,
         *,
@@ -411,15 +392,12 @@ class FakeGraphReader:
         note_unread(unread)
         answered = {**self._read(dcids, properties), **dict.fromkeys(unread)}
         if self.probes_within_budget and individual_probe_budget is not None and len(dcids) > 1:
-            # The empty answers past the budget are left unprobed, as the graph client leaves
-            # them; those within it are confirmed.
+            # The empty answers past the budget are left unprobed, as the graph client leaves them.
             empty = [dcid for dcid in dcids if answered[dcid] is None and dcid not in unread]
             note_unread(empty[individual_probe_budget:])
         return answered
 
     def node_arc_targets_many(self, dcids, *, properties, deadline: float | None = None):
-        """The arcs `node_arcs_many` answers, each target carrying the name and type this
-        double holds, recorded apart from `node_arcs_many`'s."""
         self.calls += 1
         dcids = tuple(dcids)
         self.node_arc_targets_many_requests.append((dcids, tuple(properties), deadline))
@@ -461,60 +439,7 @@ class FakeGraphReader:
 class FakeReferenceWriter:
     records: dict[tuple[str, str, str, str, str], datetime] = field(default_factory=dict)
     revoked: set[tuple[str, str]] = field(default_factory=set)
-    # (subject_id, content_version) pairs whose link a re-render replaced.
     unlinked: set[tuple[str, str]] = field(default_factory=set)
-    calls: list[dict[str, object]] = field(default_factory=list)
-
-    def record_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> datetime:
-        key = (principal, artifact_digest, subject_id, content_version, reference_kind)
-        self.calls.append({"method": "record_reference", "key": key, "now": now})
-        if key not in self.records:
-            self.records[key] = now
-        return self.records[key]
-
-    def record_reference_unless_revoked(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-        revoked_under: Sequence[str] = (),
-    ) -> datetime:
-        self.calls.append(
-            {
-                "method": "record_reference_unless_revoked",
-                "key": (principal, artifact_digest, subject_id, content_version, reference_kind),
-                "now": now,
-            }
-        )
-        if any(
-            (subject, content_version) in self.revoked for subject in (subject_id, *revoked_under)
-        ):
-            raise SnapshotRevoked(id=subject_id, content_version=content_version, reason="test")
-        if (subject_id, content_version) in self.unlinked:
-            raise ArtifactNotFound(
-                id=subject_id, content_version=content_version, artifact_digest=artifact_digest
-            )
-        return self.record_reference(
-            principal=principal,
-            artifact_digest=artifact_digest,
-            subject_id=subject_id,
-            content_version=content_version,
-            reference_kind=reference_kind,
-            now=now,
-        )
 
     def claim_reference_unless_revoked(
         self,
@@ -527,35 +452,17 @@ class FakeReferenceWriter:
         now: datetime,
         revoked_under: Sequence[str] = (),
     ) -> ReferenceWrite:
+        if any(
+            (subject, content_version) in self.revoked for subject in (subject_id, *revoked_under)
+        ):
+            raise SnapshotRevoked(id=subject_id, content_version=content_version, reason="test")
+        if (subject_id, content_version) in self.unlinked:
+            raise ArtifactNotFound(
+                id=subject_id, content_version=content_version, artifact_digest=artifact_digest
+            )
         key = (principal, artifact_digest, subject_id, content_version, reference_kind)
         changed = key not in self.records
-        created_at = self.record_reference_unless_revoked(
-            principal=principal,
-            artifact_digest=artifact_digest,
-            subject_id=subject_id,
-            content_version=content_version,
-            reference_kind=reference_kind,
-            now=now,
-            revoked_under=revoked_under,
-        )
-        return ReferenceWrite(created_at=created_at, changed=changed)
-
-    def remove_reference(
-        self,
-        *,
-        principal: str,
-        artifact_digest: str,
-        subject_id: str,
-        content_version: str,
-        reference_kind: str,
-        now: datetime,
-    ) -> None:
-        key = (principal, artifact_digest, subject_id, content_version, reference_kind)
-        self.calls.append({"method": "remove_reference", "key": key, "now": now})
-        # A no-op, not an error, when no live row matches -- mirrors the
-        # live store's own soft-delete contract (a plain `UPDATE ...
-        # WHERE removed_at IS NULL` that matches zero rows commits fine).
-        self.records.pop(key, None)
+        return ReferenceWrite(created_at=self.records.setdefault(key, now), changed=changed)
 
     def holds_reference(self, *, subject_id: str, content_version: str) -> bool:
         return any(
@@ -564,25 +471,7 @@ class FakeReferenceWriter:
         )
 
 
-class _LegacyReferenceWriter:
-    """Writer with `record_reference_unless_revoked` but no claim method."""
-
-    def __init__(self) -> None:
-        self.inner = FakeReferenceWriter()
-
-    def record_reference_unless_revoked(self, **kwargs) -> datetime:
-        return self.inner.record_reference_unless_revoked(**kwargs)
-
-    def remove_reference(self, **kwargs) -> None:
-        self.inner.remove_reference(**kwargs)
-
-
-# -- Fixtures -----------------------------------------------------------
-
-
 def _record_stub() -> DescriptionRecord:
-    """A dataset version's record holding no variables, steps, caveats or source-unit counts,
-    for a test that needs a record held and none of its words."""
     return DescriptionRecord.model_construct(
         computed=None,
         variables=None,
@@ -593,14 +482,12 @@ def _record_stub() -> DescriptionRecord:
 
 
 def _frame1_with(**members: object) -> bytes:
-    """The malaria frame1 document with `members` replaced; a `None` member is left out."""
     doc = build_frame_doc(role_keys=("recipient",), rows=malaria_ethiopia_rows())
     doc.update(members)
     return json.dumps({key: value for key, value in doc.items() if value is not None}).encode()
 
 
 def _frame1_with_repeated_row() -> bytes:
-    """The malaria document with its first row stored twice."""
     doc = build_frame_doc(role_keys=("recipient",), rows=malaria_ethiopia_rows())
     rows = cast("list[list[object]]", doc["rows"])
     rows.insert(1, list(rows[0]))
@@ -608,7 +495,6 @@ def _frame1_with_repeated_row() -> bytes:
 
 
 def _frame1_without(column: str) -> bytes:
-    """The malaria frame1 document without `column`."""
     doc = build_frame_doc(role_keys=("recipient",), rows=malaria_ethiopia_rows())
     columns = cast("list[str]", doc["columns"])
     index = columns.index(column)
@@ -626,7 +512,6 @@ def _frame_bytes() -> bytes:
 
 
 def _frame_bytes_with_converted_unit() -> bytes:
-    """Build frame bytes with a converted unit cell as a JSON object."""
     doc = {
         "frame_version": "frame1",
         "columns": [
@@ -681,7 +566,6 @@ def _location(
 
 
 def _facts(frame_ref: FrameRef) -> VersionFacts:
-    """A published frame's lineage, or a dataset version's facts with no cited source."""
     if frame_ref.spec_id.startswith("ops_"):
         return FrameLineage(input_content_versions=[])
     return ManifestFacts(
@@ -705,7 +589,6 @@ def _version(frame_ref: FrameRef) -> StoredVersion:
 
 
 def _collapsed_version(frame_ref: FrameRef, *, base_content_version: str) -> StoredVersion:
-    """Build a stored version that names its source content version."""
     return StoredVersion(
         subject_id=frame_ref.spec_id,
         subject_kind="spec",
@@ -718,9 +601,6 @@ def _collapsed_version(frame_ref: FrameRef, *, base_content_version: str) -> Sto
 
 @dataclass
 class Clock:
-    """A store's clock, which a test moves past the wait before a description record that is
-    not final is read again."""
-
     now: datetime = _NOW
 
     def __call__(self) -> datetime:
@@ -770,12 +650,10 @@ def happy_path_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore, Frame
 
 
 def _published_ops_frame_ref() -> FrameRef:
-    """Return the identifier pair used by a published derived frame."""
     return FrameRef(spec_id="ops_" + "c" * 32, content_version="ocv_" + "d" * 32)
 
 
 def ops_happy_path_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore, FrameRef, str]:
-    """Build a working-tier frame fixture with a published `ops_`/`ocv_` pair."""
     frame_ref = _published_ops_frame_ref()
     data = _frame_bytes()
     artifacts = _FakeArtifactStore()
@@ -791,12 +669,7 @@ def ops_happy_path_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore, F
     return snapshots, artifacts, frame_ref, digest
 
 
-# -- load(): happy path + cache -------------------------------------------
-
-
 def test_load_reads_a_version_s_canonical_frame_ahead_of_its_frame1_document():
-    """The canonical frame loads as the parsed frame1 document of its frame, and a frame1
-    document beside it is never read."""
     frame_ref = malaria_ethiopia_frame_ref()
     frame = Frame.build(role_keys=("recipient",), rows=malaria_ethiopia_rows())
     artifacts = _FakeArtifactStore()
@@ -827,7 +700,6 @@ def test_load_reads_a_version_s_canonical_frame_ahead_of_its_frame1_document():
 
 
 def _canonical_frame_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore, FrameRef, Frame]:
-    """A version whose only stored frame is the canonical frame of the malaria rows."""
     frame = Frame.build(role_keys=("recipient",), rows=malaria_ethiopia_rows())
     snapshots, artifacts, frame_ref = _canonical_frame_version(canonical_frame_parquet((frame,)))
     return snapshots, artifacts, frame_ref, frame
@@ -836,7 +708,6 @@ def _canonical_frame_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore,
 def _canonical_frame_version(
     data: bytes,
 ) -> tuple[_FakeSnapshotReader, _FakeArtifactStore, FrameRef]:
-    """A version whose only stored frame is the canonical frame `data`."""
     frame_ref = malaria_ethiopia_frame_ref()
     artifacts = _FakeArtifactStore()
     canonical = artifacts.seed(tier=Tier.working, data=data)
@@ -858,8 +729,6 @@ def _canonical_frame_version(
 
 
 def test_load_refuses_a_canonical_frame_over_the_row_bound_from_its_footer(monkeypatch):
-    """A canonical frame with more rows than `frame_max_rows` refuses `missing_rendering` on
-    its Parquet footer's row count, and its rows are never decoded."""
     snapshots, artifacts, frame_ref, frame = _canonical_frame_fixture()
 
     def never_decoded(*_args, **_kwargs):
@@ -877,9 +746,6 @@ def test_load_refuses_a_canonical_frame_over_the_row_bound_from_its_footer(monke
 
 
 def test_load_refuses_a_canonical_frame_over_the_row_bound_before_fetching_it():
-    """A version whose facts record more rows than `frame_max_rows` refuses
-    `missing_rendering` on the stored count, and the artifact store is never asked for the
-    frame."""
     snapshots, artifacts, frame_ref, frame = _canonical_frame_fixture()
     key = (frame_ref.spec_id, frame_ref.content_version)
     version = snapshots.versions[key]
@@ -909,9 +775,7 @@ def test_load_refuses_a_canonical_frame_over_the_row_bound_before_fetching_it():
 def test_load_bounds_a_frame1_document_by_its_recorded_size_as_datasets_does(
     size_bytes: int, loads: bool
 ):
-    """A frame1 document recorded one byte past the default `frame1_decode_max_bytes` refuses
-    `missing_rendering` before its object is fetched, as the Datasets observations door refuses
-    it `over_ceiling` (`tests/apis/datasets/doors/stored/test_observations_door.py`). One at the cap loads."""
+    """The Datasets observations door refuses the same size as `over_ceiling`."""
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     key = (frame_ref.spec_id, frame_ref.content_version)
     snapshots.locations[key] = [
@@ -960,8 +824,6 @@ def _pages_flipped(data: bytes) -> bytes:
     ],
 )
 def test_load_refuses_a_canonical_frame_whose_bytes_do_not_decode(corrupt):
-    """Stored bytes that match their digest and do not decode as a frame never load, so the
-    load refuses `missing_rendering`."""
     snapshots, artifacts, frame_ref = _canonical_frame_version(corrupt(_parquet_bytes()))
     store = build_store(snapshots=snapshots, artifacts=artifacts)
 
@@ -972,7 +834,6 @@ def test_load_refuses_a_canonical_frame_whose_bytes_do_not_decode(corrupt):
 
 
 def test_load_refuses_a_frame_of_another_schema():
-    """A Parquet file that is no canonical frame decodes, and the grammar refuses its schema."""
     snapshots, artifacts, frame_ref = _canonical_frame_version(_parquet_bytes())
 
     with pytest.raises(FrameUnavailable) as excinfo:
@@ -982,7 +843,6 @@ def test_load_refuses_a_frame_of_another_schema():
 
 
 def _frame_of_every_unit() -> Frame:
-    """The malaria rows, holding every form a `unit` cell stores in turn."""
     units = (
         None,
         "USDollar",
@@ -1002,7 +862,6 @@ def _frame_of_every_unit() -> Frame:
 
 
 def test_every_bit_flip_of_a_canonical_frame_loads_or_refuses_missing_rendering():
-    """A stored frame's bytes can break anywhere, and each break is a permanent refusal."""
     data = canonical_frame_parquet((_frame_of_every_unit(),))
     rng = random.Random(7)
     for _ in range(1000):
@@ -1024,8 +883,6 @@ DECODE_FAILURES = [
         UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"), id="unicode-decode-error"
     ),
 ]
-"""A failure of each kind a reader of stored frame bytes raises for bytes that do not decode,
-which Datasets refuses alike (`tests/apis/datasets/wire/refusals/test_stored_frame1.py`)."""
 
 
 @pytest.mark.parametrize("raised", DECODE_FAILURES)
@@ -1072,7 +929,6 @@ def raises(raised: Exception) -> Callable[..., Never]:
 
 
 def _logged_traceback_names(exc: BaseException, digest: str) -> bool:
-    """Whether the traceback the platform logs for `exc` names `digest`."""
     return digest in logging.Formatter().formatException((type(exc), exc, exc.__traceback__))
 
 
@@ -1085,8 +941,6 @@ def _logged_traceback_names(exc: BaseException, digest: str) -> bool:
 def test_a_defect_reading_a_stored_frame_reaches_internal_error_naming_its_digest(
     monkeypatch: pytest.MonkeyPatch, site: str, raised: type[Exception]
 ):
-    """A refusal comes only from a check of the stored content, so a raised defect stays one
-    whatever its type."""
     snapshots, artifacts, frame_ref, _ = _canonical_frame_fixture()
     monkeypatch.setattr(decode, site, raises(raised("exemplar")))
 
@@ -1108,7 +962,6 @@ def test_a_structural_view_out_of_memory_refuses_io(monkeypatch: pytest.MonkeyPa
 
 
 def _with_column(data: bytes, name: str, array: pa.Array) -> bytes:
-    """The canonical frame `data` with column `name` replaced, as a damaged artifact holds it."""
     table = pq.read_table(pa.BufferReader(data))
     sink = io.BytesIO()
     pq.write_table(table.set_column(table.column_names.index(name), name, array), sink)
@@ -1116,7 +969,6 @@ def _with_column(data: bytes, name: str, array: pa.Array) -> bytes:
 
 
 def _stored_cell(data: bytes, name: str, cell: object) -> bytes:
-    """`data` with column `name` holding `cell` in every row."""
     table = pq.read_table(pa.BufferReader(data))
     return _with_column(
         data, name, pa.array([cell] * table.num_rows, table.schema.field(name).type)
@@ -1233,10 +1085,9 @@ def _a_defect(**_: object) -> Never:
 
 
 def test_a_value_error_in_the_structural_view_is_a_defect(monkeypatch: pytest.MonkeyPatch):
-    """A bare `ValueError` is a defect in the reading code, not malformed content
-    (`dfo_data_tools.materialise.output.formats.STORED_FRAME_DECODE_ERRORS`). Raised in the structural view, it
-    propagates, so the door answers `internal_error` (500) and no share reads the frame as
-    gone."""
+    """A bare `ValueError` is a defect in the reading code, not malformed content, so no share may
+    read the frame as gone.
+    """
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     monkeypatch.setattr(decode, "compute_structural_view", _a_defect)
 
@@ -1282,8 +1133,6 @@ def test_a_frame1_document_that_is_not_a_frame_refuses_missing_rendering(data: b
 
 
 def _frame1_with_value(value: int) -> bytes:
-    """The malaria document with `value` in its first row, as `write_frame1` writes a whole
-    number: a JSON integer."""
     doc = build_frame_doc(role_keys=("recipient",), rows=malaria_ethiopia_rows())
     columns = cast("list[str]", doc["columns"])
     cast("list[list[object]]", doc["rows"])[0][columns.index("value")] = value
@@ -1300,9 +1149,6 @@ def _frame1_with_value(value: int) -> bytes:
     ],
 )
 def test_a_frame1_document_decodes_as_the_canonical_frame_of_its_rows(data: bytes):
-    """A frame1 document, of any age and past the row bound, decodes to the document of the
-    canonical frame of its rows, with its unit cells shared, and counts in the cache at that
-    frame's measure whatever its byte length. The malaria document holds 9 rows."""
     doc, size = decode.decode_frame(
         data, location=_location(digest="d", tier="working"), max_rows=1
     )
@@ -1331,8 +1177,7 @@ def test_load_decodes_a_canonical_frame_at_the_row_bound():
 
 
 def test_load_reads_a_canonical_frame_stored_before_unit_recipes():
-    """A canonical frame stored under frame grammar kit 959f8bc, whose unit `request` has no
-    `recipe`, loads as the frame1 document its release read from it."""
+    """A unit `request` with no `recipe` is the form stored under frame grammar kit 959f8bc."""
     data, _frame_sha256, document = stored_canonical_frame_959f8bc()
     snapshots, artifacts, frame_ref = _canonical_frame_version(data)
 
@@ -1363,8 +1208,6 @@ def test_load_resolves_a_frame_with_view_manifest_and_labels(bind_catalogue):
     assert resolved.labels["dcid:MalariaGrantDisbursements"] == "Malaria Grant Disbursements"
     assert resolved.labels["country/ETH"] == "Ethiopia"
     assert resolved.labels["src_oecd_dac"] == "OECD DAC"
-    # One batched label read covers every ref but the unlisted provenance, which its name read
-    # covers.
     assert sorted(graph.node_arcs_many_calls) == [("MalariaGrantDisbursements", "country/ETH")]
     assert [dcids for dcids, _, _ in graph.node_arc_targets_many_requests] == [("src_oecd_dac",)]
     assert (resolved.graph_generation, resolved.catalogue_build) == (
@@ -1374,10 +1217,6 @@ def test_load_resolves_a_frame_with_view_manifest_and_labels(bind_catalogue):
 
 
 def test_load_labels_a_breakdown_cell_from_the_code_index_with_no_graph_read(bind_catalogue):
-    """A decoded `stat_var_<code_system>` cell holds a code dcid. The load names it by the
-    code index's label, keeps it out of the graph label read, and a card's series label reads
-    that name. A label one code of the code system carries maps to its dcid for stored
-    selects; a label two codes carry, one of them outside the frame, maps to none."""
     frame_ref = malaria_ethiopia_frame_ref()
     shared = [
         CodeRow(
@@ -1431,8 +1270,6 @@ def test_load_labels_a_breakdown_cell_from_the_code_index_with_no_graph_read(bin
 
 
 def test_load_finds_its_unlisted_provenances_once_and_starts_no_pool(monkeypatch, bind_catalogue):
-    """A load beside whose label read a provenance name read runs finds the provenances the
-    catalogue does not list once, and runs the name read on the shared pool."""
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     graph = FakeGraphReader(
         labels={"MalariaGrantDisbursements": "Malaria", "src_oecd_dac": "OECD DAC"}
@@ -1467,7 +1304,6 @@ def test_load_finds_its_unlisted_provenances_once_and_starts_no_pool(monkeypatch
     ],
 )
 def test_load_labels_a_node_of_several_names_as_the_node_door_does(bind_catalogue, names):
-    """A card's label is the node's `display_name`, whatever order the graph gives its names."""
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     graph = FakeGraphReader(labels={}, arcs={"country/ETH": {"name": names}})
     store = build_store(snapshots=snapshots, artifacts=artifacts, graph=graph)
@@ -1479,8 +1315,7 @@ def test_load_labels_a_node_of_several_names_as_the_node_door_does(bind_catalogu
 
 
 def test_load_labels_a_place_the_mixer_names_only_in_a_batch(bind_catalogue):
-    """The dev mixer answers a one-dcid `->name` read empty for some named places; a card still
-    labels each place by its name when the graph client reads every dcid alone."""
+    """The dev mixer answers a one-dcid `->name` read empty for some named places."""
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     names = {"country/ETH": "Ethiopia", "MalariaGrantDisbursements": "Malaria grants"}
     graph = lone_name_client(names, node_arc_chunk_size=1)
@@ -1494,8 +1329,6 @@ def test_load_labels_a_place_the_mixer_names_only_in_a_batch(bind_catalogue):
 
 
 def test_load_labels_the_entities_and_members_a_coverage_warning_counts():
-    """An entity or member that served nothing holds no row, so the refs a
-    `coverage_below_scope` warning carries join the frame's one label batch."""
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     version = snapshots.versions[(frame_ref.spec_id, frame_ref.content_version)]
     warning = {
@@ -1532,10 +1365,7 @@ def test_load_labels_the_entities_and_members_a_coverage_warning_counts():
 
 
 def test_load_names_row_and_withheld_provenances_by_their_dataset_in_the_label_read():
-    """A base provenance node is named for its import, so the row's provenance and a withheld
-    one take the name of their parent Dataset, as a source citation does. Both ride one name
-    read, which carries their parents' names and is timed as `provenance_names`, and the
-    frame's other refs ride its label read."""
+    """A base provenance node is named for its import, so it takes the name of its parent Dataset."""
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     _with_withheld_provenance(snapshots, frame_ref)
     graph = FakeGraphReader(
@@ -1574,8 +1404,6 @@ def test_load_names_row_and_withheld_provenances_by_their_dataset_in_the_label_r
 def test_load_names_a_listed_row_provenance_from_the_catalogue_and_leaves_the_graph_read(
     bind_catalogue,
 ):
-    """The catalogue names a provenance it lists, so the row's provenance ref takes that name
-    and is left out of the graph batch, whose `name` for it is the import's."""
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     row = provenance_row("src_oecd_dac", BASE)
     bind_catalogue(
@@ -1599,8 +1427,6 @@ def test_load_names_a_listed_row_provenance_from_the_catalogue_and_leaves_the_gr
 def test_load_keeps_the_catalogue_name_of_a_withheld_provenance_when_the_graph_read_fails(
     bind_catalogue,
 ):
-    """The catalogue names a provenance it lists with no graph read, so a failed read of the
-    unlisted ones leaves that name, and the load is not cached as resolved."""
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     version = snapshots.versions[(frame_ref.spec_id, frame_ref.content_version)]
     warning = {
@@ -1639,8 +1465,6 @@ _WDI_GDP = "worldBank/NY_GDP_MKTP_CD"
 def _world_bank_fixture(
     variable: str = _WDI_GDP,
 ) -> tuple[_FakeSnapshotReader, _FakeArtifactStore, FrameRef]:
-    """`happy_path_fixture` over a frame whose rows hold one `variable`, a World Development
-    Indicators one by default."""
     snapshots, artifacts, frame_ref, _digest = happy_path_fixture()
     rows = [{**row, "stat_var": f"dcid:{variable}"} for row in malaria_ethiopia_rows()]
     digest = artifacts.seed(
@@ -1654,8 +1478,6 @@ def _world_bank_fixture(
 
 
 def _world_bank_record(frame_ref: FrameRef, *, variable: str | None) -> RecordReader:
-    """A reader answering a dataset version's record whose definition resolved to
-    `variable`, or to several variables when it is `None`."""
     record = _input_record(
         (frame_ref.spec_id, frame_ref.content_version), variable=_WDI_GDP, recipient="country/ETH"
     )
@@ -1670,9 +1492,6 @@ def _world_bank_record(frame_ref: FrameRef, *, variable: str | None) -> RecordRe
 def test_load_labels_a_un_variable_from_the_tables_beside_an_unlisted_provenance(
     bind_catalogue,
 ):
-    """The origin client answers a UN variable's label from the catalogue's UN tables with no
-    request, so a frame naming a provenance the catalogue does not list reads only that
-    provenance's name and its other refs' labels."""
     snapshots, artifacts, frame_ref = _world_bank_fixture(origin_graph.UN_MORTALITY)
     graph = origin_graph.Graph(
         labels={
@@ -1695,8 +1514,6 @@ def test_load_labels_a_un_variable_from_the_tables_beside_an_unlisted_provenance
 
 
 def test_load_reads_the_description_of_the_versions_one_world_bank_variable():
-    """The description of the World Development Indicators variable a version resolved to
-    defines its measure, so the load reads that one variable's description, by bare dcid."""
     snapshots, artifacts, frame_ref = _world_bank_fixture()
     graph = FakeGraphReader(
         arcs={_WDI_GDP: {"name": ("GDP (current US$)",), "description": ("GDP is output.",)}}
@@ -1727,8 +1544,6 @@ def test_load_reads_the_description_of_the_versions_one_world_bank_variable():
 def test_load_reads_no_description_unless_the_version_resolved_to_one_world_bank_variable(
     variable: str | None,
 ):
-    """A frame holding a World Development Indicators variable reads no description when its
-    version's measure is not that one variable."""
     snapshots, artifacts, frame_ref = _world_bank_fixture()
     graph = FakeGraphReader(arcs={_WDI_GDP: {"name": ("GDP",), "description": ("GDP.",)}})
     store = build_store(
@@ -1741,9 +1556,9 @@ def test_load_reads_no_description_unless_the_version_resolved_to_one_world_bank
     resolved = store.load(frame_ref=frame_ref)
 
     assert resolved.descriptions == {}
-    # The frame's provenance is one the catalogue does not list, so a name read beside the
-    # label read names it. A version of another variable names it in its description, which
-    # the frame's rows do not hold, so a description label read of it runs beside them.
+    # The frame's provenance is unlisted, so a name read runs beside the label read. A version of
+    # another variable also gets a description label read, since the frame's rows do not have that
+    # variable.
     assert sorted(
         (dcids, properties) for dcids, properties, _ in graph.node_arcs_many_requests
     ) == sorted(
@@ -1758,8 +1573,6 @@ def test_load_reads_no_description_unless_the_version_resolved_to_one_world_bank
 
 
 def test_a_failed_description_read_is_logged_not_cached_and_read_again(caplog):
-    """Only the description read fails. The labels resolve, the failure is logged with the
-    variable, and the next load reads the frame and its description again."""
     snapshots, artifacts, frame_ref = _world_bank_fixture()
     graph = FakeGraphReader(
         arcs={_WDI_GDP: {"name": ("GDP",), "description": ("GDP is output.",)}},
@@ -1798,11 +1611,6 @@ def test_a_failed_description_read_is_logged_not_cached_and_read_again(caplog):
 def test_a_cached_frame_rereads_its_words_once_its_stamps_change_or_age(
     bind_catalogue, request, change, reread
 ):
-    """A cached frame serves its labels, citation and source documents while the graph
-    generation and catalogue build they were read under hold and they are younger than that
-    generation's cache lifetime. A new build, a new generation, a new release or a day's age
-    re-reads them from the cached bytes, so a card composed after a source's refresh dates
-    change shows the new dates, under the stamps of the read they came from."""
     first_release, second_release = release_at_revision("rev-1"), release_at_revision("rev-2")
     stack = ExitStack()
     request.addfinalizer(stack.close)
@@ -1858,9 +1666,6 @@ def test_a_cached_frame_rereads_its_words_once_its_stamps_change_or_age(
 def test_a_failed_refresh_of_stale_words_keeps_the_cached_words_until_a_later_retry(
     monkeypatch: pytest.MonkeyPatch, failing: str
 ):
-    """After a generation change, a refresh whose label or documentation read fails serves the
-    cached labels, source dates and stamps, and caches no fallback. A load within the retry
-    wait reads nothing; the first load past it, once the reads recover, takes the new words."""
     snapshots, artifacts, frame_ref, digest = _full_spec_fixture()
     generation = FakeGeneration(token="gen-1")
     graph = documenting_graph()
@@ -1911,9 +1716,6 @@ def test_a_failed_refresh_of_stale_words_keeps_the_cached_words_until_a_later_re
 def test_a_failed_refresh_keeps_its_retry_wait_through_a_citation_retry(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A frame whose documentation read failed retries its citation on each load. After a
-    generation change during a graph outage, the failed label refresh is not run again by the
-    loads that retry only the citation before the retry wait passes."""
     snapshots, artifacts, frame_ref, _ = _full_spec_fixture()
     generation = FakeGeneration(token="gen-1")
     graph = documenting_graph()
@@ -1949,8 +1751,6 @@ def test_a_failed_refresh_keeps_its_retry_wait_through_a_citation_retry(
 def _stale_words_store(
     *, failing: bool
 ) -> tuple[LiveFrameStore, FrameRef, FakeGraphReader, ResolvedFrame]:
-    """A store holding a frame loaded under generation `gen-1`, whose words the generation's
-    move to `gen-2` leaves stale, and whose label read fails from then on when `failing`."""
     snapshots, artifacts, frame_ref, _ = _full_spec_fixture()
     generation = FakeGeneration(token="gen-1")
     graph = documenting_graph()
@@ -1976,10 +1776,9 @@ _READER: ContextVar[str] = ContextVar("frame_store_test_reader", default="unattr
 def _gate_graph_reads(
     graph: FakeGraphReader,
 ) -> tuple[threading.Event, threading.Event, list[str]]:
-    """Hold every graph read of `graph` until the returned release event is set. The entered
-    event is set once a read is held, and the list names each read's `_READER` value as the
-    read starts, so a test tells a waiting load's reads from the refresh's, whichever thread
-    of the load runs them."""
+    """The list names each read's `_READER` value, so a test tells a waiting load's reads from the
+    refresh's.
+    """
     entered, release = threading.Event(), threading.Event()
     readers: list[str] = []
 
@@ -1999,11 +1798,7 @@ def _gate_graph_reads(
 
 @pytest.mark.parametrize("failing", [False, True], ids=["refresh-succeeds", "refresh-fails"])
 def test_concurrent_loads_of_a_stale_frame_refresh_it_once(failing: bool):
-    """Four loads that find a frame's words stale at once refresh it once: the first refreshes
-    while the others wait, then serve what it cached, so they read the graph as often as one
-    load does. A refresh that fails leaves every load the cached words and their stamps, and
-    a refresh that succeeds leaves the cache its words, never the words it replaced. The test
-    waits a fifth of a second for the waiting loads to reach the refresh."""
+    """The test waits a fifth of a second for the waiting loads to reach the refresh."""
     single, frame_ref, graph, _ = _stale_words_store(failing=failing)
     calls = graph.calls
     single.load(frame_ref=frame_ref)
@@ -2028,8 +1823,6 @@ def test_concurrent_loads_of_a_stale_frame_refresh_it_once(failing: bool):
 
 
 def test_a_load_waiting_on_a_refresh_past_its_deadline_serves_the_cached_words():
-    """A load that waits on another load's refresh of the same frame until its door deadline
-    passes serves the cached words, reading nothing."""
     store, frame_ref, graph, first = _stale_words_store(failing=False)
     entered, release, readers = _gate_graph_reads(graph)
     refresh_context = copy_context()
@@ -2053,8 +1846,6 @@ def test_a_load_waiting_on_a_refresh_past_its_deadline_serves_the_cached_words()
 
 
 def test_a_load_caches_its_frame_only_over_the_entry_it_read():
-    """A first load whose frame bytes arrive after another load cached the frame, and a refresh
-    re-read its words, leaves the cache the refreshed entry."""
     snapshots, artifacts, frame_ref, _ = _full_spec_fixture()
     generation = FakeGeneration(token="gen-1")
     graph = documenting_graph()
@@ -2090,7 +1881,6 @@ def test_a_load_caches_its_frame_only_over_the_entry_it_read():
 
 
 def test_load_dates_the_frame_by_its_canonical_artifact_s_first_storage_in_utc():
-    """Convert the canonical artifact creation time to a UTC date."""
     frame_ref = malaria_ethiopia_frame_ref()
     artifacts = _FakeArtifactStore()
     digest = artifacts.seed(tier=Tier.working, data=_frame_bytes())
@@ -2111,9 +1901,8 @@ def test_load_dates_the_frame_by_its_canonical_artifact_s_first_storage_in_utc()
 
 
 def test_load_resolves_a_frame_whose_unit_column_carries_a_converted_unit():
-    """A converted unit dictionary survives frame loading and structural-view construction.
-
-    `compute_structural_view` once raised `TypeError: unhashable type: 'dict'` on such a frame.
+    """`compute_structural_view` once raised `TypeError: unhashable type: 'dict'` on a converted
+    unit dictionary.
     """
     frame_ref = malaria_ethiopia_frame_ref()
     data = _frame_bytes_with_converted_unit()
@@ -2138,7 +1927,6 @@ def test_load_resolves_a_frame_whose_unit_column_carries_a_converted_unit():
 
 
 def test_load_cache_hit_skips_the_byte_fetch_but_still_rechecks_state():
-    """A cache hit skips immutable bytes but rechecks revocation and tier state."""
     snapshots, artifacts, frame_ref, _ = happy_path_fixture()
     store = build_store(snapshots=snapshots, artifacts=artifacts)
 
@@ -2156,8 +1944,6 @@ def test_load_cache_hit_skips_the_byte_fetch_but_still_rechecks_state():
 
 
 def test_load_states_the_rendering_the_versions_linked_files_record_at_each_load():
-    """A cut file alone makes the version that rendering. A plain file linked later makes it
-    ambiguous, and the next load says so though the frame is cached."""
     snapshots, artifacts, frame_ref, digest = happy_path_fixture()
     key = (frame_ref.spec_id, frame_ref.content_version)
     (stored_frame,) = snapshots.locations[key]
@@ -2228,7 +2014,6 @@ type _LabelFailure = tuple[LiveFrameStore, FrameRef, Callable[[], None], dict[st
 
 
 def _graph_label_failure() -> _LabelFailure:
-    """A store whose graph label batch fails until `recover` runs."""
     snapshots, artifacts, frame_ref, _ = happy_path_fixture()
     graph = FakeGraphReader(
         labels={"country/ETH": "Ethiopia"},
@@ -2253,7 +2038,6 @@ _WHO_PROVENANCE_ARCS = {
 
 
 def _with_withheld_provenance(snapshots: _FakeSnapshotReader, frame_ref: FrameRef) -> None:
-    """Give the fixture version a `withheld_by_registry` warning over `dc/base/WHO_GHO`."""
     version = snapshots.versions[(frame_ref.spec_id, frame_ref.content_version)]
     warning = {
         "code": "withheld_by_registry",
@@ -2268,7 +2052,6 @@ def _with_withheld_provenance(snapshots: _FakeSnapshotReader, frame_ref: FrameRe
 
 
 def _provenance_name_failure() -> _LabelFailure:
-    """A store whose read of a withheld provenance's citation fails until `recover` runs."""
     snapshots, artifacts, frame_ref, _ = happy_path_fixture()
     _with_withheld_provenance(snapshots, frame_ref)
     graph = FakeGraphReader(arcs=_WHO_PROVENANCE_ARCS, raise_for=frozenset({"dc/base/WHO_GHO"}))
@@ -2281,7 +2064,6 @@ def _provenance_name_failure() -> _LabelFailure:
 
 
 def _family_label_failure() -> _LabelFailure:
-    """A store whose spec registry is unavailable until `recover` runs."""
     family_spec_id = "spec_" + "c" * 32
     frame_ref = _family_ref_frame_ref()
     data = json.dumps(
@@ -2335,8 +2117,6 @@ def _family_label_failure() -> _LabelFailure:
 def test_load_tolerates_a_label_batch_failure_and_reads_labels_again_next_load(
     failure: Callable[[], _LabelFailure],
 ):
-    """A failed label read omits those labels while the frame still loads, and is not cached
-    in place of them."""
     store, frame_ref, recover, labels = failure()
 
     first = store.load(frame_ref=frame_ref)
@@ -2348,7 +2128,6 @@ def test_load_tolerates_a_label_batch_failure_and_reads_labels_again_next_load(
 
 
 def test_load_caps_the_distinct_refs_it_batches_for_labels(monkeypatch):
-    """Label lookup sends only the first capped distinct refs in row order."""
     monkeypatch.setattr(refs, "LABEL_RESOLUTION_CAP", 1)
     snapshots, artifacts, frame_ref, _ = happy_path_fixture()
     graph = FakeGraphReader(
@@ -2367,8 +2146,6 @@ def test_load_caps_the_distinct_refs_it_batches_for_labels(monkeypatch):
 
 
 def test_load_labels_unit_refs_under_their_own_cap_after_the_dimension_refs(monkeypatch):
-    """Unit dcid refs join the label batch after the capped dimension refs, so they cannot
-    crowd those out. A structured unit is skipped, and units past their cap stay raw."""
     monkeypatch.setattr(refs, "LABEL_RESOLUTION_CAP", 1)
     monkeypatch.setattr(refs, "UNIT_LABEL_CAP", 1)
     frame_ref = malaria_ethiopia_frame_ref()
@@ -2463,9 +2240,6 @@ def test_load_labels_unit_refs_under_their_own_cap_after_the_dimension_refs(monk
     ],
 )
 def test_load_labels_each_side_of_a_composed_unit(monkeypatch, caps, graph_refs, expected_labels):
-    """A StatVar side joins the stat_var refs ahead of the columns' refs, so a family ref
-    takes its stored definition and column refs cannot crowd a side out. A string side joins
-    the unit refs. A side the graph does not name stays unlabelled."""
     for name, cap in caps.items():
         monkeypatch.setattr(refs, name, cap)
     family_spec_id = "spec_" + "c" * 32
@@ -2555,7 +2329,6 @@ def _computed_record(
     composed: list[ComposedVariable] | None = None,
     steps: list[dict[str, object]] | None = None,
 ) -> DescriptionRecord:
-    """A computed version's record holding `composed` and `steps`."""
     return DescriptionRecord(
         id=frame_ref.spec_id,
         content_version=frame_ref.content_version,
@@ -2596,9 +2369,6 @@ def _computed_record(
 
 
 class RecordReader:
-    """Returns one record for every version, and `inputs` for a batched read, which it notes
-    in `batches` and fails with `DatasetsStoreUnavailable` while `failing_batches` is above 0."""
-
     def __init__(self, record: DescriptionRecord | None) -> None:
         self.record = record
         self.inputs: dict[tuple[str, str], DescriptionRecord] = {}
@@ -2620,7 +2390,6 @@ class RecordReader:
 
 _COMPUTED_COLUMNS = ["stat_var", "recipient", "time_period", "value", "unit", "provenance"]
 
-# The columns every frame holds, beside its role columns.
 _FRAME_COLUMNS = frozenset(derive_columns(()))
 
 
@@ -2638,12 +2407,7 @@ def computed_frame_store(
     continuations: list[dict[str, object]] | None = None,
     recipe_reader: _FakeRecipeReader | None = None,
 ) -> tuple[LiveFrameStore, FrameRef, FakeGraphReader, RecordReader]:
-    """A store over one computed frame of `rows` under `columns`, whose version's record holds
-    `composed` and `steps` and whose stored lineage holds `stored_composed` and
-    `continuations`, over a graph that also names `graph_labels` and stamps `generation`'s
-    token, on `clock`."""
     frame_ref = FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "b" * 32)
-    # The stored document holds the derived column order, each column `columns` leaves out null.
     derived = derive_columns([column for column in columns if column not in _FRAME_COLUMNS])
     doc = {
         "frame_version": "frame1",
@@ -2747,7 +2511,6 @@ def _input_record(
     recipient: str,
     family: FlowFamily | None = None,
 ) -> DescriptionRecord:
-    """A dataset version's record whose title names `variable` and the fixed `recipient`."""
     return DescriptionRecord(
         id=version[0],
         content_version=version[1],
@@ -2797,8 +2560,6 @@ def _input_record(
 def _quotient_of_inputs_store(
     *, failing_batches: int = 0, clock: Clock | None = None
 ) -> tuple[LiveFrameStore, FrameRef, FakeGraphReader, RecordReader, tuple[DescriptionRecord, ...]]:
-    """A store over a quotient of the aid and income versions, whose records the reader holds
-    and whose title refs the graph names; its first `failing_batches` input reads fail."""
     steps: list[dict[str, object]] = [
         _RETRIEVE_AID,
         _RETRIEVE_INCOME,
@@ -2858,11 +2619,6 @@ def _quotient_of_inputs_store(
 def test_load_reads_a_computed_versions_inputs_in_one_batch_with_their_title_labels(
     monkeypatch, cap, label_read, quotient_label
 ):
-    """The load that reads a computed version's record reads its inputs' records in one batch,
-    and the refs their titles name lead the frame's one label read, within its cap. The
-    variable a step writes is named from the inputs' titles, as the card's description names
-    them; an input whose title today's words cannot compose keeps the label stored with its
-    step. A cache hit reads neither again."""
     if cap is not None:
         monkeypatch.setattr(refs, "LABEL_RESOLUTION_CAP", cap)
     store, frame_ref, graph, reader, inputs = _quotient_of_inputs_store()
@@ -2883,8 +2639,6 @@ def test_load_reads_a_computed_versions_inputs_in_one_batch_with_their_title_lab
 
 
 def test_a_failed_input_read_fails_the_load_and_the_next_load_reads_again():
-    """A failed input read raises, so no frame loads naming its inputs by id; the next load
-    reads the inputs and labels their titles, and the load after is a hit."""
     store, frame_ref, _, reader, inputs = _quotient_of_inputs_store(failing_batches=1)
 
     with pytest.raises(DatasetsStoreUnavailable):
@@ -2899,8 +2653,6 @@ def test_a_failed_input_read_fails_the_load_and_the_next_load_reads_again():
 
 
 def test_a_failed_input_read_on_a_cached_frame_fails_the_load_and_keeps_the_cache():
-    """A failed input read on the re-read of a cached frame whose record is not final raises,
-    spends no graph read and leaves the cached frame, which the next load reads again."""
     clock = Clock()
     store, frame_ref, graph, reader, inputs = _quotient_of_inputs_store(clock=clock)
     assert reader.record is not None
@@ -2922,9 +2674,6 @@ def test_a_failed_input_read_on_a_cached_frame_fails_the_load_and_keeps_the_cach
 
 @pytest.mark.parametrize("late", ["no-record", "steps-null"])
 def test_an_input_not_final_yet_is_read_again(late: str):
-    """An input whose record is not written yet, or a computed input whose record holds
-    `steps: null`, leaves the frame's record not final, so a load past the recheck wait reads
-    the inputs again and takes the late record; the load after is a hit."""
     clock = Clock()
     store, frame_ref, _, reader, inputs = _quotient_of_inputs_store(clock=clock)
     aid, income = inputs
@@ -2958,9 +2707,8 @@ def test_an_input_not_final_yet_is_read_again(late: str):
 
 
 _ZAMBIA_VERSION = ("spec_" + "5" * 32, "cv_" + "5" * 32)
-# Growth of IMF WEO gross national saving in Zambia: the root reports 2015-2024 under a null
-# method and its source's estimates continue it for 2025-2026, so the growth rows keep the
-# root rows' methods.
+# The root reports 2015-2024 under a null method and its source's estimates continue it for
+# 2025-2026, so the growth rows keep the root rows' methods.
 _ZAMBIA_GROWTH_ROWS: list[list[object]] = [
     [
         "dcid:ops_growth",
@@ -2975,8 +2723,6 @@ _ZAMBIA_GROWTH_ROWS: list[list[object]] = [
 ]
 
 
-# The continuation the Zambia growth version stores, inherited from its root: the null-method
-# series of IMF WEO continued by its estimates.
 _ZAMBIA_CONTINUATION = ContinuedSeries(
     method="Estimated", continues=None, provenance="provenance/IMFWorldEconomicOutlook"
 )
@@ -3020,8 +2766,7 @@ def _zambia_growth_store(
 
 
 def _zambia_root(params: object) -> DescriptionRecord:
-    """The root's record, holding a `continue_series` step with `params`, built unvalidated
-    as a record stored before the publish door checked them."""
+    """Built unvalidated, as a record stored before step params were checked."""
     root = _input_record(_ZAMBIA_VERSION, variable="GrossSaving", recipient="country/ZMB")
     step = Step.model_validate(
         {"id": "s1", "op": "continue_series", "policy": "continue_with_source_estimates"}
@@ -3040,11 +2785,9 @@ def _zambia_root(params: object) -> DescriptionRecord:
 def test_a_derived_frame_over_a_continued_series_groups_it_as_its_root_does(
     root_params: object,
 ) -> None:
-    """A derived frame keeps its root's method cells and stores the continuation it inherited,
-    so it holds one series from its first load, the view leaves `measurementMethod` not
-    plural, and an unbound select draws every year. The root's record arriving later, whatever
-    its `continue_series` step holds, changes nothing. Issue: the Zambia chart that drew only
-    2025-2026."""
+    """A derived frame stores the continuation it inherited, so a late root record changes nothing.
+    Guards against the Zambia chart that drew only 2025-2026.
+    """
     clock = Clock()
     store, frame_ref, reader = _zambia_growth_store(
         clock=clock, continuations=[_ZAMBIA_CONTINUATION.as_entry()]
@@ -3073,20 +2816,15 @@ def test_a_derived_frame_over_a_continued_series_groups_it_as_its_root_does(
 @pytest.mark.parametrize(
     ("stored", "steps_late"),
     [
-        # A version published without steps stores the continuations its lineage gives, here
-        # none; the publish filling its steps replaces them with its root's.
         pytest.param([], True, id="late-steps"),
-        # A version recorded before versions stored continuations, whose record is final,
-        # holds them as unknown until the backfill fills them.
+        # A version recorded before versions stored continuations records them as unknown until the
+        # backfill fills them.
         pytest.param(None, False, id="backfilled"),
     ],
 )
 def test_a_cached_frame_regroups_once_its_stored_continuations_arrive(
     stored: list[dict[str, object]] | None, steps_late: bool
 ) -> None:
-    """A computed frame whose stored continuations are none yet or unknown loads ungrouped and
-    is not final; once its root's continuation is stored, the next load past the recheck wait
-    groups the cached frame as one series."""
     clock = Clock()
     store, frame_ref, reader = _zambia_growth_store(clock=clock, continuations=stored)
     reader.inputs = {
@@ -3174,8 +2912,6 @@ def test_a_cached_frame_regroups_under_the_read_of_its_stored_cells(
 def test_a_derived_frame_groups_only_the_series_its_stored_continuation_names(
     continuations: list[dict[str, object]] | None, series_count: int
 ) -> None:
-    """A stored continuation joins the estimates only to the series of the method and source
-    it continued in its root; a version storing none splits on method."""
     store, frame_ref, _ = _zambia_growth_store(clock=Clock(), continuations=continuations)
 
     frame = store.load(frame_ref=frame_ref)
@@ -3184,8 +2920,6 @@ def test_a_derived_frame_groups_only_the_series_its_stored_continuation_names(
 
 
 def test_load_names_each_variable_of_a_join_of_two_quotients_from_the_step_that_wrote_it():
-    """Each quotient's variable takes the name of that quotient's output, and the graph read
-    leaves both out."""
     rows: list[list[object]] = [
         [stat_var, "country/ETH", "2015", 1.0, None, "src_oecd_dac"]
         for stat_var in ("dcid:ops_per_income", "dcid:ops_per_person")
@@ -3220,21 +2954,23 @@ def test_load_names_each_variable_of_a_join_of_two_quotients_from_the_step_that_
     assert graph.node_arcs_many_calls[0] == ("country/ETH",)
 
 
-@pytest.mark.parametrize("joined", [False, True])
-def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(joined: bool):
-    """A sum keeps its input's variable, so the frame's label for it says who is left out, on the
-    side of a join that leaves them out alone. The bare dcid keeps the variable's own label, by
-    which the card names the version the sum read."""
+@pytest.mark.parametrize(
+    ("joined", "in_graph"),
+    [(False, True), (True, True), (False, False)],
+    ids=["alone", "joined", "named-by-the-policy"],
+)
+def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(
+    joined: bool, in_graph: bool
+):
     version = {"id": _AID_VERSION[0], "content_version": _AID_VERSION[1]}
     income = {"id": _INCOME_VERSION[0], "content_version": _INCOME_VERSION[1]}
+    member, name = "country/GBR", "United Kingdom"
+    if not in_graph:
+        member = "groups/WB.IncomeGroup.Low"
+        name = shared_membership_policy().get(member).label
     steps: list[dict[str, object]] = [
         {"id": "s1", "op": "retrieve", "input": version},
-        {
-            "id": "s2",
-            "op": "aggregate",
-            "input": "s1",
-            "params": {"leave_out": [{"column": "financingProvider", "values": ["country/GBR"]}]},
-        },
+        _sum_without("s2", "s1", member),
     ]
     if joined:
         steps += [
@@ -3251,7 +2987,7 @@ def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(joined: b
         graph_labels={
             "Amount_Oda": "Gross ODA",
             "GNI": "Gross national income",
-            "country/GBR": "United Kingdom",
+            **({member: name} if in_graph else {}),
         },
     )
     held = [
@@ -3262,13 +2998,12 @@ def test_load_says_which_member_a_sum_of_an_inputs_variable_leaves_out(joined: b
 
     labels = store.load(frame_ref=frame_ref).labels
 
-    assert labels["dcid:Amount_Oda"] == "Gross ODA from providers other than United Kingdom"
+    assert labels["dcid:Amount_Oda"] == f"Gross ODA from providers other than {name}"
     assert labels["Amount_Oda"] == "Gross ODA"
     assert labels.get("dcid:GNI") == ("Gross national income" if joined else None)
 
 
 def _read_from(reader: RecordReader, *held: DescriptionRecord) -> None:
-    """Give `reader`'s computed record `held` as the versions it was computed from."""
     record = reader.record
     assert record is not None and record.computed is not None
     versions = [InputVersion(id=one.id, content_version=one.content_version) for one in held]
@@ -3288,9 +3023,6 @@ def _sum_without(step_id: str, source: str, *members: str) -> dict[str, object]:
 
 
 def test_load_says_who_a_read_summed_over_several_variables_leaves_out_beside_another():
-    """A read summed over several variables resolves to none, and its cells name its definition.
-    Joined with income, its label still says who is left out, and keeps room for the place a
-    chart adds to it."""
     version = (_FAMILY_ON_A_SIDE, "cv_" + "1" * 32)
     income = {"id": _INCOME_VERSION[0], "content_version": _INCOME_VERSION[1]}
     members = [f"country/A{number}" for number in range(9)]
@@ -3361,8 +3093,6 @@ _US_OUT = "from providers other than United States"
 def test_load_names_who_is_left_out_in_every_name_built_from_a_sum(
     last: dict[str, object], expected: str
 ):
-    """Only the title of the version read is shortened, on either side, so the name always says
-    which side leaves whom out."""
     store, frame_ref, _, reader = computed_frame_store(
         rows=[["dcid:ops_a", "country/ETH", "2015", 1.0, None, None]],
         steps=[
@@ -3385,8 +3115,6 @@ def test_load_names_who_is_left_out_in_every_name_built_from_a_sum(
 
 @pytest.mark.parametrize("two_inputs", [True, False], ids=["a-sum-of-two", "a-change"])
 def test_load_says_who_a_later_sum_leaves_out_of_a_variable_a_step_made(two_inputs: bool):
-    """The sum keeps the variable the step before it made. A step of two inputs reads no one
-    flow family, so its members have no side."""
     made = (
         {"op": "sum", "inputs": {"left": "s1", "right": "s2"}}
         if two_inputs
@@ -3415,8 +3143,6 @@ def test_load_says_who_a_later_sum_leaves_out_of_a_variable_a_step_made(two_inpu
 
 
 def test_load_names_a_comparison_of_one_variable_by_the_entities_its_sides_hold():
-    """A compare frame holds no entity column, so the label read takes the entities from the
-    step's sides, and the variable reads in the order compare subtracts."""
     rows: list[list[object]] = [["dcid:ops_difference", "2015", 1.0, None, "src_oecd_dac"]]
     steps: list[dict[str, object]] = [
         _RETRIEVE_AID,
@@ -3475,7 +3201,6 @@ _RANKS = {"op": "rank", "params": {"per_period": True, "order": "descending"}}
     ],
 )
 def test_load_says_that_the_rows_of_a_variable_are_ranks_by_it(steps, lead):
-    """The bare dcid keeps the variable's own name, which the sentences about the input use."""
     rows: list[list[object]] = [["dcid:Count_Person", "country/ETH", "2015", 1.0, None, None]]
     store, frame_ref, _, _ = computed_frame_store(rows=rows, steps=[_RETRIEVE_AID, *steps])
 
@@ -3489,9 +3214,6 @@ def test_load_says_that_the_rows_of_a_variable_are_ranks_by_it(steps, lead):
 
 
 def _joined_labels(variable, held, *, right):
-    """The labels of a frame whose rows are under `variable`: the ranks of the first version joined
-    with the step `right`. `held` has the one variable of each version's record, `None` for several,
-    and leaves out a version without a record."""
     rows: list[list[object]] = [[variable, "country/ETH", "2015", 1.0, None, None]]
     steps = [
         _RETRIEVE_AID,
@@ -3594,12 +3316,9 @@ _SUMMED_GRANTS = tuple(f"dc/summed/grants{n:02d}" for n in range(64))
 
 
 def _joined_sums_steps() -> list[dict[str, object]]:
-    """A join of two summed versions as its publish posts it: each side's sum of 64 members
-    (`collapse_steps`) and its retrieve, then the join, so the sums are `s1` and `s3`."""
-    steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
-    steps = collapse_steps(
+    steps = summed_steps([], variables=_SUMMED_AID)
+    steps = summed_steps(
         [*steps, Step.model_validate(_RETRIEVE_AID | {"id": "s2"})],
-        trace={},
         variables=_SUMMED_GRANTS,
     )
     return [
@@ -3620,10 +3339,6 @@ def _summed_rows(countries: Sequence[str]) -> list[list[object]]:
     "recipients", [1, refs.LABEL_RESOLUTION_CAP - 2], ids=["one-row", "at-cap"]
 )
 def test_load_reads_the_variables_a_step_summed_in_their_own_read(recipients: int):
-    """The variables each sum step of a computed version's record names are read in a label
-    read of their own, so a frame whose rows fill the first cap (its recipients, variable and
-    provenance) still reads every row ref in the frame's read, which names no summed variable,
-    and every summed variable is labelled."""
     countries = [f"country/R{n:03d}" for n in range(recipients)]
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
     store, frame_ref, graph, _ = computed_frame_store(
@@ -3636,7 +3351,6 @@ def test_load_reads_the_variables_a_step_summed_in_their_own_read(recipients: in
 
     (rows_read,) = [call for call in graph.node_arcs_many_calls if countries[0] in call]
     (described_read,) = [call for call in graph.node_arcs_many_calls if summed[0] in call]
-    # The provenance cell is the cap's last row ref, named by its own read.
     assert {*countries, "ops_joined"} <= set(rows_read)
     assert set(rows_read).isdisjoint(summed)
     assert described_read == summed
@@ -3646,15 +3360,14 @@ def test_load_reads_the_variables_a_step_summed_in_their_own_read(recipients: in
 
 
 def test_load_reads_the_variables_steps_summed_in_step_order_up_to_their_cap():
-    """Past `_DESCRIPTION_LABEL_CAP` described refs, the description read keeps the refs in
-    step order and, within a step, in the step's own order, which is how a step's sentence
-    names them: the first sum steps' variables are read whole and the last step's are cut,
-    whatever their dcids' alphabetical order."""
+    """Past `DESCRIPTION_LABEL_CAP`, refs are kept in step order and within a step in the step's
+    order, which is how its sentence names them.
+    """
     # Each step's variables sort before the previous step's, and within a step in reverse.
     members = [[f"dc/summed/{letter}{n:02d}" for n in reversed(range(64))] for letter in "edcba"]
     steps: list[Step] = []
     for variables in members:
-        steps = collapse_steps(steps, trace={}, variables=variables)
+        steps = summed_steps(steps, variables=variables)
     in_step_order = [ref for variables in members for ref in variables]
     assert len(in_step_order) > refs.DESCRIPTION_LABEL_CAP
     store, frame_ref, graph, _ = computed_frame_store(
@@ -3673,12 +3386,6 @@ def test_load_reads_the_variables_steps_summed_in_step_order_up_to_their_cap():
 
 @pytest.mark.parametrize("failure", ["raised", "left-unread", "left-unread-beside-a-nameless-ref"])
 def test_a_failed_description_label_read_keeps_the_row_labels_and_reads_them_again(failure: str):
-    """A graph failure in the read of the refs a card's description labels, or an answer that
-    leaves some of them unread past its probe budget, costs only the refs it left unread: the
-    frame's row refs keep the labels their own read gave, and the frame is cached, so a load
-    within `_RECHECK` reads the graph no more. A load once `_RECHECK` has passed reads those
-    refs again in one read, and nothing else, and labels them. A ref the read confirmed has no
-    name is not read again."""
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
     unread = summed if failure == "raised" else (_SUMMED_AID[5], _SUMMED_GRANTS[7])
     nameless = (_SUMMED_AID[9],) if failure == "left-unread-beside-a-nameless-ref" else ()
@@ -3713,10 +3420,6 @@ def test_a_failed_description_label_read_keeps_the_row_labels_and_reads_them_aga
 
 
 def test_a_retry_of_more_nameless_refs_than_its_probe_budget_ends(monkeypatch):
-    """Ten refs the graph names nothing for, beside named ones, outnumber a description read's
-    probe budget of four: each read confirms four of them and leaves the rest unread, so each
-    retry reads only those still unread, and once every one is confirmed the frame is cached
-    with no retry due, so a load once `_RECHECK` has passed reads the graph no more."""
     monkeypatch.setattr(
         frames_labels,
         "DESCRIPTION_PROBES",
@@ -3750,9 +3453,6 @@ def test_a_retry_of_more_nameless_refs_than_its_probe_budget_ends(monkeypatch):
 
 
 def test_a_refresh_whose_description_label_read_fails_keeps_the_cached_labels():
-    """A refresh of words gone stale on a new graph generation whose description label read
-    fails keeps the labels the cached frame's good read gave those refs, and only those, and
-    reads them again once `_RECHECK` has passed."""
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
     clock = Clock()
     generation = FakeGeneration(token="gen-1")
@@ -3766,7 +3466,6 @@ def test_a_refresh_whose_description_label_read_fails_keeps_the_cached_labels():
     first = store.load(frame_ref=frame_ref)
     generation.advance("gen-2")
     graph._labels.update({ref: f"Renamed {ref}" for ref in summed})
-    # The new generation names no row ref the failed read did not read.
     del graph._labels["country/ETH"]
     graph.raise_for = frozenset({_SUMMED_AID[0]})
 
@@ -3795,8 +3494,6 @@ def test_a_refresh_whose_description_label_read_fails_keeps_the_cached_labels():
 def _summed_store_on_generations(
     *, clock: Clock
 ) -> tuple[LiveFrameStore, FrameRef, FakeGraphReader, FakeGeneration]:
-    """A store over a join of two sums whose members the graph names, on graph generation
-    `gen-1`, and on `clock`."""
     generation = FakeGeneration(token="gen-1")
     store, frame_ref, graph, _ = computed_frame_store(
         rows=_summed_rows(["country/ETH"]),
@@ -3809,9 +3506,6 @@ def _summed_store_on_generations(
 
 
 def test_a_retry_that_finds_a_ref_has_no_name_drops_the_label_a_refresh_kept():
-    """A refresh on a new graph generation that leaves a ref unread keeps the label the cached
-    frame held for it; the retry that then finds the graph names nothing for the ref drops
-    that label."""
     clock = Clock()
     store, frame_ref, graph, generation = _summed_store_on_generations(clock=clock)
     ref = _SUMMED_AID[3]
@@ -3831,9 +3525,6 @@ def test_a_retry_that_finds_a_ref_has_no_name_drops_the_label_a_refresh_kept():
 
 
 def test_a_retry_after_a_failed_refresh_waits_for_the_refresh_retry():
-    """A refresh on a new graph generation that fails puts off a retry of unread description
-    refs already due with its own, so no load reads those refs under the new generation into a
-    frame stamped with the old one."""
     clock = Clock()
     store, frame_ref, graph, generation = _summed_store_on_generations(clock=clock)
     graph.unread = frozenset({_SUMMED_AID[3]})
@@ -3853,9 +3544,6 @@ def test_a_retry_after_a_failed_refresh_waits_for_the_refresh_retry():
 
 
 def test_a_retry_names_the_computed_variables_from_the_refs_it_read():
-    """A computed variable named from an input version that a caveat's family series labels
-    is named from the version's stored label while the family definition read fails, and
-    from the family's label once a retry reads it."""
     steps: list[dict[str, object]] = [
         {
             "id": "s1",
@@ -3896,9 +3584,6 @@ def test_a_retry_names_the_computed_variables_from_the_refs_it_read():
 
 
 class _HeldDescriptionGraph(FakeGraphReader):
-    """A graph whose read of a summed variable waits until the test sets `release`, then
-    fails, and which records the deadline each read is given."""
-
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.entered = threading.Event()
@@ -3912,8 +3597,8 @@ class _HeldDescriptionGraph(FakeGraphReader):
         self.deadlines.append((dcids, deadline))
         if _SUMMED_AID[0] in dcids:
             self.entered.set()
-            # A bound past the tests' 30 s joins, so a store that waits for this read fails
-            # its test instead of hanging the worker.
+            # A bound past the tests' 30 s joins, so a store that waits for this read fails its test
+            # instead of hanging the worker.
             self.release.wait(timeout=60)
             self.finished.set()
             raise GraphReadError("the description read ran out of time")
@@ -3933,24 +3618,18 @@ class _HeldDescriptionGraph(FakeGraphReader):
 def _load_on_a_thread(
     store: LiveFrameStore, frame_ref: FrameRef, *, timeout_seconds: float
 ) -> tuple[threading.Thread, list[ResolvedFrame]]:
-    """Start `store.load` of `frame_ref` on a thread, its reads bounded to `timeout_seconds`,
-    and return the thread and the list its frame is appended to."""
     loaded: list[ResolvedFrame] = []
 
     def load() -> None:
         with frame_reads_bounded_by(timeout_seconds=timeout_seconds):
             loaded.append(store.load(frame_ref=frame_ref))
 
-    # The load runs in a copy of the test's context, which binds its catalogue and indexes.
     thread = threading.Thread(target=copy_context().run, args=(load,), daemon=True)
     thread.start()
     return thread, loaded
 
 
 def test_a_slow_description_label_read_leaves_the_later_reads_their_time():
-    """The description label read stops at a share of the load's time, so the anchor's
-    left-out label read and the citation read after it are given the load's deadline, two
-    thirds of a 30 s load later than the description read's, however long that read runs."""
     recipes = _FakeRecipeReader()
     store, frame_ref, _, _ = computed_frame_store(
         rows=_summed_rows(["country/ETH"]),
@@ -3981,15 +3660,13 @@ def test_a_slow_description_label_read_leaves_the_later_reads_their_time():
 def test_a_load_whose_frame_label_read_fails_does_not_wait_for_its_description_read(
     monkeypatch,
 ):
-    """When the frame's own label read fails, the load is not cached, so it returns while its
-    description label read is still held, and that read's end later changes nothing."""
     store, frame_ref, _, _ = computed_frame_store(
         rows=_summed_rows(["country/ETH"]), steps=_joined_sums_steps()
     )
     graph = _HeldDescriptionGraph(raise_for=frozenset({"country/ETH"}))
     store._deps.graph = cast("Any", graph)
-    # A pool and probe slots of the test's own, so the held read ends within the test, whether
-    # it was cancelled, ran or is still starting, and holds no slot past it.
+    # A pool and probe slots of the test's, so the held read ends within the test and keeps no slot
+    # past it.
     pool = ThreadPoolExecutor(max_workers=8)
     monkeypatch.setattr(frames_labels, "DESCRIPTION_LABEL_POOL", pool)
     monkeypatch.setattr(
@@ -4012,9 +3689,6 @@ def test_a_load_whose_frame_label_read_fails_does_not_wait_for_its_description_r
 
 
 class _SlowRowReadGraph(FakeGraphReader):
-    """A graph whose first read of the frame's rows moves the store's clock on (`advance`),
-    and which records each read's dcids, its deadline and the store's clock once it answers."""
-
     def __init__(self, *, clock: Callable[[], float], advance: Callable[[], None], **kwargs):
         super().__init__(**kwargs)
         self._clock = clock
@@ -4038,10 +3712,9 @@ class _SlowRowReadGraph(FakeGraphReader):
 def test_a_description_label_read_run_on_the_loads_thread_takes_its_share_when_it_starts(
     monkeypatch,
 ):
-    """A description label read still queued when the frame's row read ends runs on the load's
-    thread, and its deadline is a share of the time left then: a row read that took 15 s of a
-    29 s load leaves it a third of the 14 s that remain, where a deadline taken when the load
-    began would already have passed."""
+    """A row read that took 15 s of a 29 s load leaves a queued description read a third of the 14 s
+    that remain; a deadline taken at the start would have passed.
+    """
     offset = [0.0]
 
     def clock() -> float:
@@ -4053,7 +3726,6 @@ def test_a_description_label_read_run_on_the_loads_thread_takes_its_share_when_i
     monkeypatch.setattr(frame_store, "time", SimpleNamespace(monotonic=clock))
     monkeypatch.setattr(frames_labels, "time", SimpleNamespace(monotonic=clock))
     monkeypatch.setattr(frames_cache, "time", SimpleNamespace(monotonic=clock))
-    # A pool whose one worker is held, so the description read stays queued.
     busy = ThreadPoolExecutor(max_workers=1)
     held = threading.Event()
     busy.submit(held.wait, 30)
@@ -4083,8 +3755,6 @@ def test_a_description_label_read_run_on_the_loads_thread_takes_its_share_when_i
 
 
 def test_a_described_provenance_past_the_row_cap_is_named_by_the_frame_read():
-    """A provenance cell a card's description names that falls past the frame's label cap is
-    named with the frame's provenances."""
     countries = [f"country/R{n:03d}" for n in range(refs.LABEL_RESOLUTION_CAP)]
     rows = _summed_rows(countries)
     rows.append(["dcid:ops_joined", "country/ETH", "2015", 1.0, "USDollar", "provenance/Late"])
@@ -4115,8 +3785,6 @@ def test_a_described_provenance_past_the_row_cap_is_named_by_the_frame_read():
 def test_a_description_label_read_logs_the_refs_it_leaves_unread(
     caplog, raise_for: frozenset[str], unread: frozenset[str], logged: int
 ):
-    """The description label read logs as `label_unread` the number of refs it returns as
-    unread: every ref when the read raises, else those the graph left unconfirmed."""
     fake = FakeGraphReader(labels={"dc/a": "A", "dc/b": "B", "dc/c": "C"}, raise_for=raise_for)
     fake.unread = unread
 
@@ -4131,10 +3799,9 @@ def test_a_description_label_read_logs_the_refs_it_leaves_unread(
 
 
 def test_a_description_label_read_probes_within_its_share_of_the_probe_pool(monkeypatch):
-    """A description label read takes the probe slots free when it starts, two slots for each
-    probe its budget allows, one per backend, so description reads never hold more than
-    `_DESCRIPTION_PROBE_SLOTS` of the graph client's probe pool however many run at once: a
-    read while another holds every slot sends no probe."""
+    """Two slots for each probe the budget allows, one per backend, so description reads never
+    exceed `DESCRIPTION_PROBE_SLOTS`.
+    """
     monkeypatch.setattr(
         frames_labels,
         "DESCRIPTION_PROBES",
@@ -4195,9 +3862,6 @@ STEPS_WITHOUT_STAT_VAR: list[dict[str, object]] = [
 def test_load_words_a_variable_no_step_names_from_its_composed_entry(
     monkeypatch, cap, graph_refs, expected_labels, steps
 ):
-    """A record whose steps name no variable, or that holds none, words each composed entry
-    from its sides. The sides join the label read ahead of the column refs, a family ref on a
-    side takes its stored definition, and a variable an entry names is left out of the read."""
     if cap is not None:
         monkeypatch.setattr(refs, "LABEL_RESOLUTION_CAP", cap)
     store, frame_ref, graph, _ = computed_frame_store(
@@ -4240,9 +3904,6 @@ _STORED_COMPOSED: list[object] = [
 def test_a_version_with_no_record_names_its_composed_variables_from_its_stored_lineage(
     stored_composed, expected
 ):
-    """A computed version that holds no record yet, as before the backfill describes it or
-    after its publish could not, words its composed variables from the list its stored lineage
-    holds, as its record would. A list that does not read keeps the refs and loads."""
     store, frame_ref, _, reader = computed_frame_store(
         rows=COMPOSED_ROWS, stored_composed=stored_composed
     )
@@ -4256,8 +3917,6 @@ def test_a_version_with_no_record_names_its_composed_variables_from_its_stored_l
 
 
 def test_load_words_a_composed_entry_from_bare_refs_when_the_graph_read_fails():
-    """A failed graph read leaves the graph side as its bare dcid and the load uncached, so
-    the next load reads again."""
     store, frame_ref, graph, _ = computed_frame_store(
         rows=COMPOSED_ROWS, composed=[SUM_ENTRY], raise_for=frozenset({"Count_Person"})
     )
@@ -4270,8 +3929,6 @@ def test_load_words_a_composed_entry_from_bare_refs_when_the_graph_read_fails():
 
 
 def test_load_leaves_a_variable_no_step_and_no_entry_names_with_its_ref():
-    """An entry whose relation has no wording, and a variable the record does not name, keep
-    their refs."""
     store, frame_ref, _, _ = computed_frame_store(
         rows=COMPOSED_ROWS,
         composed=[SUM_ENTRY.model_copy(update={"relation": "product"})],
@@ -4328,8 +3985,6 @@ _LONG_LABELS = {"LongA": "A" * 150, "LongB": "B" * 150, "GDP": "Nominal GDP", "L
     ],
 )
 def test_load_keeps_both_sides_of_a_long_name_within_label_max(composed, steps, expected):
-    """A name of two sides shortens the longer sides to fit `LABEL_MAX`, so both sides and the
-    word between them stay."""
     rows: list[list[object]] = [["dcid:ops_a", "country/ETH", "2015", 1.0, None, None]]
     store, frame_ref, _, _ = computed_frame_store(
         rows=rows, composed=composed, steps=steps, graph_labels=_LONG_LABELS
@@ -4344,9 +3999,6 @@ def test_load_keeps_both_sides_of_a_long_name_within_label_max(composed, steps, 
 def test_load_names_a_variable_once_a_record_written_after_the_first_load_arrives(
     bind_catalogue,
 ):
-    """A frame cached before its record existed takes the step names on the load that reads
-    the record. That load alone re-reads the frame's labels, in one read stamped with the
-    generation and build it runs under; a cache hit around it reads no labels."""
     rows: list[list[object]] = [["dcid:ops_per_income", "country/ETH", "2015", 1.0, None, None]]
     steps: list[dict[str, object]] = [
         *STEPS_WITHOUT_STAT_VAR[:2],
@@ -4390,15 +4042,11 @@ def test_load_names_a_variable_once_a_record_written_after_the_first_load_arrive
     assert cached == second
 
 
-# -- load(): family-ref labels ----------------------------------------------
-
-
 def _family_ref_frame_ref(*, spec_id: str = "spec_" + "e" * 32) -> FrameRef:
     return FrameRef(spec_id=spec_id, content_version="cv_" + "f" * 32)
 
 
 def _family_ref_rows(*, family_spec_id: str) -> tuple[dict[str, object], ...]:
-    """Build a collapsed row with no role column."""
     return (
         {
             "stat_var": f"dcid:{family_spec_id}",
@@ -4411,11 +4059,6 @@ def _family_ref_rows(*, family_spec_id: str) -> tuple[dict[str, object], ...]:
 
 @dataclass
 class FakeSpecReader:
-    """Record batched definition reads, the label read, and optionally raise for quarantined
-    IDs or an unavailable registry. `served` holds the served ids bound to a posted id, newest
-    first. `unavailable` fails the batched read, and `definition_error` is raised by the single
-    reads, the served-id read the revocation scope makes among them."""
-
     definitions: dict[str, StoredDefinition] = field(default_factory=dict)
     served: dict[str, tuple[str, ...]] = field(default_factory=dict)
     quarantined: frozenset[str] = frozenset()
@@ -4505,7 +4148,6 @@ _ODA_GRANTS_ROW = CodeRow(
 
 
 def test_load_labels_a_family_ref_from_the_stored_definition_through_the_code_index():
-    """A collapsed family label joins the bound slot labels from the code index."""
     family_spec_id = "spec_" + "c" * 32
     frame_ref = _family_ref_frame_ref()
     data = json.dumps(
@@ -4551,14 +4193,11 @@ def test_load_labels_a_family_ref_from_the_stored_definition_through_the_code_in
 
     assert resolved.labels == {f"dcid:{family_spec_id}": "Education, ODA Grants"}
     assert spec_reader.calls == [(family_spec_id,)]
-    # No graph node names a family, so the graph reads only the frame's other ref, its
-    # provenance column, which the name read names.
     assert graph.node_arcs_many_calls == []
     assert [dcids for dcids, _, _ in graph.node_arc_targets_many_requests] == [("src_oecd_dac",)]
 
 
 def test_load_labels_a_family_ref_on_a_published_ops_frame():
-    """Family labels do not depend on the frame ID prefix."""
     family_spec_id = "spec_" + "d" * 32
     frame_ref = _published_ops_frame_ref()
     data = json.dumps(
@@ -4600,7 +4239,6 @@ def test_load_labels_a_family_ref_on_a_published_ops_frame():
 
 
 def test_load_family_ref_falls_back_to_the_raw_ref_when_the_spec_id_is_unknown():
-    """An unknown family ID stays unlabeled without failing the load."""
     family_spec_id = "spec_" + "9" * 32
     frame_ref = _family_ref_frame_ref()
     data = json.dumps(
@@ -4629,7 +4267,6 @@ def test_load_family_ref_falls_back_to_the_raw_ref_when_the_spec_id_is_unknown()
 
 
 def test_load_family_ref_falls_back_when_no_spec_reader_is_configured():
-    """Without a spec reader, family refs remain unlabeled."""
     family_spec_id = "spec_" + "8" * 32
     frame_ref = _family_ref_frame_ref()
     data = json.dumps(
@@ -4680,7 +4317,6 @@ def test_load_family_ref_falls_back_when_the_spec_id_is_quarantined():
 
 
 def test_load_labels_a_family_ref_and_a_graph_ref_from_the_same_frame_independently():
-    """A graph batch failure does not affect separately resolved family labels."""
     family_spec_id = "spec_" + "6" * 32
     frame_ref = _family_ref_frame_ref()
     rows = (
@@ -4730,11 +4366,7 @@ def test_load_labels_a_family_ref_and_a_graph_ref_from_the_same_frame_independen
     assert resolved.labels == {f"dcid:{family_spec_id}": "Education"}
 
 
-# -- load(): refusals -----------------------------------------------------
-
-
 def test_load_resolves_a_published_ops_frame():
-    """A published `ops_`/`ocv_` frame resolves through the normal load path."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     store = build_store(snapshots=snapshots, artifacts=artifacts)
 
@@ -4745,7 +4377,6 @@ def test_load_resolves_a_published_ops_frame():
 
 
 def _citing_graph() -> FakeGraphReader:
-    """A graph holding the fixture frame's `src_oecd_dac` provenance and its licence."""
     return FakeGraphReader(
         arcs={
             "src_oecd_dac": {
@@ -4791,8 +4422,6 @@ _OECD_CITATION = {
 
 
 def _served(citation: Mapping[str, Any]) -> dict[str, Any]:
-    """`citation` as a served manifest carries it: each source's `licence`, `licence_type` and
-    `licence_url` beside the stored `license*` members, with the same values."""
     return {
         **citation,
         "sources": [
@@ -4813,11 +4442,9 @@ _OPS_CITATION = {
         retrieved=_NOW.date(), sources=["OECD Creditor Reporting System"], processed=True
     ),
 }
-"""`_OECD_CITATION` as a computed version cites it, as processed by the DFO."""
 
 
 def test_load_cites_the_distinct_upstream_provenances_of_a_published_ops_frame():
-    """Nine rows sharing one provenance ref give one cited source, beside the lineage body."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     store = build_store(snapshots=snapshots, artifacts=artifacts, graph=_citing_graph())
 
@@ -4830,9 +4457,6 @@ def test_load_cites_the_distinct_upstream_provenances_of_a_published_ops_frame()
 
 
 def test_load_cites_a_composite_ops_frame_by_its_component_tables():
-    """An ops frame keeping a composite's provenance cites the composite's component table,
-    as a version of the composite does, and reads no node for the composite, which the graph
-    does not hold."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     rows = [{**row, "provenance": DAC2A_BILATERAL} for row in malaria_ethiopia_rows()]
     data = json.dumps(build_frame_doc(role_keys=("recipient",), rows=rows)).encode("utf-8")
@@ -4854,7 +4478,6 @@ def test_load_cites_a_composite_ops_frame_by_its_component_tables():
 
 
 def test_load_caches_an_ops_frame_s_citation_with_the_frame():
-    """A cache hit serves the citation without reading the graph again."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     graph = _citing_graph()
     store = build_store(snapshots=snapshots, artifacts=artifacts, graph=graph)
@@ -4868,7 +4491,6 @@ def test_load_caches_an_ops_frame_s_citation_with_the_frame():
 
 
 def test_load_leaves_an_ops_citation_out_when_the_graph_fails_and_reads_it_next_load(caplog):
-    """A failed citation read is logged, still loads the frame, and is not cached in place of one."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     graph = _citing_graph()
     graph.raise_for = frozenset({"src_oecd_dac"})
@@ -4889,8 +4511,6 @@ def test_load_leaves_an_ops_citation_out_when_the_graph_fails_and_reads_it_next_
 
 
 class _FailingOnceDescriptionReader:
-    """Raises `raise_first()` on its first read and returns `record` after."""
-
     def __init__(self, record: DescriptionRecord, *, raise_first: Callable[[], None]) -> None:
         self.record = record
         self.raise_first = raise_first
@@ -4914,11 +4534,7 @@ def _invalid_stored_record() -> None:
 _LEDGER = "provenance/Ledger"
 
 
-# A code index whose one dataset, the ledger, declares overlapping accounts among its members.
 class _LedgerIndex:
-    """The shared code index, with `_LEDGER` as its one dataset, whose members report
-    overlapping accounts from the North and South provenances."""
-
     datasets: Final = {_LEDGER: SimpleNamespace(members_report_overlapping_accounts=True)}
 
     @staticmethod
@@ -4957,11 +4573,6 @@ _COMBINED_TWO = {
 def test_a_dataset_record_s_combined_caveat_is_the_one_its_stored_warnings_give(
     warnings: list[dict], caveats: list[CaveatFact]
 ):
-    """The version record beside a card's frame states the `reporters_combined` caveat its
-    version's stored warnings give, as the description door does
-    (`description_record.served_record`), whatever the frame's cells name. A card counts its
-    drawn rows under the code index's overlap policy whatever the version's trace names
-    (`ResolvedFrame.overlapping_reporters`)."""
     frame_ref = malaria_ethiopia_frame_ref()
     rows = [
         {**row, "reporting_organisation": reporter}
@@ -5020,9 +4631,6 @@ def test_a_dataset_record_s_combined_caveat_is_the_one_its_stored_warnings_give(
 def test_a_cached_frame_s_record_follows_its_version_s_stored_warnings(
     first: list[dict], then: list[dict], caveats: list[CaveatFact]
 ):
-    """A backfill writes a version's warnings after a card loaded and cached its frame. The
-    next load states the caveat the version's warnings give now, from the cached record and
-    with no frame fetched again."""
     frame_ref = malaria_ethiopia_frame_ref()
     artifacts = _FakeArtifactStore()
     data = json.dumps(
@@ -5062,10 +4670,6 @@ def test_a_cached_frame_s_record_follows_its_version_s_stored_warnings(
 
 
 def test_a_cached_computed_frame_s_record_follows_its_serving_run_row():
-    """A run writes a warning row for a computed frame after a card loaded and cached it. The
-    next load states the `reporters_combined` caveat and the last step's count the row gives,
-    from the cached record, with no frame fetched again. It reads the pair's run warning rows
-    alone, never the recipe body, which a cache hit holds no use for."""
     recipes = _FakeRecipeReader()
     store, frame_ref, _, _ = computed_frame_store(
         rows=_ZAMBIA_GROWTH_ROWS,
@@ -5110,10 +4714,6 @@ def test_a_cached_computed_frame_s_record_follows_its_serving_run_row():
 
 
 def test_an_unsettled_card_with_a_reporter_warning_keeps_its_words_through_a_recheck():
-    """A computed frame whose record holds `steps: null` is read again once the recheck wait
-    passes. Its run row warns `reporters_combined`, which the load states on the way out; the
-    cache holds the stored record, so the record read again is unchanged and the load re-reads
-    no label, citation or anchor."""
     clock = Clock()
     recipes = _FakeRecipeReader()
     store, frame_ref, graph, _ = computed_frame_store(
@@ -5156,9 +4756,9 @@ _SUMMED_WARNING = {"code": "reporters_summed", "severity": "warn", "message": "s
 
 
 def test_a_computed_record_keeps_the_step_its_run_flagged_summed():
-    """A share of a filter over a root whose version summed reporters: the run flagged the
-    retrieve step, and the warning names no step, so a read keeps that flag and its caveat
-    rather than moving them to the last step."""
+    """A run warning names no step, so a read keeps the flag the run put on the retrieve step rather
+    than moving it to the last one.
+    """
     record = _computed_record(_published_ops_frame_ref()).model_copy(
         update={
             "schema_version": 4,
@@ -5187,7 +4787,6 @@ def _steps(*steps: dict[str, object]) -> list[Step]:
 
 
 def _dataset_record(*, steps: list[dict[str, object]], caveats: list[CaveatFact]):
-    """A dataset version's record, of schema version 4, holding `steps` and `caveats`."""
     return _computed_record(_published_ops_frame_ref()).model_copy(
         update={
             "computed": None,
@@ -5200,8 +4799,6 @@ def _dataset_record(*, steps: list[dict[str, object]], caveats: list[CaveatFact]
 
 
 def test_a_record_whose_reporter_caveat_stands_is_served_as_stored():
-    """The stored `reporters_summed` caveat leads a projected one, and the warnings hold
-    `reporters_summed`, so the read changes nothing and keeps their order."""
     caveats = [
         CaveatFact(kind="reporters_summed", step="s2"),
         CaveatFact(kind="estimated", periods=["2024"]),
@@ -5221,8 +4818,6 @@ def test_a_record_whose_reporter_caveat_stands_is_served_as_stored():
 
 
 def test_a_summed_dataset_record_with_no_sum_step_keeps_its_stored_caveat():
-    """No step of the record can carry the flag, so the `reporters_summed` caveat it stores
-    stands while the warnings hold that code."""
     caveat = CaveatFact(kind="reporters_summed", step="s1")
     record = _dataset_record(
         steps=[{"id": "s1", "op": "retrieve", "input": _version_input("Gross saving", "5")}],
@@ -5235,8 +4830,6 @@ def test_a_summed_dataset_record_with_no_sum_step_keeps_its_stored_caveat():
 
 
 def test_a_computed_record_whose_caveats_are_unknown_still_states_its_step_count():
-    """The record's caveats are unknown, so they stay unknown, and its last step states the
-    count the warnings give."""
     record = _computed_record(
         _published_ops_frame_ref(),
         steps=[
@@ -5252,8 +4845,6 @@ def test_a_computed_record_whose_caveats_are_unknown_still_states_its_step_count
 
 
 def test_a_failed_record_read_fails_the_load_before_the_frame_is_fetched():
-    """A store outage on the record read raises, so no frame loads without the record its
-    version holds; the next load reads the record and fetches the frame once."""
     snapshots, artifacts, frame_ref, digest = happy_path_fixture()
     record = _record_stub()
     reader = _FailingOnceDescriptionReader(record, raise_first=_store_unavailable)
@@ -5269,8 +4860,6 @@ def test_a_failed_record_read_fails_the_load_before_the_frame_is_fetched():
 
 
 def test_load_caches_a_frame_with_no_record_when_its_stored_record_fails_validation(caplog):
-    """A stored record that fails validation is logged once as an error, and the frame loads
-    and is cached with none, since reading it again returns the same record."""
     snapshots, artifacts, frame_ref, _ = happy_path_fixture()
     record = _record_stub()
     reader = _FailingOnceDescriptionReader(record, raise_first=_invalid_stored_record)
@@ -5290,9 +4879,6 @@ def test_load_caches_a_frame_with_no_record_when_its_stored_record_fails_validat
 
 
 def test_a_failed_record_read_on_a_cached_unsettled_frame_fails_the_load_and_keeps_the_cache():
-    """A computed record holding `steps: null` is read again once the recheck wait passes. A
-    store outage on that read raises without a label read and leaves the cached frame, so the
-    next load reads the record again and serves the cached record and composed labels."""
     clock = Clock()
     store, frame_ref, graph, reader = computed_frame_store(
         rows=COMPOSED_ROWS, composed=[SUM_ENTRY, QUOTIENT_ENTRY], clock=clock
@@ -5323,8 +4909,6 @@ def test_a_failed_record_read_on_a_cached_unsettled_frame_fails_the_load_and_kee
 def test_load_caches_an_ops_frame_unless_a_documentation_read_failed(
     monkeypatch: pytest.MonkeyPatch, raised: Exception, cached: bool
 ):
-    """A source the graph documents nothing for is a lasting answer and caches; a failed
-    documentation read is read again on the first load past the retry wait."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     graph = _citing_graph()
     clock = Clock()
@@ -5348,8 +4932,6 @@ def test_load_caches_an_ops_frame_unless_a_documentation_read_failed(
 
 
 def thin_spec_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore, FrameRef, dict]:
-    """A root frame whose stored citation predates licence types, licence URLs and
-    documentation: those three fields are null and its label is the stored one."""
     snapshots, artifacts, frame_ref, _ = happy_path_fixture()
     thin = json.loads(json.dumps(_OECD_CITATION))
     thin["sources"][0].update(
@@ -5369,7 +4951,6 @@ _HEALED_THIN_CITATION = {
 
 
 def documenting_graph() -> FakeGraphReader:
-    """`_citing_graph`, with the pipeline's last and next refresh dates on `src_oecd_dac`."""
     graph = _citing_graph()
     graph._arcs["src_oecd_dac"] |= {
         "lastDataRefreshDate": ("2026-10-08",),
@@ -5386,8 +4967,6 @@ def documenting_graph() -> FakeGraphReader:
     ],
 )
 def test_load_carries_what_each_cited_source_s_document_says_and_caches_it(fixture):
-    """The citation read documents each source once, and the frame carries the source's last
-    download and next release with its cached citation."""
     snapshots, artifacts, frame_ref, _ = fixture()
     graph = documenting_graph()
     store = build_store(snapshots=snapshots, artifacts=artifacts, graph=graph)
@@ -5406,8 +4985,6 @@ def test_load_carries_what_each_cited_source_s_document_says_and_caches_it(fixtu
 
 
 def test_load_fills_a_root_frame_s_empty_citation_fields_from_the_graph():
-    """A card export cites the stored citation with its null licence type and documentation
-    filled live; the stored label stands, and the filled citation caches with the frame."""
     snapshots, artifacts, frame_ref, thin = thin_spec_fixture()
     graph = _citing_graph()
     store = build_store(snapshots=snapshots, artifacts=artifacts, graph=graph)
@@ -5424,8 +5001,6 @@ def test_load_fills_a_root_frame_s_empty_citation_fields_from_the_graph():
 
 
 def _full_spec_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore, FrameRef, str]:
-    """A root frame whose stored citation sets every field a live read fills, and cites its one
-    source at two processing levels."""
     snapshots, artifacts, frame_ref, digest = happy_path_fixture()
     full = json.loads(json.dumps(_OECD_CITATION))
     source = full["sources"][0]
@@ -5443,10 +5018,6 @@ def _full_spec_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore, Frame
 
 
 def test_a_root_frame_s_full_citation_is_read_only_once_the_frame_holds_a_record():
-    """A stored citation with every field set reads nothing while the frame holds no record.
-    A record arriving on the cached frame re-runs the citation read, which documents each
-    distinct source once, under the call's `citation` phase, so a described card words what
-    its document says."""
     snapshots, artifacts, frame_ref, _ = _full_spec_fixture()
     graph = documenting_graph()
     reader = RecordReader(None)
@@ -5491,10 +5062,6 @@ def test_load_keeps_a_root_frame_s_stored_citation_when_the_read_fails_and_reads
 def test_a_failed_documentation_read_caches_the_frame_and_retries_only_the_fill(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The labels answer but the documentation read fails: the frame caches with the citation
-    that read left, and loads within the retry wait serve it with no citation read. Each load
-    past the wait retries only the citation fill, fetching no artifact, until one answers and
-    the frame serves from the cache."""
     snapshots, artifacts, frame_ref, _ = thin_spec_fixture()
     graph = _citing_graph()
     clock = Clock()
@@ -5532,7 +5099,6 @@ def test_a_failed_documentation_read_caches_the_frame_and_retries_only_the_fill(
 
 
 def _two_source_ops_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore, FrameRef]:
-    """A published `ops_` frame whose rows carry `src_oecd_dac`, then `src_imf`."""
     frame_ref = _published_ops_frame_ref()
     rows = [
         *malaria_ethiopia_rows(),
@@ -5553,7 +5119,6 @@ def _two_source_ops_fixture() -> tuple[_FakeSnapshotReader, _FakeArtifactStore, 
 
 
 def _citation_requests(graph: FakeGraphReader) -> list[tuple[tuple[str, ...], float | None]]:
-    """The citation reads `load` sent, told apart from the label read by asking for licences."""
     return [
         (dcids, deadline)
         for dcids, properties, deadline in graph.node_arcs_many_requests
@@ -5562,8 +5127,6 @@ def _citation_requests(graph: FakeGraphReader) -> list[tuple[tuple[str, ...], fl
 
 
 def test_load_reads_citations_for_capped_refs_and_cites_the_rest_by_ref(monkeypatch):
-    """Refs past the cap are never sent to the graph and are cited by their ref alone."""
-
     monkeypatch.setattr(frames_citations, "CITATION_READ_CAP", 1)
     snapshots, artifacts, frame_ref = _two_source_ops_fixture()
     graph = _citing_graph()
@@ -5601,9 +5164,6 @@ def test_load_reads_citations_for_capped_refs_and_cites_the_rest_by_ref(monkeypa
 
 
 def test_load_reads_a_root_frame_s_capped_sources_and_keeps_the_rest_as_stored(monkeypatch):
-    """A root frame's stored sources past the cap are never read, neither their citation nor
-    their documentation, and stand as stored; the sources within it are filled."""
-
     monkeypatch.setattr(frames_citations, "CITATION_READ_CAP", 1)
     snapshots, artifacts, frame_ref, thin = thin_spec_fixture()
     imf = {**thin["sources"][0], "ref": "src_imf", "label": "src_imf"}
@@ -5634,8 +5194,6 @@ def test_load_reads_a_root_frame_s_capped_sources_and_keeps_the_rest_as_stored(m
 
 
 def test_load_bounds_its_label_and_citation_reads_by_its_read_budget_less_grace():
-    """The label read and every citation read carry one absolute deadline, the load's budget
-    less its grace."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     graph = _citing_graph()
     store = build_store(
@@ -5656,7 +5214,6 @@ def test_load_bounds_its_label_and_citation_reads_by_its_read_budget_less_grace(
 
 
 def test_load_bounds_its_graph_reads_by_an_earlier_door_deadline():
-    """A door deadline earlier than the store's own budget is the one the graph reads carry."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     graph = _citing_graph()
     store = build_store(
@@ -5676,7 +5233,6 @@ def test_load_bounds_its_graph_reads_by_an_earlier_door_deadline():
 
 
 def test_load_refuses_an_unpublished_ops_prefixed_spec_id_as_ops_unsupported():
-    """An unpublished `ops_` pair returns `ops_unsupported` after one version lookup."""
     snapshots = _FakeSnapshotReader()
     artifacts = _FakeArtifactStore()
     store = build_store(snapshots=snapshots, artifacts=artifacts)
@@ -5712,7 +5268,6 @@ def test_load_refuses_unknown_when_no_version_record_exists():
     ],
 )
 def test_load_refuses_a_revoked_version(frame_ref_factory):
-    """A revocation blocks ordinary and published `ops_` frames."""
     frame_ref = frame_ref_factory()
     snapshots = _FakeSnapshotReader(
         versions={(frame_ref.spec_id, frame_ref.content_version): _version(frame_ref)},
@@ -5732,7 +5287,6 @@ def test_load_refuses_a_revoked_version(frame_ref_factory):
 
 
 def test_load_refuses_a_collapsed_frame_whose_base_version_is_revoked():
-    """Revoking the base version also blocks a collapsed version."""
     frame_ref = malaria_ethiopia_frame_ref()
     snapshots = _FakeSnapshotReader(
         versions={
@@ -5751,12 +5305,11 @@ def test_load_refuses_a_collapsed_frame_whose_base_version_is_revoked():
 
     assert excinfo.value.reason == "revoked"
     assert "base-takedown" in excinfo.value.detail
-    # Names the ref the caller actually asked for, not the base version.
+    # Names the ref the caller asked for, not the base version.
     assert repr(frame_ref.content_version) in excinfo.value.detail
 
 
 def test_load_resolves_a_collapsed_frame_whose_base_version_is_not_revoked():
-    """A non-revoked base version remains available."""
     frame_ref = malaria_ethiopia_frame_ref()
     data = _frame_bytes()
     artifacts = _FakeArtifactStore()
@@ -5800,7 +5353,6 @@ def test_load_refuses_when_no_location_is_servable():
 
 
 def test_load_refuses_a_published_ops_frame_aged_out_of_the_working_tier():
-    """An expired working-tier `ops_` frame returns `expired` when no pinned copy exists."""
     frame_ref = _published_ops_frame_ref()
     long_ago = _NOW - timedelta(days=365)
     snapshots = _FakeSnapshotReader(
@@ -5830,7 +5382,6 @@ def test_load_refuses_a_published_ops_frame_aged_out_of_the_working_tier():
 def test_load_refuses_a_version_holding_no_stored_frame(
     media_type: str, rendering: dict[str, object]
 ):
-    """A requested Parquet file shares the canonical frame's media type and is no frame."""
     frame_ref = malaria_ethiopia_frame_ref()
     snapshots = _FakeSnapshotReader(
         versions={(frame_ref.spec_id, frame_ref.content_version): _version(frame_ref)},
@@ -5885,9 +5436,6 @@ def test_load_refuses_expired_when_artifact_bytes_are_gone():
     assert excinfo.value.reason == "expired"
 
 
-# -- Cache: byte-bound eviction --------------------------------------------
-
-
 def _seed_frame_ref(
     *, snapshots: _FakeSnapshotReader, artifacts: _FakeArtifactStore, spec_suffix: str
 ) -> FrameRef:
@@ -5907,8 +5455,7 @@ def test_cache_evicts_oldest_insertion_once_over_the_byte_budget():
     ref_a = _seed_frame_ref(snapshots=snapshots, artifacts=artifacts, spec_suffix="a")
     ref_b = _seed_frame_ref(snapshots=snapshots, artifacts=artifacts, spec_suffix="b")
 
-    # A budget under two full entries: loading a second frame must evict
-    # the first (oldest-inserted).
+    # A budget under two full entries, so loading a second frame evicts the first.
     store = LiveFrameStore(
         snapshots=snapshots,
         artifacts=artifacts,
@@ -5923,7 +5470,6 @@ def test_cache_evicts_oldest_insertion_once_over_the_byte_budget():
     store.load(frame_ref=ref_b)
     snapshot_calls_before_a_reload = len(snapshots.calls)
 
-    # `ref_a` is evicted, so reloading it reads the version again.
     store.load(frame_ref=ref_a)
     assert len(snapshots.calls) > snapshot_calls_before_a_reload
 
@@ -5934,9 +5480,8 @@ def test_cache_put_does_not_double_count_bytes_on_a_same_key_overwrite():
     cache_key = (frame_ref.spec_id, frame_ref.content_version)
     resolved = store.load(frame_ref=frame_ref)
 
-    # A forced same-key double-put -- e.g. two concurrent resolves of the
-    # same frame racing this store's own cache -- must not leave
-    # `store._cache._bytes` counting the evicted-by-overwrite prior entry too.
+    # A forced same-key double put, as two concurrent resolves of one frame give, must not count the
+    # overwritten entry in `_bytes`.
     store._cache.put(
         cache_key,
         CachedFrame(
@@ -5953,13 +5498,7 @@ def test_cache_put_does_not_double_count_bytes_on_a_same_key_overwrite():
     assert store._cache._bytes == sum(entry.size_bytes for entry in store._cache._entries.values())
 
 
-# -- load(): a derived frame's rolling anchor -------------------------------
-
-
 class _FakeRecipeReader:
-    """Holds recipes by frame pair and counts reads, of a recipe in `reads` and of run warning
-    rows alone in `warning_reads`."""
-
     def __init__(self) -> None:
         self.recipes: dict[tuple[str, str], RecipeRecord] = {}
         self.run_warnings: dict[tuple[str, str], list[RunWarnings]] = {}
@@ -6008,7 +5547,6 @@ _ANCHOR = {
 
 
 def test_load_attaches_a_derived_frame_s_recipe_anchor_and_labels_its_left_out_series():
-    """Chad and Mali are in no row of the frame. The graph names Chad and holds no Mali."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     recipes = _FakeRecipeReader()
     recipes.put(frame_ref, anchor=_ANCHOR)
@@ -6065,8 +5603,9 @@ def test_load_keeps_a_label_the_recipe_states_for_a_left_out_series():
 def test_load_labels_every_stored_left_out_series_whatever_its_coordinates_hold(
     left_out: dict[str, object], label: str
 ):
-    """The recipe store keeps a pair's first recipe, so a load labels what is stored. The
-    write routes refuse the last two shapes."""
+    """The recipe store keeps a pair's first recipe, so a load labels what is stored, shapes the
+    write routes now refuse included.
+    """
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     recipes = _FakeRecipeReader()
     recipes.put(frame_ref, anchor={**_ANCHOR, "left_out": [left_out]})
@@ -6081,7 +5620,6 @@ def test_load_labels_every_stored_left_out_series_whatever_its_coordinates_hold(
 
 
 def test_load_caches_the_anchor_with_the_frame():
-    """A pair keeps its first recipe, so a cache hit reads neither the recipe nor the graph."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     recipes = _FakeRecipeReader()
     recipes.put(frame_ref, anchor=_ANCHOR)
@@ -6099,8 +5637,6 @@ def test_load_caches_the_anchor_with_the_frame():
 
 
 def test_load_reads_the_left_out_labels_again_after_a_failed_graph_read():
-    """The frame's own refs are labelled by the first batch, and the anchor's by a second
-    batch that fails, so the load serves raw refs and is not cached."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     recipes = _FakeRecipeReader()
     recipes.put(frame_ref, anchor=_ANCHOR)
@@ -6125,8 +5661,6 @@ def test_load_reads_the_left_out_labels_again_after_a_failed_graph_read():
 def test_a_derived_frame_without_an_anchor_loads_as_it_does_with_no_recipe_reader(
     anchor_recorded, replay_key
 ):
-    """A recipe with a null anchor still names the frame's replay key. A derived frame states
-    no rendering, since its recipe row holds its identity."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     recipes = _FakeRecipeReader()
     if anchor_recorded:
@@ -6143,7 +5677,6 @@ def test_a_derived_frame_without_an_anchor_loads_as_it_does_with_no_recipe_reade
 
 
 def test_a_frame_cached_before_its_recipe_was_written_gains_the_anchor_without_a_refetch():
-    """A recipe can be written after its frame is published. The cached bytes are kept."""
     snapshots, artifacts, frame_ref, digest = ops_happy_path_fixture()
     recipes = _FakeRecipeReader()
     store = build_store(snapshots=snapshots, artifacts=artifacts, recipe_reader=recipes)
@@ -6168,9 +5701,6 @@ _WDI_SOURCE = {
 def _derived_over_cited_roots() -> tuple[
     _FakeSnapshotReader, _FakeArtifactStore, FrameRef, _FakeRecipeReader
 ]:
-    """`_derived_over_a_root`, whose root version cites the frame's `src_oecd_dac` with its
-    licence type unset and a WDI source no row of the frame names, and a recipe reader that
-    holds no recipe yet."""
     snapshots, artifacts, frame_ref, _, root_ref, _ = _derived_over_a_root()
     oecd = {**_OECD_CITATION["sources"][0], "label": "Stored label", "license_type": None}
     root = snapshots.versions[(root_ref.spec_id, root_ref.content_version)]
@@ -6195,9 +5725,6 @@ def _cited(manifest: Mapping[str, object]) -> list[tuple[str, str, str | None]]:
 
 
 def test_load_cites_a_derived_frame_with_its_recipe_roots_sources_filled_from_the_graph():
-    """The frame cites its root's two sources, as the derived manifest does, the root's WDI
-    source among them though no row names it; the stored label stands and the empty licence
-    type is filled from the graph."""
     snapshots, artifacts, frame_ref, recipes = _derived_over_cited_roots()
     _put_recipe_over_the_root(recipes, frame_ref)
     store = build_store(
@@ -6214,8 +5741,6 @@ def test_load_cites_a_derived_frame_with_its_recipe_roots_sources_filled_from_th
 
 
 def test_a_derived_frame_cached_before_its_recipe_was_written_cites_its_roots_once_it_is():
-    """Before its recipe, the frame cites its provenance refs from the graph; the load that
-    first reads the recipe cites the roots' sources instead."""
     snapshots, artifacts, frame_ref, recipes = _derived_over_cited_roots()
     store = build_store(
         snapshots=snapshots, artifacts=artifacts, graph=_citing_graph(), recipe_reader=recipes
@@ -6232,10 +5757,6 @@ def test_a_derived_frame_cached_before_its_recipe_was_written_cites_its_roots_on
 
 
 def test_a_rolling_card_on_a_derived_frame_is_created_at_the_recipe_s_anchor():
-    """The frame's newest period is 2024 and its recipe anchors `latest` at 2023, so the create
-    reads the anchor through `load`: the card's period is 2023 and it names Chad as left out.
-    The select names only the StatVar, so it admits Chad's series. Its provenance names the
-    recipe's replay key as `execution_ref`."""
     snapshots, artifacts, frame_ref, _ = ops_happy_path_fixture()
     recipes = _FakeRecipeReader()
     recipes.put(
@@ -6247,7 +5768,7 @@ def test_a_rolling_card_on_a_derived_frame_is_created_at_the_recipe_s_anchor():
         snapshots=snapshots, artifacts=artifacts, graph=graph, recipe_reader=recipes
     )
 
-    created = write_component(
+    created = create_component(
         intent={
             "type": "stat_card",
             "frame_ref": {
@@ -6284,9 +5805,6 @@ def test_a_dataset_frame_never_reads_a_recipe():
     assert (resolved.anchor, recipes.reads) == (None, 0)
 
 
-# -- pin() ------------------------------------------------------------------
-
-
 def test_pin_promotes_working_and_writes_a_reference():
     snapshots, artifacts, frame_ref, digest = happy_path_fixture()
     reference_writer = FakeReferenceWriter()
@@ -6309,8 +5827,6 @@ def test_pin_promotes_working_and_writes_a_reference():
 def _derived_over_a_root() -> tuple[
     _FakeSnapshotReader, _FakeArtifactStore, FrameRef, str, FrameRef, str
 ]:
-    """A published `ops_` frame and the dataset frame its recipe's one root names, each with
-    its own working-tier artifact."""
     snapshots, artifacts, frame_ref, digest = ops_happy_path_fixture()
     root_ref = malaria_ethiopia_frame_ref()
     root_digest = artifacts.seed(tier=Tier.working, data=_frame_bytes() + b"\n")
@@ -6370,9 +5886,9 @@ def _recipe_naming(root_ref: FrameRef) -> list[dict[str, object]]:
     [
         (None, "recipe_unreadable"),
         ([{"frame": {"spec_id": "spec_x", "content_version": "cv_x"}}], "recipe_unreadable"),
-        ([], "recipe_pending"),
+        ([], "recipe_missing"),
     ],
-    ids=["no-recipe-reader", "root-without-dataset", "no-recipe-yet"],
+    ids=["no-recipe-reader", "root-without-dataset", "no-recipe"],
 )
 def test_pin_of_a_derived_frame_whose_roots_cannot_be_named_refuses_and_pins_nothing(
     recipe_roots, reason
@@ -6399,7 +5915,7 @@ def test_pin_of_a_derived_frame_whose_roots_cannot_be_named_refuses_and_pins_not
     assert reference_writer.records == {}
 
 
-def test_a_shown_frame_is_pinned_alone_and_a_later_pin_still_waits_for_its_recipe():
+def test_a_shown_frame_is_pinned_alone_and_a_later_pin_still_needs_its_recipe():
     snapshots, artifacts, frame_ref, digest, _, root_digest = _derived_over_a_root()
     reference_writer = FakeReferenceWriter()
     store = build_store(
@@ -6419,12 +5935,10 @@ def test_a_shown_frame_is_pinned_alone_and_a_later_pin_still_waits_for_its_recip
     ]
     with pytest.raises(FrameUnavailable) as excinfo:
         store.pin(frame_ref=frame_ref, component_id="cmp_test")
-    assert excinfo.value.reason == "recipe_pending"
+    assert excinfo.value.reason == "recipe_missing"
 
 
 def test_pin_of_a_derived_frame_with_no_recipe_whose_bytes_are_pinned_still_refuses():
-    """Another pair holding the same bytes pinned them, and no reference names this pair, so
-    its recipe may still be on its way."""
     snapshots, artifacts, frame_ref, digest, _, _ = _derived_over_a_root()
     artifacts.seed(tier=Tier.pinned, data=artifacts.objects[(Tier.working, digest)])
     key = (frame_ref.spec_id, frame_ref.content_version)
@@ -6440,46 +5954,8 @@ def test_pin_of_a_derived_frame_with_no_recipe_whose_bytes_are_pinned_still_refu
     with pytest.raises(FrameUnavailable) as excinfo:
         store.pin(frame_ref=frame_ref, component_id="cmp_test")
 
-    assert excinfo.value.reason == "recipe_pending"
+    assert excinfo.value.reason == "recipe_missing"
     assert reference_writer.records == {}
-
-
-class _RecipeWrittenAfterFirstRead(_FakeRecipeReader):
-    """Answers no recipe on its first read and the stored one after, as a recipe write
-    landing between two reads would."""
-
-    def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeRecord | None:
-        first = self.reads == 0
-        recipe = super().read_recipe(spec_id=spec_id, content_version=content_version)
-        return None if first else recipe
-
-
-def test_pin_of_a_referenced_derived_frame_whose_recipe_lands_meanwhile_pins_its_roots():
-    """A reference names the frame, and its recipe is written after the first read, so the
-    second read names the root."""
-    snapshots, artifacts, frame_ref, digest, root_ref, root_digest = _derived_over_a_root()
-    recipes = _RecipeWrittenAfterFirstRead()
-    recipes.put(frame_ref, anchor=None, roots=_recipe_naming(root_ref))
-    reference_writer = FakeReferenceWriter()
-    reference_writer.records[
-        (
-            "presentation:cmp_earlier",
-            digest,
-            frame_ref.spec_id,
-            frame_ref.content_version,
-            PRESENTATION_PIN_REFERENCE_KIND,
-        )
-    ] = _NOW
-    store = build_store(
-        snapshots=snapshots,
-        artifacts=artifacts,
-        reference_writer=reference_writer,
-        recipe_reader=recipes,
-    )
-
-    store.pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    assert (Tier.pinned, root_digest) in artifacts.objects
 
 
 def _root_aged_out(snapshots: _FakeSnapshotReader, root_ref: FrameRef) -> None:
@@ -6582,22 +6058,6 @@ def test_pin_is_idempotent_on_repeat_calls():
     assert reference_writer.records[key] == first_created_at  # unchanged, not re-stamped
 
 
-def test_pin_uses_record_reference_when_claim_reference_is_unavailable():
-    snapshots, artifacts, frame_ref, digest = happy_path_fixture()
-    reference_writer = _LegacyReferenceWriter()
-    store = build_store(snapshots=snapshots, artifacts=artifacts, reference_writer=reference_writer)
-
-    assert store.pin(frame_ref=frame_ref, component_id="cmp_test") is True
-    key = (
-        "presentation:cmp_test",
-        digest,
-        frame_ref.spec_id,
-        frame_ref.content_version,
-        PRESENTATION_PIN_REFERENCE_KIND,
-    )
-    assert key in reference_writer.inner.records
-
-
 @pytest.mark.parametrize(
     ("refusing_writer", "reason"),
     [
@@ -6624,7 +6084,6 @@ _OPEN_CALLER = Caller(kind="address", key="ip:" + "0" * 32)
 
 
 def _ledger(**limits: int) -> LiveAllowanceLedger:
-    """A ledger over a fresh store, 500 of each pin kind unless `limits` names it."""
     return LiveAllowanceLedger(
         store=FakeVersionRecordDatasetStore(),
         limits={
@@ -6635,7 +6094,6 @@ def _ledger(**limits: int) -> LiveAllowanceLedger:
 
 
 def _units(ledger: LiveAllowanceLedger) -> dict[tuple[str, str], int]:
-    """Each `(key, kind)` the ledger holds a count for, with the count."""
     with ledger._store.transaction() as tx:
         rows = tx.fetch_all("SELECT caller_key, kind, count FROM datasets.caller_allowance")
     return {
@@ -6645,8 +6103,6 @@ def _units(ledger: LiveAllowanceLedger) -> dict[tuple[str, str], int]:
 
 
 def _derived_store(ledger: LiveAllowanceLedger):
-    """A store spending from `ledger` over a derived frame and its one root, both working-tier,
-    with `_derived_over_a_root`'s fixtures."""
     snapshots, artifacts, frame_ref, digest, root_ref, root_digest = _derived_over_a_root()
     recipes = _FakeRecipeReader()
     recipes.put(frame_ref, anchor=None, roots=_recipe_naming(root_ref))
@@ -6669,8 +6125,6 @@ def _set_of_units(caller: Caller | None, count: int) -> dict[tuple[str, str], in
 def test_pin_spends_one_set_of_units_per_new_copy_and_none_for_a_frame_already_pinned(
     caller: Caller | None, reads_pinned: bool
 ):
-    """The derived frame and its root are two new copies. A second pin spends nothing, whether
-    it reads both pinned or still reads them working and finds the pinned bytes made."""
     ledger = _ledger()
     store, snapshots, _, frame_ref, _, root_ref, _ = _derived_store(ledger)
 
@@ -6729,7 +6183,9 @@ def test_pin_keeps_the_units_of_a_copy_whose_reference_write_then_fails():
 
 
 def test_pin_keeps_one_set_of_units_when_a_copy_lands_and_raises():
-    """The first attempt's bytes stand, so it keeps its units, and the retry gives its own back."""
+    """The first attempt's bytes stand, so it keeps its units, and the retry gives back those it
+    spent.
+    """
     snapshots, artifacts, frame_ref, digest = happy_path_fixture()
     copy = artifacts.copy
     left = [ArtifactInventoryError(digest=digest)]
@@ -6767,8 +6223,6 @@ def test_pin_gives_back_the_units_of_a_copy_whose_working_bytes_are_gone():
 
 
 def test_pin_refuses_a_collapsed_frame_whose_base_version_is_revoked():
-    """Same base-revocation check as `load()`'s own -- `_resolve_canonical
-    _location` is shared by both."""
     frame_ref = malaria_ethiopia_frame_ref()
     snapshots = _FakeSnapshotReader(
         versions={
@@ -6790,7 +6244,6 @@ def test_pin_refuses_a_collapsed_frame_whose_base_version_is_revoked():
 
 
 def test_pin_promotes_a_collapsed_frame_whose_base_version_is_not_revoked():
-    """A non-revoked base version remains available."""
     frame_ref = malaria_ethiopia_frame_ref()
     data = _frame_bytes()
     artifacts = _FakeArtifactStore()
@@ -6812,61 +6265,12 @@ def test_pin_promotes_a_collapsed_frame_whose_base_version_is_not_revoked():
     assert store.pin(frame_ref=frame_ref, component_id="cmp_test") is True
 
 
-# -- release_pin() ------------------------------------------------------------
-
-
-def test_release_pin_removes_the_reference_row_and_a_repeat_call_is_a_no_op():
-    snapshots, artifacts, frame_ref, digest = happy_path_fixture()
-    reference_writer = FakeReferenceWriter()
-    store = build_store(snapshots=snapshots, artifacts=artifacts, reference_writer=reference_writer)
-    store.pin(frame_ref=frame_ref, component_id="cmp_test")
-    key = (
-        "presentation:cmp_test",
-        digest,
-        frame_ref.spec_id,
-        frame_ref.content_version,
-        PRESENTATION_PIN_REFERENCE_KIND,
-    )
-    assert key in reference_writer.records
-
-    store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    assert key not in reference_writer.records
-
-    store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    assert key not in reference_writer.records
-
-
-def test_release_pin_leaves_the_pinned_copy_in_place():
-    """`release_pin` removes only the reference row -- the pinned artifact
-    copy stays, the same shape `dfo_apis.maintenance.reconciliation`'s own
-    unreferenced-pinned-digest leg already exists to catch."""
-    snapshots, artifacts, frame_ref, digest = happy_path_fixture()
-    store = build_store(snapshots=snapshots, artifacts=artifacts)
-    store.pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-
-    assert (Tier.pinned, digest) in artifacts.objects
-
-
 class _UnavailableV2Store:
-    """A dataset store whose every transaction fails, as the v2 store's does while it is down."""
-
     def transaction(self, *, deadline: float | None = None):
         raise DatasetStoreConnectionError("the v2 store is down")
 
 
-@pytest.mark.parametrize("setting", ["true", None])
-def test_a_v1_pin_and_load_reach_no_v2_store_and_a_release_refuses_on_its_failure_only_when_on(
-    monkeypatch, setting
-):
-    if setting is None:
-        monkeypatch.delenv("DFO_V2_KEEPING", raising=False)
-    else:
-        monkeypatch.setenv("DFO_V2_KEEPING", setting)
-    monkeypatch.delenv("DFO_V2_MOUNT_DATASETS", raising=False)
+def test_a_v1_pin_and_load_reach_no_v2_store():
     snapshots, artifacts, frame_ref, digest = happy_path_fixture()
     reference_writer = FakeReferenceWriter()
     store = build_store(
@@ -6888,21 +6292,9 @@ def test_a_v1_pin_and_load_reach_no_v2_store_and_a_release_refuses_on_its_failur
     assert store.pin(frame_ref=frame_ref, component_id="cmp_test") is True
     assert key in reference_writer.records
     assert store.load(frame_ref=frame_ref).frame
-    if setting is None:
-        # With both settings off a v1 release reads the id map and goes on as v1 did.
-        store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-        assert key not in reference_writer.records
-    else:
-        with pytest.raises(FrameUnavailable) as raised:
-            store.release_pin(frame_ref=frame_ref, component_id="cmp_test")
-        assert raised.value.reason == "io"
 
 
 def posted_frame_fixture():
-    """A frame recorded under a posted, non-canonical id and under its served id, with a spec
-    reader registering the posted definition and binding the served id to it. Returns the
-    snapshots, artifacts, the frame ref naming the posted id, the served id and the spec
-    reader."""
     identity = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     for slot in identity["slots"]:
         if slot["property"] in ("crsTypeOfFlow", "dac2aAidType"):
@@ -6951,9 +6343,6 @@ def _load_or_pin(store: LiveFrameStore, call: str, frame_ref: FrameRef) -> objec
 
 @pytest.mark.parametrize("revoked_under", ["served", "posted", None])
 def test_a_frame_ref_naming_a_posted_id_honours_a_revocation_under_its_served_id(revoked_under):
-    """A frame ref naming a posted id honours revocations under the posted and the served id,
-    as a Datasets request naming it does, so a takedown under the served id stops a frame
-    recorded under the posted id."""
     snapshots, artifacts, frame_ref, served_id, spec_reader = posted_frame_fixture()
     if revoked_under is not None:
         subject_id = served_id if revoked_under == "served" else frame_ref.spec_id
@@ -6980,8 +6369,9 @@ def test_a_frame_ref_naming_a_posted_id_honours_a_revocation_under_its_served_id
 )
 @pytest.mark.parametrize("call", ["load", "pin"])
 def test_a_frame_read_refuses_when_the_registry_cannot_scope_its_revocation_check(call, error):
-    """The served id comes from the registry. A registry that cannot answer fails the load and
-    the pin rather than check revocation under the ref's own id alone."""
+    """A registry that cannot give the served id fails the load and the pin, rather than check
+    revocation under the ref's id alone.
+    """
     snapshots, artifacts, frame_ref, _served_id, spec_reader = posted_frame_fixture()
     spec_reader.definition_error = error
     references = FakeReferenceWriter()
@@ -7000,8 +6390,6 @@ def test_a_frame_read_refuses_when_the_registry_cannot_scope_its_revocation_chec
 @pytest.mark.parametrize("quarantined", ["posted", "served"])
 @pytest.mark.parametrize("call", ["load", "pin"])
 def test_a_frame_ref_naming_a_quarantined_id_is_unavailable(call, quarantined):
-    """A frame ref naming a quarantined id, or a posted id bound to a quarantined served id,
-    refuses `quarantined` rather than load or pin."""
     snapshots, artifacts, frame_ref, served_id, spec_reader = posted_frame_fixture()
     spec_reader.quarantined = frozenset(
         {frame_ref.spec_id if quarantined == "posted" else served_id}
@@ -7021,8 +6409,6 @@ def test_a_frame_ref_naming_a_quarantined_id_is_unavailable(call, quarantined):
 
 
 def test_a_pin_of_a_posted_frame_rechecks_a_served_id_revocation_at_the_write():
-    """A revocation under the served id that lands after the read refuses the pin's reference
-    write, as the Datasets pin does."""
     snapshots, artifacts, frame_ref, served_id, spec_reader = posted_frame_fixture()
     references = FakeReferenceWriter(revoked={(served_id, frame_ref.content_version)})
     store = build_store(
@@ -7039,7 +6425,6 @@ def test_a_pin_of_a_posted_frame_rechecks_a_served_id_revocation_at_the_write():
 
 
 def _malaria_incomplete_after(year: int) -> list[dict[str, object]]:
-    """The record of a version whose `src_oecd_dac` malaria rows are complete through `year`."""
     return [
         {
             "provenance": "src_oecd_dac",
@@ -7052,8 +6437,6 @@ def _malaria_incomplete_after(year: int) -> list[dict[str, object]]:
 
 
 class _RaisingReader:
-    """A store reader that raises on any call, so a test proves a step reads nothing."""
-
     def __getattr__(self, name: str) -> object:
         raise AssertionError(f"read {name} after the frame was loaded")
 
@@ -7079,11 +6462,9 @@ class _RaisingReader:
     ],
 )
 def test_a_frame_s_partial_flag_needs_no_read_beyond_its_stored_record(fixture, recorded, partial):
-    """The flag comes from the record the version stored, through the frame's manifest. With
-    the snapshot and recipe readers raising, no graph release bound and a catalogue marking
-    every year of the source partial, the loaded frame's flag stands. A version recorded
-    before versions stored the member reads as unknown, so its 2024 rows are not flagged
-    whatever the catalogue marks."""
+    """The flag comes from the record the version stored. A version recorded before versions stored
+    it reads as unknown, whatever the catalogue marks.
+    """
     snapshots, artifacts, frame_ref, _ = fixture()
     key = (frame_ref.spec_id, frame_ref.content_version)
     version = snapshots.versions[key]
@@ -7102,8 +6483,6 @@ def test_a_frame_s_partial_flag_needs_no_read_beyond_its_stored_record(fixture, 
 
 
 def test_a_cached_frame_takes_the_record_a_later_mint_stores():
-    """A later mint of the same version replaces its record, and the next load of the cached
-    frame carries it, so a card drawn after the full release reads complete."""
     snapshots, artifacts, frame_ref, _ = happy_path_fixture()
     key = (frame_ref.spec_id, frame_ref.content_version)
     version = snapshots.versions[key]

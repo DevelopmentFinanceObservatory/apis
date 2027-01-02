@@ -1,5 +1,3 @@
-"""Tests spec definition writes, quarantine, and store errors."""
-
 from __future__ import annotations
 
 import json
@@ -35,8 +33,6 @@ from tests.apis.stores.specs.conftest import (
 
 
 class _RaisingTransaction:
-    """Raise `exc` from every query method."""
-
     def __init__(self, exc: Exception) -> None:
         self._exc = exc
 
@@ -51,8 +47,6 @@ class _RaisingTransaction:
 
 
 class _RaisingFakeDatasetStore:
-    """Raise `exc` when a query runs inside `transaction()`."""
-
     def __init__(self, exc: Exception) -> None:
         self._exc = exc
 
@@ -64,8 +58,6 @@ class _RaisingFakeDatasetStore:
 
 
 class _QuarantineInsertFailingTransaction:
-    """Delegate ordinary queries. Raise `exc` on quarantine inserts."""
-
     def __init__(self, inner: object, exc: Exception) -> None:
         self._inner = inner
         self._exc = exc
@@ -83,8 +75,6 @@ class _QuarantineInsertFailingTransaction:
 
 
 class _QuarantineInsertFailingDatasetStore:
-    """Wrap `FakeDatasetStore` and fail identity quarantine inserts with `exc`."""
-
     def __init__(self, *, state: FakeRegistryState, exc: Exception) -> None:
         self._inner = FakeDatasetStore(state=state)
         self._exc = exc
@@ -98,7 +88,6 @@ class _QuarantineInsertFailingDatasetStore:
 
 
 def _canonical_definition(*, identity_definition: object, schema_version: int) -> dict:
-    """Build the canonical `spec_definition.definition` value persisted by `register_definition`."""
     recomputed = recompute_identity(identity_definition)
     return {
         "schema_version": schema_version,
@@ -150,7 +139,6 @@ def test_register_definition_idempotent_repeat() -> None:
 
 
 def test_register_definition_persists_the_canonical_projection_regardless_of_wire_variant() -> None:
-    """Entity key order changes wire bytes but must preserve the spec ID and stored projection."""
     store = FakeDatasetStore()
     registry = LiveSpecRegistry(store=store)
     ordered = minimal_identity(shape=shape_for("s2b"), entities={"a": ["x1"], "b": ["y1"]})
@@ -169,7 +157,6 @@ def test_register_definition_persists_the_canonical_projection_regardless_of_wir
     assert second.inserted is False
     stored = store.state.spec_definition[(spec_id, 1)]["definition"]
     assert stored == _canonical_definition(identity_definition=ordered, schema_version=1)
-    # The stored identity matches the bytes held in the registry row.
     row_identity_bytes = store.state.spec_registry[spec_id]["identity_bytes"]
     assert stored["identity"] == json.loads(row_identity_bytes)
 
@@ -194,7 +181,7 @@ def test_register_definition_byte_mismatch_quarantines(caplog: pytest.LogCapture
     identity_definition = minimal_identity(shape=shape_for("s4"))
     recomputed = recompute_identity(identity_definition)
 
-    # Seed a byte-different row for the same ID to model a hash collision or corrupted record.
+    # A byte-different row for the same ID models a hash collision or corrupted record.
     store.state.spec_registry[recomputed.spec_id] = {
         "identity_version": "spec1",
         "identity_bytes": b"different bytes entirely",
@@ -256,9 +243,6 @@ def test_concurrent_identical_inserts_converge() -> None:
     assert {r.spec_id for r in results} == {spec_id}
     assert sorted(r.inserted for r in results) == [False, True]
     assert len(shared_state.spec_registry) == 1
-
-
-# Quarantined identifiers refuse both the held and colliding identities.
 
 
 def test_register_definition_refuses_reposting_the_held_identity_once_quarantined() -> None:
@@ -361,9 +345,6 @@ def test_register_definition_untouched_identifier_registers_despite_an_unrelated
     assert second.inserted is False
 
 
-# Store failures expose retryability without driver details.
-
-
 def test_register_definition_pool_timeout_raises_retryable_unavailable() -> None:
     pool_timeout = PoolTimeoutError("no connection freed up within 30.0s (pool size 2)")
     registry = LiveSpecRegistry(store=_RaisingFakeDatasetStore(pool_timeout))
@@ -445,7 +426,6 @@ def test_quarantine_insert_failure_raises_non_retryable_with_safe_class_name() -
 
 
 def _posted_and_served(registry: LiveSpecRegistry):
-    """A registered posted identity and an unregistered served one."""
     posted = recompute_identity(minimal_identity(shape=shape_for("posted")))
     registry.register_definition(
         identity_definition=posted.identity, schema_version=1, supplied_spec_id=posted.spec_id
@@ -493,8 +473,6 @@ def test_register_served_definition_with_no_posted_id_binds_nothing() -> None:
 
 @pytest.mark.parametrize("quarantined", ["posted", "served", "bound"])
 def test_register_served_definition_refuses_a_quarantined_id(quarantined: str) -> None:
-    """`bound` is a served id an earlier call bound to the posted id, which
-    `read_served_spec_ids` refuses the posted id for."""
     store = FakeDatasetStore()
     registry = LiveSpecRegistry(store=store)
     posted, served = _posted_and_served(registry)
@@ -542,9 +520,6 @@ def test_register_served_definition_byte_mismatch_quarantines_and_binds_nothing(
 
 
 class _QuarantiningTransaction:
-    """Delegates to `inner`, and quarantines `subject_id` once the transaction has read the
-    quarantine rows of its ids, as a collision committed by another connection does."""
-
     def __init__(self, inner: FakeTransaction, *, store: FakeDatasetStore, subject_id: str) -> None:
         self._inner = inner
         self._store = store
@@ -631,9 +606,6 @@ def test_registry_round_trips_identity_version_independently_of_schema(monkeypat
     taxonomy = runtime.Taxonomy(families=())
     rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
     monkeypatch.setattr(runtime, "runtime_rules", lambda: rules)
-    monkeypatch.setenv("DFO_V2_IDENTITY", "true")
-    runtime.opens_new_definitions.cache_clear()
-    request.addfinalizer(runtime.opens_new_definitions.cache_clear)
     store = FakeDatasetStore()
     database = cast(DatasetStore, store)
     registry = LiveSpecRegistry(store=database)
@@ -666,12 +638,6 @@ def test_registry_round_trips_identity_version_independently_of_schema(monkeypat
     assert store.state.v2_dataset == {served.spec_id: "2"}
     assert recompute_identity(dict(inserted.identity)) == served
     assert recompute_identity(dict(rows[old_id].identity)).spec_id == old_id
-    monkeypatch.delenv("DFO_V2_IDENTITY")
-    runtime.opens_new_definitions.cache_clear()
-    assert reader.read_definitions([old_id, served.spec_id]) == rows
-    assert reader.read_served_spec_ids(old_id) == (served.spec_id,)
-    assert reader.read_served_spec_ids(served.spec_id) == ()
-    assert recompute_identity(dict(inserted.identity)) == served
     with pytest.raises(identity.IdentityError):
         registry.register_definition(
             identity_definition=dict(inserted.identity),

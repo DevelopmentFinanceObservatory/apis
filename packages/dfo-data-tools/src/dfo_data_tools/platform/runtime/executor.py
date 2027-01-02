@@ -1,16 +1,8 @@
-"""The process-wide thread pool installed as the event loop's default executor, and
-helpers that include the caller's context into any pool.
+"""The process-wide default executor, and helpers that carry the caller's context into any pool.
 
-Work that counts the threads it starts binds a holder with `holding_threads`. Every thread
-future submitted under it, from the block or from tasks and threads that inherit its context,
-goes to the holder: through the default executor (`SaturationTrackingExecutor`), a
-`ContextCarryingExecutor`, `submit_with_context`, `submit_detached` and
-`run_in_executor_with_context`. A bare `submit` to another pool is not tracked, so the answer
-path submits through these: graph reads and their hedges (`read_policy.ReadPolicy.run`), the
-place-check probes (`place_scope.check_lists`) and same-shape reads, whose private loop runs
-on a `ContextCarryingExecutor`. A thread started outside any pool passes its future to
-`hold_thread`, as the SDMX hedge sends do (`sdmx.hedge`). So does a task that can outlive the
-request that starts it.
+Work that counts the threads it starts binds a holder with `holding_threads`. A bare `submit` to an
+untracked pool is not held, so use these helpers, and pass a thread started outside a pool, or a
+task that can outlive its request, to `hold_thread`.
 """
 
 from __future__ import annotations
@@ -26,9 +18,7 @@ from typing import Any, override
 
 logger = logging.getLogger(__name__)
 
-# Each worker's initialiser records the executor that started it. The app compares
-# that owner by identity, since a replacement pool can reuse the `dfo-io` thread name
-# and every SaturationTrackingExecutor stamps its workers the same way.
+# Owners are compared by identity, since a replacement pool can reuse the `dfo-io` thread name.
 _worker_owner = threading.local()
 
 type ThreadHolder = Callable[[Future[Any] | asyncio.Future[Any]], None]
@@ -40,8 +30,7 @@ _holder: contextvars.ContextVar[ThreadHolder | None] = contextvars.ContextVar(
 
 @contextmanager
 def holding_threads(hold: ThreadHolder) -> Generator[None]:
-    """Pass every thread future submitted inside the block to `hold` (module docstring).
-    `hold` may be called from any thread."""
+    """`hold` may be called from any thread."""
     token = _holder.set(hold)
     try:
         yield
@@ -50,15 +39,13 @@ def holding_threads(hold: ThreadHolder) -> Generator[None]:
 
 
 def hold_thread(future: Future[Any] | asyncio.Future[Any]) -> None:
-    """Pass `future` to the bound holder, if any."""
     hold = _holder.get()
     if hold is not None:
         hold(future)
 
 
 def hold_submitted(executor: Executor, future: Future[Any]) -> None:
-    """Pass `future`, submitted to `executor`, to the bound holder, unless `executor`
-    tracks the futures it makes itself."""
+    """Skipped when `executor` tracks the futures itself."""
     if not _holds_its_threads(executor):
         hold_thread(future)
 
@@ -68,17 +55,12 @@ def _holds_its_threads(executor: Executor) -> bool:
 
 
 def current_thread_is_owned_by(executor: Executor) -> bool:
-    """True on a worker thread that `executor` itself started, regardless of the
-    thread's name."""
     return getattr(_worker_owner, "executor", None) is executor
 
 
 class _RunsOrRefuses(ThreadPoolExecutor):
-    """Thread pool whose `submit` raises only for work that will not run.
-
-    `ThreadPoolExecutor.submit` queues the work before it starts a thread for it, so when no
-    thread can start, it raises and leaves the work to any worker the pool has. Here the work
-    is cancelled before the error leaves, unless a worker already has it.
+    """`ThreadPoolExecutor.submit` queues before starting a thread, so a raising submit can leave
+    work that still runs. This cancels it unless a worker has it.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -106,17 +88,12 @@ class _RunsOrRefuses(ThreadPoolExecutor):
 
 
 class SaturationTrackingExecutor(_RunsOrRefuses):
-    """Thread pool that logs a WARNING when its workers are all busy, so further work queues.
+    """Thread pool that warns when every worker is busy.
 
-    The platform installs one as the loop's default executor (`dfo-io`), which every
-    `asyncio.to_thread()` call across mounted surfaces submits to. The Graph surface
-    runs its DCP reads on another (`graph-dcp`). A queued cancellation cancels the
-    future and releases its slot. A running thread cannot be interrupted and has its
-    slot until the function returns. Each log line names the pool by `thread_name_prefix`.
-    A subclass that refuses work past its pool size sets `saturation_consequence` to say so.
+    A running thread cannot be interrupted and keeps its slot until the function returns. A subclass
+    that refuses work past its size sets `saturation_consequence`.
     """
 
-    # What the saturation warning says happens to the next submit.
     saturation_consequence = "new work will queue"
 
     def __init__(self, *, max_workers: int, thread_name_prefix: str, **kwargs: Any) -> None:
@@ -149,11 +126,10 @@ class SaturationTrackingExecutor(_RunsOrRefuses):
         try:
             future = super().submit(fn, *args, **kwargs)
         except BaseException:
-            # A refused submit never runs, so it must not have a slot.
+            # A refused submit never runs, so it must not keep a slot.
             self._release_slot(None)
             raise
-        # The raw future's callback releases slots on completion and when queued cancellation
-        # skips `fn`.
+        # On the raw future, so a queued cancellation that skips `fn` still releases the slot.
         future.add_done_callback(self._release_slot)
         hold_thread(future)
         return future
@@ -177,12 +153,8 @@ class SaturationTrackingExecutor(_RunsOrRefuses):
 
 
 class ContextCarryingExecutor(_RunsOrRefuses):
-    """Thread pool whose every `submit` runs under a copy of the submitter's context.
-
-    For pools that only ever run a request's work, so request-scoped state such as the
-    bound graph release and origin catalogue reaches every job however it is submitted. A pool
-    that runs work shared across requests passes the context it means instead
-    (`request_deadline.submit_detached`).
+    """For pools where each job is one request's work, since a job takes its submitter's context. A
+    pool sharing work across requests uses `submit_detached`.
     """
 
     @override
@@ -195,11 +167,7 @@ class ContextCarryingExecutor(_RunsOrRefuses):
 def submit_with_context[**P, R](
     executor: Executor, fn: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs
 ) -> Future[R]:
-    """Submit `fn` to run under a copy of the caller's context.
-
-    Context variables do not cross `Executor.submit` or `loop.run_in_executor`, so
-    request-scoped state such as the bound origin catalogue is lost on a pool thread.
-    """
+    """Context variables, such as the bound origin catalogue, do not cross `Executor.submit`."""
     context = contextvars.copy_context()
 
     def run() -> R:
@@ -213,8 +181,7 @@ def submit_with_context[**P, R](
 async def run_in_executor_with_context[*Ts, R](
     executor: Executor | None, fn: Callable[[*Ts], R], /, *args: *Ts
 ) -> R:
-    """Await `fn(*args)` on `executor`, or on the loop's default executor when `None`,
-    under a copy of the caller's context, as `asyncio.to_thread` does for the default."""
+    """`None` is the loop's default executor."""
     if executor is not None and not _holds_its_threads(executor):
         return await asyncio.wrap_future(submit_with_context(executor, fn, *args))
     loop = asyncio.get_running_loop()
@@ -224,16 +191,11 @@ async def run_in_executor_with_context[*Ts, R](
 def map_in_threads[T, R](
     fn: Callable[[T], R], items: Sequence[T], *, max_workers: int, thread_name_prefix: str
 ) -> list[R]:
-    """`fn(item)` for each item, in `items` order, run on up to `max_workers` new daemon
-    threads, each call under a copy of the caller's context.
+    """`fn(item)` for each item, in order, on up to `max_workers` daemon threads with the caller's
+    context.
 
-    For synchronous code that waits on many independent reads, such as startup. Workers
-    start items in `items` order, so every item before a failed one has started by the time
-    it fails. On the first failure no further item starts and the started ones finish. Then
-    the exception of the earliest failed item is raised, the one a loop over `items` would
-    have raised. The workers are daemon threads, so interpreter exit does not wait for the
-    items a caller abandoned, and an exception that interrupts the caller's wait, such as
-    `KeyboardInterrupt`, stops them starting further items.
+    After a failure no further item starts, and the earliest failed item's exception is raised, as a
+    loop would. Daemon threads let interpreter exit abandon the rest.
     """
     if not items:
         return []
@@ -278,7 +240,7 @@ def map_in_threads[T, R](
         try:
             raise errors[min(errors)]
         finally:
-            # Each error holds a frame that reads `errors` through its traceback, so a reference
-            # back would keep the results in memory until a garbage collection.
+            # Each error's traceback reaches `errors`, a cycle that would keep the results in
+            # memory.
             errors.clear()
     return [results[index] for index in range(len(items))]

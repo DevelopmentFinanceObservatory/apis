@@ -1,10 +1,5 @@
-"""`calls.move_facts`: each refusal code it states is the one `calls.call_verb` gives.
-
-Differential over frames that refuse for every reason the checks name, and controls that
-pass: each case calls `call_verb` in the shapes `move_facts` describes, as dfo-ai renders
-them, and compares the call's refusal code with the fact's, and runs every call the facts
-state, with exactly its arguments. The same differential runs over the `move_facts` of a
-verb call's summary, against the call over its result.
+"""`calls.move_facts` states the refusal code `calls.call_verb` gives, checked by running every call
+it states.
 """
 
 from __future__ import annotations
@@ -64,9 +59,6 @@ def _places(types: dict[str, str], *, stat_vars: tuple[str, ...] = (_ODA,)) -> F
 
 
 def _parties(parties: dict[str, tuple[str, str, str]], **cells: str) -> Frame:
-    """Providers keyed by name to their kind, class and whole cells, each giving to two
-    sectors over `_YEARS` under one `measurementMethod`, with `cells` set on the rows of
-    the first provider."""
     first = next(iter(parties))
     rows = [
         {
@@ -99,7 +91,6 @@ def _parties(parties: dict[str, tuple[str, str, str]], **cells: str) -> Frame:
 
 
 def _sparse_panel() -> Frame:
-    """Four recipients, each reporting in one year of four: a grid of a quarter."""
     return Frame.build(
         role_keys=[_RECIPIENT],
         rows=[
@@ -120,8 +111,6 @@ _MEMBERS = {
     "dcid:GBR": ("party", "official", "false"),
 }
 
-# Each case: a frame and the refusal code each shape's call gives, which the
-# differential checks the call against so a fixture that stops refusing shows.
 _CASES: dict[str, tuple[Callable[[], Frame], dict[str, RefusalCode | None]]] = {
     "control_places": (
         lambda: _places({"dcid:KEN": "Country", "dcid:ETH": "Country"}),
@@ -153,8 +142,7 @@ _CASES: dict[str, tuple[Callable[[], Frame], dict[str, RefusalCode | None]]] = {
     ),
     "control_totals_beside_members": (
         lambda: _parties({**_MEMBERS, "dcid:DAC": ("total", "official", "false")}),
-        # Each provider gives to two sectors, and the frame states no additivity, so the
-        # rank reduces nothing and refuses a provider of two rows.
+        # No additivity is stated, so the rank reduces nothing and refuses a provider of two rows.
         {
             "sum_all": None,
             "rank:financingProvider": RefusalCode.ROLE_AMBIGUOUS,
@@ -203,8 +191,6 @@ _FRAME_REF = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32
 
 
 def _call_code(arguments: dict[str, object], frame: Input) -> RefusalCode | None:
-    """The code `call_verb` refuses the call `arguments` over `frame` with, None when it
-    runs."""
     pair = {"spec_id": _FRAME_REF["spec_id"], "content_version": frame.content_version}
     try:
         call_verb(build_op_spec({**arguments, "frame_ref": pair}), {"frame_ref": frame})
@@ -219,10 +205,9 @@ def _call_codes(
     complete_through: str | None,
     additive: bool | None,
 ) -> dict[str, RefusalCode | None]:
-    """The refusal code of each shape the facts describe, from `call_verb` itself, run as
-    dfo-ai renders it: the sums, and a top five of each role in `complete_through`, the last
-    complete period, when it is a calendar year, summing an entity's rows only when the
-    measure is `additive`."""
+    """Run as dfo-ai renders it: the sums, and a top five of each role in the last complete period,
+    summing an entity's rows only when the measure is `additive`.
+    """
     year = complete_through if complete_through and complete_through.isdigit() else None
     codes = {
         "sum_all": _call_code(
@@ -262,14 +247,11 @@ def _fact_codes(facts: MoveFacts) -> dict[str, RefusalCode | None]:
 
 
 def _stated_codes(facts: MoveFacts, frame: Input) -> list[tuple[StatedCall, RefusalCode | None]]:
-    """Each call `facts` state, with the code `call_verb` gives it, sent with exactly its
-    arguments."""
     return [
         (call, _call_code({"verb": call.verb, **call.arguments}, frame)) for call in facts.calls
     ]
 
 
-# A shape no stated call covers.
 _ABSENT = "absent"
 
 
@@ -327,7 +309,6 @@ def test_complete_through_needs_the_partial_periods_stated(
 
 
 def _series(values: dict[str, dict[str, float]]) -> Frame:
-    """One `StatVar` over places, each place's value in each year it names."""
     return Frame.build(
         role_keys=[_PLACE],
         rows=[
@@ -352,13 +333,11 @@ def _growth(facts: MoveFacts) -> StatedCall:
 @pytest.mark.parametrize(
     ("values", "dimensionless", "change", "value"),
     [
-        # An observation group from 0 has no base for a relative change, so the stated growth is the
-        # absolute one, which computes 8.
+        # No relative change from a base of 0.
         pytest.param({"dcid:KEN": {"2023": 0.0, "2024": 8.0}}, False, "absolute", 8.0, id="zero"),
         pytest.param(
             {"dcid:KEN": {"2023": 2.0, "2024": 8.0}}, False, "relative", 3.0, id="control"
         ),
-        # A measure not known to have dimension, such as a share, reads an absolute change.
         pytest.param({"dcid:KEN": {"2023": 2.0, "2024": 8.0}}, None, "absolute", 6.0, id="share"),
     ],
 )
@@ -383,7 +362,6 @@ def test_the_stated_growth_is_one_the_verb_computes(
 
 
 def test_a_growth_no_change_computes_states_the_first_tried_with_its_code() -> None:
-    """Kenya has no 2024 row, so no entity has both ends of 2023 to 2024."""
     frame = _series({"dcid:KEN": {"2023": 1.0}, "dcid:ETH": {"2024": 1.0}})
     facts = move_facts(frame, partial_periods=(), dimensionless=False)
 
@@ -455,8 +433,6 @@ _FACTS: TypeAdapter[MoveFacts] = TypeAdapter(MoveFacts)
 def _called(
     arguments: dict[str, object], frame: Frame, denominator: Frame | None = None
 ) -> VerbCall:
-    """The call of `arguments` over `frame`, and `denominator` in the denominator slot when
-    given, each a root stating `_ROOT_FACTS`."""
     slots: dict[str, object] = {"frame_ref": _FRAME_REF}
     inputs = {
         "frame_ref": admit(
@@ -471,12 +447,10 @@ def _called(
     return call_verb(build_op_spec({**arguments, **slots}), inputs)
 
 
-def _summary_facts(call: VerbCall) -> MoveFacts:
-    return _FACTS.validate_python(call.summary()["move_facts"])
+def _stated_facts(call: VerbCall) -> MoveFacts:
+    return _FACTS.validate_python(call.shape.model_dump(mode="json")["move_facts"])
 
 
-# Each case: a call and the refusal code each shape's call gives over its result, which
-# the differential checks the call against so a result that stops refusing shows.
 _CALLS: dict[str, tuple[Callable[[], VerbCall], dict[str, RefusalCode | None]]] = {
     "aggregate_keeping_mixed_levels": (
         lambda: _called(
@@ -498,7 +472,7 @@ _CALLS: dict[str, tuple[Callable[[], VerbCall], dict[str, RefusalCode | None]]] 
             {"verb": "rank", "rank_by": [_PROVIDER], "aggregation": "sum"},
             _parties({**_MEMBERS, "dcid:DAC": ("total", "official", "false")}),
         ),
-        # Its one period spans every year, so no period is complete and no rank is stated.
+        # One period spans every year, so none is complete.
         {"sum_all": None, "rank:financingProvider": _ABSENT},
     ),
     "rank_positions": (
@@ -522,8 +496,7 @@ _CALLS: dict[str, tuple[Callable[[], VerbCall], dict[str, RefusalCode | None]]] 
             },
             _places(_COUNTRIES),
         ),
-        # Its one period, the window as a span, ends past the roots' bound, so no period is
-        # complete and no rank is stated.
+        # The period ends past the roots' bound, so none is complete.
         {"sum_all": None, "rank:observationAbout": _ABSENT},
     ),
     "share_of": (
@@ -540,18 +513,16 @@ _CALLS: dict[str, tuple[Callable[[], VerbCall], dict[str, RefusalCode | None]]] 
             _places(_COUNTRIES),
             _places(_COUNTRIES, stat_vars=(_GNI,)),
         ),
-        # A quotient is not additive, so its rank reduces nothing and ranks each place's
-        # one value.
         {"sum_all": RefusalCode.COMPOSED_UNIT_SUM_UNSUPPORTED, "rank:observationAbout": None},
     ),
 }
 
 
 @pytest.mark.parametrize("case", list(_CALLS))
-def test_a_call_summary_states_the_codes_the_calls_give_over_its_result(case: str) -> None:
+def test_a_calls_facts_state_the_codes_the_calls_give_over_its_result(case: str) -> None:
     run, expected = _CALLS[case]
     call = run()
-    facts = _summary_facts(call)
+    facts = _stated_facts(call)
 
     called = _call_codes(
         call.as_input(),
@@ -581,20 +552,16 @@ def test_a_call_asked_for_no_move_facts_states_none() -> None:
         {"frame_ref": admit(frame, content_version=_FRAME_REF["content_version"])},
         with_move_facts=False,
     )
-    assert "move_facts" not in call.summary()
+    assert call.shape.move_facts is None
 
 
 @pytest.mark.parametrize("bound", ["cells", "budget"])
 def test_a_result_past_its_cell_cap_or_budget_states_its_unchecked_move_facts(
     monkeypatch: pytest.MonkeyPatch, bound: str
 ) -> None:
-    """A result of six rows states its checked facts under the cap and the budget, its growth
-    among them, with no `checked` member. Past a cap of five cells, or with each clock reading
-    1.5 s after the last so the second check starts past the 2 s budget, it states the facts
-    its columns give: those same facts, with `checked` false, no calls and no sum's code, and
-    no growth runs for them."""
+    """A clock step of 1.5 s puts the second check past the 2 s budget."""
     arguments = {"verb": "aggregate", "group_by": [_PLACE, "time_period"], "aggregation": "sum"}
-    within = _called(arguments, _places(_COUNTRIES)).summary()["move_facts"]
+    within = _called(arguments, _places(_COUNTRIES)).shape.model_dump(mode="json")["move_facts"]
     call_growth = checked_calls.growth
     growths: list[object] = []
 
@@ -614,7 +581,7 @@ def test_a_result_past_its_cell_cap_or_budget_states_its_unchecked_move_facts(
     assert call.frame.num_rows == 6
     assert "checked" not in within
     assert [entry["verb"] for entry in within["calls"]] == ["rank", "growth"]
-    assert call.summary()["move_facts"] == {
+    assert call.shape.model_dump(mode="json")["move_facts"] == {
         **within,
         "sum_all": None,
         "roles": [{**role, "sum_over": None} for role in within["roles"]],
@@ -625,8 +592,7 @@ def test_a_result_past_its_cell_cap_or_budget_states_its_unchecked_move_facts(
 
 
 def _sparse_sectors(value: float) -> Frame:
-    """Kenya's two sectors in 2021 and 2022, each `value`, and Ethiopia's one in 2021, so a
-    grid of place and year has three of four cells."""
+    """A grid of place and year with three of four cells."""
     return Frame.build(
         role_keys=[_PLACE, "sector"],
         rows=[
@@ -672,8 +638,7 @@ _UNREDUCED_RANK = {"verb": "rank", "rank_by": [_PLACE]}
 def test_a_fault_in_the_rows_refuses_ahead_of_the_coverage_floor(
     arguments: dict[str, object], value: float, floor: float, code: str
 ) -> None:
-    """A non-finite total and a rank entity of several rows with no aggregation name the
-    fault in the rows, so a call over a grid below its floor refuses them first."""
+    """A fault in the rows is refused ahead of the coverage floor."""
     frame = admit(_sparse_sectors(value), content_version=_FRAME_REF["content_version"])
 
     with pytest.raises(AnalysisRefused) as refused:
@@ -689,8 +654,7 @@ def test_a_fault_in_the_rows_refuses_ahead_of_the_coverage_floor(
 def test_a_root_whose_stored_bound_is_no_period_leaves_its_periods_incomplete(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A root's stored `complete_through` that is no time period is read as none, logged,
-    so the call answers and states every period of its result incomplete."""
+    """Such a bound is read as none and logged."""
     frame = admit(
         _places(_COUNTRIES),
         content_version=_FRAME_REF["content_version"],
@@ -703,7 +667,7 @@ def test_a_root_whose_stored_bound_is_no_period_leaves_its_periods_incomplete(
             {"frame_ref": frame},
         )
 
-    facts = _summary_facts(call)
+    facts = _stated_facts(call)
     assert call.carried.complete_through is None
     assert facts.periods.complete_through is None
     assert facts.additive_across_entities is _ROOT_FACTS.additive_across_entities
@@ -714,8 +678,7 @@ def test_a_root_whose_stored_bound_is_no_period_leaves_its_periods_incomplete(
 def test_an_absolute_growth_keeps_additivity_and_a_relative_one_drops_it(
     change: str, additive: bool
 ) -> None:
-    """An absolute growth is a difference of two values of the measure, so its sum over
-    places is the difference of their totals. A relative one is a ratio."""
+    """An absolute growth sums over places as the difference of totals; a relative one is a ratio."""
     call = _called(
         {
             "verb": "growth",
@@ -728,7 +691,7 @@ def test_an_absolute_growth_keeps_additivity_and_a_relative_one_drops_it(
     )
 
     assert call.carried.additive_across_entities is additive
-    assert _summary_facts(call).additive_across_entities is additive
+    assert _stated_facts(call).additive_across_entities is additive
 
 
 def test_a_sum_carries_additivity_and_a_share_drops_it() -> None:
@@ -741,7 +704,7 @@ def test_a_sum_carries_additivity_and_a_share_drops_it() -> None:
         {"frame_ref": summed.as_input()},
     )
 
-    summed_facts, share_facts = _summary_facts(summed), _summary_facts(share)
+    summed_facts, share_facts = _stated_facts(summed), _stated_facts(share)
     assert (summed_facts.additive_across_entities, summed_facts.dimensionless) == (True, False)
     assert (share_facts.additive_across_entities, share_facts.dimensionless) == (False, True)
     assert summed_facts.periods.complete_through == share_facts.periods.complete_through == "2022"
@@ -756,14 +719,12 @@ def test_a_mean_and_rank_positions_are_not_additive() -> None:
         {"verb": "rank", "rank_by": [_PLACE], "per_period": True}, _places(_COUNTRIES)
     )
 
-    assert _summary_facts(mean).additive_across_entities is False
-    assert _summary_facts(positions).ordinal is True
-    assert _summary_facts(positions).additive_across_entities is False
+    assert _stated_facts(mean).additive_across_entities is False
+    assert _stated_facts(positions).ordinal is True
+    assert _stated_facts(positions).additive_across_entities is False
 
 
 def _rates(additive: bool | None) -> tuple[MoveFacts, Input]:
-    """A rate over two places in 2023: Kenya's 10 under no provenance and 20 under a
-    declared one, Ethiopia's 25 under that one, with `additive` stated."""
     frame = Frame.build(
         role_keys=[_PLACE],
         rows=[
@@ -790,9 +751,9 @@ def _rates(additive: bool | None) -> tuple[MoveFacts, Input]:
 def test_a_stated_rank_combines_no_rows_of_a_measure_not_known_additive(
     additive: bool | None,
 ) -> None:
-    """A null provenance and a declared one read as uniform facets, so a rank that sums
-    would rank Kenya's 10 and 20 as 30, ahead of Ethiopia's 25. The stated rank reduces
-    nothing, so it refuses Kenya's two rows."""
+    """A null and a declared provenance read as uniform facets, so a summing rank would put Kenya's
+    10 and 20 ahead of Ethiopia's 25.
+    """
     facts, admitted = _rates(additive)
 
     (rank,) = [call for call in facts.calls if call.verb == "rank"]

@@ -1,7 +1,7 @@
-"""Checks measure-axis withholding and election results at the bind and repair phase boundaries.
+"""Measure-axis withholding and election at the bind and repair phases.
 
-Synthetic axes separate axis-kind behavior from property names; direct `ResolveState` fixtures isolate
-phase wiring."""
+Synthetic axes separate axis-kind behaviour from property names.
+"""
 
 from __future__ import annotations
 
@@ -117,7 +117,6 @@ def _shape(
 
 
 def _state(*, shape_draft: ShapeDraft, bindings: list[SlotBindingDraft]) -> ResolveState:
-    """Build a minimal state for binding repair; service dependencies are unused by these tests."""
     return ResolveState(
         identity_version="spec1",
         variable="a widget query",
@@ -134,11 +133,8 @@ def _state(*, shape_draft: ShapeDraft, bindings: list[SlotBindingDraft]) -> Reso
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -179,8 +175,6 @@ def _binding(
 
 
 class _RecordingBindLLM:
-    """Records the bind prompt and leaves constraint axes unbound."""
-
     def __init__(self) -> None:
         self.prompts: list[str] = []
 
@@ -193,7 +187,6 @@ class _RecordingBindLLM:
 def test_phase_bind_withholds_the_declared_constraint_measure_axes_from_the_prompt(
     monkeypatch,
 ):
-    """`_phase_bind` excludes declared constraint axes from an index-sourced shape's prompt."""
     monkeypatch.setattr(
         phase_rank_bind_module, "get_measure_index", lambda: _measure_index(_MATERIAL)
     )
@@ -231,7 +224,6 @@ def test_no_measure_binding_forces_the_elected_pair_as_value(monkeypatch):
 
 
 def test_a_forced_axis_replaces_an_absent_draft_and_only_one_binding_survives(monkeypatch):
-    """An absent draft is replaced by one forced value binding."""
     monkeypatch.setattr(
         phase_election_module, "get_index", lambda: _index([_row("SV1", finish="Matte")])
     )
@@ -250,7 +242,6 @@ def test_a_forced_axis_replaces_an_absent_draft_and_only_one_binding_survives(mo
 def test_a_query_named_value_is_not_re_elected_but_every_other_open_axis_still_is(
     monkeypatch,
 ):
-    # Binding material=Metal narrows the correlated rows to the Metal/Glossy group.
     monkeypatch.setattr(
         phase_election_module,
         "get_index",
@@ -272,7 +263,6 @@ def test_a_query_named_value_is_not_re_elected_but_every_other_open_axis_still_i
 
     by_prop = {b.property_dcid: b for b in bindings}
     assert len(bindings) == 2
-    # The query-named material draft survives unchanged.
     assert by_prop["material"] is already_forced
     assert by_prop["material"].value_dcids == ["Metal"]
     assert by_prop["finish"].kind == "value"
@@ -280,7 +270,6 @@ def test_a_query_named_value_is_not_re_elected_but_every_other_open_axis_still_i
 
 
 def test_a_scope_that_populates_no_partition_forces_nothing(monkeypatch):
-    # An empty index produces no election, so the seed binding remains unchanged.
     monkeypatch.setattr(phase_election_module, "get_index", lambda: _index([]))
     monkeypatch.setattr(phase_election_module, "get_measure_index", lambda: _measure_index(_FINISH))
     shape = _shape(slot_keys=(_FINISH_SLOT,))
@@ -290,7 +279,6 @@ def test_a_scope_that_populates_no_partition_forces_nothing(monkeypatch):
     bindings = _run_repair(state)
 
     assert bindings == [seed]
-    # No election means no dropped axes.
     assert state.measure_dropped_axes == ()
 
 

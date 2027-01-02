@@ -1,18 +1,14 @@
-"""A resubmit preview raises `deflator_projected` when its exchange rate comes
-from an IMFProjection row. Changing the rate row to Actual removes the warning.
-"""
-
 from __future__ import annotations
 
 import httpx
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -47,7 +43,7 @@ pytestmark = pytest.mark.usefixtures(
 _ENTITY = "country/KEN"
 _SHAPE: dict = {
     "kind": "statvar_schema",
-    # A population type the DAC recipe converts, which the materialise graph's arcs state.
+    # A population type the DAC recipe converts.
     "population_type": "FinancialFlow",
     "measured_property": "testPromoteDeflatorExpenditure",
     "stat_type": "measuredValue",
@@ -77,7 +73,6 @@ _NODES: dict = {
     _ENTITY: {"label": "Kenya", "type": "Country"},
 }
 
-# Search coverage reads are separate from materialisation's conversion reads.
 _OBS = {
     f"{_SV}|{_ENTITY}": [
         {
@@ -97,8 +92,6 @@ _EUR_FIXTURE = ObsFacetFixture(
 
 
 def _sdmx_router(*, eur_projected: bool, main_body: str) -> MaterialiseSdmxClient:
-    """Price USD at 1.0 and EUR at 0.9, the EUR row an `IMFProjection` when asked."""
-
     def observations(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text=main_body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
@@ -135,15 +128,14 @@ def _run(*, eur_projected: bool):
         ),
     )
     entities = [subject_entity(_ENTITY)]
-    # Preview native EUR data in USD using its sole elected facet.
     request = IdentityUnitRequest(currency="USD", prices="current")
     base_identity = make_identity(_SHAPE, slots=[], entities=entities)
-    inp = ResubmitIdentityPayload(
+    inp = DefinitionPayload(
         identity=base_identity.model_copy(
             update={"facets": {"unit": IdentityFacetValueRequest(request=request)}}
         ),
     )
-    return resolve_spec_resubmit(
+    return resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,
@@ -162,7 +154,6 @@ def _run(*, eur_projected: bool):
 
 
 def test_promote_door_raises_deflator_projected_through_the_shared_attach():
-    """An `IMFProjection` exchange-rate row raises `deflator_projected`. An actual row clears it."""
     region = _run(eur_projected=True)
     assert region.status == "definite", f"expected definite, got {region.status!r}"
     matches = [w for w in region.warnings if w.code == DEFLATOR_PROJECTED]
@@ -172,7 +163,6 @@ def test_promote_door_raises_deflator_projected_through_the_shared_attach():
     assert matches[0].params == {"count": 1, "examples": [f"{_EUR}@{_YEAR}"]}
     assert matches[0].spec_id == region.specs[0].spec_id
 
-    # An actual rate for the same entity and year removes the warning.
     region_actual = _run(eur_projected=False)
     assert region_actual.status == "definite"
     assert not any(w.code == DEFLATOR_PROJECTED for w in region_actual.warnings)

@@ -1,6 +1,3 @@
-"""The analysis runner reproduces each recorded recipe's output from its recorded root frames
-(`tests/fixtures/analysis_golden`, written by `datasets-maintenance record-recipe-golden`)."""
-
 from __future__ import annotations
 
 import json
@@ -11,10 +8,8 @@ import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
-from dfo_apis.datasets.analysis.runner.answers import run_analysis
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
-from dfo_apis.maintenance.frame1_backfill import job_budget_bytes
+from dfo_apis.maintenance.job_budget import job_budget_bytes
 from dfo_apis.maintenance.recipes.golden import cases, recorded_facts, replay_case
 from dfo_apis.maintenance.recipes.replay import StoredRootSource
 from dfo_apis.maintenance.recipes.upgrades import run_record_recipe_golden
@@ -33,6 +28,7 @@ from tests.apis.datasets._analysis_doubles import (
     strip_rolling_rule,
 )
 from tests.apis.datasets._frame_doubles import link_frame1_only, spy_on_requests
+from tests.apis.datasets._v1_runs import run_analysis
 
 _CASES = cases(Path(__file__).parents[2] / "fixtures" / "analysis_golden")
 
@@ -57,8 +53,6 @@ def test_a_recorded_recipe_keeps_its_hashes(case: Path) -> None:
 
 
 def _stored_quotient(stores: Stores) -> FrameRef:
-    """Store the aid and population roots and the quotient run over them, with its recipe, and
-    return the run's pair."""
     for spec_id, content_version, frame in (
         (AID, AID_V1, aid_frame()),
         (POPULATION, POPULATION_V1, population_frame()),
@@ -71,14 +65,13 @@ def _stored_quotient(stores: Stores) -> FrameRef:
         on={"destination": "place"},
     )
     return run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}),
+        tree,
         source=source(stores),
-        stores=stores.analysis(),
+        stores=stores,
     ).evaluation.ref
 
 
 def _emitted(capsys: pytest.CaptureFixture[str], event: str) -> list[dict[str, Any]]:
-    """The JSON lines the recording emitted under `event`."""
     return [json.loads(line) for line in capsys.readouterr().out.splitlines() if event in line]
 
 
@@ -111,10 +104,7 @@ def test_a_recorded_recipe_replays_to_its_stored_output(
 def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A root stored as a frame1 document recorded one byte past the largest document whose
-    decode fits the job's budget (`maintenance._job_budget_bytes`) is past the decode bound,
-    and the recording locates every root before it reads one, so the case is skipped with its
-    document never requested."""
+    """The recording locates every root before it reads one, so the document is never requested."""
     stores = Stores()
     ref = _stored_quotient(stores)
     digest = link_frame1_only(
@@ -157,8 +147,6 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
 def test_a_recipe_that_does_not_parse_is_skipped_by_its_verdict_and_the_recording_goes_on(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The verdict reads such a body as no recipe the runner walks (`body_unreadable`), so the
-    recording leaves it as one it cannot read."""
     stores = Stores()
     _stored_quotient(stores)
     tree = step(
@@ -169,9 +157,9 @@ def test_a_recipe_that_does_not_parse_is_skipped_by_its_verdict_and_the_recordin
         window_end={"anchor": "latest", "offset": 0},
     )
     corrupt = run_analysis(
-        AnalysisRequest.model_validate({"tree": tree}),
+        tree,
         source=source(stores),
-        stores=stores.analysis(),
+        stores=stores,
     ).evaluation.ref
     strip_rolling_rule(stores, spec_id=corrupt.spec_id, content_version=corrupt.content_version)
 

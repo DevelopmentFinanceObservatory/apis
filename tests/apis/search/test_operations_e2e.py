@@ -1,25 +1,18 @@
-"""End-to-end tests for operations on the raw-text and parsed doors, and for the
-options and slot token an entity_ambiguous part carries.
+"""Operations on the raw-text and parsed doors, and the options and slot token of an
+`entity_ambiguous` part.
 
-An operation rides on the part it names, and its phrase reaches that part's bind the way
-a dropped qualifier's does, with no query_qualifier_dropped warning and no sentence note.
-On the raw-text door a ranked party qualifier ("top 5 donors") reads as a rank over that
-side, and a year after the current one as a forecast. The fixture is the fixture CRS
-index with the query "standard grants", which leaves crsTypeOfFlow open for the binder.
+The query "standard grants" leaves `crsTypeOfFlow` open for the binder.
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Sequence
 
 import pytest
-from dfo_spec_kit.registry import load_registry
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     Operation,
     ParsedDate,
     ParsedEntity,
@@ -28,18 +21,14 @@ from dfo_apis.search.models.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResubmitIdentityEntry,
-    ResubmitParsedEntry,
 )
 from dfo_apis.search.models.response import (
     DefinitePart,
     NoDataPart,
 )
 from dfo_apis.search.runtime.clients.parser_contract import Target
-from search.engine.core import resolve_events
 from search.engine.entry.operations import with_forecast
 from search.engine.entry.parsed import interpret_parts
-from search.engine.events import ResponseEvent, SentenceEvent
 from tests.apis.search.binding.test_bind import (
     RESOLVE_DETECT_QUERY,
     RESOLVE_NODES,
@@ -47,6 +36,7 @@ from tests.apis.search.binding.test_bind import (
     RESOLVE_SV,
 )
 from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.support._reading import date, entity, reader_of, target
@@ -74,9 +64,6 @@ EMPTY_SDMX = FakeSdmxClient(observations={}, availability={})
 
 
 class ScriptedLLM:
-    """Answer a scripted reading (a `Target`), record every bind prompt by variable, and
-    claim `requested_all_phrase` on crsTypeOfFlow when one is given."""
-
     def __init__(self, reading: dict, *, requested_all_phrase: str | None = None):
         self._reading = reading
         self._phrase = requested_all_phrase
@@ -107,7 +94,6 @@ class ScriptedLLM:
         return elected_reply(0, bindings=bindings, also_plausible=[]), None
 
 
-# The query a reader read the parts of `interpret_parts` from (`ReaderContext.query`).
 _READER_QUERY = "standard grants in Kenya in 2050"
 
 
@@ -117,8 +103,6 @@ def reading(
     qualifiers: Sequence[str] = (),
     dates: Sequence[dict] = (),
 ) -> dict:
-    """The reading of `measures` (`QUERY` alone by default) at `entities`, the first
-    measure with `qualifiers`."""
     named = measures or (QUERY,)
     parts = [{"measure": named[0], "qualifiers": list(qualifiers)}, *named[1:]]
     return target(measures=parts, entities=entities, dates=list(dates))
@@ -137,12 +121,10 @@ def _givers_noted(part) -> list[str | None]:
 
 
 def _measures_not_applied(part) -> list[str | None]:
-    """What each `measure_not_applied` departure on `part` says the request asked."""
     return [d.asked for d in part.departures if d.code == "measure_not_applied"]
 
 
-# The fixture's member measures grant equivalents, which count ODA as CRS flows 10 and 60
-# (`dfo_data_tools.indexes.code_index.model.scope_conventions.BASIS_MEASURES`), so the ODA default binds both.
+# The member measures grant equivalents, which count ODA as CRS flows 10 and 60.
 _GE_ODA_FLOWS = ["CRSTypeOfFlow10", "CRSTypeOfFlow60"]
 _ODA_DEFAULT_NOTE = (
     "No flow was named, so the answer covers official development assistance, the default flow."
@@ -158,8 +140,6 @@ def _slot_defaulted_warnings(response) -> list[str]:
 
 
 def test_a_rank_operation_rides_on_its_part_with_the_donor_axis_open():
-    """'top 5 donors for standard grants' carries rank over origin, binds no donor, and notes
-    that the data does not mark them, with nothing said of the phrase itself."""
     llm = ScriptedLLM(reading(qualifiers=["top 5 donors"]))
     response = offline_resolve(
         make_request("top 5 donors for standard grants in Kenya"),
@@ -183,10 +163,6 @@ def test_a_rank_operation_rides_on_its_part_with_the_donor_axis_open():
 
 
 def test_the_recorded_top_5_donors_reading_carries_its_rank_with_no_warning():
-    """The recorded reading of the design's headline query posts "top 5 donors" as a
-    qualifier of "education aid", which the door reads as a rank over origin; the rank and
-    the measure account for every word of it, so the answer carries the rank and no
-    unapplied-qualifier warning."""
     response = offline_resolve(make_request("Top 5 donors for education aid"))
 
     assert [p.operations for p in response.parts] == [
@@ -197,8 +173,6 @@ def test_the_recorded_top_5_donors_reading_carries_its_rank_with_no_warning():
 
 
 class OpenFlowAndSectorBindLLM(ScriptedLLM):
-    """Bind leaves crsTypeOfFlow and crsPurpose open and claims no phrase for either."""
-
     async def generate_structured(self, *, prompt, system, schema):
         result, usage = await super().generate_structured(
             prompt=prompt, system=system, schema=schema
@@ -217,8 +191,6 @@ _SECTORS_QUERY = "Which sectors got the most aid in Kenya in 2022?"
 def _read_sector_rank(
     qualifier: str, breakdowns: Sequence[str] = ()
 ) -> tuple[ResolveRequest, dict]:
-    """The raw_text request for `_SECTORS_QUERY` and a reading of "aid" at Kenya with the
-    rank `qualifier` and `breakdowns`."""
     part = {"measure": "aid", "qualifiers": [qualifier], "breakdowns": list(breakdowns)}
     return make_request(_SECTORS_QUERY), target(
         measures=[part], entities=[entity("Kenya", "destination")]
@@ -237,11 +209,6 @@ def _read_sector_rank(
 def test_a_rank_over_sectors_of_aid_keeps_the_oda_default_and_the_sector_slot_open(
     read, phrase, breakdowns
 ):
-    """The readings of "Which sectors got the most aid in Kenya in 2022?" as a rank over
-    category, posted by a client or read from a reader's qualifier
-    (`operations.read_operations`): the phrase names the sector slot or no slot, never the
-    flow slot, so "aid" still defaults the flow to ODA and the sector slot stays open for
-    the rank."""
     request, target_reading = (
         _read_sector_rank(phrase, breakdowns)
         if read
@@ -268,8 +235,6 @@ def test_a_rank_over_sectors_of_aid_keeps_the_oda_default_and_the_sector_slot_op
 
 
 def _graph_through_2022(variable: str) -> FakeGraph:
-    """The fixture graph with the flow's points running to 2022, so a query naming 2022
-    reads one there (`plan_series.has_points`)."""
     return FakeGraph(
         nodes=E2E_NODES,
         detect={variable: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]}},
@@ -285,7 +250,6 @@ def _graph_through_2022(variable: str) -> FakeGraph:
 @pytest.mark.parametrize(
     ("query", "variable", "phrase", "qualifiers", "qualifier_warnings", "departs"),
     [
-        # "most" is operation wording: the phrase keeps its warning and departs not at all.
         (
             "Which flows got the most aid in Kenya in 2022?",
             "aid",
@@ -318,13 +282,6 @@ def _graph_through_2022(variable: str) -> FakeGraph:
 def test_a_rank_whose_phrase_opens_no_flow_slot_states_the_oda_default(
     query, variable, phrase, qualifiers, qualifier_warnings, departs
 ):
-    """A rank over flows whose phrase names no slot, or two, opens nothing, and bind
-    claims nothing, so "aid" defaults the flow to ODA. The query names the flow slot, so
-    the part warns slot_defaulted, and the sentence does not repeat it. A qualifier that
-    asked for no more than the flow ("flows") loses its warning to that default; one that
-    asked for more keeps it, and departs unless it is operation wording ("flows got the
-    most aid"). A part posting no qualifier beside a measure naming flows ("aid flows")
-    still warns the default."""
     response = offline_resolve(
         _posted_rank(
             query,
@@ -381,11 +338,6 @@ _NORWAY_DCID = "country/NOR"
     ids=["recorded-aid-flows", "flows-dropped", "flows-in-query-only", "aid-to-kenya"],
 )
 def test_a_flow_default_warns_only_where_the_query_names_flows(query, scripted, slot_warnings):
-    """With no operation and bind claiming nothing, "aid" defaults the flow to ODA. The
-    part warns slot_defaulted when the variable, a dropped qualifier or the query names
-    the flow: the reading of "aid flows between Norway and Kenya" carries "aid flows" as
-    its measure. A dropped "flows" warns through slot_defaulted alone,
-    with no unapplied-qualifier note. "aid to Kenya" names no flow and does not warn."""
     graph = FakeGraph(
         nodes={**E2E_NODES, _NORWAY_DCID: {"label": "Norway", "type": "Country"}},
         detect={scripted["parts"][0]["measure"]: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]}},
@@ -410,17 +362,11 @@ def test_a_flow_default_warns_only_where_the_query_names_flows(query, scripted, 
     assert "was not applied" not in sentence
 
 
-# The fixture's measure noun is "Test grant equivalent flow", so "by flow" and "per flow"
-# read as stated by the heading and write no departure; "across flows" does not.
 @pytest.mark.parametrize(
     ("dropped", "departs"),
     [("by flow", []), ("per flow", []), ("across flows", ["across flows"])],
 )
 def test_a_flow_breakdown_keeps_its_warning_beside_the_default(dropped, departs):
-    """A dropped breakdown phrase ("by flow") asked for every flow, and the answer gave
-    ODA alone, so the part keeps the phrase's query_qualifier_dropped warning beside
-    slot_defaulted, and its measure_not_applied departure unless the heading states
-    every word of it."""
     response = offline_resolve(
         make_request(f"aid to Kenya {dropped}"),
         graph=e2e_graph_for("aid"),
@@ -439,39 +385,24 @@ def test_a_flow_breakdown_keeps_its_warning_beside_the_default(dropped, departs)
     assert _measures_not_applied(part) == departs
 
 
-def test_the_final_sentence_event_states_no_slot_default():
-    """slot_defaulted is the election's warning: the part carries it, and neither the final
-    sentence event nor the response's sentence, whose plans match, repeats it."""
-
-    async def collect():
-        return [
-            event
-            async for event in resolve_events(
-                ResolveRequest(
-                    input=RawTextInput(query="aid flows to Kenya"),
-                    response_options=ResolveOptions(),
-                ),
-                identity_version="spec1",
-                graph=e2e_graph_for("aid flows"),
-                llm=OpenFlowAndSectorBindLLM(reading("aid flows")),
-                sdmx=EMPTY_SDMX,
-            )
-        ]
-
-    events = asyncio.run(collect())
-    response = next(event.response for event in events if isinstance(event, ResponseEvent))
+def test_the_answer_s_sentence_states_no_slot_default():
+    response = offline_resolve(
+        ResolveRequest(
+            input=RawTextInput(query="aid flows to Kenya"),
+            response_options=ResolveOptions(),
+        ),
+        graph=e2e_graph_for("aid flows"),
+        llm=OpenFlowAndSectorBindLLM(reading("aid flows")),
+        sdmx=EMPTY_SDMX,
+    )
     part = response.parts[0]
     assert isinstance(part, DefinitePart)
-    final_plan = [event for event in events if isinstance(event, SentenceEvent)][-1].sentence_plan
     assert _slot_defaulted_warnings(response) == [_ODA_DEFAULT_NOTE]
-    assert f" {_ODA_DEFAULT_NOTE}" not in [token.text for token in final_plan]
-    assert final_plan == part.spec.resolved.sentence_plan
+    assert part.spec.resolved.sentence_plan
+    assert f" {_ODA_DEFAULT_NOTE}" not in [token.text for token in part.spec.resolved.sentence_plan]
 
 
 def test_a_first_answer_warns_slot_defaulted_and_its_resubmit_does_not():
-    """The first answer's election defaults the flow the query names and warns. The
-    resubmit posts the Spec's identity and member, which carry the default, so it elects
-    nothing and warns nothing."""
     graph = e2e_graph_for("aid flows")
     first = offline_resolve(
         ResolveRequest(
@@ -488,17 +419,7 @@ def test_a_first_answer_warns_slot_defaulted_and_its_resubmit_does_not():
 
     spec = part.spec
     again = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[
-                    ResubmitIdentityEntry(
-                        variable_text="aid flows",
-                        identity=spec.definition.identity,
-                    )
-                ]
-            ),
-            response_options=ResolveOptions(),
-        ),
+        describe_request(spec.definition.identity, ResolveOptions()),
         graph=graph,
         llm=OpenFlowAndSectorBindLLM(reading()),
         sdmx=EMPTY_SDMX,
@@ -508,8 +429,6 @@ def test_a_first_answer_warns_slot_defaulted_and_its_resubmit_does_not():
 
 
 class _UnclaimedOpenBindLLM(ScriptedLLM):
-    """Bind leaves crsTypeOfFlow open and claims no phrase for it."""
-
     async def generate_structured(self, *, prompt, system, schema):
         result, usage = await super().generate_structured(
             prompt=prompt, system=system, schema=schema
@@ -529,8 +448,6 @@ def _posted_rank(
     qualifiers: Sequence[str] = (),
     time_text: str | None = None,
 ) -> ResolveRequest:
-    """The parsed door's request for `variable` at Kenya ranked over category by
-    `phrase`, as a client posts it for `query`."""
     part = ParsedPart(
         variable_text=variable,
         entities=[ParsedEntity(text="Kenya")],
@@ -551,10 +468,9 @@ def _rank_over_category(phrase: str, llm_type: type[ScriptedLLM]):
 
 
 def test_an_operation_over_another_category_leaves_the_flow_default_in_place():
-    """'top 5 sectors' names the sector slot, so standard grants still default the
-    flow slot to ODA. The reply leaves the cooperation modality out, so it reads open and
-    the family serves the member stating none, which the fixture holds no data for at
-    Kenya: the part flags that read."""
+    """The reply leaves the cooperation modality out, so the family serves the member stating none,
+    which has no data at Kenya.
+    """
     part = _rank_over_category("top 5 sectors", _UnclaimedOpenBindLLM).parts[0]
 
     assert isinstance(part, NoDataPart)
@@ -566,7 +482,6 @@ def test_an_operation_over_another_category_leaves_the_flow_default_in_place():
 
 
 def test_only_the_variable_an_operation_names_carries_it_or_sends_it_to_bind():
-    """In a two-variable query the other leg's part and bind prompt stay untouched."""
     llm = ScriptedLLM(reading(QUERY, RESOLVE_DETECT_QUERY, qualifiers=["top 5 donors"]))
     graph = FakeGraph(
         nodes={**E2E_NODES, **RESOLVE_NODES},
@@ -595,8 +510,6 @@ def test_only_the_variable_an_operation_names_carries_it_or_sends_it_to_bind():
 
 
 def test_a_forecast_resolves_over_the_years_the_data_holds():
-    """'standard grants in Kenya in 2030' forecasts: the target year leaves the dates,
-    the part carries the operation named by that year, and nothing warns."""
     response = offline_resolve(
         make_request("standard grants in Kenya in 2030"),
         graph=e2e_graph_for(QUERY),
@@ -614,10 +527,7 @@ def test_a_forecast_resolves_over_the_years_the_data_holds():
     assert _query_qualifier_warnings(response) == []
 
 
-@pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
-def test_a_reposted_forecast_part_keeps_its_target_year(door):
-    """'forecast standard grants in Kenya to 2050': 2050 leaves the restatement's dates and
-    rides on its forecast, so the part posted back on its own still forecasts to 2050."""
+def test_a_reposted_forecast_part_keeps_its_target_year():
     response = offline_resolve(
         make_request("forecast standard grants in Kenya to 2050"),
         graph=e2e_graph_for(QUERY),
@@ -631,7 +541,7 @@ def test_a_reposted_forecast_part_keeps_its_target_year(door):
     assert (restatement.operations, restatement.dates) == ([forecast], None)
 
     reposted = offline_resolve(
-        _posted(door, restatement),
+        _posted(restatement),
         graph=e2e_graph_for(QUERY),
         llm=ScriptedLLM(reading()),
         sdmx=EMPTY_SDMX,
@@ -644,11 +554,7 @@ def test_a_reposted_forecast_part_keeps_its_target_year(door):
     assert part.restatement.operations == [forecast]
 
 
-@pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
-def test_a_reposted_reader_forecast_keeps_its_target_year(door):
-    """The future year of "standard grants in Kenya in 2050" that no source projects is a
-    forecast (`operations.with_forecast`). Its restatement states the forecast, the year out of its
-    dates, so the part posted back by a client on either door still forecasts to 2050."""
+def test_a_reposted_reader_forecast_keeps_its_target_year():
     posted = ParsedPart(
         variable_text=QUERY,
         entities=[ParsedEntity(text="Kenya")],
@@ -663,7 +569,7 @@ def test_a_reposted_reader_forecast_keeps_its_target_year(door):
     assert (restatement.operations, restatement.dates) == ([forecast], None)
 
     reposted = offline_resolve(
-        _posted(door, restatement),
+        _posted(restatement),
         graph=e2e_graph_for(QUERY),
         llm=ScriptedLLM(reading()),
         sdmx=EMPTY_SDMX,
@@ -673,10 +579,6 @@ def test_a_reposted_reader_forecast_keeps_its_target_year(door):
 
 
 def test_a_requested_edition_posted_as_a_qualifier_is_disclosed_as_not_applied():
-    """A release the query asks for ("from the April 2025 World Economic Outlook") goes
-    verbatim into the part's qualifiers, never its dates. The bind applies no release, so
-    the answer reports the phrase as not applied, as the raw-text door does for an edition
-    its source read marks (`source_scan.source_phrases`)."""
     phrase = "from the April 2025 World Economic Outlook"
     part = ParsedPart(
         variable_text=QUERY, entities=[ParsedEntity(text="Kenya")], qualifiers=[phrase]
@@ -692,10 +594,6 @@ def test_a_requested_edition_posted_as_a_qualifier_is_disclosed_as_not_applied()
     assert answered.status == "definite"
     assert _measures_not_applied(answered) == [phrase]
 
-
-# ---------------------------------------------------------------------------
-# entity_ambiguous: options and the ambiguous wording's slot token
-# ---------------------------------------------------------------------------
 
 _CONGO_NODES = {
     **E2E_NODES,
@@ -732,8 +630,6 @@ def _ambiguous_request() -> ResolveRequest:
 
 
 def test_an_ambiguous_part_carries_an_option_per_candidate_that_resolves_when_posted():
-    """Each option pins Kenya, pins Congo to its candidate, and keeps the rank's words;
-    posting the DRC option's part as a dataset_resubmit parsed entry resolves."""
     graph = _congo_graph()
     response = offline_resolve(
         _ambiguous_request(), graph=graph, llm=_ambiguous_congo_llm(), sdmx=EMPTY_SDMX
@@ -757,11 +653,7 @@ def test_an_ambiguous_part_carries_an_option_per_candidate_that_resolves_when_po
 
     (picked,) = [o for o in options if o.data_query.parts[0].entities[1].dcid == "country/COD"]
     resubmitted = offline_resolve(
-        ResolveRequest(
-            input=DatasetResubmitInput(
-                entries=[ResubmitParsedEntry(part=picked.data_query.parts[0])]
-            )
-        ),
+        _posted(picked.data_query.parts[0]),
         graph=graph,
         llm=_ambiguous_congo_llm(),
         sdmx=EMPTY_SDMX,
@@ -774,8 +666,6 @@ def test_an_ambiguous_part_carries_an_option_per_candidate_that_resolves_when_po
 
 
 def test_a_group_named_beside_an_ambiguous_wording_is_echoed_unpinned():
-    """Each option echoes a resolver group by its text and the role its words state, with no
-    dcid: pinning it to one member's dcid would resubmit that member for the group."""
     g7 = ("CAN", "DEU", "FRA", "GBR", "ITA", "JPN", "USA")
     graph = FakeGraph(
         nodes={
@@ -807,8 +697,6 @@ def test_a_group_named_beside_an_ambiguous_wording_is_echoed_unpinned():
 
 
 def test_an_ambiguous_wording_is_its_own_slot_token_in_the_sentence():
-    """The envelope sentence marks "Congo" as a slot token with the part's index and the
-    role the query gave it, and the text still reads as before."""
     response = offline_resolve(
         _ambiguous_request(), graph=_congo_graph(), llm=_ambiguous_congo_llm(), sdmx=EMPTY_SDMX
     )
@@ -828,9 +716,6 @@ def test_an_ambiguous_wording_is_its_own_slot_token_in_the_sentence():
 
 
 def test_an_ambiguous_name_on_both_axes_asks_each_end_and_restates_both():
-    """Congo named on both axes asks one choice per end, and the restatement lists it once
-    per axis. Each option pins its candidate on its own end alone, beside Kenya pinned, and
-    keeps the rank's words."""
     llm = ScriptedLLM(
         reading(
             entities=["Kenya", entity("Congo", "origin"), entity("Congo", "destination")],
@@ -874,14 +759,7 @@ def test_an_ambiguous_name_on_both_axes_asks_each_end_and_restates_both():
         ]
 
 
-# ---------------------------------------------------------------------------
-# Operations through the parsed doors' bind
-# ---------------------------------------------------------------------------
-
-
 def _raw_text_rank_bind_prompt() -> tuple[str, ParsedPart, list[Operation]]:
-    """Resolve the rank query on the raw-text door; return its bind prompt, the
-    restatement a client would post back, and the part's operations."""
     llm = ScriptedLLM(reading(qualifiers=["top 5 donors"]))
     response = offline_resolve(
         make_request("top 5 donors for standard grants in Kenya"),
@@ -894,21 +772,15 @@ def _raw_text_rank_bind_prompt() -> tuple[str, ParsedPart, list[Operation]]:
     return llm.bind_prompts[QUERY], restatement, response.parts[0].operations
 
 
-def _posted(door: str, part: ParsedPart) -> ResolveRequest:
-    if door == "parsed":
-        return ResolveRequest(input=ParsedInput(parts=[part]))
-    return ResolveRequest(input=DatasetResubmitInput(entries=[ResubmitParsedEntry(part=part)]))
+def _posted(part: ParsedPart) -> ResolveRequest:
+    return ResolveRequest(input=ParsedInput(parts=[part]))
 
 
-@pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
-def test_a_posted_rank_operation_reaches_bind_as_the_raw_text_door_sends_it(door):
-    """Posting the raw-text door's restatement back sends its operation phrase to bind
-    beside the dropped phrases, so the donor axis stays open and the answer keeps the
-    shape and the rank the raw-text door gave it."""
+def test_a_posted_rank_operation_reaches_bind_as_the_raw_text_door_sends_it():
     raw_prompt, restatement, operations = _raw_text_rank_bind_prompt()
     llm = ScriptedLLM(reading())
     response = offline_resolve(
-        _posted(door, restatement), graph=e2e_graph_for(QUERY), llm=llm, sdmx=EMPTY_SDMX
+        _posted(restatement), graph=e2e_graph_for(QUERY), llm=llm, sdmx=EMPTY_SDMX
     )
 
     part = response.parts[0]
@@ -920,16 +792,12 @@ def test_a_posted_rank_operation_reaches_bind_as_the_raw_text_door_sends_it(door
     assert "  top 5 donors" in llm.bind_prompts[QUERY]
 
 
-@pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
-def test_a_reposted_ranked_qualifier_answers_with_its_rank(door):
-    """A reader's restatement keeps "top 5 donors" as a qualifier with no operation. Posted
-    back on either door, the part reads it as the rank it reads on the parsed door
-    (`parsed_fields.read_qualifiers`) and answers with that rank."""
+def test_a_reposted_ranked_qualifier_answers_with_its_rank():
     part = ParsedPart(
         variable_text=QUERY, entities=[ParsedEntity(text="Kenya")], qualifiers=["top 5 donors"]
     )
     response = offline_resolve(
-        _posted(door, part),
+        _posted(part),
         graph=e2e_graph_for(QUERY),
         llm=ScriptedLLM(reading()),
         sdmx=EMPTY_SDMX,
@@ -940,21 +808,16 @@ def test_a_reposted_ranked_qualifier_answers_with_its_rank(door):
     ]
 
 
-@pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
-def test_a_posted_part_without_operations_sends_bind_no_dropped_phrases(door):
-    """A part with no operations adds nothing to bind's prompt, so recorded bind
-    responses for the parsed doors still replay."""
+def test_a_posted_part_without_operations_sends_bind_no_dropped_phrases():
+    """So recorded bind responses for the parsed doors still replay."""
     llm = ScriptedLLM(reading())
     part = ParsedPart(variable_text=QUERY, entities=[ParsedEntity(text="Kenya")])
-    offline_resolve(_posted(door, part), graph=e2e_graph_for(QUERY), llm=llm, sdmx=EMPTY_SDMX)
+    offline_resolve(_posted(part), graph=e2e_graph_for(QUERY), llm=llm, sdmx=EMPTY_SDMX)
 
     assert "DROPPED QUALIFIERS" not in llm.bind_prompts[QUERY]
 
 
-@pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
-def test_a_requested_all_claim_on_a_posted_operation_phrase_opens_its_slot(door):
-    """A requested_all claim on a posted operation phrase suppresses the declared
-    crsTypeOfFlow default, as it does on the raw-text door."""
+def test_a_requested_all_claim_on_a_posted_operation_phrase_opens_its_slot():
     phrase = "top 5 flow types"
     part = ParsedPart(
         variable_text=QUERY,
@@ -962,7 +825,7 @@ def test_a_requested_all_claim_on_a_posted_operation_phrase_opens_its_slot(door)
         operations=[Operation(verb="rank", phrase=phrase, over="category")],
     )
     response = offline_resolve(
-        _posted(door, part),
+        _posted(part),
         graph=e2e_graph_for(QUERY),
         llm=ScriptedLLM(reading(), requested_all_phrase=phrase),
         sdmx=EMPTY_SDMX,
@@ -975,17 +838,14 @@ def test_a_requested_all_claim_on_a_posted_operation_phrase_opens_its_slot(door)
     assert flow_filter.provenance != "declared_default"
 
 
-@pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
-def test_a_posted_operation_over_a_named_category_opens_its_slot_with_no_bind_claim(door):
-    """A posted rank over flow types keeps the flow slot open as the raw-text door does,
-    with bind claiming nothing."""
+def test_a_posted_operation_over_a_named_category_opens_its_slot_with_no_bind_claim():
     part = ParsedPart(
         variable_text=QUERY,
         entities=[ParsedEntity(text="Kenya")],
         operations=[Operation(verb="rank", phrase="top 5 flow types", over="category")],
     )
     response = offline_resolve(
-        _posted(door, part),
+        _posted(part),
         graph=e2e_graph_for(QUERY),
         llm=_UnclaimedOpenBindLLM(reading()),
         sdmx=EMPTY_SDMX,
@@ -996,12 +856,10 @@ def test_a_posted_operation_over_a_named_category_opens_its_slot_with_no_bind_cl
     assert flow_filter.provenance != "declared_default"
 
 
-@pytest.mark.parametrize("door", ["raw_text", "parsed", "dataset_resubmit"])
-def test_every_door_the_registry_names_warns_slot_defaulted(door):
-    """A part asking for "aid flows" to Kenya defaults the flow to ODA and warns
-    slot_defaulted on each resolve door, and the registry row names that door."""
+@pytest.mark.parametrize("door", ["raw_text", "parsed"])
+def test_every_resolve_door_warns_slot_defaulted(door):
     part = ParsedPart(variable_text="aid flows", entities=[ParsedEntity(text="Kenya")])
-    request = make_request("aid flows to Kenya") if door == "raw_text" else _posted(door, part)
+    request = make_request("aid flows to Kenya") if door == "raw_text" else _posted(part)
     response = offline_resolve(
         request,
         graph=e2e_graph_for("aid flows"),
@@ -1012,17 +870,9 @@ def test_every_door_the_registry_names_warns_slot_defaulted(door):
     flow_filter = filter_for(response.parts[0].spec, "crsTypeOfFlow")
     assert flow_filter.provenance == "declared_default"
     assert _slot_defaulted_warnings(response) == [_ODA_DEFAULT_NOTE]
-    doors = {
-        door
-        for mapping in load_registry()[SLOT_DEFAULTED].mappings
-        if mapping.endpoint == "search.resolve"
-        for door in mapping.doors or ()
-    }
-    assert door in doors
 
 
 def _dropped_section(prompt: str) -> list[str]:
-    """Return the bind prompt's dropped-qualifier block, header through its last item."""
     lines = prompt.splitlines()
     start = next(i for i, line in enumerate(lines) if "DROPPED QUALIFIERS" in line)
     end = next(

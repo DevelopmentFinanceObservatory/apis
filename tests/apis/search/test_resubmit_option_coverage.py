@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from dfo_apis.search.models.request import ResolveOptions
+from search.engine.core import resolve_events
+from search.engine.entry.describe import DescribeRequest
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
+from search.engine.region.facet_probe import facet_probe
+from search.engine.region.state import EngineOptions
+from tests.apis.search.support._base_identity import (
+    make_identity,
+    subject_entity,
+)
+from tests.apis.search.support._builders import value_slot as _value_slot
+from tests.apis.search.support._described import describe_request
+from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    materialise_double_from_obs,
+    member_walk_reader,
+    offline_resolve,
+    walk_options,
+    with_member_arcs,
+)
+from tests.fixtures import FakeGraph, FakeLLM, _load_json
+
+pytestmark = pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+
+
+_PROBE = facet_probe(["sv"], {"observationAbout": ["country/KEN"]}, years=None)
+
+_FERTILITY_SHAPE: dict = {
+    "kind": "statvar_schema",
+    "population_type": "Person",
+    "measured_property": "fertilityRate",
+    "stat_type": "measuredValue",
+}
+_FERTILITY_SV = "FertilityRate_Person_Female"
+_GENDER_SLOT = _value_slot("how", "gender", "gender", "Female", "Female")
+
+
+def _fertility_resubmit_payload() -> DefinitionPayload:
+    entities = [subject_entity("country/KEN")]
+    return DefinitionPayload(
+        identity=make_identity(_FERTILITY_SHAPE, [_GENDER_SLOT], entities=entities),
+    )
+
+
+def _no_data_resubmit_payload() -> DefinitionPayload:
+    """A fertility identity declaring none of its members' constraints elects no member."""
+    entities = [subject_entity("country/KEN")]
+    return DefinitionPayload(
+        identity=make_identity(_FERTILITY_SHAPE, [], entities=entities),
+    )
+
+
+def test_a_resubmit_counts_its_options_inline():
+    payload = _fertility_resubmit_payload()
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(
+        {
+            f"{_FERTILITY_SV}|country/KEN": _load_json("graph_obs.json")[
+                f"{_FERTILITY_SV}|country/KEN"
+            ]
+        }
+    )
+    region = resolve_definition(
+        identity_version="spec1",
+        inp=payload,
+        graph=FakeGraph(),
+        sdmx=FakeSdmxClient(),
+        coverage=empty_coverage_snapshot(),
+        options=walk_options(
+            FakeGraph(),
+            EngineOptions(
+                include_option_coverage=True,
+                materialise_graph=with_member_arcs(materialise_graph, FakeGraph()),
+                materialise_sdmx=materialise_sdmx,
+            ),
+        ),
+    )
+    assert region.status == "definite"
+    covered = [
+        o
+        for so in region.specs[0].resolved.slot_options
+        for o in so.options
+        if o.coverage is not None
+    ]
+    assert covered
+
+
+def test_no_data_resubmit_yields_no_data():
+    req = describe_request(
+        _no_data_resubmit_payload().identity, ResolveOptions(include_option_coverage=True)
+    )
+    r = offline_resolve(req)
+    assert r.status == "no_data"
+
+
+async def _collect_kinds(request: DescribeRequest) -> list[str]:
+    return [
+        ev.kind
+        async for ev in resolve_events(
+            request,
+            identity_version="spec1",
+            graph=FakeGraph(),
+            llm=FakeLLM(),
+            sdmx=FakeSdmxClient(),
+            materialise_graph=member_walk_reader(FakeGraph()),
+        )
+    ]
+
+
+def test_no_data_resubmit_yields_response_and_done_only():
+    kinds = asyncio.run(
+        _collect_kinds(
+            describe_request(
+                _no_data_resubmit_payload().identity, ResolveOptions(include_option_coverage=True)
+            ),
+        )
+    )
+    assert kinds == ["response", "done"]

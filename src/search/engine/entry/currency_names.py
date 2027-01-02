@@ -1,6 +1,6 @@
-"""The French, Spanish and Portuguese names of each currency, as `name_key` spells them: "dollars
-canadiens", "libras egipcias". They are the display names of Unicode CLDR 48, singular and plural,
-without the bracketed part ("franc CFA (BCEAO)")."""
+"""French, Spanish and Portuguese currency names, spelled as `name_key` spells them, from Unicode
+CLDR 48 display names without the bracketed part.
+"""
 
 from __future__ import annotations
 

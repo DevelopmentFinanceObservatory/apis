@@ -1,13 +1,3 @@
-"""Search marks a sum over a dataset of reporting organisations summable only where the
-Datasets collapse of the same frame sums it.
-
-Search judges the filers of the read plan's StatVars under its bound roles
-(`walked_members.apply_slot_summability`, `CoverageIndex.filers`), and the collapse judges the
-filers of the series a short total lacks (`dfo_apis.datasets.frames.reporter_checks.ReporterCheck`). Each case
-builds the Ledger coverage and a frame of Kenya's rows, computes Search's flag for a plan
-bound to Kenya, and runs the real collapse.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -39,9 +29,6 @@ def _coverage(
     *series: tuple[str, str, str | None, Sequence[int]],
     named: Sequence[str] = ("SV_health", "SV_malaria"),
 ) -> CoverageIndex:
-    """The release coverage of the Ledger `series`, each a `(StatVar, recipient, member
-    provenance or None, years)` from the USA, a facet per member provenance and one naming
-    no provenance for None. Only the `named` StatVars carry role names."""
     facets = {member: f"facet{member.removeprefix('provenance/')}" for member in (_NORTH, _SOUTH)}
     return build_coverage_index(
         [
@@ -73,8 +60,8 @@ def _coverage(
     ("coverage", "rows", "sums"),
     [
         pytest.param(
-            # South files only to Uganda and holds nothing in 2022. Kenya's 2022 total lacks
-            # North's malaria row, which North, holding 2022, reads as zero.
+            # South files only to Uganda and has nothing in 2022. Kenya's 2022 total lacks North's
+            # malaria row, which North, reporting 2022, reads as zero.
             _coverage(
                 ("SV_health", _KENYA, _NORTH, [2021, 2022, 2023]),
                 ("SV_malaria", _KENYA, _NORTH, [2021, 2023]),
@@ -89,8 +76,8 @@ def _coverage(
             id="member-outside-the-bound-roles-lacks-a-year",
         ),
         pytest.param(
-            # South files malaria to Kenya and holds nothing in 2022, so Kenya's 2022 total,
-            # which lacks it, is unknown.
+            # South files malaria to Kenya and has nothing in 2022, so Kenya's 2022 total, which
+            # lacks it, is unknown.
             _coverage(
                 ("SV_health", _KENYA, _NORTH, [2021, 2022, 2023]),
                 ("SV_malaria", _KENYA, _SOUTH, [2021, 2023]),
@@ -104,8 +91,8 @@ def _coverage(
             id="filer-lacks-a-year",
         ),
         pytest.param(
-            # A facet naming no provenance files malaria to Kenya, so its absence from each
-            # total has no known publisher.
+            # A facet naming no provenance files malaria to Kenya, so its absence has no known
+            # publisher.
             _coverage(
                 ("SV_health", _KENYA, _NORTH, [2021, 2022, 2023]),
                 ("SV_malaria", _KENYA, None, [2021, 2022, 2023]),
@@ -115,7 +102,6 @@ def _coverage(
             id="null-provenance-facet",
         ),
         pytest.param(
-            # The coverage holds malaria with no role names, so no total can place it.
             _coverage(
                 ("SV_health", _KENYA, _NORTH, [2021, 2022, 2023]),
                 ("SV_malaria", _KENYA, _NORTH, [2021, 2022, 2023]),

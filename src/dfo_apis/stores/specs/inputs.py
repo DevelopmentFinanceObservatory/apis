@@ -1,7 +1,7 @@
 """Resolve the dependencies of a stored derive without changing its identity bytes.
 
-Restoring a definition preserves the ids it was minted with. Registry locks, builds and
-freshness checks need the datasets and versions those ids point to today.
+A definition keeps the ids it was minted with, while locks, builds and freshness checks need
+today's.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from dfo_apis.stores.database.store import Transaction
 
 
 def resolved_datasets(tx: Transaction, datasets: Mapping[str, str]) -> dict[str, str]:
-    """The current dataset id of each input, with one lookup for all aliases."""
     if not datasets:
         return {}
     rows = tx.fetch_all(
@@ -26,8 +25,9 @@ def resolved_datasets(tx: Transaction, datasets: Mapping[str, str]) -> dict[str,
 
 
 def _fixed(tx: Transaction, original: str, dataset: str, version: str) -> dict[str, str]:
-    """A native version stays under the id it was built under, even after a move.
-    A pin applies only when neither the original nor the target owns that version."""
+    """A native version stays under the id it was built under. A pin applies only when neither the
+    original nor the target owns the version.
+    """
     native = tx.fetch_one("SELECT dataset_id FROM datasets.v2_version WHERE id = %s", (version,))
     if native is not None and native["dataset_id"] in (original, dataset):
         return {"dataset": cast(str, native["dataset_id"]), "version": version}
@@ -40,7 +40,6 @@ def _fixed(tx: Transaction, original: str, dataset: str, version: str) -> dict[s
 def resolved_inputs(
     tx: Transaction, inputs: Mapping[str, str | dict[str, str]]
 ) -> dict[str, str | dict[str, str]]:
-    """Follow dataset moves and resolve fixed versions once per submitted pair."""
     datasets = resolved_datasets(
         tx,
         {
@@ -63,7 +62,7 @@ def resolved_inputs(
 
 
 def recorded_inputs(tx: Transaction, version_id: str) -> dict[str, tuple[str, str]]:
-    """Each recorded input's owner and version, omitting any missing version rows."""
+    """Missing version rows are left out."""
     rows = tx.fetch_all(
         "SELECT i.key AS name, child.dataset_id, child.id FROM datasets.v2_version parent "
         "CROSS JOIN LATERAL jsonb_each_text(parent.inputs) i "

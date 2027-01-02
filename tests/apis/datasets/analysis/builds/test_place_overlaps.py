@@ -1,6 +1,3 @@
-"""What the evaluation of a derived build says its values count twice, and what it reads of a
-derived input to say it."""
-
 from __future__ import annotations
 
 from contextlib import nullcontext
@@ -66,7 +63,6 @@ _TYPES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "country/USA": (_COUNTRY, ("northamerica",)),
 }
 
-# The manifest of a base whose amounts are in current prices.
 _NOMINAL = {"definition": {"identity": {"shape": {"measurement_qualifier": "Nominal"}}}}
 
 
@@ -175,9 +171,7 @@ def _in(year: str, *places: tuple[str, float]) -> list[_Row]:
 
 @dataclass(kw_only=True)
 class _Places(OwnInputs, StoredVersions):
-    """`StoredVersions` over `held`, the rows of each dataset's one version, each dataset's of
-    one variable. `derived` gives the steps of a version computed from another dataset, whose
-    rows are the ones those steps give, or None for one whose definition is gone."""
+    """`derived` gives the steps of a computed version, `None` where its definition is gone."""
 
     held: dict[str, list[_Row]]
     variables: dict[str, str] = field(default_factory=dict)
@@ -221,7 +215,6 @@ class _Places(OwnInputs, StoredVersions):
             return self.computed(source, steps or _NIGERIA_SUM)
         variable = self.variables.get(version.dataset_id, "dcid:SV")
         held = self.held[version.dataset_id]
-        # A row of four cells states a reporter after its place.
         named = ("observationAbout", "reporter")[: len(held[0]) - 2]
         return frame_of_rows(
             ("stat_var", *named, "time_period", "value", "unit"),
@@ -229,7 +222,6 @@ class _Places(OwnInputs, StoredVersions):
         )
 
     def computed(self, source: str, steps: list[dict[str, Any]]) -> Any:
-        """The frame `steps` give over the dataset `source`."""
         version = InputVersion(dataset_id=source, version_id=source.replace("spec_", "cv_"))
         definition = canonical_definition(
             {"identity_version": 2, "inputs": {"a": source}, "steps": steps}
@@ -251,9 +243,7 @@ def _built(
     variables: dict[str, str] | None = None,
     derived: dict[str, tuple[str, list[dict[str, Any]] | None]] | None = None,
 ) -> tuple[list[float], CountedTwice | Cut | None]:
-    """The values `steps` give, and what they count twice or why that is not known, over `inputs`, named `a` and `b` and each with `lines`, as a
-    derived build computes them. `derived` names inputs computed from another by steps, each
-    with one line, and `variables` gives an input's variable."""
+    """As a derived build computes them. `derived` names inputs computed by steps from another."""
     evaluation = _evaluated(*inputs, steps=steps, lines=lines, variables=variables, derived=derived)
     values = sorted(row["value"] for row in evaluation.frame.table.to_pylist())
     checked = evaluation.counted_twice
@@ -267,7 +257,6 @@ def _evaluated(
     variables: dict[str, str] | None = None,
     derived: dict[str, tuple[str, list[dict[str, Any]] | None]] | None = None,
 ) -> Evaluation:
-    """The evaluation behind `_built`, which states what its values add up."""
     held = dict(zip("ab", inputs, strict=False))
     computed = derived or {}
     read = {step[side] for step in steps for side in ("input", "of") if side in step}
@@ -347,7 +336,6 @@ def test_a_step_adds_up_places_that_share_nothing(rows, steps, values):
 
 
 def _refs(found: CountedTwice | Cut | None) -> set[str] | None:
-    """The places `found` names, empty where the check could not be made."""
     return set() if isinstance(found, Cut) else found and set(found.refs)
 
 
@@ -384,7 +372,6 @@ def test_a_share_divides_by_the_sum_of_places_of_one_level_alone(operation):
 
     values, found = _built(_in("2020", _KENYA, _NIGERIA), steps=steps, lines=_BY_PLACE)
     codes = []
-    # The graph states no type for the second place.
     for other in (_WORLD, ("country/ZZZ", 100.0)):
         with pytest.raises(AnalysisRefused) as refused:
             _built(_in("2020", _KENYA, other), steps=steps, lines=_BY_PLACE)
@@ -461,7 +448,6 @@ def test_figures_of_two_variables_share_no_amount():
         variables={"a": "dcid:Male", "b": "dcid:Female"},
     )
     assert built == ([15], None)
-    # Of one variable, Kenya is the same place in both datasets.
     assert _built(male, female, steps=pair, lines=_BY_PLACE)[0] == [15]
 
 
@@ -505,8 +491,7 @@ _KENYA_AND_NIGERIA = {
 _WORLD_AND_KENYA = ("Earth", "country/KEN")
 
 
-# World is 100, Kenya 3, Nigeria 4 and Eastern Africa 6. A case gives the figure the last step
-# has, and the two places it counts twice.
+# World is 100, Kenya 3, Nigeria 4 and Eastern Africa 6.
 @pytest.mark.parametrize(
     ("steps", "figure", "named"),
     [
@@ -596,7 +581,6 @@ _WORLD_AND_KENYA = ("Earth", "country/KEN")
         pytest.param([_less("r", "ws", "ks"), _less("t", "r", "ns")], 93, None, id="(W-K)-N"),
         pytest.param([_less("r", "ks", "ws"), _plus("t", "r", "ws")], 3, None, id="(K-W)+W"),
         pytest.param([_less("r", "ks", "ws"), _plus("t", "r", "ns")], -93, None, id="(K-W)+N"),
-        # One amount that two different values add.
         pytest.param([_less("r", "ws", "ks"), _plus("t", "r", "ws")], 197, {"Earth"}, id="(W-K)+W"),
         pytest.param(
             [_less("r", "ws", "ks"), _less("q", "ws", "ns"), _plus("t", "r", "q")],
@@ -611,7 +595,6 @@ _WORLD_AND_KENYA = ("Earth", "country/KEN")
 )
 @pytest.mark.parametrize("stored", [False, True], ids=["one-definition", "stored"])
 def test_a_value_counts_an_amount_as_often_as_its_steps_say(steps, figure, named, stored):
-    """A stored case reads its last step's sides from two stored results."""
     needed, derived = [*_SUMS, *steps], None
     if stored:
         *before, last = needed
@@ -631,7 +614,6 @@ def test_a_value_counts_an_amount_as_often_as_its_steps_say(steps, figure, named
 
 
 def _needed(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Those of `steps` that the last one reads, itself included."""
     named, wanted = {step["as"]: step for step in steps}, [steps[-1]["as"]]
     for name in wanted:
         wanted += [
@@ -740,7 +722,7 @@ def test_a_sum_with_a_stored_result_that_cannot_be_read_could_not_be_checked(sid
 
 @pytest.mark.parametrize(("spare", "named"), [(1, {"country/KEN"}), (0, set())])
 def test_a_build_compares_no_amounts_past_those_its_price_counts(spare, named, monkeypatch):
-    """The two inputs have a row each, and add up three. The price counts none of them."""
+    """The two inputs add up three amounts, which the price does not count."""
     compared: list[int] = []
     coded = shared_amounts._coded
 
@@ -874,7 +856,6 @@ def test_a_stored_result_beside_the_dataset_it_was_made_from_counts_an_amount_tw
 
 
 def test_the_places_named_do_not_depend_on_the_order_of_the_rows():
-    """The check names the first two it meets, and a frame has its rows in one order."""
     places = ("country/KEN", "country/NGA", "EasternAfrica", "WesternAfrica", _NO_LIST, "Earth")
     rows = _in("2020", *((place, 1.0) for place in places))
 
@@ -911,7 +892,7 @@ _WORLD_NODE = {"id": "Earth", "label": "World"}
             ),
             {
                 "members": [
-                    {"id": "WorldBankLowIncome", "label": "WorldBankLowIncome"},
+                    {"id": "WorldBankLowIncome", "label": "a member with no name"},
                     _KENYA_NODE,
                 ],
                 "shared": _KENYA_NODE,
@@ -920,7 +901,7 @@ _WORLD_NODE = {"id": "Earth", "label": "World"}
         ),
         (
             CountedTwice(refs=(_NO_LIST, "country/KEN")),
-            {"members": [{"id": _NO_LIST, "label": _NO_LIST}, _KENYA_NODE]},
+            {"members": [{"id": _NO_LIST, "label": "a member with no name"}, _KENYA_NODE]},
         ),
         (CountedTwice(), None),
     ],
@@ -1041,7 +1022,7 @@ def test_the_warning_states_the_figure_that_covers_both(cell, basis, unit, figur
 
 
 class _Slow:
-    """An enrichment whose reads take 60 seconds each of `clock`, and fail where told to."""
+    """Reads take 60 seconds of `clock` each and fail where told."""
 
     def __init__(self, clock: list[float], error: Exception | None = None) -> None:
         self.clock, self.error, self.asked = clock, error, list[float | None]()

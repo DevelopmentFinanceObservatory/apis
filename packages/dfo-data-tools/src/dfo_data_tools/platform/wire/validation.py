@@ -23,32 +23,14 @@ if TYPE_CHECKING:
 request_body_model: contextvars.ContextVar[Any] = contextvars.ContextVar(
     "dfo_request_body_model", default=None
 )
-"""The request body model a `RequestValidationError` is currently being
-classified against, or None outside a request context.
+"""The body model a validation error is being classified against.
 
-A contextvars.ContextVar for the same reason `dfo_data_tools.platform.telemetry.trace`'s own
-trace_id is one: the pointer discipline in `pointer_for_error` needs the
-model a failing request was validated against, but every door and every
-`Surface.classify` already calls `validation_problem(exc)` with no model
-argument and no request in hand -- FastAPI's exception handlers run outside
-the endpoint's own call chain. `dfo_data_tools.platform.web.app` sets this from the matched
-route's own body parameters around the classification call, and every
-surface's `validation_problem` reads it back out without a signature change
-to any door.
-
-The bound value is either one annotation (`model=` passed by a caller) or a
-`BodyParams` naming the route's body parameters. A route with several body
-parameters -- or one embedded body parameter -- reports a `loc` that names
-the failing parameter at index 1, so the `BodyParams` is what lets
-`pointer_for_error` pick the annotation the failing segment was actually
-validated against; a route with a single non-embedded body parameter has no
-such name in its loc, and its `BodyParams.fallback` carries that
-annotation for the walk to step into directly.
+A context variable, because FastAPI's exception handlers run outside the endpoint and have no model
+argument. A `BodyParams` picks the parameter when `loc` names one.
 """
 
 
 def set_request_body_model(model: Any) -> contextvars.Token[Any]:
-    """Bind a body model and return its reset token."""
     return request_body_model.set(model)
 
 
@@ -57,9 +39,6 @@ def reset_request_body_model(token: contextvars.Token[Any]) -> None:
 
 
 def walkable_body_annotation(state: Any) -> bool:
-    """True for models, lists of walkable annotations, and unions with walkable members.
-
-    `Any`, scalars, and missing annotations return `False`."""
     if state is None:
         return False
     annotation = _state_annotation(state)
@@ -80,10 +59,9 @@ def walkable_body_annotation(state: Any) -> bool:
 
 
 def _unwrap_annotation(annotation: Any) -> Any:
-    """Strip `Annotated` and single-member optional wrappers for pointer walks.
-
-    Keep dict/list wrappers and unions with multiple members so `_annotation_step` can inspect
-    them and their metadata."""
+    """Keeps dict and list wrappers and multi-member unions, whose metadata `_annotation_step`
+    reads.
+    """
     current = annotation
     while True:
         if typing.get_origin(current) is Annotated:
@@ -100,9 +78,7 @@ def _unwrap_annotation(annotation: Any) -> Any:
 
 
 def _strip_optional(annotation: Any) -> Any:
-    """`annotation` with a `Optional`/`X | None` wrapper removed, every other
-    layer (an `Annotated[...]` with a union's `Discriminator`
-    metadata) left in place."""
+    """Leaves other layers in place, such as `Annotated` with a `Discriminator`."""
     current = annotation
     while True:
         if typing.get_origin(current) not in (types.UnionType, typing.Union):
@@ -114,7 +90,6 @@ def _strip_optional(annotation: Any) -> Any:
 
 
 def _arm_tag(arm: Any) -> str | None:
-    """Return an arm's `Tag` metadata, or `None` when its tag comes from a field."""
     if typing.get_origin(arm) is Annotated:
         for meta in typing.get_args(arm)[1:]:
             if isinstance(meta, Tag):
@@ -123,17 +98,14 @@ def _arm_tag(arm: Any) -> str | None:
 
 
 def _state_annotation(state: Any) -> Any:
-    """Return the field annotation from `FieldInfo`, or a bare annotation for dict/list members."""
     return state.annotation if isinstance(state, FieldInfo) else state
 
 
 def _state_discriminator(state: Any) -> Any:
-    """Return a field's `FieldInfo` discriminator, or `None` for a bare annotation."""
     return state.discriminator if isinstance(state, FieldInfo) else None
 
 
 def _literal_values(model: Any, field_name: str) -> tuple[Any, ...]:
-    """Return the field's `Literal` values, or `()` when it has no `Literal` annotation."""
     fields = getattr(model, "model_fields", None)
     if not isinstance(fields, dict) or field_name not in fields:
         return ()
@@ -144,10 +116,6 @@ def _literal_values(model: Any, field_name: str) -> tuple[Any, ...]:
 
 
 def _discriminated_arms(annotation: Any, hoisted: Any) -> tuple[Any, tuple[Any, ...]] | None:
-    """Return a discriminated union's discriminator and arms, or `None`.
-
-    Handles `FieldInfo`-hoisted discriminators and metadata on callable or dict-value
-    annotations."""
     raw = _strip_optional(annotation)
     if typing.get_origin(raw) is dict:
         args = typing.get_args(raw)
@@ -167,8 +135,7 @@ def _discriminated_arms(annotation: Any, hoisted: Any) -> tuple[Any, tuple[Any, 
     if typing.get_origin(inner) not in (types.UnionType, typing.Union):
         return None
     arms = typing.get_args(inner)
-    # FastAPI body `FieldInfo` preserves arm `Tag` metadata and drops the enclosing
-    # `Discriminator`. Tagged arms therefore identify a discriminated union independently.
+    # A FastAPI body `FieldInfo` keeps arm `Tag` metadata and drops the enclosing `Discriminator`.
     if not isinstance(discriminator, (str, Discriminator)) and not any(
         _arm_tag(arm) is not None for arm in arms
     ):
@@ -177,9 +144,7 @@ def _discriminated_arms(annotation: Any, hoisted: Any) -> tuple[Any, tuple[Any, 
 
 
 def _union_tag(state: Any, seg: Any) -> tuple[str, Any] | None:
-    """Return the arm selected by injected union tag `seg`, or `None`.
-
-    Pydantic inserts `Literal` or callable `Tag` values into `loc`. Plain unions have no tags."""
+    """Pydantic inserts `Literal` or callable `Tag` values into `loc`."""
     resolved = _discriminated_arms(_state_annotation(state), _state_discriminator(state))
     if resolved is None:
         return None
@@ -197,19 +162,14 @@ def _union_tag(state: Any, seg: Any) -> tuple[str, Any] | None:
 
 
 def error_field_loc(error: dict[str, Any]) -> list[str]:
-    """Return stringified location segments with FastAPI's leading `body` segment removed.
-
-    Used for exact top-level field checks."""
     return [str(p) for p in error.get("loc", ()) if p != "body"]
 
 
 def pointer_segment(segment: object) -> str:
-    """Escape one JSON Pointer segment per RFC 6901 by mapping `~` to `~0` and `/` to `~1`."""
     return str(segment).replace("~", "~0").replace("/", "~1")
 
 
 def _resolves_at(node: object, seg: object) -> bool:
-    """Whether `seg` is a present dict key or an in-range list index on `node`."""
     if isinstance(node, dict):
         return seg in node
     if isinstance(node, list) and isinstance(seg, int):
@@ -219,10 +179,9 @@ def _resolves_at(node: object, seg: object) -> bool:
 
 @dataclass(frozen=True)
 class BodyParams:
-    """Initial pointer-walk state for a route's body parameters.
-
-    Embedded or multiple bodies put the parameter name first in `loc`, resolved through
-    `by_name`. A single unembedded body starts at its field name and uses `fallback`."""
+    """Embedded or multiple bodies put the parameter name first in `loc`. A single unembedded body
+    starts at its field and uses `fallback`.
+    """
 
     by_name: Mapping[str, Any]
     embedded: bool
@@ -230,10 +189,7 @@ class BodyParams:
 
 
 def _annotation_step(state: Any, seg: object) -> tuple[bool, Any]:
-    """Return `(known, next_state)` after following `seg` through a model, dict, or list.
-
-    `known=False` ends annotation tracking. Model fields retain `FieldInfo`, including hoisted
-    discriminators."""
+    """`known=False` ends annotation tracking."""
     unwrapped = _unwrap_annotation(_state_annotation(state))
     if isinstance(unwrapped, type) and issubclass(unwrapped, BaseModel):
         fields = unwrapped.model_fields
@@ -256,26 +212,12 @@ def pointer_for_error(
     *,
     model: type[BaseModel] | Any | None = None,
 ) -> str | None:
-    """Return a JSON Pointer for a body error, or `None` when no faithful pointer exists.
+    """JSON Pointer for a body error, or `None` when no faithful pointer exists.
 
-    Pydantic inserts discriminated-union tag values into `loc`, creating segments absent from
-    the body. Walk `loc`, the parsed body, and the model annotation together. Keep body keys and
-    in-range list indices, plus the terminal segment for a `missing` error. Use union metadata to
-    drop injected tags in place when a segment is absent or the next segment resolves against the
-    same body node. This avoids mistaking a tag for a sibling key or shifting a later list index.
-
-    A key longer than `MAX_VALUE_CHARS` ends the pointer at the object that contains it, so the
-    pointer stays short whatever key a caller posted.
-
-    Discriminated unions supply tag metadata. Drop unresolved synthetic arm names from plain unions,
-    including terminal names on arm mismatches. Preserve a missing field's terminal name when it
-    matches a union tag. The error type separates missing-field errors from arm mismatches.
-
-    Without a model, inference uses body shape alone. A tag matching a real key may be followed as
-    a key and produce a pointer one level too deep. The app binds the matched route's model. Direct
-    callers pass `model`. `BodyParams` selects the parameter annotation for embedded or multiple
-    bodies. List bodies are supported. Return `None` for non-body errors and malformed JSON. A
-    malformed body is raw text, with no mapping or list keys to traverse."""
+    Pydantic inserts union tags into `loc`, which have no segment in the body. A key longer than
+    `MAX_VALUE_CHARS` ends the pointer at its object. Without a model, a tag matching a real key may
+    give a pointer one level too deep.
+    """
     loc = error.get("loc", ())
     if not loc or loc[0] != "body":
         return None
@@ -297,7 +239,6 @@ def pointer_for_error(
     for i, seg in enumerate(segments):
         if isinstance(seg, str) and len(seg) > MAX_VALUE_CHARS:
             break
-        # Resolve embedded parameter names before checking union tags.
         consumed = False
         if isinstance(state, BodyParams):
             if state.embedded:
@@ -325,7 +266,6 @@ def pointer_for_error(
 
 
 def _json_type(value: object) -> str:
-    """The JSON type word for a decoded body value."""
     if value is None:
         return "null"
     if isinstance(value, bool):
@@ -338,11 +278,9 @@ def _json_type(value: object) -> str:
 
 
 def _error_detail(error: dict[str, Any]) -> str | None:
-    """The error's message. A tag a caller posted to a discriminated union is named by its
-    JSON type when it is not a string, and cut short when it is.
-
-    `union_tag_invalid` is the one pydantic message that quotes its input, and it quotes
-    the `repr` of a tag that is a list or an object."""
+    """`union_tag_invalid` is the one pydantic message that quotes input, so a posted tag is cut
+    short or named by type.
+    """
     message = error.get("msg")
     ctx = error.get("ctx") or {}
     tag = ctx.get("tag")
@@ -363,22 +301,16 @@ _DETAIL_CTX = "detail"
 def refusal_with_alternatives(
     error_type: LiteralString, detail: str, *, alternatives: list[str], axis: str | None = None
 ) -> PydanticCustomError:
-    """A validator error that `validation_problem` maps to one issue listing `alternatives`.
-
-    Raise it from a validator where the valid values are known. The issue includes the error's
-    pointer, `axis` when given, and `alternatives` in the order given, each as its ref and
-    label."""
+    """A validator error that `validation_problem` maps to one issue listing `alternatives`."""
     context: dict[str, object] = {_ALTERNATIVES_CTX: alternatives}
     if axis is not None:
         context[_AXIS_CTX] = axis
-    # Pydantic substitutes each context key into the template in insertion order, so the
-    # detail goes last: a `{...}` the caller posted inside it is never substituted again.
+    # The detail goes last, so a `{...}` the caller posted in it is never substituted.
     context[_DETAIL_CTX] = detail
     return PydanticCustomError(error_type, "{detail}", context)
 
 
 def _alternatives_issue(error: dict[str, Any], pointer: str | None) -> ProblemIssue | None:
-    """The issue a `refusal_with_alternatives` error stands for, or `None` for any other."""
     ctx = error.get("ctx") or {}
     alternatives = ctx.get(_ALTERNATIVES_CTX)
     if not isinstance(alternatives, list):
@@ -394,12 +326,9 @@ def _alternatives_issue(error: dict[str, Any], pointer: str | None) -> ProblemIs
 def validation_problem(
     exc: RequestValidationError, *, model: type[BaseModel] | Any | None = None
 ) -> ProblemSpec:
-    """Map validation errors to `request_invalid` (400) using the first error's pointer and detail.
-
-    A first error raised as `refusal_with_alternatives` adds one issue listing its
-    alternatives. A top-level `schema_version` error maps to `unsupported_schema_version` (422)
-    with the catalogue's default detail. With no errors, detail is `None`. `model` overrides the
-    annotation bound in `request_body_model`."""
+    """A first `refusal_with_alternatives` error adds an issue. A top-level `schema_version` error
+    maps to `unsupported_schema_version` (422).
+    """
     errors = exc.errors()
     pointer: str | None = None
     code = "request_invalid"

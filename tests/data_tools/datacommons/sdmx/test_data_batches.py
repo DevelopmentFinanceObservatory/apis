@@ -1,5 +1,3 @@
-"""Test CSV batch parsing, streaming caps, deadlines, and parity with the row reader."""
-
 from __future__ import annotations
 
 import csv
@@ -42,8 +40,6 @@ def _row(year: int) -> str:
 
 
 class _RawBytes(io.RawIOBase):
-    """Expose an in-memory byte body through the `RawIOBase` interface."""
-
     def __init__(self, data: bytes) -> None:
         self._buf = io.BytesIO(data)
 
@@ -74,9 +70,6 @@ def _batch_path_error(body: str) -> str:
     return str(excinfo.value)
 
 
-# --- Header errors: identical messages to the row path ---------------------
-
-
 def test_malformed_header_raises_same_message_as_row_path():
     body = "not,a,valid,header\r\n"
     assert _batch_path_error(body) == _row_path_error(body)
@@ -97,9 +90,6 @@ def test_missing_required_trailing_column_raises_same_message_as_row_path():
 def test_empty_body_raises_no_header_row():
     with pytest.raises(SdmxResponseError, match="no header row"):
         list(iter_data_csv_batches(_RawBytes(b""))[1])
-
-
-# --- Header-only body -------------------------------------------------------
 
 
 def test_header_only_body_yields_zero_batches():
@@ -127,9 +117,6 @@ def test_blank_data_record_is_rejected(body: str):
     with pytest.raises(SdmxResponseError, match=r"data row .* is empty"):
         _, batches = iter_data_csv_batches(_RawBytes(body.encode()))
         list(batches)
-
-
-# --- Sentinel and empty-cell mapping per column kind ------------------------
 
 
 @pytest.mark.parametrize("cell", ["NotApplicable", ""])
@@ -173,18 +160,12 @@ def test_empty_facet_id_cell_maps_to_null():
     assert row["facetId"] is None
 
 
-# --- Absent optional/required columns ---------------------------------------
-
-
 def test_absent_facet_id_column_yields_all_null_column():
     roles, batches = iter_data_csv_batches(
         _RawBytes(read_fixture_bytes("data_no_facet_id_column.csv"))
     )
     table = pa.Table.from_batches(list(batches), schema=observation_schema(roles))
     assert table.column("facetId").to_pylist() == [None]
-
-
-# --- Quoted embedded newline and comma --------------------------------------
 
 
 def test_quoted_embedded_newline_and_comma_parse_to_one_cell():
@@ -198,7 +179,7 @@ def test_quoted_embedded_newline_and_comma_parse_to_one_cell():
 
 
 def test_quoted_embedded_newline_straddling_a_block_boundary_parses_to_one_cell():
-    # The quoted field crosses 64-byte blocks, pinning multiline CSV parsing.
+    # The quoted field crosses 64-byte blocks.
     body = (
         _HEADER + 'dataflow,DC:DF_OBS(1.0.0),I,Count_Person,country/USA,"line1\nline1b, more",'
         "Census,P1Y,dc/base,2020,1.50,0,stored-facet-id\r\n"
@@ -206,9 +187,6 @@ def test_quoted_embedded_newline_straddling_a_block_boundary_parses_to_one_cell(
     _roles, table = _batches_of(body, block_size=64)
     (row,) = table.to_pylist()
     assert row["unit"] == "line1\nline1b, more"
-
-
-# --- Malformed rows ----------------------------------------------------------
 
 
 def test_wrong_column_count_raises_naming_the_data_row_range():
@@ -279,9 +257,6 @@ def test_body_ending_on_a_record_boundary_reads_every_row(streaming_transport):
     assert table.num_rows == 2
 
 
-# --- max_rows ----------------------------------------------------------------
-
-
 def test_max_rows_within_cap_succeeds(streaming_transport):
     body = (_HEADER + "".join(_row(2000 + i) for i in range(5))).encode()
     transport = streaming_transport(body)
@@ -312,8 +287,8 @@ def test_max_rows_exceeded_raises_with_cumulative_observed(streaming_transport):
 
 
 def test_max_rows_early_abort_bounds_bytes_pulled_to_one_read_ahead_window(streaming_transport):
-    # PyArrow reads ahead about 34 blocks before the first batch; 64 blocks
-    # safely bounds that buffer while remaining below this body's size.
+    # PyArrow reads about 34 blocks ahead of the first batch; 64 bounds that and stays below the
+    # body's size.
     block_size = sdmx_response.STREAM_BATCH_BLOCK_SIZE
     one_row = _row(2000)
     rows = -(-80 * block_size // len(one_row))  # well over the 64-block bound
@@ -332,9 +307,6 @@ def test_max_rows_early_abort_bounds_bytes_pulled_to_one_read_ahead_window(strea
     bound = 64 * block_size
     assert bytes_pulled <= bound
     assert transport.chunks_yielded < transport.total_chunks
-
-
-# --- max_bytes -----------------------------------------------------------------
 
 
 def test_max_bytes_trips_on_header_only_response(streaming_transport):
@@ -398,7 +370,7 @@ def test_max_bytes_trips_on_pre_buffered_response(recording_transport):
 
 @pytest.mark.parametrize("status_code", [400, 500])
 def test_max_bytes_aborts_oversized_non_success_body(streaming_transport, status_code):
-    """The public batch API shares the row path's cap on 4xx/5xx bodies."""
+    """The batch API shares the row path's cap."""
     body = b'{"message":"upstream failure ' + b"x" * 2000 + b'"}'
     transport = streaming_transport(
         body,
@@ -425,8 +397,7 @@ def test_max_bytes_aborts_oversized_non_success_body(streaming_transport, status
 
 
 def test_byte_cap_wins_when_it_would_trip_inside_the_same_read_ahead_window(streaming_transport):
-    # Byte caps run during reads; batch row caps run after a batch returns.
-    # The byte cap therefore trips first when both thresholds are near.
+    # The byte cap runs during reads and the row cap after a batch, so bytes trip first.
     body = (_HEADER + "".join(_row(2000 + i) for i in range(2000))).encode()
     transport = streaming_transport(body)
     client = SdmxClient(base_url=_BASE_URL, transport=transport)
@@ -442,9 +413,6 @@ def test_byte_cap_wins_when_it_would_trip_inside_the_same_read_ahead_window(stre
     ):
         list(batches)
     assert excinfo.value.cap_kind == "bytes"
-
-
-# --- Deadline ------------------------------------------------------------------
 
 
 def test_deadline_expired_before_dispatch_raises_before_transport_call(recording_transport):
@@ -469,8 +437,6 @@ def test_deadline_expired_before_dispatch_raises_before_transport_call(recording
     assert transport.requests == []
 
 
-# --- Equivalence with the row path ----------------------------------------------
-
 _MULTI_ROLE_COLUMNS = (
     "STRUCTURE",
     "STRUCTURE_ID",
@@ -490,7 +456,6 @@ _MULTI_ROLE_COLUMNS = (
 
 
 def _multi_role_row(**overrides: str) -> str:
-    """Build a CSV row and quote overridden cells with `csv.writer`."""
     defaults = {
         "STRUCTURE": "dataflow",
         "STRUCTURE_ID": "DC:DF_OBS(1.0.0)",

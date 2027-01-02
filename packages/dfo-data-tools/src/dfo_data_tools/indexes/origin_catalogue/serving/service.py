@@ -1,25 +1,11 @@
-"""Process-wide origin catalogue loading and refresh, as `dfo_data_tools.indexes.series_coverage.shared`
-does for the coverage index.
+"""Process-wide origin catalogue loading and refresh.
 
-The service loads the published build at construction, so a surface that
-builds it fails startup when no build can be loaded. It rechecks
-`current.json` at most once per `ORIGIN_CATALOGUE_RECHECK_SECONDS` and
-reloads only when `build_id` changes. The recheck runs on a daemon thread
-started by a request, because background loops starve under
-`cpu_idle=true`. The thread starves too once no request is open, so a caller
-that can wait calls `refresh()`, which starts or joins the recheck and waits
-for it inside the caller's request. `snapshot()` starts no recheck while a
-`refresh()` runs or for `REFRESH_HOLD_INTERVALS` recheck intervals after it,
-and none at all after `recheck_only_on_refresh()`. A failed reload, or a build over the memory budget, keeps
-the last good snapshot serving. Each swap runs the `on_swap` callbacks.
+Rechecks run on a thread started by a request, since background loops starve under `cpu_idle=true`;
+a caller that can wait calls `refresh()` so the reload runs inside its request. A failed or
+oversized build keeps the last good snapshot serving.
 
-The recheck thread collects the replaced build's cycles and refreezes the heap
-(`dfo_data_tools.platform.runtime.heap.refreeze_heap`) after its swap and the `on_swap`
-callbacks, and runs a refreeze that is due on each tick
-(`dfo_data_tools.platform.runtime.heap.refreeze_if_due`). A swap through `snapshot_current`,
-which a request awaits, marks the refreeze due for the next tick
-(`dfo_data_tools.platform.runtime.heap.mark_refreeze_due`), since the collection keeps the GIL for
-a few hundred milliseconds.
+A swap inside a request (`snapshot_current`) only marks the heap refreeze due, since collecting
+keeps the GIL for a few hundred milliseconds.
 """
 
 from __future__ import annotations
@@ -51,10 +37,8 @@ logger = logging.getLogger(__name__)
 
 ARTIFACT_URI_ENV_VAR = "ORIGIN_CATALOGUE_URI"
 DEFAULT_RECHECK_SECONDS = 300.0
-# A process whose caller stops calling `refresh()` rechecks from `snapshot()` again after this
-# many recheck intervals.
+# A caller that stops calling `refresh()` gets `snapshot()` rechecks back after this many intervals.
 REFRESH_HOLD_INTERVALS = 3
-# Logs the first reload failure and each tenth consecutive failure.
 _FAILURE_LOG_EVERY_N = 10
 
 
@@ -74,17 +58,13 @@ class CatalogueSettings(BaseSettings):
     )
     un_system_enabled: bool = Field(default=True, alias="ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED")
     warn_pair_stale: bool = Field(default=True, alias="ORIGIN_CATALOGUE_WARN_PAIR_STALE")
-    """Whether a Search answer carries `artifact_pair_stale` when the catalogue and coverage
-    builds it bound read different ingestions. `false` silences the warning; the log line
-    stays."""
+    """`false` silences the warning; the log line stays."""
     warn_index_drift: bool = Field(default=True, alias="ORIGIN_CATALOGUE_WARN_INDEX_DRIFT")
-    """Whether a Search answer carries `catalogue_index_drift` when the catalogue's arcs
-    and the release's code index disagree on a StatVar it serves. `false` silences the
-    warning; the log line stays."""
+    """`false` silences the warning; the log line stays."""
 
 
 class CatalogueUriMissingError(RuntimeError):
-    """Raised at surface construction when `ORIGIN_CATALOGUE_URI` is unset."""
+    """`ORIGIN_CATALOGUE_URI` is unset."""
 
 
 type CatalogueLoader = Callable[[str], Catalogue]
@@ -97,12 +77,7 @@ class _Loaded:
 
 
 class CatalogueService:
-    """Has the loaded catalogue and reloads it on a recheck thread, which
-    `snapshot()` starts and leaves running, or `refresh()` waits for.
-
-    `recheck_seconds <= 0` disables refresh. `loader` defaults to
-    `load_catalogue` under this service's memory budget and UN setting.
-    """
+    """Keeps the loaded catalogue and reloads it. `recheck_seconds <= 0` disables refresh."""
 
     def __init__(
         self,
@@ -123,38 +98,31 @@ class CatalogueService:
             )
         )
         self._refresh_lock = threading.Lock()
-        # Serialises pointer reads and loads, avoiding duplicate full loads.
         self._load_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[None] | None = None
-        # Set by `recheck_only_on_refresh()`.
         self._recheck_only_on_refresh = False
-        # The `refresh()` calls running now, and the clock time `snapshot()` may start rechecks again.
         self._refreshing = 0
         self._refresh_hold_until = float("-inf")
         self._consecutive_failures = 0
         self._serve_callbacks: tuple[Callable[[Catalogue], None], ...] = ()
         self._swap_callbacks: list[Callable[[], None]] = []
-        # Read lock-free, since the GIL makes this reference's assignment and read atomic.
+        # Read lock-free: the GIL makes assigning and reading this reference atomic.
         self._loaded = _Loaded(snapshot=self._loader(artifact_uri), checked_at=clock())
 
     def snapshot(self) -> Catalogue:
-        """The loaded catalogue, without waiting for I/O. Starts a due
-        recheck on a daemon thread, unless rechecks are left to `refresh()`.
-        Bind the result for the whole request."""
+        """Never waits for I/O. Bind the result for the whole request."""
         if self._recheck_due() and not self._held_for_refresh():
             self._join_or_start_recheck()
         return self._loaded.snapshot
 
     def recheck_only_on_refresh(self) -> None:
-        """Stops `snapshot()` starting rechecks for the life of this service.
-        For a process that calls `refresh()` before each piece of work, where a
-        recheck started during the work would outlast its request."""
+        """For a process that calls `refresh()` before each piece of work, where a recheck started
+        during the work would outlast its request.
+        """
         self._recheck_only_on_refresh = True
 
     @contextmanager
     def hold_rechecks(self) -> Generator[None]:
-        """Stops `snapshot()` starting rechecks for the block and `REFRESH_HOLD_INTERVALS` recheck
-        intervals after it."""
         with self._refresh_lock:
             self._refreshing += 1
         try:
@@ -167,16 +135,11 @@ class CatalogueService:
                 self._refreshing -= 1
 
     def refresh(self, *, timeout: float) -> bool:
-        """Waits up to `timeout` seconds for the recheck in flight, or for one
-        it starts when one is due, so the reload runs while the caller's
-        request is open. Returns at once when there is neither. `snapshot()`
-        starts no recheck during the call or for `REFRESH_HOLD_INTERVALS`
-        recheck intervals after it returns.
+        """Wait up to `timeout` seconds for a recheck that is due or in flight.
 
-        Returns `False` when the recheck is still running after `timeout`, else
-        `True`, which a failed reload gives too: it is logged and keeps the
-        served snapshot. A recheck that outlasts `timeout` runs on, and the
-        next call joins it."""
+        `False` means it is still running. A failed reload returns `True`, as it keeps the served
+        snapshot.
+        """
         with self.hold_rechecks():
             recheck = self._join_or_start_recheck()
             if recheck is None or concurrent.futures.wait([recheck], timeout=timeout).done:
@@ -190,24 +153,21 @@ class CatalogueService:
         return False
 
     def loaded_build_id(self) -> str:
-        """The loaded catalogue's build id. Starts no recheck, so a cache
-        generation can read it without driving reloads."""
+        """Starts no recheck, so a cache generation can read it without driving reloads."""
         return self._loaded.snapshot.build_id
 
     def request_build_id(self) -> str:
-        """The build id of the catalogue bound to the calling context, or the
-        loaded one's where none is bound. Starts no recheck. Caches whose
-        values depend on the catalogue key on it, so a request bound to one
-        build never reads or writes another build's entries, a swap
-        mid-request included."""
+        """The bound catalogue's build id, else the loaded one's. Caches key on it so a mid-request
+        swap never mixes builds.
+        """
         return current_build_id(default=self.loaded_build_id)
 
     @contextmanager
     def hold_for_release_swap(self) -> Generator[None]:
         """Keep the local catalogue fixed until the release pointer flips.
 
-        A release guard may already have locked the Datasets ledger. Never wait here
-        for a catalogue load that might be blocked on remote I/O.
+        A release guard may already have locked the Datasets ledger, so never wait here for a
+        catalogue load that might be blocked on remote I/O.
         """
         if not self._load_lock.acquire(blocking=False):
             raise RuntimeError("Catalogue reload in progress, retry release swap")
@@ -228,26 +188,23 @@ class CatalogueService:
         return unregister
 
     def on_swap(self, callback: Callable[[], None]) -> None:
-        """Runs `callback` on the reloading thread after each change of the
-        loaded build. A failing callback is logged and the rest still run."""
+        """Runs `callback` on the reloading thread after each swap. Failures are logged."""
         with self._refresh_lock:
             self._swap_callbacks.append(callback)
 
     def snapshot_current(self) -> Catalogue:
-        """Reads `current.json` and returns a snapshot at least as recent as
-        the build it names, waiting for any in-flight reload. Pointer and
-        loader errors propagate and leave the served snapshot unchanged."""
+        """A snapshot at least as recent as `current.json`. Errors propagate and leave the served
+        one unchanged.
+        """
         return self._load_if_moved(on_request_path=True)
 
     def close(self) -> None:
-        """Waits for an in-flight background reload to finish."""
         with self._refresh_lock:
             future = self._in_flight
         if future is not None:
             future.result()
 
     def _held_for_refresh(self) -> bool:
-        """Whether rechecks are left to `refresh()`, so `snapshot()` starts none."""
         return (
             self._recheck_only_on_refresh
             or self._refreshing > 0
@@ -260,13 +217,9 @@ class CatalogueService:
         return self._clock() - self._loaded.checked_at >= self._recheck_seconds
 
     def _join_or_start_recheck(self) -> concurrent.futures.Future[None] | None:
-        """The recheck in flight, or one started here when one is due, else
-        `None`. When its thread cannot start, logs that and gives a finished
-        future."""
         with self._refresh_lock:
             if self._in_flight is not None:
                 return self._in_flight
-            # Read under the lock, so a recheck that ended since the first check is not run again.
             if not self._recheck_due():
                 return None
             future: concurrent.futures.Future[None] = concurrent.futures.Future()
@@ -304,9 +257,6 @@ class CatalogueService:
             future.set_result(None)
 
     def _load_if_moved(self, *, on_request_path: bool) -> Catalogue:
-        """Loads the published build when it moved. On a change of build, runs the swap
-        callbacks, then collects the replaced build's cycles here (`refreeze_heap`), or marks
-        the refreeze due for the next tick when `on_request_path`."""
         with self._load_lock:
             old = self._loaded.snapshot
             published = read_published_pointer(self._artifact_uri)
@@ -321,7 +271,6 @@ class CatalogueService:
                     callback(loaded)
             self._loaded = _Loaded(snapshot=loaded, checked_at=self._clock())
         old_build_id, old_built_at = old.build_id, old.built_at
-        # The replaced build's cycles are collectable once this frame drops it.
         del old
         logger.info(
             "origin catalogue: published build changed (%r built %s -> %r built %s)",
@@ -349,8 +298,6 @@ class CatalogueService:
                 logger.exception("origin catalogue: a swap callback failed")
 
     def _record_reload_failure(self, exc: Exception) -> None:
-        """Logs the first and every tenth consecutive failure and resets the
-        check time, so a failing build is retried once per interval."""
         self._consecutive_failures += 1
         if (
             self._consecutive_failures == 1
@@ -389,25 +336,20 @@ singleton: RefCountedSingleton[CatalogueService] = RefCountedSingleton(
 
 
 def get_catalogue_service() -> CatalogueService:
-    """The process-wide service, loading the catalogue on first call.
+    """The process-wide service.
 
-    Reads `ORIGIN_CATALOGUE_URI` (required), `ORIGIN_CATALOGUE_RECHECK_SECONDS`
-    (default 300), `ORIGIN_CATALOGUE_MAX_RESIDENT_BYTES` (default 384 MiB)
-    and `ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED` (default true). Raises
-    `CatalogueUriMissingError` when the URI is unset. `load_catalogue`'s
-    errors propagate for an unloadable build.
+    Raises:
+        CatalogueUriMissingError: `ORIGIN_CATALOGUE_URI` is unset.
     """
     return singleton.acquire()
 
 
 def release_catalogue_service(service: CatalogueService) -> None:
-    """Gives back one have `get_catalogue_service()` took. Raises `RuntimeError` for a service
-    it never returned or one released more often than acquired."""
+    """Raises `RuntimeError` for a service released more often than acquired."""
     singleton.release(service)
 
 
 def reset_catalogue_service() -> None:
-    """Test-only: clears the singleton so the next access rebuilds it."""
     singleton.force_reset()
 
 

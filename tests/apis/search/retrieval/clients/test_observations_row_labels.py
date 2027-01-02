@@ -1,6 +1,3 @@
-"""Tests observation row labels, units and descending latest-value ordering across preview
-paths."""
-
 from __future__ import annotations
 
 import pytest
@@ -13,7 +10,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Provenance
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import admit_facets
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.statvar_members import enumerate
-from search.engine.region.resubmit_request import posted_facet_filter
+from search.engine.region.definition_request import posted_facet_filter
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -35,17 +32,9 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# ---------------------------------------------------------------------------
-# Rows use member facts, rank by latest value, and keep points chronological.
-# ---------------------------------------------------------------------------
-
-
 def test_group_shaped_preview_labels_only_from_member_facts_never_enumerate_members(
     monkeypatch,
 ):
-    """Group labels use `member_facts` without enumerating members.
-    Uncovered labels fall back to the graph."""
-
     def _unreachable(*args: object, **kwargs: object) -> None:
         raise AssertionError("enumerate_members must not be called on the standard preview path")
 
@@ -77,7 +66,6 @@ def test_group_shaped_preview_labels_only_from_member_facts_never_enumerate_memb
         graph=graph,
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
-        # member_facts covers ONLY Flow_Male -- Flow_Female sits outside it.
         member_facts={
             "Flow_Male": ArcsMemberFacts(
                 arcs={
@@ -92,13 +80,10 @@ def test_group_shaped_preview_labels_only_from_member_facts_never_enumerate_memb
     assert observations is not None
     labels_by_sv = {s.stat_var.ref: s.stat_var.label for s in observations.series}
     assert labels_by_sv == {"Flow_Male": "Male", "Flow_Female": None}
-    # Female's higher latest value ranks it first, independent of its label.
     assert [s.stat_var.ref for s in observations.series] == ["Flow_Female", "Flow_Male"]
 
 
 def test_confirmed_non_group_shape_labels_every_row_from_member_facts():
-    """A non-group (single confirmed StatVar) spec labels every row from
-    `member_facts` directly."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Flow_Male|country/KEN": [
@@ -148,7 +133,6 @@ def test_confirmed_non_group_shape_labels_every_row_from_member_facts():
 
 
 def test_per_pair_rows_order_by_latest_value_descending_no_data_pinned_last():
-    """Rows rank by latest value, with no-data last and points chronological within each series."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/AAA": [
@@ -188,10 +172,6 @@ def test_per_pair_rows_order_by_latest_value_descending_no_data_pinned_last():
     aaa_series = next(s for s in observations.series if s.entities[0].ref == "country/AAA")
     assert [p.date for p in aaa_series.points] == ["2015", "2020"]
 
-
-# ---------------------------------------------------------------------------
-# _bulk_scope_series: the same label composition and rank key, direct.
-# ---------------------------------------------------------------------------
 
 _SCOPE_SV = "Count_Person"
 _SCOPE_GRAPH = FakeGraph(
@@ -246,14 +226,10 @@ def test_bulk_scope_rows_order_by_latest_value_descending_and_labels_from_constr
     )
     assert warn is None
     assert observations is not None
-    # BBB (9.0) outranks AAA (3.0), even though AAA was enumerated first.
+    # BBB (9.0) outranks AAA (3.0), although AAA was enumerated first.
     assert [s.entities[0].ref for s in observations.series] == ["country/BBB", "country/AAA"]
     assert observations.series[0].stat_var.label == "Male"
 
-
-# ---------------------------------------------------------------------------
-# A member whose `statType` fixes a unit shows it where its source states none.
-# ---------------------------------------------------------------------------
 
 _GROWTH_SV = "TEST/GrowthRate_Output"
 _GROWTH_SOURCE = "dc/base/Src"
@@ -263,8 +239,6 @@ _GROWTH_FACTS = {
 
 
 def test_a_pair_preview_of_a_growth_rate_shows_per_cent():
-    """A pair read of a `growthRate` member whose source states no unit shows `Percent`,
-    the unit a mint of it writes, resolved from the member's facts."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             f"{_GROWTH_SV}|country/KEN": [
@@ -293,8 +267,6 @@ def test_a_pair_preview_of_a_growth_rate_shows_per_cent():
 
 
 def test_a_scope_preview_of_a_growth_rate_shows_per_cent():
-    """A defaulted-scope bulk read of a `growthRate` member whose rows state no unit shows
-    `Percent` on every place."""
     places = ("country/AAA", "country/BBB")
     facet = Facet(earliest_date="2020", latest_date="2020", obs_count=1, facet_id="F1")
     sdmx = FakeSdmxClient(
@@ -340,10 +312,9 @@ def test_a_scope_preview_of_a_growth_rate_shows_per_cent():
 
 
 def test_a_growth_rate_preview_filtered_by_the_unit_it_shows_serves_the_same_series():
-    """A pair preview of a growth rate whose source states no unit shows `Percent`. Replayed
-    with a filter on that unit ref, it serves the same series: the origin client admits the
-    member's facet in the unit its `statType` fixes (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`),
-    so the filter, the plan and the read all see `Percent`."""
+    """The origin client admits a member's facet in the unit its `statType` fixes, so a filter on
+    `Percent` keeps the same series.
+    """
     catalogue = restrictive_catalogue(
         provenances=[
             ProvenanceRow(

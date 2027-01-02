@@ -1,6 +1,4 @@
-"""`output_digest` against a row-wise oracle (`_oracle_digest`) that reads each frame row as
-a Python list and writes the whole digest document with one JCS call. The digest names every
-analysis output, so the two must give the same bytes on every frame."""
+"""`output_digest` must give the bytes of a row-wise oracle, since the digest names every output."""
 
 from __future__ import annotations
 
@@ -161,9 +159,9 @@ def _value(rng: random.Random) -> float:
 
 
 def _frame(seed: int, rows: int, role_keys: Sequence[str]) -> Frame:
-    """A frame of `rows` rows drawn with replacement from a built frame a tenth its size, in
-    several chunks, with null role cells, null and `-0.0` values, and rows that differ only in
-    a facet or a unit's recipe."""
+    """Drawn with replacement, in several chunks, with nulls, `-0.0`, and rows differing only in a
+    facet or unit recipe.
+    """
     rng = random.Random(seed)
     distinct = [
         {
@@ -207,8 +205,6 @@ def _frame(seed: int, rows: int, role_keys: Sequence[str]) -> Frame:
         (2, 40, []),
         (3, 600, ["destination", "origin"]),
         (4, 5_000, ["recipient"]),
-        # One frame past the size a row-at-a-time sort handles in a second, so the sort and
-        # the per-column spellings run over many chunks and many repeated cells.
         (5, 200_000, ["destination", "origin"]),
     ],
 )

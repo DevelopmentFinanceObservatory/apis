@@ -1,5 +1,3 @@
-"""Tests graph-client coverage mapping and FakeGraph reverse subject scans."""
-
 import time
 from typing import cast
 
@@ -17,8 +15,8 @@ from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph import errors, transport
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from search.engine.region import resubmit_request
-from search.engine.region.resubmit_request import resubmit_named_groups
+from search.engine.region import definition_request
+from search.engine.region.definition_request import definition_named_groups
 from tests.apis.search.support._virtual_clock import VirtualRequests
 from tests.fixtures import FakeGraph
 
@@ -32,8 +30,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_node_subjects_many_maps_every_coverage_flag_onto_subjects_page(monkeypatch) -> None:
-    """Maps each graph coverage flag to the matching `SubjectsCoverage` value."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {
@@ -54,8 +50,6 @@ def test_node_subjects_many_maps_every_coverage_flag_onto_subjects_page(monkeypa
 
 
 def test_node_subjects_many_repeated_token_raises_graph_infra_error(monkeypatch) -> None:
-    """A repeated `nextToken` surfaces as `GraphInfraError`."""
-
     def fake_post(self, path, payload, *, deadline=None):
         return {
             "data": {"leaf/NODE": {"arcs": {"typeOf": {"nodes": []}}}},
@@ -66,9 +60,6 @@ def test_node_subjects_many_repeated_token_raises_graph_infra_error(monkeypatch)
     monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     with pytest.raises(GraphInfraError):
         client.node_subjects_many(["leaf/NODE"], property="typeOf", max_results=10)
-
-
-# FakeGraph.node_subjects_many
 
 
 def _enum_nodes() -> dict:
@@ -89,7 +80,7 @@ def _enum_nodes() -> dict:
             "type": "TestEnum",
             "arcs": {"typeOf": {"nodes": [{"dcid": "Enum"}]}},
         },
-        # Reverse scans return distinct subject dcids; each fixture node has one entry.
+        # Reverse scans return distinct subject dcids.
         "leaf": {"label": "Leaf", "type": "TestEnum", "arcs": {}},
     }
 
@@ -132,9 +123,6 @@ def test_fake_graph_node_subjects_many_raise_on_call() -> None:
 
 
 def _subjects_post(posts: list[dict]):
-    """A `/v2/node` stand-in that records each payload.
-    `complete/LEAD` has one subject, `capped/LEAD` two, and every node is named by its dcid
-    and typed `Thing`."""
     subjects = {"complete/LEAD": ["a"], "capped/LEAD": ["b", "c"]}
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -165,8 +153,6 @@ def _subjects_post(posts: list[dict]):
 
 
 def test_node_subjects_many_reads_a_complete_page_once_until_clear(monkeypatch) -> None:
-    """A complete page is served from the cache. A capped one is read again, since another
-    read may complete it. `clear` empties the cache."""
     posts: list[dict] = []
     client = LiveGraphClient(base="http://fake")
     monkeypatch.setattr(transport.GraphTransport, "post", _subjects_post(posts))
@@ -188,11 +174,9 @@ def test_node_subjects_many_reads_a_complete_page_once_until_clear(monkeypatch) 
 
 
 def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
-    """A resubmit posting a group checks its members against the graph. A second one,
-    posting the same group, makes no graph request."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from dfo_apis.search.models.spec.spec_id import build_spec_identity
     from dfo_apis.search.models.terms.entity import EntityGroup
+    from search.engine.region.definition_request import DefinitionPayload
     from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     group = EntityGroup(ref="complete/LEAD", label="posted label")
@@ -203,14 +187,14 @@ def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
         entities=[subject_entity("a")],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group})
+    payload = DefinitionPayload(identity=identity, entity_groups={"observationAbout": group})
     posts: list[dict] = []
     client = LiveGraphClient(base="http://fake")
     monkeypatch.setattr(transport.GraphTransport, "post", _subjects_post(posts))
 
-    cold = resubmit_named_groups(payload, graph=client, deadline=None)
+    cold = definition_named_groups(payload, graph=client, deadline=None)
     cold_posts = len(posts)
-    warm = resubmit_named_groups(payload, graph=client, deadline=None)
+    warm = definition_named_groups(payload, graph=client, deadline=None)
 
     assert [(g.dcid, g.label, g.entity_type, g.member_dcids) for g in cold] == [
         ("complete/LEAD", "complete/LEAD", "Thing", frozenset({"a"}))
@@ -221,11 +205,9 @@ def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
 
 
 class _GroupGraph:
-    """A types, members and labels stand-in that records each labels read, and the deadline
-    each read is bound by (`bounded_deadline`), as the graph client narrows it. The node has
-    the graph type `node_type` and the `<-containedInPlace` subjects `members`. `fail` names
-    the read that raises `error`. A region's members come from the membership policy, so
-    reading its `Country` children fails the test."""
+    """A region's members come from the membership policy, so reading its `Country` children fails
+    the test.
+    """
 
     def __init__(
         self,
@@ -271,17 +253,13 @@ _LOST_TO_THE_BUDGET = {
     "timeout": TimeoutError("the read ran past its deadline"),
     "wait": WaitTimeout("the wait on a shared flight ran past its deadline"),
 }
-# The graph's members read of a node of each graph type. The membership policy answers a
-# region's members with no read.
 _MEMBERS_READ = {"Thing": ["node_subjects_many"], _CONTINENT: []}
 
 
 def _group_payload():
-    """A resubmit of one entity `a` posting a group on its role, with a label and a type
-    the graph does not hold."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from dfo_apis.search.models.spec.spec_id import build_spec_identity
     from dfo_apis.search.models.terms.entity import EntityGroup
+    from search.engine.region.definition_request import DefinitionPayload
     from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     _spec_id, identity = build_spec_identity(
@@ -292,7 +270,7 @@ def _group_payload():
         open_roles=(),
     )
     posted = EntityGroup(ref="complete/LEAD", label="posted label", entity_type="PostedType")
-    return ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": posted})
+    return DefinitionPayload(identity=identity, entity_groups={"observationAbout": posted})
 
 
 @pytest.mark.parametrize(
@@ -341,31 +319,24 @@ def _group_payload():
 def test_resubmit_groups_keep_only_groups_the_graph_confirms(
     declare_regions, graph, held, groups, degraded
 ) -> None:
-    """A group is kept only when its members match the role's entities, and a kept group
-    states the graph's label and type, whatever the posted ones say. A members page cut off
-    at its cap holds only part of the node's members, so its group is dropped. A continent's
-    members are the ones the membership policy holds (`held`), whatever its
-    `<-containedInPlace` subjects are. A region the policy omits has no members, so its group
-    drops, with no containment read and no degraded note. A node the policy neither holds nor
-    omits is no region, whatever its graph type, so its members are its `<-containedInPlace`
-    subjects like any other node's. A failed types, members or labels read drops the
-    group, says the answer is degraded, and the resubmit still answers."""
+    """A group is kept only when its members match the role's entities. A members page cut off at
+    its cap lists only part of them, so its group drops.
+    """
     if held == "omitted":
         declare_regions({}, omitted=("complete/LEAD",))
     elif held is not None:
         declare_regions({"complete/LEAD": held})
     with recording_degraded_reads() as lost:
-        result = resubmit_named_groups(_group_payload(), graph=graph, deadline=None)
+        result = definition_named_groups(_group_payload(), graph=graph, deadline=None)
 
     assert [(g.dcid, g.label, g.entity_type) for g in result] == groups
-    # A failed read is lost to the answer, so no cache stores it.
     assert lost.degraded is bool(degraded)
 
 
 def test_a_members_read_cut_by_a_spent_fail_open_budget_notes_nothing() -> None:
-    """The members read notes its loss through `degraded_reads.note_lost_read`, so a read cut
-    by an enclosing fail-open budget, with the request's deadline still ahead, drops its
-    groups and leaves an answer the cache stores."""
+    """A read cut by a fail-open budget with the request deadline still ahead leaves an answer the
+    cache stores.
+    """
     graph = _GroupGraph(
         ("a",), fail="members", error=GraphDeadlineFailure("the members read timed out")
     )
@@ -374,7 +345,7 @@ def test_a_members_read_cut_by_a_spent_fail_open_budget_notes_nothing() -> None:
         recording_degraded_reads() as lost,
         fail_open_reads("the enclosing read", budget_s=0.0),
     ):
-        result = resubmit_named_groups(
+        result = definition_named_groups(
             _group_payload(), graph=cast(EngineGraphClient, graph), deadline=None
         )
 
@@ -383,14 +354,13 @@ def test_a_members_read_cut_by_a_spent_fail_open_budget_notes_nothing() -> None:
 
 
 def test_resubmit_group_labels_and_types_read_under_the_fail_open_budget(declare_regions) -> None:
-    """The label and type reads take no deadline, and the label read runs in a worker thread,
-    so the fail-open budget reaches both as the ambient request deadline. The members read
-    keeps the request's: a large node's members take seconds to read when the graph is
-    healthy."""
+    """The label and type reads take the fail-open budget. The members read keeps the request
+    deadline: a large node's members take seconds to read.
+    """
     graph = _GroupGraph(("a",))
     started = time.monotonic()
 
-    (group,) = resubmit_named_groups(
+    (group,) = definition_named_groups(
         _group_payload(), graph=cast(EngineGraphClient, graph), deadline=None
     )
 
@@ -410,16 +380,13 @@ def test_resubmit_group_labels_and_types_read_under_the_fail_open_budget(declare
 def test_resubmit_groups_read_in_two_serial_steps(
     monkeypatch, declare_regions, graph, depth
 ) -> None:
-    """The posted nodes' labels are read beside their types, so a resubmit posting a group
-    reads its types and labels in one step and its members in the next. The membership
-    policy answers a region's members with no read, so a region takes the first step alone."""
     if graph.node_type == _CONTINENT:
         declare_regions({"complete/LEAD": ("a",)})
     requests = VirtualRequests()
-    requests.install(monkeypatch, doubles=(_GroupGraph,), pools=(resubmit_request,))
+    requests.install(monkeypatch, doubles=(_GroupGraph,), pools=(definition_request,))
 
     async def door():
-        return resubmit_named_groups(_group_payload(), graph=graph, deadline=None)
+        return definition_named_groups(_group_payload(), graph=graph, deadline=None)
 
     (group,) = requests.run(door())
 
@@ -431,11 +398,9 @@ def test_resubmit_groups_read_in_two_serial_steps(
 
 
 def test_resubmit_groups_drop_a_group_naming_no_graph_node() -> None:
-    """A posted group with no dcid has nothing that ties its label to the role's entities,
-    so a resubmit drops it without a read."""
-    from dfo_apis.search.models.request import ResubmitIdentityPayload
     from dfo_apis.search.models.spec.spec_id import build_spec_identity
     from dfo_apis.search.models.terms.entity import EntityGroup
+    from search.engine.region.definition_request import DefinitionPayload
     from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     _spec_id, identity = build_spec_identity(
@@ -445,14 +410,14 @@ def test_resubmit_groups_drop_a_group_naming_no_graph_node() -> None:
         entities=[subject_entity("a")],
         open_roles=(),
     )
-    payload = ResubmitIdentityPayload(
+    payload = DefinitionPayload(
         identity=identity,
         entity_groups={"observationAbout": EntityGroup(label="posted label")},
     )
     graph = _GroupGraph(("a",))
 
     with recording_degraded_reads() as lost:
-        assert resubmit_named_groups(payload, graph=graph, deadline=None) == ()
+        assert definition_named_groups(payload, graph=graph, deadline=None) == ()
 
     assert graph.label_reads == []
     assert not lost.degraded

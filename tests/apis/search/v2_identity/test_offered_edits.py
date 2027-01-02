@@ -1,13 +1,3 @@
-"""Every edit route 4 offers is one route 5 stores.
-
-Route 4 describes a stored dataset (`{"base": id}`), and each `set` and `clear` edit its part
-carries, on an alternative, a departure or an assumption, posts to route 5, which answers
-`2xx`. Route 4 then describes the dataset route 5 stored, and the alternative whose edit it
-was is active there. Route 7's entity picks post the same way. The datasets are route 7's CRS aid to Guatemala
-(`test_v2_dataset_options`), stored at identity version 1 and as the open-donor dataset's
-import at identity version 2 (`test_describe_routes`).
-"""
-
 # The tests take route 7's `rig` and the route 4 tests' fixtures by name, which F811 reads as a
 # redefinition.
 # ruff: noqa: F811
@@ -48,8 +38,6 @@ from tests.apis.v2.support import fake_graph_checks
 
 
 class _Admitted:
-    """An admission that admits every request, with a full per-minute window."""
-
     async def admit(self, request: object, kind: object) -> Admitted:
         return Admitted(
             caller=V2Caller(tier=Tier.ANONYMOUS, key="unresolved"),
@@ -58,8 +46,6 @@ class _Admitted:
 
 
 def _app(rig: Rig, store: StoredDatasets) -> Any:
-    """Routes 4, 5 and 7 over `store` and the rig's engine."""
-    # Route 5 checks role members and facet values against the graph the engine reads.
     deps = SimpleNamespace(graph=rig.graph, code_index=get_index())
     runtime = SimpleNamespace(
         store=store,
@@ -77,7 +63,6 @@ def _app(rig: Rig, store: StoredDatasets) -> Any:
 
 
 def _described(app: Any, dataset_id: str) -> dict[str, Any]:
-    """Route 4's one part for `{"base": dataset_id}`."""
     reply = asyncio.run(call(app, {"base": dataset_id}))
     assert reply.status == 200, reply.body
     (part,) = reply.json()["parts"]
@@ -86,8 +71,6 @@ def _described(app: Any, dataset_id: str) -> dict[str, Any]:
 
 
 def _offered(part: dict[str, Any]) -> Iterator[tuple[dict[str, Any] | None, dict[str, Any]]]:
-    """Each edit `part` offers, with the alternative that carries it, or `None` for the edit of
-    a departure or an assumption."""
     for alternative in part.get("alternatives") or []:
         if "edit" in alternative:
             yield alternative, alternative["edit"]
@@ -98,8 +81,6 @@ def _offered(part: dict[str, Any]) -> Iterator[tuple[dict[str, Any] | None, dict
 
 
 def _same(alternative: dict[str, Any]) -> tuple[Any, ...]:
-    """What names `alternative` across answers: its relation and axis, and its option id,
-    node or label."""
     name = alternative.get("id") or alternative.get("node") or alternative.get("label")
     return alternative["relation"], alternative.get("axis"), name
 
@@ -108,9 +89,6 @@ def _same(alternative: dict[str, Any]) -> tuple[Any, ...]:
 def test_every_set_and_clear_routes_4_and_7_offer_stores_and_describes_its_choice(
     rig: Rig, open_donor_v2: StoredDefinition, version: int
 ):
-    """Route 4's `set` and `clear` edits, and route 7's entity picks, on a base at either
-    identity version. Route 4 describes each stored dataset with the alternative active, or
-    with the picked donor named as its provider."""
     bases = [ANY_DONOR_TO_GUATEMALA, OPEN_DONOR_TO_GUATEMALA] if version == 1 else [open_donor_v2]
     store = StoredDatasets({s.spec_id: s for s in [*rig.datasets.stored.values(), open_donor_v2]})
     app = _app(rig, store)

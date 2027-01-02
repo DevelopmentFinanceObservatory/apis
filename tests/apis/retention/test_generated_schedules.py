@@ -1,13 +1,3 @@
-"""The generated schedule families: for each fixture state and ordered pair of operations
-(A, B) the state admits, A parked at each of its parkable steps with B run to completion there
-(one preemption), and A crashed at each of its steps followed by B, `recover` and a rerun of A
-(crash at step). Each test runs one family for one pair over every step of A, and fails naming
-each step whose schedule broke an invariant.
-
-A pair whose schedules break an invariant at this tip is a strict expected failure in
-`EXPECTED`, naming the invariants and the rule of the retention design that removes them.
-"""
-
 from __future__ import annotations
 
 import os
@@ -32,7 +22,6 @@ pytestmark = [
 FAMILIES = ("preempt", "crash")
 
 
-# Schedule ids (`family/state/A/B`) that fail at this tip, with the reason.
 EXPECTED: dict[str, str] = {}
 
 
@@ -53,9 +42,8 @@ def _pairs() -> list:
     return params
 
 
-# The default run: the one-preemption family over a version with a derived version, a v1 pin
-# mapped to an expired version, and a cited kept version past its expiry.
-# `DFO_RETENTION_EXHAUSTIVE=1` runs both families over every state, about 12 minutes at -n 4.
+# The default run. `DFO_RETENTION_EXHAUSTIVE=1` runs both families over every state, about 12
+# minutes at -n 4.
 _DEFAULT = {
     ("preempt", "derived"),
     ("preempt", "mapped_expired"),
@@ -70,8 +58,8 @@ def test_schedule_family(family: str, state: str, a: str, b: str, tmp_path: Path
         pytest.skip("outside the default run; set DFO_RETENTION_EXHAUSTIVE=1")
     world = build_world(state, tmp_path / "world")
     steps = step_count(world, tmp_path, a)
-    # A park at a commit equals a park at the next transaction's open, and a crash at an open
-    # equals a crash at the commit before it, so each family skips the duplicate.
+    # A park at a commit equals one at the next open, and a crash at an open equals one at the
+    # commit before, so each family skips the duplicate.
     if family == "preempt":
         points = [s.index for s in steps if s.parkable and s.kind != "commit"]
         points.append(steps[-1].index)

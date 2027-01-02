@@ -1,8 +1,3 @@
-"""The `artifact_pair_stale` and `catalogue_index_drift` warnings: the pair check between
-the bound catalogue and coverage builds, the drift check between the catalogue's arcs and
-the code index's rows, their log lines, the settings that silence them, and their place
-on a resolve response."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -97,18 +92,11 @@ def _index(*rows: StatVarRow) -> CodeIndex:
 def _catalogue(
     arcs: dict[str, tuple[UnArc, ...]], *, ingestion: Ingestion | None = None
 ) -> FakeCatalogue:
-    """A catalogue whose build holds `arcs` as base Data Commons arcs, which the build serves;
-    a DFO variable's arcs come from the bound graph release's origin view."""
     return FakeCatalogue(
         build_id="catalogue-build",
         ingestion=ingestion,
         arcs=ArcTables(dfo={}, base=arcs, schema={}, labels=named_labels(arcs)),
     )
-
-
-# ---------------------------------------------------------------------------
-# artifact_pair_stale
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -146,11 +134,6 @@ def test_silencing_the_pair_warning_keeps_its_log_line(caplog):
         warning = pair_stale_warning(catalogue, _coverage(_JUNE).manifest, warn=False)
     assert warning is None
     assert [r.getMessage().split()[0] for r in caplog.records] == ["artifact_pair_stale"]
-
-
-# ---------------------------------------------------------------------------
-# catalogue_index_drift
-# ---------------------------------------------------------------------------
 
 
 def _without(property: str) -> tuple[UnArc, ...]:
@@ -211,8 +194,6 @@ def test_drift_on_a_served_variable_warns_naming_it_and_its_aspects(caplog):
 
 
 def test_drift_is_checked_on_every_table_of_a_composite_when_it_is_computed():
-    """The members of a composite's Spec are of one table, and its served variables of all. An
-    answer restored from the cache is not checked again."""
     response = cast(Any, offline_resolve(make_request("population of Kenya")))
     spec = response.parts[0].spec
     spec.resolved = spec.resolved.stating_served_variables(
@@ -261,11 +242,6 @@ def test_silencing_the_drift_warning_keeps_its_log_line(caplog):
     ] == ["catalogue_index_drift"]
 
 
-# ---------------------------------------------------------------------------
-# On a resolve response
-# ---------------------------------------------------------------------------
-
-
 class _CoverageService:
     def __init__(self, snapshot: CoverageSnapshot) -> None:
         self._snapshot = snapshot
@@ -276,8 +252,6 @@ class _CoverageService:
 
 @pytest.fixture
 def drifted_stale_pair(bind_catalogue, monkeypatch):
-    """A bound catalogue whose ingestion differs from the coverage build's and whose arcs
-    for the answer's StatVar disagree with the code index on its roles."""
     bind_catalogue(_catalogue({"Count_Person": _without("observationProperties")}, ingestion=_MAY))
     monkeypatch.setattr(
         search_core, "get_coverage_service", lambda: _CoverageService(_coverage(_JUNE))
@@ -329,8 +303,6 @@ def test_the_environment_silences_either_warning(monkeypatch, variable, silenced
 
 
 def _drift_counts(request: ResolveRequest, *, stream: bool) -> tuple[int, int, int]:
-    """`catalogue_index_drift` on a computed answer and on the cache hit that follows it,
-    and the cache's hit count."""
     cache = ResponseCache()
     # The member walk verifies membership, without which no answer is stored.
     materialise_graph = member_walk_reader(FakeGraph())
@@ -339,7 +311,6 @@ def _drift_counts(request: ResolveRequest, *, stream: bool) -> tuple[int, int, i
         events = offline_events(
             request,
             materialise_graph=materialise_graph,
-            stream_slot_options=stream,
             response_cache=cache,
         )
         (response,) = (e.response for e in events if isinstance(e, ResponseEvent))
@@ -367,7 +338,6 @@ _KENYA_POPULATION = {
 @pytest.mark.parametrize("door", ["raw_text", "parsed"])
 @pytest.mark.parametrize("stream", [False, True], ids=["buffered", "sse"])
 def test_a_cache_hit_carries_the_drift_warning_once(door: str, stream: bool):
-    """The warning is stored with the answer. A hit at either layer keeps it and adds none."""
     request = ResolveRequest.model_validate(
         {
             "schema_version": 1,

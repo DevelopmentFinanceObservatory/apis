@@ -1,8 +1,7 @@
-"""Record Search LLM, graph, and SDMX fixtures from live services with credentials stripped.
+"""Records LLM, graph and SDMX fixtures from live services with credentials stripped.
 
-Run it as `just record-fixtures --file <corpus stem> --ids <ids>`, which supplies the resolver
-cache directory. A case whose every attempt fails stops the run with a non-zero exit before any
-fixture file is written.
+Run as `just record-fixtures --file <corpus stem> --ids <ids>`. A case whose every attempt fails
+stops the run before any fixture file is written.
 """
 
 from __future__ import annotations
@@ -44,9 +43,8 @@ if TYPE_CHECKING:
 
 _FIXTURES_DIR = Path(__file__).parent
 
-# Pause 0.3 seconds between graph reads by default. Heavy queries (60+ SVs) fire one node
-# read per SV, and without a pause the staging node endpoint returns 503.
-# SEARCH_RECORD_THROTTLE_S overrides the delay.
+# Heavy queries fire one node read per SV, and without a pause the staging node endpoint returns
+# 503.
 _RECORD_THROTTLE_S = float(os.getenv("SEARCH_RECORD_THROTTLE_S", "0.3"))
 
 _T = TypeVar("_T", bound=BaseModel)
@@ -58,7 +56,6 @@ _SECRET_RE = re.compile(
 
 
 def _strip_secrets(obj: Any) -> Any:
-    """Remove dict keys matching API-key or authentication patterns."""
     if isinstance(obj, dict):
         return {k: _strip_secrets(v) for k, v in obj.items() if not _SECRET_RE.search(k)}
     if isinstance(obj, list):
@@ -67,10 +64,6 @@ def _strip_secrets(obj: Any) -> Any:
 
 
 def _facet_to_graph_obs_dict(f) -> dict:
-    """Build a graph_obs entry with summary fields and present facet metadata.
-
-    Dates and values appear only when the Facet carries observations.
-    """
     return {
         "earliestDate": f.earliest_date,
         "latestDate": f.latest_date,
@@ -88,14 +81,11 @@ _IDENTITY_FIELDS = (
     ("measurementMethod", "measurement_method"),
     ("unit", "unit"),
 )
-"""graph_obs keys and Facet attributes used to match legacy entries."""
 
 
 def _facets_agree_on_identity(stored_entry: dict, f) -> bool:
-    """Require at least one shared identity field and no conflicting shared values.
-
-    Identity fields are provenanceId, measurementMethod, and unit. Facet order
-    can change between select sets, so legacy entries need identity evidence instead.
+    """Facet order can change between select sets, so legacy entries need identity evidence: one
+    shared field and no conflict.
     """
     corroborated = False
     for json_key, attr in _IDENTITY_FIELDS:
@@ -110,10 +100,8 @@ def _facets_agree_on_identity(stored_entry: dict, f) -> bool:
 
 
 def _summary_fields_agree(stored_entry: dict, f) -> bool:
-    """Require matching earliestDate, latestDate, and obsCount before a legacy upgrade.
-
-    A stored entry with none of the three fields can never pass, so the identity fallback
-    cannot pair it; _claim_facets_for_key reports that case as its own refusal.
+    """A stored entry with none of the three fields can never pass; `_claim_facets_for_key` reports
+    that refusal.
     """
     return (
         stored_entry.get("earliestDate") == f.earliest_date
@@ -125,12 +113,8 @@ def _summary_fields_agree(stored_entry: dict, f) -> bool:
 def _claim_facets_for_key(
     candidates: list[dict], facets: list
 ) -> dict[int, tuple[Any | None, str | None]]:
-    """Pair date-less stored entries with incoming facets, claiming each facet at most once.
-
-    Unique facetId matches run first and reserve their facets. Legacy entries then match
-    unclaimed facets by identity and summary, uniquely on both sides.
-
-    Return entry id to (facet, None), or (None, refusal reason). Refused entries stay unchanged.
+    """Unique facetId matches claim first; legacy entries then match unclaimed facets by identity
+    and summary, uniquely on both sides. Refused entries stay unchanged.
     """
     result: dict[int, tuple[Any | None, str | None]] = {}
     fid_candidates = [c for c in candidates if c.get("facetId")]
@@ -204,8 +188,6 @@ def _claim_facets_for_key(
 
 
 class _RecordingLLM:
-    """Wraps the live LLM and records every call to the fixture dict."""
-
     def __init__(self, live_llm, store: dict):
         self._llm = live_llm
         self._store = store
@@ -222,10 +204,7 @@ class _RecordingLLM:
 
 
 def _merge_arcs(existing: dict, new: dict) -> dict:
-    """Union partial arc properties and node values, keeping the first occurrence.
-
-    Live node reads can return partial slices. Unioning preserves earlier values.
-    """
+    """Live node reads can return partial slices, so union them."""
     merged = {prop: {"nodes": list(data.get("nodes", []))} for prop, data in existing.items()}
     for prop, data in new.items():
         merged.setdefault(prop, {"nodes": []})["nodes"].extend(data.get("nodes", []))
@@ -233,8 +212,6 @@ def _merge_arcs(existing: dict, new: dict) -> dict:
 
 
 class _RecordingGraph:
-    """Record live graph calls in fixture dictionaries."""
-
     def __init__(
         self,
         live_graph,
@@ -252,12 +229,9 @@ class _RecordingGraph:
         self._obs = obs
         self._detect = detect
         self._resolve = resolve
-        # Region and child maps are populated on demand.
         self._places = places if places is not None else {}
         self._children = children if children is not None else {}
-        # Enum members are recorded on demand.
         self._enum_members = enum_members if enum_members is not None else {}
-        # Currency units are recorded on demand.
         self._currency_units = currency_units if currency_units is not None else {}
 
     def _merge_node(
@@ -268,7 +242,6 @@ class _RecordingGraph:
         type_of: str | None = None,
         arcs: dict | None = None,
     ) -> None:
-        """Update labels/types from observed values and merge arcs by property and node value."""
         node = self._nodes.setdefault(dcid, {"label": None, "type": None})
         if label is not None:
             node["label"] = label
@@ -295,14 +268,12 @@ class _RecordingGraph:
         return self._graph.node_type(dcid)
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
-        # Passed through unrecorded: the replaying `FakeGraph` reads a declaration from the
-        # node arcs it holds.
+        # Unrecorded: the replaying `FakeGraph` reads declarations from node arcs.
         return self._graph.default_facet_policy(stat_var=stat_var, axis=axis)
 
     def default_facet_policies(
         self, stat_vars: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
-        # Passed through unrecorded, as `default_facet_policy` is.
         return self._graph.default_facet_policies(stat_vars, deadline=deadline)
 
     def generation_stamp(self) -> GenerationStamp:
@@ -312,8 +283,6 @@ class _RecordingGraph:
         return self._graph.source_key()
 
     def un_availability(self) -> UnAvailabilityClient | None:
-        # Passed through unrecorded: the replaying `FakeGraph` answers the UN deployment's
-        # availability from the recorded observations (`FakeGraph.un_availability`).
         return self._graph.un_availability()
 
     def _record_node(self, dcid: str) -> None:
@@ -332,7 +301,6 @@ class _RecordingGraph:
         properties: Sequence[str],
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """Record observed types and names. Merge arcs with the existing node arcs."""
         time.sleep(_RECORD_THROTTLE_S)
         result = self._graph.node_arcs_many(dcids, properties=properties, deadline=deadline)
         for dcid, arcs in result.items():
@@ -354,9 +322,9 @@ class _RecordingGraph:
         properties: Sequence[str],
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
-        """Record what `FakeGraph.node_arc_targets_many` replays: each node's display name as
-        its label, its first type, its other properties as arcs, and each node target's name
-        and first type on that target's own node."""
+        """Records what `FakeGraph.node_arc_targets_many` replays, including each target's name and
+        type on its node.
+        """
         time.sleep(_RECORD_THROTTLE_S)
         result = self._graph.node_arc_targets_many(dcids, properties=properties, deadline=deadline)
         for dcid, targets in result.items():
@@ -394,7 +362,6 @@ class _RecordingGraph:
         *,
         deadline: float | None = None,
     ) -> dict[str, tuple[str, ...]]:
-        """Pass through. Raw node arcs carry alternate names."""
         return self._graph.node_names_many(dcids, deadline=deadline)
 
     def resolve_by_arc(
@@ -415,7 +382,6 @@ class _RecordingGraph:
                 self._resolve[name] = dcid
             elif type_of in ("Continent", "UNGeoRegion"):
                 self._places[name] = {"dcid": dcid, "type_of": type_of}
-            # Bare-rung resolutions are not recorded.
         return result
 
     def child_places_batch(
@@ -432,7 +398,6 @@ class _RecordingGraph:
         return result
 
     def detect_svs(self, query: str) -> Detection:
-        """Record each resolve separately and admit them as the live client does."""
         return admit_legs(
             self.detect_legs(query), catalogue=current_catalogue(), detect_k=settings().detect_k
         )
@@ -445,7 +410,6 @@ class _RecordingGraph:
 
     def observation_facets(self, *, stat_var: str, entity: str, needs_dates: bool = False):
         time.sleep(_RECORD_THROTTLE_S)
-        # Preserve date-aware facet data.
         result = self._graph.observation_facets(
             stat_var=stat_var, entity=entity, needs_dates=needs_dates
         )
@@ -453,12 +417,8 @@ class _RecordingGraph:
         return result
 
     def _upsert_obs(self, key: str, facets: list) -> None:
-        """Keep existing graph_obs entries. Upgrade only date-less facets.
-
-        FacetId matches replace entries, dropping stored fields the incoming facet lacks.
-        Legacy matches require unique identity and matching summaries, then add dates and
-        values only. To refresh a recorded key outright, delete it from graph_obs.json.
-        Refusals print key and reason to stderr.
+        """Only date-less entries are upgraded. A facetId match replaces the entry; a legacy match
+        adds dates and values only. To refresh a key, delete it from `graph_obs.json`.
         """
         if key not in self._obs:
             self._obs[key] = [_facet_to_graph_obs_dict(f) for f in facets]
@@ -488,7 +448,6 @@ class _RecordingGraph:
         max_bytes: int | None = None,
         deadline: float | None = None,
     ):
-        """Fetch and record each StatVar/entity pair in one POST. Empty inputs return {}."""
         if not stat_vars or not entities:
             return {}
         time.sleep(_RECORD_THROTTLE_S)
@@ -512,20 +471,6 @@ class _RecordingGraph:
         *,
         max_bytes: int | None = None,
     ) -> list[str]:
-        """Check every entity against variable_dcids via one
-        observation_facets_batch call, recording every pair in the
-        variable_dcids x entity_dcids cartesian product. That is more pairs
-        than a union short-circuit would need, but presence per pair is
-        unchanged, so replay yields the same answer and a fuller
-        graph_obs.json can only reduce missing-key failures. Empty
-        variable_dcids or entity_dcids returns [] without any calls.
-        max_bytes is accepted for signature parity with EngineGraphClient
-        and unused: this recorder always fetches every pair to build a
-        complete fixture, regardless of any per-chunk cap LiveGraphClient
-        itself applies.
-        Returns the union across variable_dcids, in entity_dcids' input
-        order, where an entity qualifies if it has data for at least one.
-        """
         if not variable_dcids or not entity_dcids:
             return []
         facets = self.observation_facets_batch(variable_dcids, entity_dcids)
@@ -536,12 +481,6 @@ class _RecordingGraph:
     def entities_with_data_by_variable(
         self, variable_dcids: list[str], entity_dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """Check every entity against variable_dcids via one
-        observation_facets_batch call, recording every pair in the
-        variable_dcids x entity_dcids cartesian product. Empty variable_dcids
-        or entity_dcids returns {} without any calls. A variable_dcid maps to
-        the entity_dcids that have data for it, in entity_dcids' input order.
-        """
         if not variable_dcids or not entity_dcids:
             return {}
         facets = self.observation_facets_batch(variable_dcids, entity_dcids)
@@ -568,8 +507,7 @@ class _RecordingGraph:
         return result
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """Record each node's first type as its `type`, and a node of several types with all
-        of them as its `typeOf` arc, which the fake graph reads before `type`."""
+        """A node of several types is recorded as a `typeOf` arc too, which the fake reads first."""
         time.sleep(_RECORD_THROTTLE_S)
         result = self._graph.node_types_batch(dcids)
         for dcid, types in result.items():
@@ -578,7 +516,6 @@ class _RecordingGraph:
         return result
 
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        """Record missing full arcs and derive observationProperties from the stored nodes."""
         missing = [
             dcid
             for dcid in dcids
@@ -603,7 +540,6 @@ class _RecordingGraph:
     def child_dcids(self, parent_dcid: str) -> list[str]:
         time.sleep(_RECORD_THROTTLE_S)
         children = self._graph.child_dcids(parent_dcid)
-        # Record child arcs so FakeGraph can reverse-scan isPartOf during replay.
         for dcid in children:
             self._record_node(dcid)
         return children
@@ -632,7 +568,6 @@ class _RecordingGraph:
         result = self._graph.node_subjects_many(
             dcids, property=property, max_results=max_results, deadline=deadline
         )
-        # Record subject arcs for FakeGraph's reverse scan during replay.
         for page in result.values():
             for subject_dcid in page.dcids:
                 self._record_node(subject_dcid)
@@ -640,7 +575,6 @@ class _RecordingGraph:
 
 
 def _facet_to_dict(facet) -> dict:
-    """Build the sdmx_obs facet shape, including facetId for filtered replay."""
     return {
         "earliestDate": facet.earliest_date,
         "latestDate": facet.latest_date,
@@ -661,7 +595,6 @@ def _availability_key(
     filters: Mapping[str, Sequence[str]] | None,
     time_period: str | Sequence[str] | None = None,
 ) -> str:
-    """Build the canonical availability key from component, variables, filters, and period."""
     key = f"{component}|variables={','.join(sorted(set(variables)))}"
     if filters:
         parts = ";".join(f"{role}={filter_text(filt)}" for role, filt in sorted(filters.items()))
@@ -673,18 +606,11 @@ def _availability_key(
 
 
 def _role_tuple_key(variable: str, role_tuple: Sequence[tuple[str, str]]) -> str:
-    """Build the role-series key with role segments sorted by role name."""
     parts = ",".join(f"{role}={dcid}" for role, dcid in sorted(role_tuple))
     return f"{variable}|{parts}"
 
 
 class _RecordingSdmx:
-    """Record role-series facets by id and availability values by canonical request key.
-
-    Matching facet ids merge dates. Incoming values win on overlaps.
-    Distinct ids stay separate, and facets without ids are skipped. Subject-axis reads pass through.
-    """
-
     def __init__(self, live_sdmx, obs: dict, availability: dict):
         self._sdmx = live_sdmx
         self._obs = obs
@@ -694,7 +620,6 @@ class _RecordingSdmx:
         return self._sdmx.source_key()
 
     def _upsert_role_facets(self, key: str, facets) -> None:
-        """Merge returned facets into the role-series fixture by facet id."""
         stored = self._obs.setdefault(key, [])
         for f in facets:
             if f.facet_id is None:
@@ -785,7 +710,6 @@ class _RecordingSdmx:
         max_rows=None,
         max_bytes=None,
     ):
-        """Pass through subject-axis observations. Offline fixtures return no rows."""
         time.sleep(_RECORD_THROTTLE_S)
         return self._sdmx.subject_observations(
             variables=variables,
@@ -806,7 +730,6 @@ def _write_json(path: Path, data: dict) -> None:
     print(f"  Wrote {path}")
 
 
-# Attempts per case before the run gives up on it; the wait doubles from 2 seconds.
 _MAX_ATTEMPTS = 5
 
 
@@ -816,8 +739,6 @@ def record_cases(
     *,
     attempts: int = _MAX_ATTEMPTS,
 ) -> dict[str, Exception]:
-    """Resolve each of `cases` through the recording clients, retrying a failed case with a
-    doubling wait. Returns the last error of each case whose every attempt failed, by id."""
     failures: dict[str, Exception] = {}
     for case in cases:
         print(f"  Recording {case.id}: {case.query!r}")
@@ -836,8 +757,6 @@ def record_cases(
 
 
 def failure_report(failures: Mapping[str, Exception]) -> str:
-    """The message a run with failed cases exits with: each case and its last error, and that
-    no fixture file was written."""
     lines = [f"  {case_id}: {exc!r}" for case_id, exc in failures.items()]
     return "\n".join(
         [f"Recording failed for {len(failures)} case(s); no fixture file was written:", *lines]
@@ -884,7 +803,6 @@ def main() -> None:
         print(f"Recording only ids: {sorted(only_ids)}")
     print(f"Found {len(cases)} cases in {stem!r} to record")
 
-    # Preserve existing entries while adding new recordings.
     def _load_existing(name: str) -> dict:
         path = _FIXTURES_DIR / name
         if path.exists():
@@ -904,10 +822,8 @@ def main() -> None:
     sdmx_obs_store: dict = _load_existing("sdmx_obs.json")
     sdmx_availability_store: dict = _load_existing("sdmx_availability.json")
 
-    # The engine reads the code index from the bound graph release, so the run binds the served
-    # release (and the served catalogue) as the eval scripts do. Each resolve then binds the
-    # permissive catalogue replay binds, so every read replay makes is recorded, and each
-    # resolve is recorded before admission.
+    # Recording binds the served release and catalogue for the code index, and each resolve the
+    # permissive catalogue replay binds, so every read replay makes is recorded before admission.
     bind_run_catalogue()
     catalogue = FakeCatalogue()
     live_graph = LiveGraphClient.from_search_settings()
@@ -937,10 +853,9 @@ def main() -> None:
 
     def resolve(case: Case) -> None:
         request = ResolveRequest.model_validate(build_request(case))
-        # Pin the current year so recorded relative dates and forecast years match replay.
         with (
             bound_catalogue(catalogue),
-            patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
+            patch("dfo_apis.search.runtime.request_clock.datetime", PinnedDatetime),
         ):
             asyncio.run(
                 resolve_async(

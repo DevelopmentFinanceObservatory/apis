@@ -1,16 +1,12 @@
 name: Eval request
 
-# Adding the `run-eval` label to an open pull request asks for another paired
-# eval over the core cases, draft or not, and `run-eval-full` for one over
-# every eligible case. The dispatch job starts eval-gate.yml on the PR's head
-# branch with the PR number as its `pr` input, and `scope=full` for the full
-# label, so the run reports its checks, `Eval gate` among them, on the
-# branch's latest commit, the PR head. It then removes the label, so adding it
-# again asks again. A run started with GITHUB_TOKEN starts no workflow on most
-# events, but workflow_dispatch is an exception. Fork PRs are excluded: their
-# head branch is not in this repository. Any other label skips the job, whose
-# check is named "Request an eval run", so a label event leaves a commit's
-# `Eval gate` result alone.
+# Adding the `run-eval` label to a pull request, draft or not, runs eval-gate.yml over the core
+# cases, and `run-eval-full` over every eligible case. The label is then removed, so adding it
+# again asks again.
+#
+# The dispatch runs on the PR's head branch, so `Eval gate` reports on the PR head. A run started
+# with GITHUB_TOKEN can start another only through a dispatch. Fork PRs are excluded, since their
+# head branch is not in this repository.
 
 on:
   pull_request:
@@ -41,10 +37,9 @@ jobs:
           LABEL: ${{ github.event.label.name }}
         run: |
           set -euo pipefail
-          # The dispatch reads eval-gate.yml at the head branch, which refuses an
-          # input it does not define. A core run therefore sends no scope, since
-          # the gate defaults to core, and a branch cut before the scope input
-          # existed still takes run-eval.
+          # GitHub refuses an input that eval-gate.yml at the head branch does not define. A core
+          # run therefore sends no scope, so a branch cut before the scope input existed still
+          # takes run-eval.
           case "$LABEL" in
             run-eval) scope=core; inputs=(-f "pr=$PR_NUMBER") ;;
             run-eval-full) scope=full; inputs=(-f "pr=$PR_NUMBER" -f "scope=full") ;;

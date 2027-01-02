@@ -1,9 +1,3 @@
-"""`match_dcids` against hand-built `SkillsIndex` fixtures: ontology matches
-before provenance matches, each of the three ontology ordering tiers deciding in turn, a tie broken by skill id, the
-minimum hop taken across more than one matching node, and no match
-returning an empty list.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -85,9 +79,7 @@ def test_orders_by_breadth_ascending_when_hop_ties():
 
 
 def test_truncated_breadth_never_outranks_an_untruncated_one_at_equal_hop():
-    # A truncated count of 200 is a floor, not the skill's real total --
-    # it must never look narrower than a genuinely narrow skill's exact
-    # count of 300, even though 200 < 300.
+    # A truncated count of 200 is a floor, so it must never look narrower than an exact 300.
     index = _index(
         {
             "place/1": (

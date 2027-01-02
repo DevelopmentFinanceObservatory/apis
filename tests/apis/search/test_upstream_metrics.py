@@ -10,11 +10,6 @@ from dfo_apis.search.binding.binders.gemini.decision import DecisionFailure, dec
 from dfo_apis.search.runtime.clients import llm_clients, parser_service
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
-from dfo_data_tools.datacommons.graph.read_policy import (
-    UNBOUNDED,
-    ReadPolicy,
-    interactive_graph_reads,
-)
 from dfo_data_tools.datacommons.sdmx import deadline as sdmx_deadline
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
@@ -39,17 +34,36 @@ def metrics():
         current_metrics.reset(token)
 
 
-def test_only_interactive_opted_in_graph_reads_size_hedges_before_rollout(metrics):
-    policy = ReadPolicy(bound_reads=False)
+@pytest.mark.parametrize("un_system", [False, True])
+def test_graph_reads_are_timed_by_origin_and_endpoint(metrics, un_system):
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={}))
+    with GraphClient(
+        base_url="https://example.test", transport=transport, un_system=un_system
+    ) as client:
+        for path in ("/v2/node", "/v2/observation", "/v2/resolve", "/v2/sparql"):
+            client.post(path, {})
+        client._transport.request_capped("POST", "/v2/node", payload={}, max_bytes=100)
+    origin = "un" if un_system else ""
+    named = [f"{origin}/v2/{each}" for each in ("node", "observation", "resolve")]
+    assert [r["endpoint"] for r in metrics.reads] == [*named, "other", named[0]]
+    assert all(r.keys() == {"endpoint", "latency_ms", "hedged", "cut"} for r in metrics.reads)
+    assert not any(r["hedged"] or r["cut"] for r in metrics.reads)
 
-    def read(client):
-        client.for_request().run("/v2/node", None, lambda _: None, GraphDeadlineExceededError)
 
-    read(policy)
-    with interactive_graph_reads():
-        read(UNBOUNDED)
-        read(policy)
-    assert [r["hedge_eligible"] for r in metrics.reads] == [False, False, True]
+@pytest.mark.parametrize("max_bytes", [None, 100])
+def test_a_graph_read_its_deadline_ends_is_timed_as_cut(metrics, max_bytes):
+    def timeout(request):
+        raise httpx.ReadTimeout("late", request=request)
+
+    with (
+        GraphClient(
+            base_url="https://example.test", transport=httpx.MockTransport(timeout)
+        ) as client,
+        pytest.raises(GraphDeadlineExceededError),
+    ):
+        client._transport.post_node({}, deadline=time.monotonic() + 20, max_bytes=max_bytes)
+    (read,) = metrics.reads
+    assert (read["endpoint"], read["cut"]) == ("/v2/node", True)
 
 
 @pytest.mark.parametrize("endpoint", ["availability", "data"])
@@ -60,8 +74,8 @@ def test_sdmx_marks_expired_transport_errors_as_cuts(metrics, monkeypatch, endpo
     )
 
     def timeout(request):
-        # The deadline passes on the guard's clock while the request is out, so a slow runner
-        # cannot spend it before the request is sent.
+        # The deadline passes on the guard's clock with the request out, so a slow runner cannot
+        # spend it first.
         skew[0] = 3600.0
         raise httpx.ReadTimeout("late", request=request)
 

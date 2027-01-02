@@ -1,5 +1,3 @@
-"""Checks sentence plans, token metadata, and graph-free sentence rendering."""
-
 from __future__ import annotations
 
 from dfo_apis.search.models.spec.resolved_facts import (
@@ -29,13 +27,8 @@ from tests.apis.search.render._helpers import (
     assert_round_trip,
 )
 
-# ---------------------------------------------------------------------------
-# render_sentence_plan: the token structure render_sentence is derived from
-# ---------------------------------------------------------------------------
-
 
 def test_sentence_from_plan_matches_render_sentence():
-    """The rendered sentence matches the text joined from its token plan."""
     spec = _spec(
         slots=[_what_slot("ODA grants"), _how_slot("health")],
         entities=[
@@ -49,7 +42,6 @@ def test_sentence_from_plan_matches_render_sentence():
 
 
 def test_sentence_plan_what_token_carries_binding_ref():
-    """A bound what token carries its slot reference and property."""
     spec = _spec(slots=[_what_slot("ODA Grants")])
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
@@ -64,7 +56,6 @@ def test_sentence_plan_what_token_carries_binding_ref():
 
 
 def test_sentence_plan_fallback_what_has_no_binding_ref():
-    """Fallback wording has no editable slot reference."""
     spec = _spec(measured_property_label="Development Finance Flow")
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
@@ -77,7 +68,6 @@ def test_sentence_plan_fallback_what_has_no_binding_ref():
 
 
 def test_sentence_plan_unbound_how_slot_is_empty_placeholder():
-    """An unbound how slot emits an empty token without a connective."""
     unbound_purpose = Slot(
         key=_slot_key("how", "DevelopmentFinancePurpose", "Purpose", "purpose"),
         binding=BindingUnbound(),
@@ -95,18 +85,13 @@ def test_sentence_plan_unbound_how_slot_is_empty_placeholder():
 
 
 def test_sentence_plan_no_how_slot_declared_emits_no_token():
-    """A shape without a how slot emits no how token."""
     spec = _spec(slots=[_what_slot("ODA Grants")])
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
     assert not any(t.axis == "how" for t in plan)
 
 
-# Unbound how slots and open-axis facts.
-
-
 def test_sentence_plan_open_axis_fact_varying_renders_empty_placeholder():
-    """A varying open axis stays empty while retaining its binding reference (C89)."""
     spec = _spec(
         slots=[_what_slot("ODA Grants"), _unbound_how_slot()],
         open_axis_facts=[
@@ -128,7 +113,6 @@ def test_sentence_plan_open_axis_fact_varying_renders_empty_placeholder():
 
 
 def test_sentence_plan_open_axis_fact_agreeing_on_nothing_renders_empty_placeholder():
-    """A constant axis without an agreed value stays empty."""
     spec = _spec(
         slots=[_what_slot("ODA Grants"), _unbound_how_slot()],
         open_axis_facts=[
@@ -149,7 +133,6 @@ def test_sentence_plan_open_axis_fact_agreeing_on_nothing_renders_empty_placehol
 
 
 def test_sentence_plan_open_axis_fact_agreeing_on_a_value_states_it():
-    """A constant open axis renders its agreed value beside a bound what label."""
     spec = _spec(
         slots=[_what_slot("ODA Grants"), _unbound_how_slot()],
         open_axis_facts=[
@@ -172,7 +155,6 @@ def test_sentence_plan_open_axis_fact_agreeing_on_a_value_states_it():
 
 
 def test_sentence_plan_open_axis_fact_index_miss_value_renders_humanized():
-    """An agreed value without an index label is humanized from its DCID."""
     spec = _spec(
         slots=[_what_slot("ODA Grants"), _unbound_how_slot()],
         open_axis_facts=[
@@ -194,7 +176,6 @@ def test_sentence_plan_open_axis_fact_index_miss_value_renders_humanized():
 
 
 def test_sentence_plan_open_axis_fact_resolved_value_states_it_with_undeclared_noun():
-    """A resolved fact-only value renders without a declared axis noun."""
     spec = _spec(
         slots=[_what_slot("ODA Grants")],
         open_axis_facts=[
@@ -215,7 +196,6 @@ def test_sentence_plan_open_axis_fact_resolved_value_states_it_with_undeclared_n
 
 
 def test_sentence_plan_open_axis_fact_with_no_noun_at_all_stays_silent():
-    """An undeclared fact-only axis with no noun stays silent."""
     spec = _spec(
         slots=[_what_slot("ODA Grants")],
         open_axis_facts=[
@@ -234,7 +214,6 @@ def test_sentence_plan_open_axis_fact_with_no_noun_at_all_stays_silent():
 
 
 def test_sentence_plan_how_clause_order_follows_axis_declarations():
-    """Bound clauses precede facts; fact clauses follow declaration order."""
     modality_slot = Slot(
         key=_slot_key("how", "DevelopmentFinanceModality", "Modality", "modality"),
         binding=BindingUnbound(),
@@ -272,7 +251,6 @@ def test_sentence_plan_how_clause_order_follows_axis_declarations():
 
 
 def test_sentence_plan_no_open_axis_facts_is_byte_for_byte_unchanged():
-    """Without open-axis facts, an unbound how slot remains empty."""
     spec = _spec(slots=[_what_slot("ODA Grants"), _unbound_how_slot()])
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
@@ -283,7 +261,6 @@ def test_sentence_plan_no_open_axis_facts_is_byte_for_byte_unchanged():
 
 
 def test_sentence_plan_directional_to_entity_token():
-    """A directional recipient token carries its entity reference and role."""
     spec = _spec(entities=[_entity_to("country/ETH", "Ethiopia")])
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
@@ -300,7 +277,6 @@ def test_sentence_plan_directional_to_entity_token():
 
 
 def test_sentence_plan_directional_to_multiple_entities_single_token():
-    """Multiple recipients share one slot token with ordered entity references."""
     spec = _spec(
         entities=[
             _entity_to("country/ETH", "Ethiopia"),
@@ -321,7 +297,6 @@ def test_sentence_plan_directional_to_multiple_entities_single_token():
 
 
 def test_sentence_plan_directional_to_entity_token_with_backing_where_slot():
-    """The recipient token carries both slot metadata and the entity reference."""
     spec = _spec(
         slots=[_where_slot("Ethiopia")],
         entities=[_entity_to("country/ETH", "Ethiopia")],
@@ -342,8 +317,6 @@ def test_sentence_plan_directional_to_entity_token_with_backing_where_slot():
 
 
 def test_sentence_plan_directional_from_entity_token():
-    """A lone donor leads the heading in possessive form, carrying the origin role, the
-    origin ref, and its entity reference."""
     spec = _spec(entities=[_entity_from("country/USA", "the United States")])
     plan = render_sentence_plan(spec)
     assert_round_trip(plan, render_sentence(spec))
@@ -358,7 +331,6 @@ def test_sentence_plan_directional_from_entity_token():
 
 
 def test_sentence_plan_when_slot_empty_placeholder_and_bound():
-    """The when token keeps its reference and contains its connective when bound."""
     when_slot = SlotKey(axis="when", property=None, label="time window")
     unbound = Slot(key=when_slot, binding=BindingUnbound())
 
@@ -380,7 +352,6 @@ def test_sentence_plan_when_slot_empty_placeholder_and_bound():
 
 
 def _debt_service_spec(open_axis_facts: list[OpenConstraintAxisFact]):
-    """One served StatVar under a generic measured property, so its name is the what phrase."""
     return _spec(
         slots=[
             Slot(
@@ -403,9 +374,6 @@ def _debt_service_spec(open_axis_facts: list[OpenConstraintAxisFact]):
 
 
 def test_sentence_plan_folds_an_agreed_value_the_one_stat_var_name_states():
-    """The answer is one StatVar and its name is the what phrase. The value it asserts on
-    an open axis is part of that name, so the clause is folded to an empty token, as a
-    bound how slot is."""
     spec = _debt_service_spec(
         [
             OpenConstraintAxisFact(
@@ -428,9 +396,6 @@ def test_sentence_plan_folds_an_agreed_value_the_one_stat_var_name_states():
 
 
 def test_entities_the_answer_serves_no_data_for_add_nothing_to_the_sentence():
-    """The spec sentence holds its heading and byline only: entities its read plan serves
-    nothing at stay on `ResolvedSpec.unserved_entities`, and the sentence reads as
-    though every entity were served."""
     spec = _spec(
         slots=[_what_slot("ODA grants")],
         entities=[

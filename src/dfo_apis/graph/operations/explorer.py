@@ -77,8 +77,6 @@ def _check_body(
     generation: str | None,
     deadline: float,
 ) -> bytes:
-    """The encoded response of one check of `rows`, the first rows of the request, from
-    `check_rows` and `SchemaCheckResponse`'s JSON."""
     checked = check_rows(
         rows,
         reads=reads,

@@ -1,14 +1,7 @@
 """The cautions a derived version passes on from the versions it reads.
 
-A caution of an input's facts holds for a calculation over that input as well, so the
-calculation's facts state it with the names of the inputs it comes from (`passed_on`). The facts of
-an input that is itself a calculation already state what it passed on, so a caution reaches every
-calculation above it.
-
-A caution about members holds for the rows a calculation reads. A `filter` that names members, or
-keeps a level of place, before any step reads the others leaves the rest out (`readings`), so a caution about only those is
-left out too. A caution of wrong figures, or of figures that are not final, passes on with the years
-that the calculation reads.
+A caution about members holds only for the rows a calculation reads, so a filter before any step
+that reads the others can drop it. One of wrong or unfinished figures passes on with the years read.
 """
 
 from __future__ import annotations
@@ -38,21 +31,19 @@ from dfo_apis.datasets.shared_amounts import AMOUNTS_OVERLAP
 from dfo_apis.stores.database.stored_facts import LABELS_UNREAD, Caution, FindingFacts
 
 type Warned = Mapping[str, Any]
-"""A warning. Its `code`, `params` and `inputs` say what holds, and its `detail` is quoted alone."""
 type Named = Mapping[str, frozenset[str]]
-"""The members a reading is of, by column. A column it lacks is read whole."""
+"""A column it lacks is read whole."""
 
 _BELOW_SCOPE = "coverage_below_scope"
 _OF_PLACES = (PLACES_WITHOUT_DATA, FIGURES_KNOWN_WRONG)
-"""The reasons whose caution names places."""
 
 
 def readings(
     definition: Mapping[str, Any], lines: Mapping[str, Lines]
 ) -> dict[str, list[dict[str, frozenset[str]]]]:
-    """How the canonical `definition` reads each of its inputs, whose lines are `lines`: for every
-    path from an input to the last step, the members its filters leave of each column. A filter
-    counts where no step under it reads the other members, as a rank or a sum of them does."""
+    """For every path from an input to the last step, the members its filters leave of each column.
+    A filter counts only where no step under it reads the other members, as a rank or sum does.
+    """
     steps = {step["as"]: step for step in definition["steps"]}
     over = line_rules.tree_lines(definition["steps"], lines)
     found: dict[str, list[dict[str, frozenset[str]]]] = {name: [] for name in definition["inputs"]}
@@ -103,20 +94,13 @@ def passed_on(
     at_level: Callable[[Collection[str], str], frozenset[str]],
     years: Mapping[str, Collection[int]],
 ) -> list[Caution]:
-    """The `cautions` of each input of the canonical `definition` that hold for the rows it reads,
-    each sentence once, with `inputs`, the names of the inputs that have it. One can say what a
-    caution of the calculation itself does, which publication leaves out
-    (`repeated_cautions.beside_own`). `lines` are those of each input, and `steps_of` gives the steps
-    of an input that is a calculation, and none for any other. `sides` words the inputs,
-    `several` are the party columns each has several members of, and `at_level` gives those of some
-    places that sit at a level of place. `years` are those read of each input (`years_read`), every
-    year for one whose rows do not tell the years they come from."""
+    """The inputs' cautions that hold for the rows read, each sentence once. `years` are those read
+    of each input, every year where its rows do not tell.
+    """
     read = readings(definition, lines)
     of_members = readings(_naming_members(definition, cautions, at_level=at_level), lines)
     found: dict[tuple[str, str | None], tuple[dict[str, Any], FindingFacts]] = {}
     noun = _noun(definition["steps"][-1])
-    # The inputs of each caution, by the sentence it has, `None` for one worded from its reason,
-    # and by whether the input passed it on and whether it is a calculation of two sides.
     of: dict[tuple[str, str | None, bool, bool], list[str]] = {}
     for name in sorted(cautions):
         steps = steps_of(name) if cautions[name] else ()
@@ -127,8 +111,7 @@ def passed_on(
             for stated_there in _apart(caution.warning):
                 if (each := _of_years(stated_there, years[name])) is None:
                     continue
-                # A level of place names no members, so the data of all countries stays all of them,
-                # and a group stays the group.
+                # A level of place names no members, so all countries and a group stay as they are.
                 params = each.get("params", {})
                 whole = "role" in params or params.get("reasons") == [COUNTRIES_WITH_DATA]
                 if not _holds(
@@ -167,8 +150,6 @@ def passed_on(
 def _of_changes_left_out(
     caution: Caution, *, read: Sequence[Named], steps: Sequence[Mapping[str, Any]]
 ) -> bool:
-    """Whether `caution` is about the changes of some entities alone, the growths that the last of
-    an input's `steps` gives, and each `read` of the input leaves those out."""
     changes = caution.finding.changes
     last = steps[-1] if steps else {}
     if not changes or caution.finding.passed_on or last.get("op") != "growth":
@@ -183,7 +164,7 @@ def _of_changes_left_out(
 
 
 def _of_years(caution: Warned, years: Collection[int]) -> Warned | None:
-    """`caution` for the figures of `years` alone, `None` where it is about none of them."""
+    """`None` where it is about none of them."""
     kept = wrong_figures.of_years(caution, years)
     return None if kept is None else years_not_final.of_years(kept, years)
 
@@ -194,8 +175,6 @@ def _naming_members(
     *,
     at_level: Callable[[Collection[str], str], frozenset[str]],
 ) -> Mapping[str, Any]:
-    """`definition` with each `filter` on a level of place as one that names, of the members that
-    `cautions` are about, those at that level, and those whose level is not known."""
     if not place_level_columns(definition):
         return definition
     members = {
@@ -225,8 +204,7 @@ def _naming_members(
 
 
 def _apart(caution: Warned) -> list[Warned]:
-    """`caution`, or for a `coverage_below_scope` that states its reasons, one for each: a filter
-    can clear one of them, and two inputs can have different ones."""
+    """A filter can clear one reason, and two inputs can have different ones."""
     reasons = caution.get("params", {}).get("reasons", ())
     # A sum that lacks codes states that alone, in a sentence of its own.
     if caution["code"] != _BELOW_SCOPE or not reasons or lacks_codes(caution):
@@ -249,8 +227,6 @@ def _holds(
     steps: Sequence[Mapping[str, Any]],
     several: Collection[str],
 ) -> bool:
-    """Whether `caution`, of an input with `lines` and `steps`, holds for a calculation that reads
-    it as `read`. `several` are the party columns the input has several members of."""
     if caution["code"] == LABELS_UNREAD:
         return False
     if "inputs" in caution:
@@ -282,17 +258,17 @@ def _holds(
     if unserved:
         return False
     last = steps[-1] if steps else None
-    # The members a step before the last names can stand in a column the rows no longer have, and a
-    # position or a share of a total was taken among the others.
+    # Members an earlier step names may be in a column the rows lost, and a position or share was
+    # taken among the others.
     return last is None or params.get("step") != last["as"] or reads_others(last)
 
 
 def _by_party(
     steps: Sequence[Mapping[str, Any]], *, lines: Lines, several: Collection[str]
 ) -> bool:
-    """Whether the parties for which a calculation of `steps` lacks codes are those of its rows. One
-    sum over rows of several parties names each of them, and two sums can name those of two
-    columns. A position, or a place among the first, rests on the parties it was taken among."""
+    """One sum over several parties names each, and two sums can name those of two columns. A
+    position rests on the parties it was taken among.
+    """
     sums = [step for step in steps if step["op"] == "aggregate"]
     if len(sums) > 1 or any("of" in step or reads_others(step) for step in steps):
         return False
@@ -300,12 +276,10 @@ def _by_party(
 
 
 def reads_others(step: Mapping[str, Any]) -> bool:
-    """Whether a row of `step` depends on the rows of other members."""
     return step["op"] == "rank" or (step["op"] == "share" and step.get("match") != "keyed")
 
 
 def _without_inputs(params: Mapping[str, Any]) -> dict[str, Any]:
-    """`params` less the names that only the definition they were written for has."""
     return {key: value for key, value in params.items() if key != "inputs"}
 
 
@@ -316,8 +290,7 @@ def _noun(step: Mapping[str, Any]) -> str:
 
 
 def _worded(entry: Mapping[str, Any]) -> bool:
-    """Whether `_detail` words `entry` from its one reason. The codes a sum lacks and the figures left
-    out as wrong have a sentence of their own."""
+    """The other codes have a sentence of their own."""
     reasons = entry.get("params", {}).get("reasons")
     own = reasons in ([CODES_WITHOUT_DATA], [FIGURES_KNOWN_WRONG])
     return entry["code"] == _BELOW_SCOPE and bool(reasons) and not own
@@ -333,10 +306,9 @@ def _detail(
     stated: bool,
     paired: bool,
 ) -> str:
-    """The sentence of the caution `entry` of the inputs `names`: worded from its reason where it
-    has no `detail` of its own. A `detail` that an input passed on in turn (`stated`), or that is of
-    two measures, says which figures it is about, so it follows the input's place alone.
-    The sides that the `detail` of a calculation of two sides (`paired`) names are its own."""
+    """A `detail` passed on in turn (`stated`) or of two measures says which figures it is about, so
+    it follows the input's place alone.
+    """
     data, one = sides.all_of(names)
     if detail is not None:
         if paired:
@@ -365,7 +337,6 @@ def _detail(
 
 
 def _places(params: Mapping[str, Any]) -> str:
-    """The places of `params` in words, with their number where not all are listed."""
     labels = [place["label"] for place in params.get("places", ())]
     return listed(labels, total=params["count"]) if labels else "some of the places asked for"
 

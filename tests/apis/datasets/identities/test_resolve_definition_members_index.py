@@ -1,12 +1,10 @@
-"""An indexed five-tuple resolves members from `CodeIndex` without graph reads or a
-member-count ceiling. Tests compare it with the walked result and cover tuples absent from
-the index.
+"""An indexed five-tuple resolves members from `CodeIndex` without graph reads or a member-count
+ceiling.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from unittest import mock
@@ -14,14 +12,11 @@ from unittest import mock
 import pytest
 
 from dfo_apis.datasets.identities.adapter import (
-    MemberReadBounds,
     ResolvedMembers,
     resolve_definition_members,
     to_materialisation_request,
 )
 from dfo_apis.datasets.identities.shape import StatVarShape
-from dfo_apis.datasets.models.options import Scope
-from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_members
 from dfo_apis.datasets.wire.codes.materialise import (
     MemberNotResolvable,
     SpecNotExportable,
@@ -57,14 +52,13 @@ _IDS_PROVENANCE = "provenance/WorldBankInternationalDebtStatistics"
 _SPEC_ID = "spec_test"
 
 _RELEASE_READS = ("node_subjects", "node_arcs_many", "node_arcs_batch")
-"""The `ReleaseGraphReader` reads a member walk of a family the bound release holds makes in
-place of the caller's graph (`dfo_data_tools.indexes.statvar_members.cache._served_walk`)."""
+"""The reads a walk of a family that the bound release has makes on the release's graph reader, not
+the caller's graph.
+"""
 
 
 @contextmanager
 def _walk_reads(graph: FakeMintGraphReader) -> Iterator[Callable[[], int]]:
-    """Counts, for the body of the `with` block, every read a member walk can make: `graph`'s
-    and the bound release's graph reader's. Yields the function that returns the total."""
     release_reads: list[str] = []
 
     def counted(name: str) -> Callable[..., object]:
@@ -94,9 +88,7 @@ def _empty_code_index() -> CodeIndex:
     return CodeIndex(stamp=_STAMP, declarations=(), codes=(), statvars=())
 
 
-# ---------------------------------------------------------------------------
-# Index-backed resolution accepts 701 members without graph access.
-# ---------------------------------------------------------------------------
+# 701 members, over the old cap, resolve without graph access.
 
 _OVER_OLD_CAP_COUNT = 701
 
@@ -153,14 +145,7 @@ def test_a_count_past_the_old_member_cap_resolves_without_refusing():
         ).shapes
 
     assert len(shapes) == _OVER_OLD_CAP_COUNT
-    # A zero read count proves the index path skipped graph enumeration.
     assert reads() == 0
-
-
-# ---------------------------------------------------------------------------
-# Under cap: the index-derived result equals the walked result, and a
-# five-tuple the index does not carry keeps the walk.
-# ---------------------------------------------------------------------------
 
 
 def _person_family_index() -> CodeIndex:
@@ -252,7 +237,6 @@ def test_under_cap_indexed_spec_derives_members_equal_to_the_walk():
         spec_id=_SPEC_ID,
         graph=walked_graph,
         enumerator=MemberEnumerator(),
-        # The empty index sends this five-tuple through the graph walk.
         code_index=_empty_code_index(),
         bounds=mint_bounds(),
     )
@@ -270,7 +254,7 @@ def test_under_cap_indexed_spec_derives_members_equal_to_the_walk():
         )
     assert reads() == 0
 
-    # An indexed shape carries the dataset elected for its family, which a walk does not read.
+    # An indexed shape has the dataset elected for its family, which a walk does not read.
     assert frozenset(
         dataclasses.replace(shape, dataset=None) for shape in indexed.shapes
     ) == frozenset(walked.shapes)
@@ -282,13 +266,7 @@ def test_under_cap_indexed_spec_derives_members_equal_to_the_walk():
         )
     }
     assert {shape.stat_var for shape in indexed.shapes} == {"dcid:Person"}
-    # Both paths report the family before reduction, the members the root dominates included.
     assert indexed.family == walked.family == {"Person", "Person_Male", "Person_Female"}
-
-
-# ---------------------------------------------------------------------------
-# Indexed resolution refuses rows declaring `observationAbout` as a role.
-# ---------------------------------------------------------------------------
 
 
 def _degenerate_observation_properties_index() -> CodeIndex:
@@ -362,9 +340,6 @@ def test_non_indexed_five_tuple_still_walks():
 
 
 def test_a_listed_family_resolves_the_walks_members_without_reading_the_graph():
-    """A family the index lists outside its code systems (`CodeIndex.listed_statvars`) holds
-    the walk's candidates, so the mint resolves the walk's members and family from it with no
-    graph read."""
     identity = _gender_family_identity()
     walked = resolve_definition_members(
         MemberQuery(identity),
@@ -397,11 +372,6 @@ def test_a_listed_family_resolves_the_walks_members_without_reading_the_graph():
     assert listed == walked
 
 
-# ---------------------------------------------------------------------------
-# Index-backed resolution marks the resulting requests as index-sourced.
-# ---------------------------------------------------------------------------
-
-
 def test_the_mint_style_resolve_then_adapt_chain_sets_index_sourced_on_the_request():
     identity = _gender_family_identity()
     code_index = _person_family_index()
@@ -422,12 +392,6 @@ def test_the_mint_style_resolve_then_adapt_chain_sets_index_sourced_on_the_reque
 
     assert requests
     assert all(request.index_sourced for request in requests)
-
-
-# ---------------------------------------------------------------------------
-# The education-aid identity against the fixture index: a family is one
-# dataset's members.
-# ---------------------------------------------------------------------------
 
 
 def _education_aid_members(identity: dict, code_index: CodeIndex) -> ResolvedMembers:
@@ -493,8 +457,6 @@ def test_naming_the_imputed_provenance_on_its_own_five_tuple_changes_no_member()
 
 
 def test_a_named_identity_resolves_with_an_unbound_slot_its_dataset_does_not_carry():
-    """Search states a property the graph members carry and the index rows do not as an
-    unbound slot. The identity naming its dataset mints the dataset's members with it."""
     code_index = load_index(INDEX_FIXTURE)
     identity = imputed_education_aid_identity(source=IMPUTED_PROVENANCE)
     identity["slots"].append({"property": "crsCooperationModality", "binding": _UNBOUND})
@@ -506,8 +468,7 @@ def test_a_named_identity_resolves_with_an_unbound_slot_its_dataset_does_not_car
 
 
 def test_a_stored_identity_binding_the_imputed_aid_type_on_amount_refuses():
-    """An identity that binds the imputed aid type on the `amount` five-tuple enumerates no
-    member and refuses. The mint does not translate it to `attributedAmount`."""
+    """The mint does not translate the imputed aid type to `attributedAmount`."""
     code_index = load_index(INDEX_FIXTURE)
 
     with pytest.raises(SpecNotExportable):
@@ -515,7 +476,6 @@ def test_a_stored_identity_binding_the_imputed_aid_type_on_amount_refuses():
 
 
 def _member_arcs(row: StatVarRow) -> dict[str, tuple[str, ...]]:
-    """The graph arcs of the StatVar an index row describes."""
     measure = {
         "populationType": row.population_type,
         "measuredProperty": row.measured_property,
@@ -532,7 +492,6 @@ def _member_arcs(row: StatVarRow) -> dict[str, tuple[str, ...]]:
 
 
 def _imputed_member_graph(code_index: CodeIndex) -> FakeMintGraphReader:
-    """A graph holding every imputed index row as a StatVar with its own arcs."""
     return FakeMintGraphReader(
         arcs={
             row.dcid: _member_arcs(row)
@@ -543,22 +502,18 @@ def _imputed_member_graph(code_index: CodeIndex) -> FakeMintGraphReader:
 
 
 def _aid_type_unbound(identity: dict) -> dict:
-    """`identity` with its aid-type slot unbound."""
     slot = next(slot for slot in identity["slots"] if slot["property"] == AID_TYPE)
     slot["binding"] = {"state": "unbound"}
     return identity
 
 
 def _purpose_no_row_holds(identity: dict) -> dict:
-    """`identity` with its purpose bound to a code no index row holds."""
     slot = next(slot for slot in identity["slots"] if slot["property"] == "crsPurpose")
     slot["binding"] = {"state": "value", "ref": "CRSPurposeCodeNoRowHolds"}
     return identity
 
 
 def _only_flow_type_bound(identity: dict) -> dict:
-    """`identity` with every slot unbound but `financialFlowType`, which the rows of every
-    dataset publishing its five-tuple carry."""
     for slot in identity["slots"]:
         if slot["property"] != "financialFlowType":
             slot["binding"] = {"state": "unbound"}
@@ -566,9 +521,6 @@ def _only_flow_type_bound(identity: dict) -> dict:
 
 
 def test_an_identity_that_leaves_a_pinned_slot_unbound_resolves_the_bound_identity_s_members():
-    """Every imputed row holds one aid type, so the election implies it. The identity that
-    leaves it unbound resolves, from the index and without a graph read, the members of the
-    identity that binds it."""
     code_index = load_index(INDEX_FIXTURE)
     identity = _aid_type_unbound(imputed_education_aid_identity())
     graph = _imputed_member_graph(code_index)
@@ -588,15 +540,15 @@ def test_an_identity_that_leaves_a_pinned_slot_unbound_resolves_the_bound_identi
 
 
 def test_an_identity_that_omits_a_pinned_slot_refuses():
-    """The identity that omits the aid type covers no index row, so the bound release's graph
-    reader walks the family it holds, and every imputed member asserts the aid type the
-    identity does not key, so the walk confirms none."""
+    """The walk confirms no imputed member, since each asserts the aid type the identity does not
+    key.
+    """
     code_index = load_index(INDEX_FIXTURE)
     identity = imputed_education_aid_identity()
     identity["slots"] = [slot for slot in identity["slots"] if slot["property"] != AID_TYPE]
     graph = _imputed_member_graph(code_index)
 
-    with _walk_reads(graph) as reads, pytest.raises(SpecNotExportable):
+    with _walk_reads(graph) as reads, pytest.raises(SpecNotExportable) as refused:
         resolve_definition_members(
             MemberQuery(identity),
             spec_id=_SPEC_ID,
@@ -607,6 +559,8 @@ def test_an_identity_that_omits_a_pinned_slot_refuses():
         )
 
     assert reads() > 0
+    codes = [slot["binding"]["ref"] for slot in identity["slots"] if "ref" in slot["binding"]]
+    assert codes and not any(code in refused.value.detail for code in codes)
 
 
 @pytest.mark.parametrize(
@@ -649,11 +603,9 @@ def test_an_identity_that_omits_a_pinned_slot_refuses():
 def test_a_provenance_that_publishes_no_member_refuses_facet_not_available(
     identity: dict, named: str, publisher: str
 ):
-    """A named dataset that does not publish the five-tuple pins nothing, so an identity
-    leaving open a slot the publisher pins refuses for its provenance, not the pin. The
-    refusal reads the five-tuple alone, so it holds when no row matches the slots either.
-    DAC1 publishes the `amount` five-tuple under slots of its own, so it refuses under the
-    CRS slots, whichever of them the identity binds."""
+    """A named dataset that does not publish the five-tuple pins nothing. DAC1 publishes the
+    `amount` five-tuple under different slots, so it refuses under the CRS slots.
+    """
     code_index = load_index(INDEX_FIXTURE)
 
     with pytest.raises(FacetNotAvailableError) as refusal:
@@ -664,41 +616,10 @@ def test_a_provenance_that_publishes_no_member_refuses_facet_not_available(
     assert publisher in str(refusal.value)
 
 
-def test_a_scope_naming_another_datasets_provenance_refuses():
-    code_index = load_index(INDEX_FIXTURE)
-    graph = FakeMintGraphReader(arcs={})
-    resolve = {
-        "spec_id": EDUCATION_AID_SPEC_ID,
-        "graph": graph,
-        "enumerator": MemberEnumerator(),
-        "code_index": code_index,
-        "bounds": MemberReadBounds(subject_ceiling=20_000, deadline=time.monotonic() + 3_600),
-    }
-
-    plain = resolve_members(education_aid_identity(), **resolve)
-    window_only = resolve_members(
-        education_aid_identity(),
-        scope=Scope.model_validate({"window": {"kind": "latest"}}),
-        **resolve,
-    )
-    assert len(plain) == CRS_MEMBER_COUNT
-    assert window_only == plain
-
-    with pytest.raises(FacetNotAvailableError) as refusal:
-        resolve_members(
-            education_aid_identity(),
-            scope=Scope.model_validate({"facets": {"provenance": {"ref": IMPUTED_PROVENANCE}}}),
-            **resolve,
-        )
-    assert refusal.value.facet_pointer == "/facets/provenance"
-    # The refusal's own pointer is the facet's, not the `spec_id` input's.
-    assert refusal.value.pointer is None
-
-
 def _debt_service_identity(**facets: object) -> dict:
-    """Debt service to Ghana: a five-tuple CRS, DAC1, DAC2A and DAC2B publish under slot
-    keys of their own and IDS publishes through rows the index lists
-    (`CodeIndex.listed_statvars`) without declaring IDS a dataset."""
+    """IDS publishes this five-tuple through rows the index lists (`CodeIndex.listed_statvars`)
+    without declaring IDS a dataset.
+    """
     return {
         "identity_version": "spec1",
         "shape": {
@@ -733,9 +654,6 @@ def _debt_service_identity(**facets: object) -> dict:
 
 
 def test_a_pin_on_a_listed_provenance_resolves_the_unpinned_members():
-    """A provenance the index does not declare as a dataset names no dataset: the pin
-    scopes the reads alone, so members resolve as for the identity that pins nothing,
-    though declared datasets publish the five-tuple."""
     code_index = load_index(INDEX_FIXTURE)
     assert _IDS_PROVENANCE not in code_index.datasets
     graph = FakeMintGraphReader(arcs={})
@@ -764,7 +682,6 @@ def test_a_pin_on_a_listed_provenance_resolves_the_unpinned_members():
 
 
 def _source_facet(shape: StatVarShape, code_index: CodeIndex) -> Facet:
-    """The one facet the member's own dataset publishes."""
     row = next(
         row for row in code_index.statvars if row.dcid == shape.stat_var.removeprefix("dcid:")
     )
@@ -830,9 +747,7 @@ def test_every_request_of_an_index_family_carries_the_elected_dataset(
 
 
 def test_a_member_held_by_another_dataset_alone_does_not_refuse_the_plain_family():
-    """One member, recorded under both datasets, holds observations at the bound entities
-    under the imputed dataset alone. The family's provenance is the elected one, read before
-    the members' candidates are compared, so that member is unpopulated."""
+    """The family's provenance is the elected one, read before the members' candidates are compared."""
     code_index = load_index(INDEX_FIXTURE)
     identity = education_aid_identity()
     shapes = _education_aid_members(identity, code_index).shapes
@@ -867,8 +782,6 @@ def test_a_member_held_by_another_dataset_alone_does_not_refuse_the_plain_family
 
 
 def test_group_facet_selection_on_a_family_spanning_both_datasets_names_the_minority_unserved():
-    """The members the mint resolved before the election: every row of both datasets. The
-    dataset holding more of them serves, and the other dataset's members are named."""
     code_index = load_index(INDEX_FIXTURE)
     identity = education_aid_identity()
     plain = _education_aid_members(identity, code_index).shapes
@@ -888,11 +801,6 @@ def test_group_facet_selection_on_a_family_spanning_both_datasets_names_the_mino
     assert group.election.selections["provenance"].ref == CRS_PROVENANCE
     assert group.unserved == tuple(range(len(plain), len(spanning)))
 
-
-# ---------------------------------------------------------------------------
-# Synthetic indexes: a row with no provenance, an ambiguous election, and the
-# gate that chooses between the index and the graph walk.
-# ---------------------------------------------------------------------------
 
 _PLAIN = "provenance/Plain"
 _LINES = "provenance/Lines"
@@ -969,7 +877,7 @@ def test_a_row_with_no_provenance_is_in_no_family():
     assert [shape.stat_var for shape in resolved.shapes] == ["dcid:Covered_Male"]
 
     only_uncovered = _person_identity(("gender", {"state": "value", "ref": "Female"}))
-    with pytest.raises(SpecNotExportable):
+    with pytest.raises(SpecNotExportable) as refused:
         resolve_definition_members(
             MemberQuery(only_uncovered),
             spec_id=_SPEC_ID,
@@ -978,11 +886,12 @@ def test_a_row_with_no_provenance_is_in_no_family():
             code_index=code_index,
             bounds=mint_bounds(),
         )
+    # A definition can bind a slot to any text, so the refusal quotes none.
+    assert "Female" not in refused.value.detail
 
 
 def _population_line_index() -> CodeIndex:
-    """A table of aggregate lines publishes a `Person`/`count` line, as such a table carries
-    its population denominator."""
+    """A table of aggregate lines publishes such a line as its population denominator."""
     return CodeIndex(
         stamp=_STAMP,
         declarations=(),
@@ -993,8 +902,9 @@ def _population_line_index() -> CodeIndex:
 
 
 def test_an_identity_whose_slot_keys_cover_no_index_row_walks_the_graph():
-    """`Count_Person` carries no slot, and the index's only `Person`/`count` row carries the
-    table's line property, so the index does not describe the population asked for."""
+    """The index's only `Person`/`count` row has the table's line property, so the index does not
+    describe the population asked for.
+    """
     code_index = _population_line_index()
     graph = _person_family_graph()
     identity = _person_identity()

@@ -49,7 +49,7 @@ containers = dfo_data_tools.platform
 exhaustive = True
 layers =
     web
-    single_flight_cache | memo
+    single_flight_cache
     generation | publication | cloud_run_auth
     wire | vocabulary
     runtime
@@ -280,7 +280,7 @@ layers =
     client
     reads
     transport
-    read_policy | request_facets
+    request_facets
     wire
     errors | presence | read_tally | visible_arcs
 
@@ -338,7 +338,7 @@ layers =
     maintenance
     presentation
     datasets
-    search | graph | skills
+    search | graph
     stores | citations | contract
 ignore_imports =
     # Retained is imported under TYPE_CHECKING for the download annotation only.
@@ -365,9 +365,6 @@ layers =
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.datasets.analysis.runner.runtime -> dfo_apis.datasets.execution.deps
-    dfo_apis.datasets.runtime.delivery -> dfo_apis.datasets.models.manifest
-    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
-    dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
 
 [importlinter:contract:datasets-doors-layers]
 name = Datasets doors: the surface on top, shared request plumbing at the bottom
@@ -376,12 +373,7 @@ containers = dfo_apis.datasets.doors
 exhaustive = True
 layers =
     surface
-    v1
-    worker | meta
-    computed
-    stored
-    minting
-    routing | headers | examples
+    worker
 
 [importlinter:contract:datasets-analysis-layers]
 name = Datasets analysis: the root source above the runner, recipes at the bottom
@@ -395,24 +387,19 @@ layers =
     runner
     counted_twice
     place_overlaps
-    published
     recipes
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
 
 [importlinter:contract:datasets-serving-layers]
-name = Datasets serving: heads and v2 builds above reads above the operation queue
+name = Datasets serving: v2 builds above reads above the job queue
 type = layers
 containers = dfo_apis.datasets.serving
 exhaustive = True
 layers =
-    heads | builds
+    builds
     reads
     operations
-ignore_imports =
-    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.datasets.serving.operations.renewal -> dfo_apis.datasets.serving.reads.definition_deps
-    dfo_apis.datasets.serving.reads.move_facts_refill -> dfo_apis.datasets.execution.deps
 
 [importlinter:contract:datasets-versions-layers]
 name = Datasets versions: version storage above the manifest records it writes
@@ -422,9 +409,6 @@ exhaustive = True
 layers =
     storage
     manifests
-ignore_imports =
-    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.datasets.versions.manifests.manifest -> dfo_apis.datasets.render.reshape
 
 [importlinter:contract:datasets-wire-layers]
 name = Datasets wire: the capability token on top, codes and refusals at the bottom
@@ -433,8 +417,8 @@ containers = dfo_apis.datasets.wire
 exhaustive = True
 layers =
     version
-    schema | capabilities
-    models | records | warnings
+    capabilities
+    records | warnings
     codes | refusals
 
 [importlinter:contract:maintenance-layers]
@@ -445,14 +429,13 @@ exhaustive = True
 layers =
     cli
     identity_snapshot | prove_ops
-    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | mark_stale | excluded_versions | named_files | withhold_rows
+    references | recipes | cited_files | cited_frames | slot_holds | definition_repair | mark_stale | excluded_versions | named_files | reporter_verdicts | card_descriptions | takedown_command
     cited_gate
     pin_migration
-    descriptions
-    frame1_backfill
+    job_budget
     upkeep
-    overlaps
-    warning_backfill | family_coverage | reconciliation | conversation_export | edge | run_outcome | identity_parts | served_release | capped_place_lists | way_back
+    takedown_reports
+    family_coverage | reconciliation | conversation_export | edge | run_outcome | identity_parts | served_release | capped_place_lists | way_back
 
 [importlinter:contract:maintenance-recipes-layers]
 name = Maintenance recipe tasks: restore above upgrades above the golden and replay checks
@@ -484,7 +467,7 @@ layers =
     source
     planning
     recorded | rendering
-    read_effects | version_facts | heads
+    version_facts
     plans | frame_refs
 
 [importlinter:contract:graph-layers]
@@ -494,8 +477,6 @@ containers = dfo_apis.graph
 exhaustive = True
 layers =
     app
-    capability
-    doors
     release_documents
     operations
     reads
@@ -513,8 +494,7 @@ containers = dfo_apis.presentation
 exhaustive = True
 layers =
     app
-    doors
-    components | shares | version
+    components | shares
     reads
     frames | wire | config
     store
@@ -525,8 +505,8 @@ type = layers
 containers = dfo_apis.presentation.store
 exhaustive = True
 layers =
-    migrate | provider | share_import
-    shares | revisions | card_pins | connection
+    migrate | provider
+    shares | revisions | connection
     v2_components
     v2_component_reads
     ids | store_errors | errors
@@ -538,18 +518,6 @@ source_modules =
     dfo_apis.presentation.store
 forbidden_modules =
     dfo_apis.datasets
-
-[importlinter:contract:skills-layers]
-name = Skills: the surface factory on top, codes at the bottom
-type = layers
-containers = dfo_apis.skills
-exhaustive = True
-layers =
-    app
-    doors
-    deps | version
-    response_cache | routing | models | openapi_examples
-    codes
 
 [importlinter:contract:presentation-frames-layers]
 name = Presentation frames: the store on top, admission refusals and the readers' holder at the bottom
@@ -563,12 +531,11 @@ layers =
     admission | deps
 
 [importlinter:contract:presentation-shares-layers]
-name = Presentation shares: the door on top, its access checks, bodies, responses and slot pass below it, the slot reads at the bottom
+name = Presentation shares: the operations on top, their access checks, bodies, responses and slot pass below it, the slot reads at the bottom
 type = layers
 containers = dfo_apis.presentation.shares
 exhaustive = True
 layers =
-    door
     operations
     search_parts | mapped_titles
     access | models | responses | slot_pass
@@ -706,21 +673,13 @@ type = layers
 containers = dfo_apis.search.models
 exhaustive = True
 layers =
-    doors | capability_schema
+    capability_schema
     response
     outcomes
     options | request | stated_scope
     parts
     spec
     terms
-
-[importlinter:contract:search-models-doors-layers]
-name = Search v1 examples
-type = layers
-containers = dfo_apis.search.models.doors
-exhaustive = True
-layers =
-    openapi_examples
 
 [importlinter:contract:search-models-parts-layers]
 name = Search models.parts: asked, assumption, departure, envelope, refusing_departures, warning_codes import none of each other
@@ -741,7 +700,7 @@ layers =
     coverage | resolved_facts | scope | spec_id | trace
 
 [importlinter:contract:search-models-terms-layers]
-name = Search models.terms: definition, entity on top, base, dataset_ref, role_kinds, vocab at the bottom
+name = Search models.terms: definition, entity on top, base, role_kinds, vocab at the bottom
 type = layers
 containers = dfo_apis.search.models.terms
 exhaustive = True
@@ -749,7 +708,7 @@ layers =
     definition | entity
     identity | scope_window | statvar
     grammar
-    base | dataset_ref | role_kinds | vocab
+    base | role_kinds | vocab
 
 [importlinter:contract:search-reading-layers]
 name = Search reading: frame on top, interpretation, words at the bottom
@@ -912,7 +871,7 @@ layers =
     budgets | response_cache
     config | degraded_reads
     errors | observation_settings
-    durable_memo | answer_profile
+    request_clock | answer_profile
 
 [importlinter:contract:search-runtime-budgets-layers]
 name = Search runtime.budgets: concurrency, deadline, heap_weight, leg_phase import none of each other
@@ -1006,17 +965,24 @@ ignore_imports =
     # parsed door reads them (`PURPOSE_PHRASE`).
     dfo_apis.v2.answer.part_ask -> search.engine.entry.parsed_fields
 
-[importlinter:contract:takedown-closure-layers]
-name = dfo_apis.stores.database: what a takedown closes reads the version map and never the reverse
+[importlinter:contract:takedown-records-layers]
+name = dfo_apis.stores.database: what a takedown reads of the version map, and never the reverse
 type = layers
 containers = dfo_apis.stores.database
 layers =
-    same_data
-    takedown_closure
     ops_proofs
     pinned_map
     withdrawals
     dataset_blocks
+
+[importlinter:contract:unit-labels-composed-once]
+name = Only a build and the labels of a version compose the label of a unit
+type = protected
+protected_modules =
+    dfo_apis.datasets.serving.builds.unit_composer
+allowed_importers =
+    dfo_apis.datasets.serving.builds.facts
+    dfo_apis.datasets.serving.builds.version_units
 
 [importlinter:contract:version-independent-operations]
 name = V2 and shared operations cannot call v1 routes
@@ -1028,14 +994,9 @@ source_modules =
     search.engine.core
     search.engine.role_options
 forbidden_modules =
-    dfo_apis.graph.doors
-    dfo_apis.skills.doors
     dfo_apis.graph.app
-    dfo_apis.presentation.shares.door
     dfo_apis.datasets.doors
-    dfo_apis.presentation.doors
     search.engine.app
-    search.engine.v1
 
 [importlinter:contract:version-independent-models]
 name = V2 and engine code import shared models directly
@@ -1049,20 +1010,10 @@ source_modules =
     dfo_apis.search.scope
     dfo_apis.search.families
 forbidden_modules =
-    dfo_apis.search.models.doors
-    dfo_apis.datasets.wire.models
-    dfo_apis.graph.doors
-    dfo_apis.skills.doors
     dfo_apis.datasets.doors
-    dfo_apis.presentation.doors
-ignore_imports =
-    # Version stamps cover the published compatibility schemas.
-    dfo_apis.datasets.wire.version -> dfo_apis.datasets.wire.schema
-    # Only the public HTTP adapter loads the v1 examples.
-    search.engine.v1.routes -> dfo_apis.search.models.doors.openapi_examples
 
 [importlinter:contract:worker-without-v1]
-name = Worker, share maintenance and operations run without public routes
+name = Worker, share maintenance and operations run without the mounted surfaces
 type = forbidden
 source_modules =
     dfo_apis.maintenance
@@ -1071,14 +1022,5 @@ source_modules =
     dfo_apis.presentation.shares.slot_pass
     dfo_apis.presentation.shares.visible
 forbidden_modules =
-    dfo_apis.graph.doors
-    dfo_apis.presentation.doors
-    dfo_apis.search.models.doors
-    dfo_apis.skills.doors
-    dfo_apis.datasets.doors.stored
-    dfo_apis.datasets.doors.minting
-    dfo_apis.datasets.doors.computed
-    dfo_apis.datasets.doors.v1
-    search.engine.v1
-    dfo_apis.datasets.doors.meta
-    dfo_apis.presentation.shares.door
+    dfo_apis.datasets.doors.surface
+    dfo_apis.presentation.app

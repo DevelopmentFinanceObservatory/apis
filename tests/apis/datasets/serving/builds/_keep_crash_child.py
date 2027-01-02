@@ -1,6 +1,5 @@
-"""A process that keeps a v2 version and kills itself with SIGKILL once the first object has
-landed in the pinned bucket, for `test_keeping_live`. A real crash runs no `finally` block, so
-neither does this one.
+"""A process that keeps a v2 version and kills itself with SIGKILL once the first object has landed
+in the pinned bucket.
 
 Usage: `python -m tests.apis.datasets.serving.builds._keep_crash_child <database> <working dir>
 <pinned dir> <version id>`.

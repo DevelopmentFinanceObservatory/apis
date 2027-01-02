@@ -1,8 +1,3 @@
-"""The bind menu is the top `bind_top_k` admissible shapes in rank order, recalled or topic
-expanded alike. Synthetic shapes scored above the unknown-score floor isolate the top-K
-ranking in `_phase_prune_and_rank`.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,7 +45,7 @@ def shape(shape_id: str, *, score: float, recalled: bool) -> ShapeDraft:
 
 
 def reserve_state(shapes_found: list[ShapeDraft]) -> ResolveState:
-    """Build minimal state. `entities` skips graph probing."""
+    """`entities` skips graph probing."""
     return ResolveState(
         identity_version="spec1",
         variable="aid to Kenya",
@@ -68,11 +63,8 @@ def reserve_state(shapes_found: list[ShapeDraft]) -> ResolveState:
         deadline=None,
         pre_resolved=None,
         variable_index=0,
-        emit=None,
         include_option_coverage=False,
-        stream_slot_options=False,
         include_observations=False,
-        stream_observations=False,
         unit_text=None,
         materialise_graph=None,
         materialise_sdmx=None,
@@ -99,7 +91,6 @@ def _assert_score_descending(capped: list[ShapeDraft]) -> None:
 
 
 def test_topic_expansions_ranked_above_recalled_shapes_fill_the_menu():
-    # Ten higher-ranked topics fill the menu ahead of both recalled shapes.
     topic_only = [shape(f"topic{i}", score=0.90 - i * 0.01, recalled=False) for i in range(10)]
     recalled = [
         shape("recalled_hi", score=0.70, recalled=True),
@@ -120,7 +111,6 @@ def test_none_recalled_menu_is_the_plain_cap():
 
 
 def test_recalled_already_inside_top_k_menu_is_unchanged():
-    # Both recalled shapes already fit within the top K.
     shapes = [shape(f"s{i}", score=0.90 - i * 0.01, recalled=(i in (1, 4))) for i in range(10)]
     capped = _run_prune(shapes)
 

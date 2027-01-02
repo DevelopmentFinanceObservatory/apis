@@ -1,6 +1,6 @@
-"""The committed `geo_names.json` is what `scripts/export_geo_names.py` writes from the
-resolvekit geo modules installed here and the reviewed abbreviations, so a resolvekit upgrade
-that changes a country's, region's or group's names fails until the file is regenerated."""
+"""The committed `geo_names.json` must match the installed resolvekit, so an upgrade that changes a
+name fails until regenerated.
+"""
 
 from __future__ import annotations
 

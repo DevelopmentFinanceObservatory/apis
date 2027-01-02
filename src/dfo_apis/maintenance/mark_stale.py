@@ -1,53 +1,11 @@
-"""`datasets-maintenance admin mark-stale`: mark the v2 heads an old image built, so that each
-is built again.
+"""`admin mark-stale`: mark the v2 heads that an old image built, so that each is built again.
 
-A fix to the code that builds a version changes nothing about the versions already stored, and a
-derived head has no age limit (`staleness.dataset_stale_reason`), so a wrong one is served until
-an input moves. A fix that reaches every head raises `stored_facts.BUILD_RULES`, which makes them
-all stale. For one that reaches some heads alone, this run marks those. Route 8 then builds a marked
-dataset on its next request, and the daily maintenance passes build those that a live share or
-component reads. A build that gives other rows gives another `cv_`, and the old version stays
-readable at its link.
-
-The selected heads are those that match the selection. Every head that follows a selected
-dataset, directly or through others, is reached too: the base may rebuild to equal rows, after
-which the derived head would read as fresh although its own rows came from the old code. An
-input fixed to a version is not followed. Of the heads selected or reached, the run marks those
-whose build began before `--before` (`head_read_at`) and which have no mark from that instant or
-later. The walk starts from every head that matches, whatever its age, so a base already built
-again still leads to its derived heads.
-
-A mark older than `--before` is replaced by one of now. `v2_versions.clear_stale` clears a mark
-only for a build that began at or after it, so a build the old image began after the older mark
-would have cleared that one, and cannot clear this one.
-
-`--empty` leaves, of the heads a run would mark, those whose stored version has no rows. A head
-that follows one of them needs no mark for it: a rebuild that finds rows gives the input
-another `cv_`, which makes the follower stale. A dry run also counts every current head stored
-with no rows, whatever the selection and `--before` (`EmptyHeads`). An empty version can be
-right, so the count alone proves no fault.
-
-A head whose builds a takedown block refuses (`dataset_blocks.refused_among`) is left out and
-counted (`Plan.blocked`), whether its latest version is withdrawn or not. The block can stand for
-an older version while a clean one is served, and a mark would only turn that answer into a `410`,
-since route 8 builds a stale dataset and the block refuses the build. A derived head that follows a
-marked dataset is stale with it (`staleness.StaleReason.INPUT`) without a mark, and
-`Plan.blocked_stale` counts the blocked ones that answer until then.
-
-A withdrawn head that no block refuses, because its block was lifted or its source was corrected
-before the takedown, is left out too (`Plan.withdrawn`): the lift or the takedown marked it, and a
-build since then found the withdrawn rows again. `Plan.withdrawn_stale` counts those that a marked
-dataset makes stale, which the next request builds.
-
-Everything but the marks is read in read-only transactions under `READ_STATEMENT_TIMEOUT` and
-`LOCK_TIMEOUT` (`_reading`): one for each page of heads, and one for the blocks and the live
-readers. They take no row lock, so a request never waits for a dry run.
-
-Heads are marked in id order, `BATCH` to a transaction, and each batch checks the instants
-and the withdrawals again under its row locks, and the blocks under the retention lock, which a
-takedown holds alone while it writes them. A row another transaction has locked is passed
-over, and the run then exits 1. A run cut short keeps the batches it committed. In both cases
-the same command then marks the rest.
+For a fix that reaches every head, raise `stored_facts.BUILD_RULES` instead. Followers of a selected
+dataset are reached too, since a base can rebuild to equal rows while they came from the old code. A
+mark older than `--before` is replaced, since a build by the old image could clear it. Heads that a
+takedown block refuses are left out, as a mark would only turn their answer into a `410`. Reads take
+no row lock, so a request never waits for a dry run. A cut-short run keeps its committed batches,
+and the same command marks the rest.
 """
 
 from __future__ import annotations
@@ -62,7 +20,7 @@ from typing import Any, NamedTuple
 
 from dfo_apis.datasets.execution.v2_jobs import ANONYMOUS_ROWS
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsConfigError
-from dfo_apis.datasets.serving.builds.share_holds import live_shares, live_slot_pass_enabled
+from dfo_apis.datasets.serving.builds.share_holds import live_shares
 from dfo_apis.stores.database import component_live, dataset_blocks, v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -72,17 +30,9 @@ from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 BATCH = 500
-"""How many heads one transaction reads or marks."""
-
 READ_STATEMENT_TIMEOUT = "10s"
-"""How long one statement of a read may run before the server ends it and the run fails."""
-
 LOCK_TIMEOUT = timedelta(seconds=1)
-"""How long a read or a batch waits for a table a migration has locked, or a batch for a takedown
-to commit, before the run fails."""
-
 _TIMED_OUT = {"55P03": "waited too long for a lock", "57014": "ran past its time limit"}
-"""The SQLSTATEs of a statement ended by `LOCK_TIMEOUT` or `READ_STATEMENT_TIMEOUT`."""
 
 
 class MarkRefused(ValueError):
@@ -95,9 +45,7 @@ class HeadsLocked(RuntimeError):
 
 @dataclass(frozen=True)
 class Selection:
-    """Which heads to mark. A head matches when it meets every option given: any of `sources`
-    among the sources its build read, any of `variables`, every field of `shape`, and a step
-    of any of `operations`. An empty selection matches every head."""
+    """A head matches when it meets every option given. An empty selection matches every head."""
 
     sources: Collection[str] = ()
     variables: Collection[str] = ()
@@ -118,8 +66,6 @@ class Selection:
 
 
 def _public_shape(definition: Mapping[str, Any]) -> dict[str, Any]:
-    """The shape of a stored definition of either identity version under its public names, empty
-    for a derived one."""
     shape = definition.get("shape", {})
     match shape.get("kind"):
         case None:
@@ -134,10 +80,7 @@ _GROWTH_RATE = Selection(shape={"stat_type": "growthRate"})
 
 
 def _growth_rate_base(head: v2_versions.BuiltHead, definition: Mapping[str, Any]) -> bool | None:
-    """Whether `head`, stored with no rows, is a base dataset of growth rates, by its definition
-    or by a statistical variable its build resolved. `None` when neither states a `stat_type`,
-    as for a definition that names one variable and a version with no manifest or a trace
-    written before entries stated it."""
+    """`None` when neither the definition nor the trace states a `stat_type`."""
     if "inputs" in definition:
         return False
     if _GROWTH_RATE.matches((), definition) or head.traced_growth_rate:
@@ -146,8 +89,7 @@ def _growth_rate_base(head: v2_versions.BuiltHead, definition: Mapping[str, Any]
 
 
 class EmptyHeads(NamedTuple):
-    """How many current heads are stored with no rows. A withdrawn head is counted in
-    `withdrawn` alone."""
+    """A withdrawn head is counted in `withdrawn` alone."""
 
     total: int
     growth_operation: int
@@ -155,8 +97,7 @@ class EmptyHeads(NamedTuple):
     growth_rate_base: int
     """Those of them that are base datasets of `growthRate` variables (`_growth_rate_base`)."""
     growth_rate_unknown: int
-    """Those of them that are base datasets whose stat type neither the definition nor the
-    trace states, so `growth_rate_base` may fall short by up to this many."""
+    """Base datasets of unknown stat type, so `growth_rate_base` may fall short by this many."""
     unknown: int
     """The heads whose version records no row count, left out of every other count."""
     withdrawn: int
@@ -177,21 +118,16 @@ class Plan:
     blocked: int
     """The heads left out because a takedown block refuses their builds."""
     blocked_stale: int
-    """The blocked heads whose latest version is not withdrawn, that have no mark, and that follow a
-    head to mark: they answer `410` once the marks make them stale. One that is stale already by
-    its age or by an input counts too."""
+    """Blocked heads that answer `410` once the marks make them stale."""
     withdrawn: int
     """The heads left out because their latest version is withdrawn, though no block stands."""
     withdrawn_stale: int
     """The withdrawn heads no block refuses that follow a head to mark, which makes them stale
     without a mark."""
     without_source: int
-    """The heads built before `--before`, not withdrawn, whose build recorded no source, which
-    `--source` cannot select."""
+    """Heads whose build recorded no source, which `--source` cannot select."""
     over_anonymous_rows: int
-    """The heads to mark that are stored with more than `ANONYMOUS_ROWS` rows, or follow a
-    dataset that is. Route 8 refuses an anonymous build by its own estimate, so this is a
-    guide."""
+    """Route 8 refuses an anonymous build by its estimate, so this is a guide."""
     live_shares: int
     """The live shares that hold a version of a dataset the marks make stale."""
     live_components: int
@@ -219,7 +155,6 @@ class Plan:
 
 @contextmanager
 def _reading(store: DatasetStore) -> Generator[Transaction]:
-    """A transaction that can only read, with a limit on each statement and lock wait."""
     with store.transaction() as tx:
         tx.execute("SET TRANSACTION READ ONLY")
         tx.execute("SELECT set_config('statement_timeout', %s, true)", (READ_STATEMENT_TIMEOUT,))
@@ -228,10 +163,8 @@ def _reading(store: DatasetStore) -> Generator[Transaction]:
 
 
 def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan:
-    """The heads a run marks, read a page to a transaction.
-
-    Raises:
-        MarkRefused: `before` is later than the database clock.
+    """Raises:
+    MarkRefused: `before` is later than the database clock.
     """
     matched: set[str] = set()
     due: set[str] = set()
@@ -293,12 +226,7 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
         stale = _with_followers(to_mark, followers)
         shares = live_shares(tx, stale)
         components = component_live.subscribed(tx, stale)
-    live: set[str] = set()
-    if live_slot_pass_enabled():
-        live.update(shares)
-    if component_live.scheduling_enabled():
-        live.update(components)
-    live -= blocked
+    live = {*shares, *components} - blocked
     return Plan(
         selected=len(to_mark & matched),
         derived=len(to_mark - matched),
@@ -324,8 +252,6 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
 
 
 def _with_followers(dataset_ids: Iterable[str], followers: Mapping[str, set[str]]) -> set[str]:
-    """`dataset_ids` and every dataset that follows one of them, through any number of
-    others."""
     reached = set(dataset_ids)
     waiting = list(reached)
     while waiting:
@@ -343,12 +269,9 @@ def run_mark_stale(
     apply: int | None,
     backlog_max: int,
 ) -> int:
-    """Plan the marks and, with `apply`, the count a dry run gave, write them. Returns how many
-    heads it marked.
-
-    Raises:
-        MarkRefused: `before` is in the future, or more heads are to be marked than `apply`.
-        HeadsLocked: Other transactions had some of the rows locked. The rest are marked.
+    """Raises:
+    MarkRefused: `before` is in the future, or more heads are to be marked than `apply`.
+    HeadsLocked: Some rows were locked. The rest are marked.
     """
     planned = plan(store, selection=selection, before=before)
     line = {
@@ -401,12 +324,7 @@ def mark_stale_command(
     every: bool,
     apply: int | None,
 ) -> int:
-    """Mark the selected heads, or without `apply` write what that would do. Writes one
-    `datasets_marked_stale` line, or a `datasets_stale_marks_planned` and a
-    `datasets_empty_heads_counted` line without `apply`, and exits 0. A refused run
-    writes one `datasets_maintenance_failed` line and no mark, and exits 1. A run that passed
-    over locked heads, or that a time limit ended, writes that line too and exits 1, and the
-    same command then marks what is left."""
+    """Without `apply` nothing is written. Exits 1 for a refused run, locked heads or a time limit."""
 
     def refuse(reason: object) -> int:
         emit("datasets_maintenance_failed", severity="ERROR", task="mark-stale", error=str(reason))

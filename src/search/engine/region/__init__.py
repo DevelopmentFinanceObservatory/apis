@@ -1,12 +1,5 @@
-"""The ``search.engine.region`` package.
+"""This package re-exports nothing: import each name from the submodule that defines it.
 
-This package re-exports nothing: import each name from the submodule that defines
-it. Its submodules handle matching, grounding, observations, candidates, and
-resubmission.
-
-The root omits ``materialise_preview``, which tests patch in
-``observations.fetch``. A root alias would let a stale patch succeed without
-changing the global the fetch reads. The preview caps live in
-``dfo_apis.search.runtime.observation_settings.ObservationSettings``, which tests replace through the
-``search_settings`` fixture.
+`materialise_preview` is kept off the root because tests patch it in `observations.fetch`, and an
+alias would let a stale patch succeed without changing what the fetch reads.
 """

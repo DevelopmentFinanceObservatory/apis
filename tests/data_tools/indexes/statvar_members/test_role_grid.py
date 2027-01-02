@@ -1,10 +1,5 @@
 """`elect_role_class` and the graph walk decide every cell of the role grid as the rule in
-`role_grid` does.
-
-The grid crosses populations of rows, slot bindings, bound role keys and open role keys.
-The fixture populations are each dataset's rows of each family of the fixture code
-index, and the synthetic ones cover the structures the fixture index lacks. Each test
-runs once per grid and label, so a difference names the case it falls in.
+`role_grid` does. Each test runs once per grid and label, so a difference names its case.
 """
 
 from __future__ import annotations
@@ -54,13 +49,12 @@ _GRID_LABELS = {
     "fixture": (ONE_ROLE_SET, NESTED, OPEN_HONOURED, OPEN_UNPLACED, OPEN_UNTWINNED),
     "synthetic": LABELS,
 }
-"""The labels each grid holds. The fixture index has no role twin, no role sets that do
-not nest, and no nested role sets whose rows hold other constraint keys under one slot
-binding."""
+"""The fixture index has no role twin, no role sets that do not nest, and no nested role sets with
+other constraint keys under one slot binding.
+"""
 
 
 def _cases(*, grids: tuple[str, ...] = tuple(_GRIDS)):
-    """One case per grid and label it holds."""
     return [
         pytest.param(grid, label, id=f"{grid}: {label}")
         for grid in grids
@@ -76,8 +70,6 @@ def _labelled(grid: str, label: str) -> list[Cell]:
 
 @functools.cache
 def _elections(grid: str) -> dict[int, RoleClassElection]:
-    """`elect_role_class` over each cell of `grid` under the cell's keys, by the cell's
-    position in the grid."""
     return {
         position: _run(cell, cell.rows, bound=cell.bound, open_keys=cell.open_keys)
         for position, cell in enumerate(_GRIDS[grid]())
@@ -85,7 +77,6 @@ def _elections(grid: str) -> dict[int, RoleClassElection]:
 
 
 def _elected(grid: str, label: str) -> list[tuple[Cell, RoleClassElection]]:
-    """The cells of `grid` labelled `label`, each with its election."""
     elections = _elections(grid)
     found = [
         (cell, elections[position])
@@ -117,7 +108,6 @@ def _outcome(election: RoleClassElection):
 
 
 def _antichain_of(cell: Cell, family: Collection[str]) -> frozenset[str]:
-    """The dcids of the antichain of `cell`'s rows named in `family`."""
     named = frozenset(family)
     rows = [row for row in cell.rows if row.dcid in named]
     return frozenset(row.dcid for row in antichain(rows, cell.population.readings))
@@ -129,8 +119,7 @@ def _report(differences: list[str], checked: int) -> str:
 
 @pytest.mark.parametrize("grid", _GRIDS)
 def test_each_grid_holds_the_labels_its_cases_name(grid: str):
-    """A label a grid stops holding, and one it starts to hold, both fail here: every
-    other test reads the cells of the labels `_GRID_LABELS` names."""
+    """A label a grid stops holding, or starts to hold, fails here."""
     counts = count_by_label(_GRIDS[grid]())
     print(f"{grid}: {counts}")
 
@@ -139,8 +128,6 @@ def test_each_grid_holds_the_labels_its_cases_name(grid: str):
 
 @pytest.mark.parametrize(("grid", "label"), _cases())
 def test_the_election_decides_each_cell_as_the_rule_does(grid: str, label: str):
-    """The family, the members, the tie and the elected keys of `elect_role_class` over a
-    cell's rows are the rule's."""
     found = _elected(grid, label)
 
     differences = [
@@ -155,8 +142,7 @@ def _arc(value: str | None) -> tuple[str, ...]:
 
 
 def _walked(cell: Cell):
-    """What `enumerate_members` decides for `cell` over a graph holding its population:
-    the outcome an election reports, with a role disagreement read as the tie."""
+    """A role disagreement reads as the tie."""
     population = cell.population
     five_tuple = population.five_tuple
     arcs = {
@@ -192,10 +178,6 @@ def _walked(cell: Cell):
 
 @pytest.mark.parametrize(("grid", "label"), _cases(grids=("synthetic",)))
 def test_the_walk_decides_each_cell_as_the_rule_does(grid: str, label: str):
-    """`enumerate_members` over a graph holding a synthetic population returns the rule's
-    family, members and elected keys, and raises `MemberRoleDisagreement` naming the
-    rule's members where the rule ties. The members it returns are the antichain of its
-    family."""
     found = _labelled(grid, label)
     differences = []
 
@@ -213,10 +195,6 @@ def test_the_walk_decides_each_cell_as_the_rule_does(grid: str, label: str):
 
 @pytest.mark.parametrize(("grid", "label"), _cases())
 def test_electing_over_an_elected_family_returns_it_and_its_members(grid: str, label: str):
-    """A reader handed an election's family elects among it again under the same keys.
-    Both `elect_role_class` and the rule return the family they were given. Where the rule
-    does not tie, the members are the antichain of the family, and the second election
-    returns them."""
     found = _elected(grid, label)
     differences = []
 
@@ -249,9 +227,7 @@ def test_electing_over_an_elected_family_returns_it_and_its_members(grid: str, l
 
 @pytest.mark.parametrize(("grid", "label"), _cases())
 def test_electing_under_the_elected_keys_alone_returns_the_same_members(grid: str, label: str):
-    """An identity carries the keys an election ran under, bound, with nothing open. An
-    election under those keys reads the members the first one read, for
-    `elect_role_class` and for the rule."""
+    """An identity has the keys an election ran under, bound, with nothing open."""
     found = _elected(grid, label)
     differences = []
 
@@ -268,8 +244,6 @@ def test_electing_under_the_elected_keys_alone_returns_the_same_members(grid: st
 
 @pytest.mark.parametrize("grid", _GRIDS)
 def test_the_rule_departs_from_the_any_row_rule_on_the_moved_labels_alone(grid: str):
-    """The rule decides a cell otherwise than the any-row rule exactly when the cell's
-    label is one of `MOVED_LABELS`."""
     found = _GRIDS[grid]()
     moved = [cell for cell in found if cell.expected.label in MOVED_LABELS]
 
@@ -294,8 +268,6 @@ def test_the_rule_departs_from_the_any_row_rule_on_the_moved_labels_alone(grid: 
 
 
 def test_the_moved_labels_occur_in_the_fixture_index_only_in_dac1():
-    """Of the fixture datasets, only OECD DAC1 publishes a family whose rows declare
-    nested role sets, so the rule reads every other dataset as the any-row rule does."""
     moved = {
         cell.population.dataset for cell in fixture_cells() if cell.expected.label in MOVED_LABELS
     }

@@ -1,13 +1,4 @@
-"""Search and the Datasets mint state one family by one digest and one served count.
-
-The mint's `trace.family_member_digest` hashes the family its member resolution admits,
-before antichain reduction, `trace.family_member_count` counts it, and
-`trace.resolved_stat_vars` lists the members it serves after it. Search states the same
-three facts (`walked_members.stated_members`) as `resolved.shape.member_digest`,
-`resolved.shape.member_count` and `resolved.stat_vars.served_count`: from the same index rows
-for a family the code index decides, and from the same `MemberGroup` for a walked one
-(`MemberGroup.stated_family`). Both digests come from `dfo_data_tools.indexes.statvar_members.digest.member_digest`.
-"""
+"""Search and the Datasets mint state one family by one digest and one served count."""
 
 from __future__ import annotations
 
@@ -40,16 +31,13 @@ from tests.apis.datasets.identities.test_resolve_definition_members_index import
     _person_family_index,
 )
 
-# The dataset the fixture index records the two members under, which the mint serves from.
+# The `Person` family: its root and two gendered members.
 
 
 _PERSON_FAMILY = {"Person", "Person_Male", "Person_Female"}
 
 
 def test_a_family_with_a_dominated_member_has_one_digest_and_a_reduced_served_set(monkeypatch):
-    """The root `Person` dominates the two gendered members. The code index decides the
-    identity, and Search and the mint both state the family of three and serve the root
-    alone."""
     index = _person_family_index()
     monkeypatch.setattr(bound_values_module, "get_index", lambda: index)
     monkeypatch.setattr(measure_election, "get_index", lambda: index)
@@ -76,8 +64,6 @@ def test_a_family_with_a_dominated_member_has_one_digest_and_a_reduced_served_se
 
 
 class _RecordingEnumerator(MemberEnumerator):
-    """An enumerator that keeps every group it returns."""
-
     def __init__(self) -> None:
         super().__init__()
         self.groups: list[MemberGroup] = []
@@ -89,8 +75,6 @@ class _RecordingEnumerator(MemberEnumerator):
 
 
 def test_a_graph_walk_that_reads_every_candidate_states_the_same_family():
-    """Search states what the mint states of one walk's group: its antichain-minimal members
-    served and its whole family digested."""
     identity = _gender_family_identity()
     graph = _person_family_graph()
     enumerator = _RecordingEnumerator()

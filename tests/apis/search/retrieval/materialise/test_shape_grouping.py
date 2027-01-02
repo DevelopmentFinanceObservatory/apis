@@ -1,9 +1,3 @@
-"""Tests alternate-shape representatives and the elected-data gate.
-
-Alternate shapes have no real bind call, so their representative must agree with elected values or
-remain unqualified.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -40,7 +34,6 @@ def _arcs(
     stat_type: str = "measuredValue",
     **constraints: str,
 ) -> dict:
-    """Build five-tuple and constraint arcs for a StatVar fixture."""
     arcs: dict = {
         "populationType": {"nodes": [{"dcid": pop_type}]},
         "measuredProperty": {"nodes": [{"dcid": meas_prop}]},
@@ -60,7 +53,6 @@ def _arcs_with_unresolved(
     stat_type: str = "measuredValue",
     **constraints: str,
 ) -> dict:
-    """Build `_arcs` with a dcid-less ProvisionalNode target for `prop`."""
     arcs = _arcs(pop_type=pop_type, meas_prop=meas_prop, stat_type=stat_type, **constraints)
     arcs["constraintProperties"]["nodes"].append({"dcid": prop})
     arcs[prop] = {"nodes": [{"types": ["ProvisionalNode"], "provenanceId": "dc/base/Schema"}]}
@@ -96,8 +88,6 @@ _PORC_SLOT = SlotKeyDraft(axis="how", property_dcid=_PORC, label="residence")
 
 
 class TestShapeBareRepresentative:
-    """A constraint is a disagreement axis only when members show at least two values."""
-
     def test_single_member_shape_returns_its_only_member(self):
         shape = _shape(
             members={"sv_female": _arcs(gender="Female")},
@@ -107,9 +97,6 @@ class TestShapeBareRepresentative:
         assert shape_bare_representative(shape) == "sv_female"
 
     def test_all_members_sharing_one_value_is_not_a_disagreement_axis(self):
-        """Two members both assert gender=Female (e.g. two disaggregations of a
-        Female-only series) -- taxonomy collapses to one observed value, so
-        gender is a fixed fact, not a real choice; the first member wins."""
         shape = _shape(
             members={
                 "sv_female_a": _arcs(gender="Female"),
@@ -121,9 +108,6 @@ class TestShapeBareRepresentative:
         assert shape_bare_representative(shape) == "sv_female_a"
 
     def test_finds_the_bare_member_among_a_real_disagreement_axis(self):
-        """gender has 2 observed values (a real disagreement axis); only the
-        member silent on gender honestly represents "unqualified" -- found
-        regardless of insertion order (inserted last here, not first)."""
         shape = _shape(
             members={
                 "sv_female": _arcs(gender="Female"),
@@ -136,8 +120,6 @@ class TestShapeBareRepresentative:
         assert shape_bare_representative(shape) == "sv_bare"
 
     def test_returns_none_when_every_member_takes_a_stance(self):
-        """gender has 2 observed values and no member is silent on it -- no
-        honest "unqualified" reading exists (nn-04/std-07's SDG shape)."""
         shape = _shape(
             members={
                 "sv_female": _arcs(gender="Female"),
@@ -154,8 +136,6 @@ class TestShapeBareRepresentative:
 
 
 class TestShapeBareRepresentativeUnresolvedAxis:
-    """An unresolved arc excludes a member from the bare representative, even without a dcid."""
-
     def test_present_but_unresolved_member_is_not_picked_as_bare(self):
         shape = _shape(
             members={
@@ -183,8 +163,6 @@ class TestShapeBareRepresentativeUnresolvedAxis:
 
 
 class TestShapeAgreementRepresentative:
-    """Prefer agreement with elected values before the bare representative."""
-
     @pytest.mark.parametrize(
         ("members", "slot_keys", "slot_taxonomy", "elected_values", "expected"),
         [
@@ -254,7 +232,6 @@ class TestShapeAgreementRepresentative:
         assert shape_agreement_representative(shape, elected_values) == expected
 
     def test_two_axis_regression_agreement_on_one_axis_must_not_smuggle_another(self):
-        """An HC_1 member that also asserts Urban cannot represent an unqualified alternative."""
         shape = _shape(
             members={
                 "hc1_urban": _arcs(healthCareFunction="HC_1", **{_PORC: "Urban"}),
@@ -289,7 +266,6 @@ class TestShapeAgreementRepresentative:
         assert rep == "sv_bare"
 
     def test_value_mismatch_on_a_shared_property_falls_through_to_none(self):
-        """A shared property with incompatible value spaces does not count as agreement."""
         shape = _shape(
             members={
                 "sdg_sex_f": _arcs(age="SDG_AgeEnum_Y0", sdg_sex="SDG_SexEnum_F"),
@@ -320,11 +296,6 @@ class TestShapeAgreementRepresentative:
 
 
 class TestMaterialiseAltShapesElectedHasDataGate:
-    """Drop shapes without an honest unqualified reading when the elected shape has data.
-
-    Keep their real data as `alternate_match` when the elected shape has none.
-    """
-
     _RECIPIENT = "country/USA"
     _SV_URBAN = "sv_urban"
     _SV_RURAL = "sv_rural"
@@ -392,10 +363,6 @@ class TestMaterialiseAltShapesElectedHasDataGate:
         )
 
     def test_agreement_survives_regardless_of_elected_has_data(self):
-        """A shape that DOES have an honest reading (agreement or bare) is
-        never dropped by the gate itself -- elected_has_data only controls
-        whether the agreement/bare check runs at all, not a second filter on
-        top of it."""
         who04b_shape = _shape(
             members={
                 "sv_hc1_pc": _arcs(healthCareFunction="HC_1"),

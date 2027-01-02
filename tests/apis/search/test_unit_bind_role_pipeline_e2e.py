@@ -1,8 +1,5 @@
-"""Tests role-currency phrases through the pipeline to the wire request.
-
-A role-relative phrase binds to a role shape, which the engine converts per member: the
-bound entity's currency comes from `nationalCurrencyOf`, and a role the shape does not declare
-refuses `recipe_not_declared`.
+"""A role-relative currency phrase converts per member through `nationalCurrencyOf`; an undeclared
+role refuses `recipe_not_declared`.
 """
 
 from __future__ import annotations
@@ -113,8 +110,6 @@ def _materialise_options() -> EngineOptions:
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
@@ -131,8 +126,7 @@ def _run_standard(*, unit_text: str, sdmx: EngineSdmxClient | None = None):
         obs={
             f"{_STANDARD_SV}|{_KEN}": [
                 {
-                    # The same facet the SDMX rows carry: the answer's read plan elects it,
-                    # and the preview dispatches its id.
+                    # The read plan elects the facet the SDMX rows carry.
                     "facetId": _USD_FACET.facet_id,
                     "earliestDate": "2022",
                     "latestDate": "2022",
@@ -203,18 +197,13 @@ def _run_role_bearing(*, unit_text: str, llm=None, variable: str = "aid"):
 
 class TestFixedRolePhraseReachesTheWireAsARoleObject:
     def test_donor_currency_on_a_standard_query_binds_to_origin(self) -> None:
-        # A fixed-role phrase binds to its role regardless of shape/bound
-        # roles. A standard query declares only observationAbout, so the
-        # origin-shaped request refuses at conversion, naming the role.
+        # A standard query declares only `observationAbout`, so a donor phrase refuses.
         result = _run_standard(unit_text="donor currency")
         assert result.status == "unsupported"
         assert result.unsupported.code == "recipe_not_declared"
         assert result.unsupported.cause.code == "role_undeclared"
 
     def test_local_currency_on_a_standard_query_binds_to_observation_about(self) -> None:
-        # A "beside" phrase resolves to the query's one bound role,
-        # observationAbout for a standard (non-role-bearing) query, and
-        # converts to the currency Kenya uses.
         result = _run_standard(unit_text="local currency")
         assert result.status == "definite"
         unit_binding = result.specs[0].definition.identity.facets["unit"]
@@ -230,8 +219,7 @@ class TestBesidePhraseOnTwoBoundRolesRefuses:
     def test_local_currency_beside_both_directional_roles_refuses_with_both_role_shapes(
         self,
     ) -> None:
-        # A role-bearing query binding BOTH origin and destination leaves no
-        # single role for a "beside" phrase to mean. The refusal offers both.
+        # Both roles bound leave no single role for "local" to mean.
         result = _run_role_bearing(unit_text="local currency")
         assert result.status == "no_data"
         assert result.no_data_reason == "unit_not_resolved"
@@ -241,16 +229,13 @@ class TestBesidePhraseOnTwoBoundRolesRefuses:
         ]
 
     def test_donor_currency_beside_both_directional_roles_still_binds(self) -> None:
-        # A fixed-role phrase is unaffected by how many roles are bound. It
-        # passes binding and stops at the data, which this fixture lacks.
+        # The fixed role binds and then stops at the data, which the fixture lacks.
         result = _run_role_bearing(unit_text="donor currency")
         assert result.status == "no_data"
         assert result.no_data_reason == "facet_not_available"
 
 
 class _StrayBindLLM:
-    """Elects shape index 0 and drafts `gender` Female, a property it has no slot for."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         stray = SlotBindingDraft(
@@ -260,11 +245,9 @@ class _StrayBindLLM:
 
 
 def test_a_missing_facet_beside_a_stray_value_refuses_naming_it() -> None:
-    """The donor-currency flow finds no facet to convert (`facet_not_available`), which
-    refuses before any answer is judged. The bind drafted Female, which the words name, on
-    a slot the flow lacks, which the elected answer leaves unmet, and `qualifier_not_bound`
-    ranks first, so the part refuses naming it (`phase_shared.settle_unjudged_refusal`), with the elected flow
-    as its flagged match, whose trace records the term. Nothing departs."""
+    """`facet_not_available` refuses before any answer is judged, but `qualifier_not_bound` on the
+    unmet Female ranks first (`settle_unjudged_refusal`).
+    """
     result = _run_role_bearing(
         unit_text="donor currency", llm=_StrayBindLLM(), variable="female aid"
     )

@@ -1,5 +1,3 @@
-"""The membership policy: projections, dates, evidence, and resolvekit's regions."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -114,9 +112,9 @@ def test_a_row_holds_over_a_half_open_window(
         ("country/LFT", date(1999, 1, 1), Projection.COUNTRIES),
         # UN membership outranks the declared list of states outside it.
         ("country/LFT", date(2000, 1, 1), Projection.OTHER_STATES),
-        # A state with a sovereign start before its UN entry is a country from that start.
+        # A sovereign start before UN entry makes a country from that start.
         ("country/LATE", date(1995, 1, 1), Projection.COUNTRIES),
-        # A country with a recorded start is a territory until that start, whatever its UN row says.
+        # A recorded start makes it a territory until then, whatever its UN row says.
         ("country/NEW", date(1970, 1, 1), Projection.TERRITORIES),
         ("country/NEW", date(1971, 1, 1), Projection.COUNTRIES),
         ("country/OTH", date(2020, 1, 1), Projection.OTHER_STATES),
@@ -221,9 +219,9 @@ def policy(_shared_resolvekit_pack: SharedResolver) -> MembershipPolicy:
         ("MiddleAfrica", "country/COG", None),
         ("WesternAfrica", None, "country/COG"),
         ("NorthernEurope", "country/DNK", None),
-        # M49 Central America holds Mexico; the graph's `CentralAmericaExceptMexico` does not.
+        # M49 Central America includes Mexico.
         ("CentralAmerica", "country/MEX", None),
-        # Transcontinental members sit in one M49 region only.
+        # Transcontinental members are in one M49 region only.
         ("europe", None, "country/TUR"),
         ("asia", "country/TUR", "country/EGY"),
         ("africa", "country/EGY", "country/ESH"),
@@ -266,7 +264,6 @@ def test_a_region_whose_containment_holds_no_country_is_refused_and_omitted_by_r
 
 
 def test_the_world_is_the_root_and_no_region(policy: MembershipPolicy) -> None:
-    """The World is declared the root, so the policy neither holds nor omits it."""
     assert "Earth" not in policy
     assert not policy.holds_region("Earth")
 

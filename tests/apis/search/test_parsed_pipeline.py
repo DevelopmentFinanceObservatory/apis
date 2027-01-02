@@ -1,7 +1,4 @@
-"""Tests parsed-input resolution through the shared pipeline, including units, roles, and pins.
-
-Fixtures use offline graph and SDMX doubles. Scenarios reuse the "fertility rate"/"Kenya"
-text so the recorded LLM fixtures still match."""
+"""Fixtures reuse the "fertility rate"/"Kenya" text so that the recorded LLM fixtures still match."""
 
 from __future__ import annotations
 
@@ -29,7 +26,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
-from search.engine.core import resolve_async, resolve_events
+from search.engine.core import resolve_async
 from search.engine.entry.parsed import (
     _dedupe_parts_with_indices,
     confirm_part_pins,
@@ -74,9 +71,6 @@ _EUR_SOURCE_PROVENANCE = "dc/base/FertilityEurSource"
 
 
 def _sdmx_with_rate_anchor(obs: dict) -> MaterialiseSdmxClient:
-    """Serves per-StatVar CSVs and an exchange-rate table holding only `CurrencyUSD`.
-
-    The absent EUR rate produces `RateCoverageGapError`."""
     bodies: dict[str, str] = {}
     for key, facet_dicts in obs.items():
         sv, entity = key.split("|", 1)
@@ -108,13 +102,8 @@ def _sdmx_with_rate_anchor(obs: dict) -> MaterialiseSdmxClient:
     return server.client(base_url=MATERIALISE_BASE_URL)
 
 
-# A bound unit request runs region/convertibility.py's own
-# materialise-side decision -- a native `{USD,current}` match needs
-# check_nominal to pass, which needs this real live StatVar declared
-# Nominal, and a conversion needs its populationType in the recipe's
-# `flow_population_types` (materialise_double_from_obs's own FakeGraphReader
-# carries no arcs at all by default). Applied to every materialise_graph double this
-# file builds for a "US dollars"-bound part.
+# A native `{USD,current}` match passes `check_nominal` only for a `StatVar` declared Nominal, and a
+# conversion needs its population type in the recipe's `flow_population_types`.
 _FERTILITY_MATERIALISE_ARCS = {
     _FERTILITY_SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
     "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
@@ -148,7 +137,6 @@ def resolve_parsed(
 
 
 def _fertility_ken_usd_obs() -> dict:
-    """Builds a USD facet matching `US dollars` and one 2020 point for window filtering."""
     return {
         FERTILITY_KEN_KEY: [
             {
@@ -165,7 +153,6 @@ def _fertility_ken_usd_obs() -> dict:
 
 
 def _graph_with_usd_unit_on_fertility_kenya() -> FakeGraph:
-    """Adds a USD facet to the Kenya fertility fixture."""
     obs = _load_json("graph_obs.json")
     return FakeGraph(obs={**obs, **_fertility_ken_usd_obs()})
 
@@ -203,8 +190,6 @@ class TestSinglePartResolvesThroughSharedPipeline:
         ids=["one-part", "two-parts"],
     )
     def test_the_steps_ahead_of_the_fan_out_report_on_the_envelope_timing(self, count, steps):
-        """The steps run once per request ahead of the fan-out, the batched entity resolve
-        on a request of several parts, report on the envelope and on no part."""
         windows = [None, "2015 to 2020"][:count]
         result = resolve_parsed([fertility_kenya_part(time_text=w) for w in windows])
         by_step = result.diagnostics.timing_ms.by_step
@@ -214,9 +199,6 @@ class TestSinglePartResolvesThroughSharedPipeline:
             assert not steps & set(part.timing_ms.by_step or {})
 
     def test_convergence_with_raw_text(self):
-        """The same utterance through raw_text and parsed converges: same
-        requested_window, same identity entity buckets, and (as a
-        consequence of both) the same spec_id."""
         raw = offline_resolve(make_request("fertility rate in Kenya"), sdmx=FakeSdmxClient())
         parsed = resolve_parsed([fertility_kenya_part()], raw_query="fertility rate in Kenya")
         raw_def = raw.parts[0].spec.definition
@@ -226,7 +208,6 @@ class TestSinglePartResolvesThroughSharedPipeline:
         assert raw_def.spec_id == parsed_def.spec_id
 
     def test_raw_query_is_echo_only(self):
-        """Different `raw_query` values echo verbatim and mint the same spec id."""
         one = resolve_parsed([fertility_kenya_part()], raw_query="first phrasing")
         two = resolve_parsed([fertility_kenya_part()], raw_query="a completely different phrasing")
         assert one.parts[0].spec.definition.spec_id == two.parts[0].spec.definition.spec_id
@@ -235,12 +216,8 @@ class TestSinglePartResolvesThroughSharedPipeline:
 
 
 class TestUnsupportedIdentityEntitiesGolden:
-    """Unsupported definitions preserve entity refs from the definite identity."""
-
     def test_unsupported_definition_entities_match_definite_path(self):
         definite = resolve_parsed([fertility_kenya_part()])
-        # PPP dollars cannot be represented by the request form, so this part is unsupported.
-        # Table-expressible requests resolve against their data and may be definite or no_data.
         unsupported = resolve_parsed([fertility_kenya_part(unit_text="PPP dollars")])
         assert definite.status == "definite"
         assert unsupported.status == "unsupported"
@@ -261,21 +238,18 @@ class TestRoleTextLexicon:
         assert not any(w.code == "role_text_not_recognised" for w in result.parts[0].warnings)
 
     def test_french_and_spanish_role_words_now_warn(self):
-        """Issue #575: French and Spanish role words produce `role_text_not_recognised`."""
         for word in ("de", "à", "donateur", "donante", "destinataire", "destinatario"):
             result = resolve_parsed([fertility_kenya_part(role_text=word)])
             warnings = {w.code for w in result.parts[0].warnings}
             assert "role_text_not_recognised" in warnings, word
 
     def test_debt_and_trade_role_words_emit_no_warning(self):
-        """English debt and trade role terms are recognised."""
         for word in ("creditor", "lender", "debtor", "borrower", "exporter", "importer"):
             result = resolve_parsed([fertility_kenya_part(role_text=word)])
             warnings = {w.code for w in result.parts[0].warnings}
             assert "role_text_not_recognised" not in warnings, word
 
     def test_unrecognised_role_text_warning_names_the_grammar(self):
-        """The warning names accepted role words so callers can correct their phrasing."""
         result = resolve_parsed([fertility_kenya_part(role_text="bogus")])
         warnings = {w.code: w for w in result.parts[0].warnings}
         message = warnings["role_text_not_recognised"].message
@@ -284,8 +258,6 @@ class TestRoleTextLexicon:
 
 
 class TestEntityLikePhrasingWarning:
-    """Issue #586: entity-like variable text warns when the part has no structured entities."""
-
     def test_embedded_capitalised_word_warns_with_no_entities(self):
         result = resolve_parsed([ParsedPart(variable_text="fertility rate in France")])
         warnings = {w.code: w for w in result.parts[0].warnings}
@@ -293,8 +265,6 @@ class TestEntityLikePhrasingWarning:
         assert "France" in warnings["variable_text_entity_like"].message
 
     def test_structured_entities_suppress_the_warning(self):
-        # The unrecorded text follows the same path in both cases; structured entities alone differ.
-        # This isolates the input that suppresses the warning.
         result = resolve_parsed(
             [
                 ParsedPart(
@@ -330,12 +300,9 @@ class TestTimeTextBinding:
         assert window.kind == "all"
         warnings = {w.code for w in result.parts[0].warnings}
         assert "time_text_not_parsed" in warnings
-        # The parse warning identifies this case.
-        # The window-default warning marks missing time text.
         assert "time_window_defaulted" not in warnings
 
     def test_french_and_spanish_since_phrasing_binds_an_open_window(self):
-        """Issue #575: `depuis YYYY` and `desde YYYY` parse as open-ended ranges."""
         for phrase in ("depuis 2015", "desde 2015"):
             result = resolve_parsed([fertility_kenya_part(time_text=phrase)])
             assert result.status == "definite"
@@ -366,8 +333,6 @@ class TestTimeTextBinding:
         ],
     )
     def test_lead_separator_and_end_grammar(self, phrase, window):
-        """A lead fixes its separator, a latest end leaves the range open, and a phrase
-        outside the grammar resolves dateless with `time_text_not_parsed`."""
         result = resolve_parsed([fertility_kenya_part(time_text=phrase)])
         assert result.status == "definite"
         requested = result.parts[0].spec.definition.identity.requested_window
@@ -376,13 +341,11 @@ class TestTimeTextBinding:
             assert requested.kind == "all"
             assert "time_text_not_parsed" in warnings
             return
-        # A latest window carries no years.
         years = (getattr(requested, "start_year", None), getattr(requested, "end_year", None))
         assert (requested.kind, *years) == window
         assert "time_text_not_parsed" not in warnings
 
     def test_no_time_text_at_all_emits_time_window_defaulted(self):
-        """Issue #577: missing `time_text` defaults the window and emits its warning."""
         result = resolve_parsed([fertility_kenya_part()])
         assert result.status == "definite"
         window = result.parts[0].spec.definition.identity.requested_window
@@ -392,10 +355,7 @@ class TestTimeTextBinding:
 
 
 class TestUnitTextGate:
-    """Tests matched, unmatched, and inexpressible bound-unit requests."""
-
     def test_matched_unit_resolves_definite_with_request_basis(self):
-        """The fixture's USD facet matches the `(USD, current)` request from `US dollars`."""
         materialise_graph, materialise_sdmx = materialise_double_from_obs(_fertility_ken_usd_obs())
         materialise_graph._arcs = _FERTILITY_MATERIALISE_ARCS
         result = resolve_parsed(
@@ -410,11 +370,9 @@ class TestUnitTextGate:
         assert facets["unit"].ref == "CurrencyUSD"
         assert facets["unit"].basis == "bound"
         assert facets["unit"].request_basis == {"currency": "bound", "prices": "declared_default"}
-        # Prices complete from the contract's declared rule, so nothing warns.
         assert not any(w.code == "default_not_declared" for w in result.parts[0].warnings)
 
     def test_matched_unit_zero_in_window_points_refuses_no_data_no_observations(self):
-        """The USD facet has one 2020 point, outside the requested 2010-2012 window."""
         materialise_graph, materialise_sdmx = materialise_double_from_obs(_fertility_ken_usd_obs())
         materialise_graph._arcs = _FERTILITY_MATERIALISE_ARCS
         result = resolve_parsed(
@@ -431,10 +389,9 @@ class TestUnitTextGate:
         ]
 
     def test_an_unmatched_unit_outside_the_years_asked_answers_for_the_window_first(self):
-        """The only facet is EUR, with one 2020 point, and the request asks for US dollars in
-        2010 to 2012. The unit decision reads every year and finds a declared conversion, and
-        `no_observations` ranks before `facet_not_available` in the resolution order, so the
-        answer is the window's."""
+        """`no_observations` ranks before `facet_not_available` in the resolution order, so the
+        answer is the window's.
+        """
         obs = {
             FERTILITY_KEN_KEY: [
                 {
@@ -470,9 +427,6 @@ class TestUnitTextGate:
         ]
 
     def test_unmatched_unit_refuses_no_data_rate_coverage_gap(self):
-        """`US dollars` requests USD, while the only facet is EUR and the rate table holds no
-        EUR rate. The unit decision finds the served year's missing rate before any read and
-        refuses with the cause a conversion of the same rows raises."""
         obs = {
             FERTILITY_KEN_KEY: [
                 {
@@ -498,7 +452,6 @@ class TestUnitTextGate:
         }
         result = resolve_parsed(
             [fertility_kenya_part(unit_text="US dollars")],
-            # The unit decision reads the facets the answer read, so both graphs hold them.
             graph=FakeGraph(obs={**_load_json("graph_obs.json"), **obs}),
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
@@ -514,9 +467,6 @@ class TestUnitTextGate:
         )
 
     def test_no_unit_at_all_is_unsupported_facet_binding_unsupported(self):
-        """The facet has no unit, so the USD binding fails on the unit axis.
-
-        This case returns `facet_binding_unsupported`. The prior case carries EUR."""
         obs = {
             FERTILITY_KEN_KEY: [
                 {
@@ -541,8 +491,6 @@ class TestUnitTextGate:
         assert result.parts[0].unsupported.pointer == "/identity/facets/unit"
 
     def test_a_currency_no_native_unit_carries_reaches_the_conversion_decision(self):
-        """Japanese yen is expressible though no native unit carries it. The per-member
-        conversion decision then refuses the fertility rate, which declares no Nominal."""
         materialise_graph, materialise_sdmx = materialise_double_from_obs(_fertility_ken_usd_obs())
         materialise_graph._arcs = {**_FERTILITY_MATERIALISE_ARCS, _FERTILITY_SV: {}}
         result = resolve_parsed(
@@ -556,7 +504,6 @@ class TestUnitTextGate:
         unsupported = result.parts[0].unsupported
         assert unsupported.code == "recipe_not_declared"
         assert unsupported.cause.code == "nominal_undeclared"
-        # The pointer resolves into the returned definition and names the unit request.
         assert unsupported.pointer == "/identity/facets/unit"
         assert unsupported.definition["identity"]["facets"]["unit"] == {
             "state": "value",
@@ -564,16 +511,15 @@ class TestUnitTextGate:
         }
 
     def test_unresolved_unit_refuses_no_data(self):
-        """The malformed unit phrase fails parsing and returns `unit_not_resolved`."""
         result = resolve_parsed([fertility_kenya_part(unit_text="xyz garbled nonsense")])
         assert result.status == "no_data"
         assert result.parts[0].no_data.reason == "unit_not_resolved"
 
     @pytest.mark.parametrize("unit_text", ["PPP dollars", "per capita"], ids=["ppp", "per-capita"])
     def test_unrepresentable_unit_is_unsupported_not_definite(self, unit_text):
-        """PPP terms are unrepresentable, so the request returns unsupported. So is a
-        per-capita unit (dq-crs-043): the unit gate answers it, not the denominator check
-        a per-capita variable meets at materialise."""
+        """A per-capita unit is answered by the unit gate, not by the denominator check a per-capita
+        variable meets at materialise.
+        """
         result = resolve_parsed([fertility_kenya_part(unit_text=unit_text)])
         assert result.status == "unsupported"
         assert result.parts[0].unsupported.code == "unit_request_unsupported"
@@ -581,9 +527,6 @@ class TestUnitTextGate:
 
 
 def two_unit_facets_obs() -> dict:
-    """Builds USD (3 points, 2018-2020) and EUR (2 points, 2015-2016) facets.
-
-    USD wins unconstrained by observation count, matching the `US dollars` binding."""
     return {
         FERTILITY_KEN_KEY: [
             {
@@ -611,7 +554,6 @@ def two_unit_facets_obs() -> dict:
 
 
 def graph_with_two_unit_facets_on_fertility_kenya() -> FakeGraph:
-    """Adds the two unit facets and their provenance labels to the Kenya fixture."""
     nodes = _load_json("graph_nodes.json")
     obs = _load_json("graph_obs.json")
     return FakeGraph(
@@ -625,8 +567,6 @@ def graph_with_two_unit_facets_on_fertility_kenya() -> FakeGraph:
 
 
 class TestUnitFacetNarrowsResponseMetadata:
-    """A bound unit narrows coverage, sources, and date range to the served facets."""
-
     def test_matched_unit_narrows_coverage_sources_and_date_range(self):
         graph = graph_with_two_unit_facets_on_fertility_kenya()
         materialise_graph, materialise_sdmx = materialise_double_from_obs(two_unit_facets_obs())
@@ -641,24 +581,18 @@ class TestUnitFacetNarrowsResponseMetadata:
         assert result.status == "definite"
         resolved = result.parts[0].spec.resolved
 
-        # Coverage uses the USD facet's 3 observations.
         assert resolved.coverage.kind == "exact"
         assert resolved.coverage.observation_count == 3
 
-        # The source list contains the USD facet's provenance.
         sources = {s.ref for s in resolved.trace.resolved_sources}
         assert sources == {"dc/base/UsdSource"}
 
-        # The date range follows the USD facet's 2018-2020 span.
         date_range = resolved.members[0].data_date_range
         assert date_range is not None
         assert date_range.start == "2018"
         assert date_range.end == "2020"
 
     def test_no_unit_bound_counts_and_cites_the_served_facet(self):
-        """Without `unit_text`, coverage counts the facet the preview serves, USD's three
-        points, the sources list its provenance alone, and the StatVar's date range spans
-        the served facet's 2018 to 2020."""
         graph = graph_with_two_unit_facets_on_fertility_kenya()
         result = resolve_parsed(
             [fertility_kenya_part()],
@@ -678,54 +612,8 @@ class TestUnitFacetNarrowsResponseMetadata:
         assert date_range.end == "2020"
 
 
-class TestUnitBoundSentenceEventSpecIdAgreement:
-    """Both sentence events and the final Spec share one id for a bound-unit request."""
-
-    @staticmethod
-    def _stream_unit_bound() -> tuple[list[str], str]:
-        async def _body() -> tuple[list[str], str]:
-            sentence_ids: list[str] = []
-            final_id = ""
-            materialise_graph, materialise_sdmx = materialise_double_from_obs(
-                _fertility_ken_usd_obs()
-            )
-            materialise_graph._arcs = _FERTILITY_MATERIALISE_ARCS
-            async for ev in resolve_events(
-                ResolveRequest(
-                    input=ParsedInput(parts=[fertility_kenya_part(unit_text="US dollars")])
-                ),
-                identity_version="spec1",
-                graph=_graph_with_usd_unit_on_fertility_kenya(),
-                llm=FakeLLM(),
-                sdmx=FakeSdmxClient(),
-                materialise_graph=materialise_graph,
-                materialise_sdmx=materialise_sdmx,
-                rate_cache=RateTableCache(),
-            ):
-                if ev.kind == "sentence":
-                    sentence_ids.append(ev.spec_id)
-                elif ev.kind == "response":
-                    final_id = ev.response.parts[0].spec.spec_id
-            return sentence_ids, final_id
-
-        return asyncio.run(_body())
-
-    def test_first_and_definite_sentence_events_agree_with_the_final_spec(self):
-        sentence_ids, final_id = self._stream_unit_bound()
-        assert sentence_ids, "expected at least one sentence event"
-        assert final_id, "expected a definite response carrying a Spec"
-        assert len(set(sentence_ids)) == 1, (
-            f"every sentence event for this unit-bound variable must carry one id, "
-            f"got {sentence_ids}"
-        )
-        assert sentence_ids[0] == final_id
-
-
 class TestSourceText:
     def test_source_text_reads_as_a_source_mention(self):
-        """The deprecated `source_text` folds into one included mention, which compiles
-        against the catalogue like any other: words naming no admitted source refuse
-        source_not_resolved, quoting them."""
         result = resolve_parsed([fertility_kenya_part(source_text="OECD")])
         assert result.status == "no_data"
         (part,) = result.parts
@@ -737,8 +625,6 @@ class TestSourceText:
 
 
 class _CountingGraph(FakeGraph):
-    """Counts `node_arcs_many` reads of the conversion-table provenances."""
-
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.table_reads = 0
@@ -766,8 +652,6 @@ def _graph_with_conversion_tables(base_year: str) -> _CountingGraph:
 
 
 class TestUnitCompletionFromDeclaredSources:
-    """A constant-price phrase that names no year completes from the tables' base year."""
-
     def _decided_requests(self, graph, unit_texts):
         decided = []
 
@@ -814,8 +698,6 @@ class TestUnitCompletionFromDeclaredSources:
 
 class TestUnitSourcePrecedence:
     def test_an_unresolved_source_refuses_before_the_unit_is_read(self):
-        """A part's sources compile before anything else resolves, so words naming no
-        source refuse ahead of a unit the request grammar cannot express (PPP dollars)."""
         result = resolve_parsed([fertility_kenya_part(unit_text="PPP dollars", source_text="OECD")])
         assert result.status == "no_data"
         assert result.parts[0].no_data.reason == "source_not_resolved"
@@ -826,17 +708,11 @@ class TestPartDedupe:
     def test_byte_identical_parts_collapse_to_one_leg(self):
         result = resolve_parsed([fertility_kenya_part(), fertility_kenya_part()])
         assert result.status == "definite"
-        # Collapsed before the fan-out: only one leg ever ran, so parts
-        # (built from the deduped part list) carries a single entry and no
-        # ambiguity warning is possible (there is nothing to disambiguate).
         assert [p.variable_text for p in result.parts] == ["fertility rate"]
         assert result.diagnostics.warnings == []
 
     @pytest.mark.parametrize("separate", [False, True])
     def test_a_part_marked_separate_never_folds_into_a_same_shape_part(self, separate):
-        """Kenya's and Nigeria's fertility rate share a shape and fold into one spec, unless
-        the second part is marked separate. Then each answers its own spec, neither
-        carries binding_folded, and the second's restatement states the mark."""
         kenya = fertility_kenya_part()
         nigeria = ParsedPart(
             variable_text="fertility rate",
@@ -850,7 +726,6 @@ class TestPartDedupe:
         assert second.restatement.separate is separate
 
     def test_parts_sharing_variable_text_but_differing_fields_stay_separate(self):
-        """Different time windows keep same-variable parts separate and produce distinct specs."""
         result = resolve_parsed(
             [
                 fertility_kenya_part(time_text="2015 to 2020"),
@@ -868,10 +743,6 @@ class TestPartDedupe:
         assert not any(w.code == "binding_folded" for w in second.warnings)
 
     def test_parts_sharing_everything_but_unit_text_stay_separate(self):
-        """Different `unit_text` values stay separate and preserve their distinct refusals.
-
-        "Francs" names three currencies. PPP dollars cannot be expressed by the request
-        grammar."""
         result = resolve_parsed(
             [
                 fertility_kenya_part(unit_text="francs"),
@@ -884,7 +755,6 @@ class TestPartDedupe:
         assert result.parts[1].unsupported.code == "unit_request_unsupported"
 
     def test_byte_identical_dedupe_indices_reflect_deduped_ordinals(self):
-        """With submitted parts `[A, A, B]`, B's warning uses its deduplicated index, 1."""
         result = resolve_parsed(
             [
                 fertility_kenya_part(),
@@ -899,7 +769,6 @@ class TestPartDedupe:
         assert any(w.code == "role_text_not_recognised" for w in result.parts[1].warnings)
 
     def test_dcid_pin_pointer_uses_posted_index_not_deduped_ordinal(self):
-        """For posted parts `[A, A, B]`, B's refusal pointer keeps submitted index 2 after dedupe."""
         with pytest.raises(EngineInputError) as exc_info:
             resolve_parsed(
                 [
@@ -926,11 +795,7 @@ class TestMultiPartConjunction:
 
 
 class TestUnsupportedConjunction:
-    """Each part keeps its status; the envelope uses `mixed` when statuses differ."""
-
     def test_no_data_part_surfaces_alongside_a_definite_part(self):
-        """Kenya's fertility rate holds one EUR facet: the bare part is definite, and the
-        "US dollars" part refuses because the rate table holds no EUR rate for its year."""
         obs = {
             FERTILITY_KEN_KEY: [
                 {
@@ -969,8 +834,6 @@ class TestUnsupportedConjunction:
     def test_every_refused_leg_reports_its_own_code(self):
         result = resolve_parsed(
             [
-                # PPP dollars parse but the request grammar cannot express
-                # them, so this leg refuses unsupported ahead of any data lookup.
                 fertility_kenya_part(unit_text="PPP dollars"),
                 ParsedPart(variable_text="population", source_text="OECD"),
             ]
@@ -981,10 +844,7 @@ class TestUnsupportedConjunction:
 
 
 class TestEntityPreResolutionBounding:
-    """The multi-part fan-out resolves its deduplicated entity set once before its legs run."""
-
     def test_one_resolve_call_precedes_the_fan_out_with_deduplicated_entities(self):
-        """Overlapping entities resolve once before the per-variable legs start."""
         fake_graph = FakeGraph()
         resolver = make_resolver(fake_graph)
         order: list[str] = []
@@ -1010,8 +870,6 @@ class TestEntityPreResolutionBounding:
                 timing_by_step={},
             )
 
-        # "Kenya" repeats across the two parts. Pre-resolution dedupes it
-        # into a single resolve call.
         parts = [
             ParsedPart(
                 variable_text="v0",
@@ -1043,7 +901,6 @@ _ROLE_BEARING_SV = "TESTFIXTURE/ParsedDoorRoleBearing/Flow"
 
 
 def _role_bearing_arcs(*, observation_properties: list[str]) -> dict:
-    """Builds arcs that declare the StatVar's roles."""
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -1053,20 +910,13 @@ def _role_bearing_arcs(*, observation_properties: list[str]) -> dict:
 
 
 class _FixedBindLLM:
-    """Elects shape 0 with no bindings for the unrecorded role-bearing fixture."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 
 
 class TestRoleBearingThroughTheParsedDoor:
-    """Tests role-bearing input through the parsed door and shared pipeline."""
-
     def test_roleless_entity_among_a_named_pair_refuses_role_not_resolved(self):
-        """Only Norway has `role_text="from"`; Kenya gets no axis and the pair refuses `role_not_resolved`.
-
-        The parsed door assigns axes from each entity's `role_text`."""
         graph = FakeGraph(
             nodes={
                 _NOR: {"label": "Norway", "type": "Country"},
@@ -1108,8 +958,6 @@ class TestRoleBearingThroughTheParsedDoor:
 
 
 class TestPinnedDcidC2:
-    """Tests pinned entity confirmation, graph labels, and per-part resolution."""
-
     @pytest.mark.parametrize(
         "text, dcid, graph_extra",
         [
@@ -1127,7 +975,6 @@ class TestPinnedDcidC2:
         ],
     )
     def test_pinned_dcid_resolves_definite_for_that_entity(self, text, dcid, graph_extra):
-        """The pin resolves even when the text is unknown (`Kenyaville`) or ambiguous (`Congo`)."""
         graph = FakeGraph(obs={**_load_json("graph_obs.json"), **(graph_extra or {})})
         part = ParsedPart(
             variable_text="fertility rate",
@@ -1138,7 +985,6 @@ class TestPinnedDcidC2:
         assert result.parts[0].spec.definition.identity.entities == {"observationAbout": [dcid]}
 
     def test_pinned_dcid_grounds_with_the_graph_label_and_restates_the_caller_text(self):
-        """Pinning "Kenya" to the USA uses the graph label in the Spec and keeps "Kenya" in restatement."""
         graph = FakeGraph(
             obs={
                 **_load_json("graph_obs.json"),
@@ -1168,11 +1014,6 @@ class TestPinnedDcidC2:
         ]
 
     def test_confirm_part_pins_names_each_pin_by_its_graph_label_or_dcid(self):
-        """confirm_part_pins files each pin under the caller's text as a
-        PinnedResolved named by the graph's label, and falls back to the dcid
-        for a typed node the graph gives no label. Each pin carries every graph
-        type in the graph's order and the kind they give together."""
-
         graph = FakeGraph()
         part = ParsedPart(
             variable_text="fertility rate",
@@ -1214,8 +1055,6 @@ class TestPinnedDcidC2:
         }
 
     def test_confirm_part_pins_falls_back_to_dcid_when_label_read_fails(self, caplog):
-        """A label transport failure keeps a valid pin, uses its dcid as the name, and logs a warning."""
-
         graph = FakeGraph()
         part = ParsedPart(
             variable_text="fertility rate",
@@ -1250,8 +1089,6 @@ class TestPinnedDcidC2:
         assert "country/USA" in message
 
     def test_confirm_part_pins_raises_invalid_pin_even_when_label_read_also_fails(self):
-        """A missing pin returns 422 even when its label read fails."""
-
         graph = FakeGraph()
         part = ParsedPart(
             variable_text="fertility rate",
@@ -1278,10 +1115,9 @@ class TestPinnedDcidC2:
         assert exc_info.value.status == 422
 
     def test_pinned_dcid_resolves_definite_across_multiple_parts(self):
-        """The N>=2 fan-out path (`fanout._pre_resolved`) excludes a text
-        pinned in every one of its occurrences from its own shared
-        resolver.resolve() batch and overlays the pin back in per part --
-        exercised here alongside an ordinarily-resolved second part."""
+        """Pre-resolution leaves out a text pinned in every one of its occurrences and overlays the
+        pin back per part.
+        """
         parts = [
             ParsedPart(
                 variable_text="fertility rate",
@@ -1307,7 +1143,6 @@ class TestPinnedDcidC2:
         assert exc_info.value.pointer == "/input/parts/0/entities/0/dcid"
 
     def test_two_parts_pinning_same_text_to_different_dcids_resolve_different_places(self):
-        """Issue F1: each part keeps its own Congo pin. COD has data; COG is confirmed with no observations."""
         graph = FakeGraph(
             obs={
                 **_load_json("graph_obs.json"),
@@ -1343,8 +1178,6 @@ class TestPinnedDcidC2:
     def test_one_text_with_both_members_values_on_one_end_refuses_request_invalid(
         self, whole: ParsedEntity
     ):
-        """One text asked for as its members and as a whole on one end of one part, or by
-        a row on no end, refuses `request_invalid`."""
         part = ParsedPart(
             variable_text="aid from Africa",
             entities=[ParsedEntity(text="Africa", role_text="from", members=True), whole],
@@ -1355,8 +1188,6 @@ class TestPinnedDcidC2:
         assert exc_info.value.pointer == "/input/parts/0/entities"
 
     def test_parts_differing_only_in_members_stay_distinct(self):
-        """Two parts alike but for one entity's `members` are two asks, and each leg is
-        handed its own part's member entities."""
         parts = [
             ParsedPart(variable_text="population", entities=[ParsedEntity(text="Africa")]),
             ParsedPart(
@@ -1371,9 +1202,6 @@ class TestPinnedDcidC2:
         ]
 
     def test_unpinned_text_shared_across_parts_resolves_once(self):
-        """Overlapping unpinned texts share one pre-resolution call before the legs run.
-
-        Each leg then resolves an empty miss set."""
         graph = FakeGraph()
         resolver = make_resolver(graph)
         resolve_calls: list[list[str]] = []

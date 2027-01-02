@@ -27,7 +27,7 @@ def test_prompt_and_schema_versions_match_reviewed_stages() -> None:
 
 def test_model_raw_sample_is_parsed_again_on_replay(tmp_path: Path) -> None:
     def read(bank: Bank) -> tuple[StatedWordsOutput, dict | None]:
-        # The test calls the model client directly, so it is the entry that states the scope.
+        # The test calls the model client directly, so it states the spend scope.
         with spend.unmetered():
             return asyncio.run(
                 BankModel(bank).generate_structured(
@@ -87,13 +87,12 @@ def test_streamed_data_replay_and_sticky_miss(tmp_path: Path) -> None:
 
 
 def test_clock_is_pinned_across_domains() -> None:
-    from dfo_apis.search.runtime import durable_memo
+    from dfo_apis.search.runtime import request_clock
     from dfo_data_tools.materialise.vocabulary.window import current_year
-    from search.engine import core
 
     day = date(2035, 5, 6)
     with fixed_day(day):
-        assert core.datetime.now().date() == durable_memo.today() == day
+        assert request_clock.today() == day
         assert current_year() == day.year
 
 
@@ -202,14 +201,18 @@ def test_recording_limits_posts(tmp_path: Path) -> None:
             active -= 1
             return httpx.Response(200, json=json.loads(request.content))
 
-        requests = {str(i): {"id": i} for i in range(9)}
+        requests = {
+            str(i): {"input": {"kind": "raw_text", "query": f"question {i}"}} for i in range(9)
+        }
         bank = Bank(tmp_path / "bank.gz", recording=True)
         async with httpx.AsyncClient(
             base_url="http://eval", transport=httpx.MockTransport(respond)
         ) as client:
             answers = await post_cases(bank, client, requests, concurrency=2)
             assert peak == 2
-            assert {key: item["answer"] for key, item in answers.items()} == requests
+            assert {key: item["answer"] for key, item in answers.items()} == {
+                str(i): {"question": f"question {i}"} for i in range(9)
+            }
             with pytest.raises(BankError, match="concurrency"):
                 await post_cases(bank, client, requests, concurrency=0)
 
@@ -228,10 +231,9 @@ def test_pilot_replay_requires_opt_in_and_matching_manifest(
         (tmp_path / folder / "data").write_text("test")
     groups = []
 
-    async def run_cases(bank, *, requests, concurrency, api_version):
-        assert api_version == 1
+    async def run_cases(bank, *, requests, concurrency):
         groups.append((bank.recording, list(requests), concurrency))
-        return {key: {"answer": {}, "status": 200, "degraded": False} for key in requests}
+        return {key: {"answer": {}, "status": 200} for key in requests}
 
     monkeypatch.setattr(bank_cli, "run_cases", run_cases)
     with patch.dict(os.environ, SEARCH_GRAPH_BASE="https://graph.invalid"):

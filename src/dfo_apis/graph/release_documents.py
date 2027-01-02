@@ -1,9 +1,7 @@
-"""Publish Graph documents before the release pointer moves and seed the v1 caches.
+"""Publish Graph documents before the release pointer moves and seed the Graph caches.
 
-Run this module as the release job to opt into publication. The side file leaves the
-release id and the parts older revisions read unchanged. It is specific to the origin
-catalogue and UN switch as well as the release. A producer can also prepare an existing
-release with --current after a catalogue change.
+Running the module as the release job opts into publication. The side file leaves what older
+revisions read unchanged, and is specific to the origin catalogue and UN switch.
 """
 
 from __future__ import annotations
@@ -97,7 +95,7 @@ class Documents(BaseModel):
 
 @cache
 def _registry_digest() -> str:
-    """The source filters depend on the registry in this image, even when the catalogue stays fixed."""
+    """The source filters depend on the registry in this image, even when the catalogue is fixed."""
     return registry_hash(packaged_registry().read_bytes())
 
 
@@ -111,7 +109,7 @@ def _uri(root: str, *, manifest: Manifest | None = None) -> str:
 def _publish_reference(
     root: str, *, release_id: str, catalogue: CatalogueSnapshot, uri: str
 ) -> None:
-    """Expose the completed pair to deployment checks without exporting the cache key recipe."""
+    """Deployment checks can see the completed pair without the cache key recipe."""
     variant = "un" if catalogue.un_system_enabled else "base"
     pointer = join_uri(
         root, "graph-documents-v1", "refs", release_id, catalogue.build_id, f"{variant}.json"
@@ -156,8 +154,8 @@ def _build(catalogue: CatalogueSnapshot, *, allow_cold_un: bool) -> Documents:
                     deadline=time.monotonic() + SCHEMA_FLIGHT_TIMEOUT_SECONDS,
                 )
             except (GraphReadError, TimeoutError):
-                # The catalogue may reuse its previous UN stage during an outage.
-                # Omit only the terms cache. Its reader retries on demand.
+                # The catalogue may reuse its previous UN stage during an outage. Omit only the
+                # terms cache, whose reader retries on demand.
                 if not allow_cold_un:
                     raise
                 logging.getLogger(__name__).warning(
@@ -182,7 +180,7 @@ def _build(catalogue: CatalogueSnapshot, *, allow_cold_un: bool) -> Documents:
 
 
 def prepare(root: str, loaded: LoadedRelease) -> Callable[[], None]:
-    """Keep the bundle local until the job verifies the mixer revision."""
+    """Keeps the bundle local until the job verifies the mixer revision."""
     service = get_catalogue_service()
     try:
         catalogue = service.snapshot()
@@ -222,7 +220,7 @@ def prepare_catalogue(
     ttl_seconds: float,
     datacommons_service: str | None = None,
 ) -> Generator[Callable[[], None]]:
-    """Serialize both producers so each publishes documents for the pair it creates."""
+    """Serialises the two producers, so each publishes documents for the pair it creates."""
     root = release_uri()
     if not root:
         raise RuntimeError("GRAPH_RELEASE_URI is required to publish Graph documents")
@@ -235,8 +233,8 @@ def prepare_catalogue(
             "Graph release publication in progress, retry catalogue publication",
         )
 
-    # The first release may still be under construction. Do not try to open
-    # a missing manifest while its producer owns the lease.
+    # The first release may still be under construction, so do not open a missing manifest while its
+    # producer has the lease.
     pointer = read_pointer(root)
     if pointer is None and read_uri_bytes_and_generation(join_uri(root, LEASE_FILE)):
         raise busy()
@@ -263,8 +261,8 @@ def prepare_catalogue(
         )
         write = _prepare(root, loaded, catalogue, True)
 
-        # Serialise only the pair publication and catalogue pointer update.
-        # Reserve two 180s GCS operations and 60s of clock skew.
+        # Serialise only the pair publication and catalogue pointer update. Reserve two 180s GCS
+        # operations and 60s of clock skew.
         write_by = time.monotonic() + ttl_seconds - 420
         lease = acquire_lease(root, build_id=build.manifest.build_id, ttl_seconds=ttl_seconds)
         if lease is None:
@@ -284,7 +282,6 @@ def prepare_catalogue(
                     "release_pointer_moved", "Graph release changed while preparing documents"
                 )
             # Keep mixed-generation documents out of the create-only pair.
-            # A retry can reuse the same catalogue and release ids.
             if admin.serving().token != revision:
                 raise CataloguePublishDeferred(
                     "serving_revision_moved", "The mixer changed while building Graph documents"
@@ -331,15 +328,14 @@ class MissingPair(FileNotFoundError):
 
 
 def release_pointer_moved() -> bool:
-    """Check only the pointer, without acquiring the release service's swap lock."""
+    """Takes no release swap lock."""
     root = release_uri()
     pointer = read_pointer(root) if root else None
     return pointer is not None and pointer.release_id != current_release().release_id
 
 
 def _check_mixer(deps: GraphDeps, manifest: Manifest) -> GenerationStamp:
-    """A provider whose stamp follows the bound release is checked on its last source read,
-    since its stamp token is the release's revision."""
+    """A provider whose stamp follows the bound release is checked on its last source read."""
     generation = deps.generation
     stamp = generation.stamp()
     token = (
@@ -359,7 +355,6 @@ class StagedDocuments:
 
 
 def stage(deps: GraphDeps, manifest: Manifest) -> StagedDocuments:
-    """Check the mixer and download for a bound catalogue before taking swap guards."""
     root = release_uri()
     if not root:
         raise RuntimeError("GRAPH_RELEASE_URI is required to load Graph documents")
@@ -372,8 +367,7 @@ def stage(deps: GraphDeps, manifest: Manifest) -> StagedDocuments:
         bundle = _read(root, manifest=manifest)
     except FileNotFoundError as exc:
         raise MissingPair(str(exc)) from exc
-    # A previous image may have published this immutable pair. It remains
-    # valid for that image, but this process must rebuild its source filters.
+    # A previous image may have published this immutable pair, so rebuild its source filters here.
     if bundle.registry_digest != _registry_digest():
         raise PairMismatch("Graph documents use a different source registry")
     try:
@@ -413,7 +407,6 @@ def _seed(deps: GraphDeps, bundle: Documents) -> FrozenJSON | None:
 
 
 async def install(deps: GraphDeps, staged: StagedDocuments, *, startup: bool = False) -> None:
-    """Revalidate the staged documents against the built release before offering caches."""
     bundle = staged.bundle
     manifest = current_release().manifest
     _validate(bundle, manifest)
@@ -430,7 +423,6 @@ async def install(deps: GraphDeps, staged: StagedDocuments, *, startup: bool = F
 
 
 async def load(deps: GraphDeps, *, startup: bool = True) -> None:
-    """Load both phases together at startup or on a catalogue swap."""
     if startup and not isinstance(deps.generation, GraphGeneration):
         await deps.generation.refresh_if_stale()
     bundle = await asyncio.to_thread(stage, deps, current_release().manifest)
@@ -438,7 +430,6 @@ async def load(deps: GraphDeps, *, startup: bool = True) -> None:
 
 
 def main() -> None:
-    """Prepare a Graph release or refresh documents for the current release."""
     from dfo_data_tools.release.jobs import job
 
     check_reader_formats()

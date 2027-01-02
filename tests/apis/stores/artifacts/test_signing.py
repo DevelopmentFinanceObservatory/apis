@@ -1,5 +1,3 @@
-"""Pin the real GCS V4 URL construction while stubbing ADC and IAM `signBlob` calls."""
-
 from __future__ import annotations
 
 import base64
@@ -37,12 +35,6 @@ _SA_EMAIL = "runtime-sa@dev-fin-observatory.iam.gserviceaccount.com"
 
 
 class _FakeCredentials:
-    """Provide the token and service-account email used by IAM signing.
-
-    The token is absent until the first refresh. Setting `expired` makes the credential invalid
-    until the next refresh, as `google.auth.credentials.Credentials.valid` reports.
-    """
-
     def __init__(self) -> None:
         self.service_account_email = _SA_EMAIL
         self.token: str | None = None
@@ -66,13 +58,11 @@ class _FakeCredentials:
 
 @pytest.fixture
 def gcs_client() -> storage.Client:
-    # Avoid ADC discovery at client construction; signing receives fake credentials below.
     return storage.Client(credentials=AnonymousCredentials(), project="dev-fin-observatory")
 
 
 @pytest.fixture
 def stub_signing(monkeypatch):
-    """Stub credential discovery and IAM signing, leaving GCS URL construction real."""
     fake_credentials = _FakeCredentials()
     monkeypatch.setattr(google.auth, "default", lambda: (fake_credentials, "dev-fin-observatory"))
     monkeypatch.setattr(iam.Signer, "sign", lambda _signer, _message: b"fake-signature-bytes")
@@ -80,9 +70,9 @@ def stub_signing(monkeypatch):
 
 
 class _SignBlob(ThreadingHTTPServer):
-    """IAM's `signBlob` on a loopback port. It counts its connections and keeps each request's
-    `Authorization` header and payload. With `drop_reused` set it closes a connection's second
-    request unanswered. With `together` set each request waits there before its answer."""
+    """With `drop_reused` it closes a connection's second request unanswered. With `together` each
+    request waits there before its answer.
+    """
 
     daemon_threads = True
     request_queue_size = 128  # a burst connects faster than the default queue of 5 empties
@@ -130,12 +120,11 @@ class _SignBlobHandler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def sign_blob(monkeypatch) -> Generator[_SignBlob]:
-    """A loopback `signBlob` that `iam.Signer` calls, with credential discovery stubbed."""
     monkeypatch.setattr(google.auth, "default", lambda: (_FakeCredentials(), "p"))
     with _SignBlob() as server:
         root = f"http://127.0.0.1:{server.server_port}"
         monkeypatch.setattr(iam, "_IAM_SIGN_ENDPOINT", root + "/{}:signBlob")
-        # The kept transport is mounted for https; the loopback server speaks plain http.
+        # The loopback server speaks plain http.
         session = signing.process_credentials.signing_request.session
         session.mount(root, session.get_adapter("https://"))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -324,8 +313,7 @@ def test_non_positive_ttl_is_refused(gcs_client, ttl):
 
 
 def test_ttl_below_one_second_is_refused_before_any_credential_work(gcs_client, monkeypatch):
-    # A ttl that would serialize to X-Goog-Expires=0 (google-cloud-storage
-    # truncates with int(ttl.total_seconds())) must never reach signing.
+    # `int(ttl.total_seconds())` truncates, and `X-Goog-Expires=0` must never reach signing.
     def _boom():
         raise AssertionError("google.auth.default() must not run for a sub-floor ttl")
 
@@ -387,7 +375,6 @@ def test_signing_failure_is_wrapped_without_chaining_the_driver_exception(
 def test_signing_failure_carries_the_failing_class_name_and_status_code(
     gcs_client, stub_signing, monkeypatch
 ):
-    # Preserve the safe error class and HTTP status, while withholding the driver message.
     def _boom(*args, **kwargs):
         raise PermissionDenied("caller does not have permission to sign this exact url")
 

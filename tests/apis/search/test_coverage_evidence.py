@@ -1,6 +1,4 @@
-"""Tests `CoverageExact.evidence` in buffered and streaming responses (#627).
-SSE response events precede observation fetches; trailing events carry the series.
-"""
+"""`CoverageExact.evidence` with and without the observations preview (#627)."""
 
 from __future__ import annotations
 
@@ -34,7 +32,6 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _one_series(facets: list[Facet]) -> dict[tuple[str, str], list[Facet]]:
-    """`facets` as the candidates of one preview series."""
     return {("Count_Person", "country/IND"): list(facets)}
 
 
@@ -47,11 +44,6 @@ def _coverage(facets: list[Facet], date_request: DateRequest | None = None):
         declared=NO_DECLARED_POLICIES,
     )
     return answer_coverage(plan, CoverageForm())
-
-
-# ---------------------------------------------------------------------------
-# Unit: the field's two values at the builders
-# ---------------------------------------------------------------------------
 
 
 def _facet(
@@ -70,17 +62,12 @@ def _facet(
 
 
 def test_plan_coverage_stamps_facet_metadata() -> None:
-    """A count summed from facet metadata is stamped `facet_metadata`: coverage reads the
-    graph's facet index through the plan and fetches no series."""
     cov = _coverage([_facet(obs_count=402), _facet(obs_count=18)])
     assert isinstance(cov, CoverageExact) or cov.kind == "exact"
     assert cov.evidence == "facet_metadata"
 
 
 def test_plan_coverage_stamps_facet_metadata_on_the_windowed_path() -> None:
-    """The windowed exact count (summed from in-window dates) is facet
-    metadata too, not an observed count: the dates come from the same facet
-    index."""
     cov = _coverage(
         [_facet(obs_count=3, dates=["2020", "2021", "2022"])],
         DateRequest(window=None, latest=True),
@@ -90,8 +77,6 @@ def test_plan_coverage_stamps_facet_metadata_on_the_windowed_path() -> None:
 
 
 def test_a_narrowed_plans_coverage_keeps_the_evidence() -> None:
-    """A facet-filter recount leaves the field alone: the narrowed plan's coverage reads the
-    same facet index, so the provenance does not change."""
     plan = plan_standard(
         _one_series([_facet(obs_count=402), _facet(obs_count=18, provenance_id="dc/base/Other")]),
         share_latest_year=False,
@@ -109,8 +94,6 @@ def test_a_narrowed_plans_coverage_keeps_the_evidence() -> None:
 
 
 def test_evidence_defaults_to_facet_metadata() -> None:
-    """The default is the honest one: a CoverageExact built without naming a
-    provenance claims facet metadata, never a delivered series."""
     from dfo_apis.search.models.spec.coverage import CoverageExact
 
     cov = CoverageExact(has_data=True, observation_count=5)
@@ -119,10 +102,6 @@ def test_evidence_defaults_to_facet_metadata() -> None:
         "facet_metadata"
     )
 
-
-# ---------------------------------------------------------------------------
-# End-to-end buffered: a delivered preview restamps `observed`
-# ---------------------------------------------------------------------------
 
 _IND_OBS = {
     "Count_Person|country/IND": [
@@ -169,9 +148,6 @@ def _buffered_resolve(options: ResolveOptions | None):
 
 
 def test_buffered_preview_delivers_series_and_stamps_observed():
-    """A buffered resolve whose preview delivered a series reports the count as
-    `observed`: the series is present in the same payload, so the count is
-    backed by fetchable data."""
     result, *_ = _buffered_resolve(options=ResolveOptions(include_observations=True))
     assert result.status == "definite"
     spec = result.spec
@@ -184,9 +160,6 @@ def test_buffered_preview_delivers_series_and_stamps_observed():
 
 
 def test_buffered_all_pairs_failure_stamps_facet_metadata_and_omits():
-    """Failed preview calls keep coverage at facet metadata (#627).
-    The omission names the spec with `observations_probe_failed`.
-    """
     import search.engine.region.observations.fetch as region_fetch
     from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
     from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
@@ -233,8 +206,3 @@ def test_buffered_all_pairs_failure_stamps_facet_metadata_and_omits():
     assert observations.omitted.reason == OBSERVATIONS_PROBE_FAILED
     assert spec.resolved.coverage.kind == "exact"
     assert spec.resolved.coverage.evidence == "facet_metadata"
-
-
-# ---------------------------------------------------------------------------
-# End-to-end SSE: `response` ships before any fetch
-# ---------------------------------------------------------------------------

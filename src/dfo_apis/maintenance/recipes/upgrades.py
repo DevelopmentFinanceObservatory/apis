@@ -35,11 +35,10 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisTooLarge,
     FrameUnavailable,
     RecipeFrozen,
-    RecipeNotMigrated,
 )
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
-from dfo_apis.maintenance.frame1_backfill import configured_job_budget, job_budget_bytes
+from dfo_apis.maintenance.job_budget import configured_job_budget, job_budget_bytes
 from dfo_apis.maintenance.recipes.golden import CaseOutcome, record_case
 from dfo_apis.maintenance.recipes.replay import ReplayOutcome, StoredRootSource, replay_recipe
 from dfo_apis.maintenance.upkeep import run_over_artifacts
@@ -56,7 +55,7 @@ if TYPE_CHECKING:
 
 
 def stored_recipe_pairs(store: DatasetStore) -> list[tuple[str, str]]:
-    """`(spec_id, content_version)` of every frame with a recipe, oldest recipe first."""
+    """Oldest recipe first."""
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT subject_id, content_version FROM datasets.frame_recipe "
@@ -78,12 +77,9 @@ def _replay_source(
 
 
 def _frame_permit(budget: int) -> Callable[[], Reservation]:
-    """The reservation a maintenance run has in each phase of one recipe that loads frames,
-    reading and writing no record under it (`recipe_replay.replay_recipe`,
-    `recipe_golden.record_case`): the whole of a ledger of the task's that admits one
-    holder, `budget` bytes (`job_budget_bytes`, `pricing.serial`). The task replays one
-    recipe at a time, so the reservation never waits and bounds no memory: the task has one
-    recipe's frames at a time because it is serial."""
+    """A ledger that admits one holder of `budget` bytes. The task runs one recipe at a time, so the
+    reservation never waits and bounds no memory: serial running is what does.
+    """
     ledger = ByteLedger.single(budget)
 
     def permit() -> Reservation:
@@ -105,14 +101,12 @@ def run_diff_recipes(
     budget_bytes: int | None = None,
     now: Clock = utc_now,
 ) -> int:
-    """Replay every stored recipe, one at a time, each inside `_frame_permit` of `budget_bytes`
-    (`job_budget_bytes` unless given), its frame1 reads bounded by the largest document whose
-    decode fits it (`config.frame1_decode_fitting`), write each one that is not equal to
-    `report` and emit the count of each outcome (`equal`, `differs`, `roots_unreadable`,
-    `over_ceiling`, `over_job_budget`, `frame_unreadable`, `unavailable`). Return how many
-    differ or could not be computed now (`unavailable`), the line's severity `ERROR` when any
-    did, since a run that compared nothing for want of a store proves nothing, else `WARNING`
-    when any recipe is past the job budget, which no rerun changes."""
+    """Replay every stored recipe, report those not equal and return how many differ or are
+    `unavailable`.
+
+    `unavailable` counts as failure, since a run that compared nothing for want of a store proves
+    nothing.
+    """
     counts = {family: dict.fromkeys(ReplayOutcome, 0) for family in ("compare", "sum_of", "other")}
     relocated = dict.fromkeys(ReplayOutcome, 0)
     budget = job_budget_bytes() if budget_bytes is None else budget_bytes
@@ -179,10 +173,7 @@ def run_record_recipe_golden(
     budget_bytes: int | None = None,
     now: Clock = utc_now,
 ) -> None:
-    """Write up to `limit` readable recipes with their frames under `out`, one case each,
-    labelled `origin`, one at a time, each inside `_frame_permit` of `budget_bytes`
-    (`job_budget_bytes` unless given), its frame1 reads bounded as `run_diff_recipes` bounds
-    them."""
+    """Write up to `limit` readable recipes with their frames under `out`, one case each."""
     outcomes = dict.fromkeys(CaseOutcome, 0)
     budget = job_budget_bytes() if budget_bytes is None else budget_bytes
     frame1_max_bytes = frame1_decode_fitting(budget)
@@ -202,8 +193,7 @@ def run_record_recipe_golden(
                 max_bytes=max_bytes,
                 permit=permit,
             )
-        except (FrameUnavailable, RecipeFrozen, RecipeNotMigrated):
-            # A root it cannot read, or a recipe whose verdict refuses a run storing nothing.
+        except (FrameUnavailable, RecipeFrozen):
             outcome = CaseOutcome.NOT_HELD
         except (AnalysisTooLarge, OverCeilingError) as bounded:
             emit(
@@ -263,25 +253,19 @@ SETTLES: Mapping[RecipeSkip, str] = {
 class FlagRefusal(StrEnum):
     """Why `normalise-recipes` refuses a `--basis`, `--shared` or `--accept` before it writes."""
 
-    # The pair has no recipe at schema version 1.
     PAIR_NOT_HELD = "pair_not_held"
-    # The flag identifies the pair, or one pin, more than once, or a `--basis` names the pair both
-    # whole and by pin.
+    # The flag names the pair or a pin twice, or `--basis` names the pair both whole and by pin.
     PAIR_REPEATED = "pair_repeated"
-    # The `--basis` names a pin the pair's recipe does not list (`_pin_names`).
     PIN_NOT_HELD = "pin_not_held"
-    # The pair's recipe is no recipe the rewrite reads, so no flag settles it.
+    # No flag settles it.
     RECIPE_UNREADABLE = "recipe_unreadable"
-    # The pair's pins lack no basis the run cannot give from their roots.
     BASIS_UNNEEDED = "basis_unneeded"
-    # The basis given is none of the pin's candidates (`_UndeterminedPin.candidates`), or for
-    # the pair-wide form, of every undetermined pin's.
+    # The basis is no candidate of the pin, or, in the pair-wide form, not of every undetermined
+    # pin.
     BASIS_NOT_CANDIDATE = "basis_not_candidate"
-    # The pair's row is no `count_unrecorded` row, so the run judges its copies itself.
+    # The run judges this row's copies itself.
     SHARED_UNNEEDED = "shared_unneeded"
-    # The run brings the pair's row to the canonical form, so `--accept` does not leave any row to mark.
     ROW_NORMALISED = "row_normalised"
-    # `--survey` reads and writes nothing, so an `--accept` beside it marks no row.
     SURVEY_READS = "survey_reads"
 
 
@@ -298,19 +282,19 @@ _PRESENTATION_FAILURES: tuple[type[Exception], ...] = (
     pg8000.exceptions.Error,
     OSError,
 )
-"""What reading the Presentation database raises when it cannot answer: a connection the pool
-cannot give (`DatasetStoreError`), a query the database refuses (`pg8000.exceptions.Error`), or
-a socket that fails (`OSError`)."""
+"""`DatasetStoreError` is a pool with no connection to give, `pg8000.exceptions.Error` a refused
+query, `OSError` a socket failure.
+"""
 
 
 def drawing_cards(
     presentation: DatasetStore, plans: Sequence[Plan]
 ) -> tuple[dict[str, DrawnCards], str | None]:
-    """The cards drawing each row the run would write with a root marked shared, by pair
-    (`dfo_apis.presentation.store.revisions.count_drawing_cards`), read before the run's transaction opens
-    so a Presentation failure never follows a commit, and `None`. When the Presentation
-    database cannot answer, every such row with no cards counted and the class of the failure,
-    so the summary still counts the frozen rows and states their cards unknown."""
+    """The cards drawing each planned row with a shared root, by pair.
+
+    Read before the run's transaction opens, so a Presentation failure never follows a commit. On
+    failure each row has no cards counted and the failure's class is returned.
+    """
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store.revisions import DrawnCards as Drawn
     from dfo_apis.presentation.store.revisions import count_drawing_cards
@@ -324,7 +308,6 @@ def drawing_cards(
                 presentation, spec_id=plan.spec_id, content_version=plan.content_version
             )
         except _PRESENTATION_FAILURES as exc:
-            # The run writes nothing in Presentation, so its counts are reported unknown.
             return {
                 plan.pair: Drawn(heads=0, revisions=0)
                 for plan in plans
@@ -335,10 +318,6 @@ def drawing_cards(
 
 @dataclass(frozen=True)
 class Draws:
-    """What draws one frame: `card_heads`, the components whose head revision draws it
-    (`dfo_apis.presentation.store.revisions.count_drawing_cards`), and `share_slots`, the slots of live
-    shares' latest revisions naming it (`dfo_apis.presentation.store.shares.live_share_frames`)."""
-
     card_heads: int
     share_slots: int
 
@@ -346,11 +325,11 @@ class Draws:
 def draws_of_accepts(
     presentation: DatasetStore, accepts: Sequence[str]
 ) -> tuple[dict[str, Draws] | None, str | None]:
-    """The card heads and live share slots drawing each pair `accepts` names, by pair, read
-    before the run's transaction opens so a Presentation failure never follows a commit, and
-    `None`. An acceptance ends every later analysis on those cards, so the run reports them.
-    `None` and the class of the failure when Presentation cannot answer. Empty when nothing is
-    accepted, which reads nothing."""
+    """What draws each accepted pair, since an acceptance ends every later analysis on those cards.
+
+    Read before the run's transaction opens, so a Presentation failure never follows a commit.
+    Returns `None` and the failure's class when Presentation cannot answer.
+    """
     if not accepts:
         return {}, None
     # Presentation is another surface's store, so its modules load for this task alone.
@@ -370,7 +349,6 @@ def draws_of_accepts(
             )
             draws[pair] = Draws(card_heads=cards.heads, share_slots=slots[pair])
     except _PRESENTATION_FAILURES as exc:
-        # The run writes nothing in Presentation, so its counts are reported unknown.
         return None, type(exc).__name__
     return draws, None
 
@@ -378,8 +356,7 @@ def draws_of_accepts(
 def accepted_totals(
     skips: Sequence[_Skip], draws: Mapping[str, Draws] | None
 ) -> dict[str, int | None]:
-    """The summary's `accepted_card_heads` and `accepted_share_slots`: the card heads and live
-    share slots drawing the rows this run marked, each `None` when Presentation could not say."""
+    """Each total is `None` when Presentation could not say."""
     marked = [skip.plan.pair for skip in skips if skip.written is not None]
     if draws is None:
         return {"accepted_card_heads": None, "accepted_share_slots": None}
@@ -390,7 +367,6 @@ def accepted_totals(
 
 
 def _repeated(flags: Sequence[tuple[str, object]]) -> set[str]:
-    """The pairs `flags` name more than once."""
     seen: set[str] = set()
     repeated: set[str] = set()
     for pair, _ in flags:
@@ -401,11 +377,6 @@ def _repeated(flags: Sequence[tuple[str, object]]) -> set[str]:
 def bases_refused(
     bases: Sequence[tuple[str, str | None, DeflationBasis]], plans: Sequence[Plan]
 ) -> list[dict[str, str]]:
-    """Each `--basis` the run refuses, with its `FlagRefusal`: one naming a pin or a pair more
-    than once, or a pair both whole and by pin; a pair that has no recipe at schema version
-    1, or one the rewrite cannot read; a pin absent from its recipe; one that settles no pin;
-    and one that is none of a pin's candidates, or for the pair-wide form, of every pin's
-    its roots cannot settle."""
     by_pair = {plan.pair: plan for plan in plans}
     keys = [(pair, pin) for pair, pin, _ in bases]
     whole = {pair for pair, pin in keys if pin is None}
@@ -443,9 +414,6 @@ def bases_refused(
 def shared_refused(
     shared: Sequence[tuple[str, bool]], plans: Sequence[Plan]
 ) -> list[dict[str, str | bool]]:
-    """Each `--shared` the run refuses, with its `FlagRefusal`: one naming a pair more than
-    once, a pair that has no recipe at schema version 1 or one the rewrite cannot read, and
-    one whose row is no `count_unrecorded` row."""
     by_pair = {plan.pair: plan for plan in plans}
     repeated = _repeated(shared)
     refused: list[dict[str, str | bool]] = []
@@ -466,16 +434,13 @@ def shared_refused(
 
 
 class AcceptRefused(Exception):
-    """`run_normalise_recipes` refused an `--accept` before it wrote, on its
-    `datasets_recipes_normalise_refused` line: the task exits 2."""
+    """Raised before the run writes anything; the task exits 2."""
 
 
 def accepts_refused(accepts: Sequence[str], plans: Sequence[Plan]) -> list[dict[str, str]]:
-    """Each `--accept` the run refuses before its transaction, with its `FlagRefusal`: one
-    naming a pair more than once, and a pair that has no recipe at schema version 1. One whose
-    row the run writes is refused once the write set is settled (`AcceptsRefused`), since a
-    row the run plans to write may still be left, as `replay_key_held`, and a pair whose stored
-    recipe is no JSON object, which has no body to mark."""
+    """A row the run writes is refused later (`AcceptsRefused`), since a planned row may still be
+    left as `replay_key_held`.
+    """
     held = {plan.pair: plan for plan in plans}
     repeated = _repeated([(pair, None) for pair in accepts])
     refused: list[dict[str, str]] = []
@@ -493,9 +458,7 @@ def accepts_refused(accepts: Sequence[str], plans: Sequence[Plan]) -> list[dict[
 
 
 class AcceptsRefused(Exception):
-    """An `--accept` names a row the run's transaction wrote at `RECIPE_FORM`, which does not leave a
-    row to mark (`FlagRefusal.ROW_NORMALISED`): the transaction rolls back whole, including each
-    such `--accept` as `accepts_refused` lists one."""
+    """An `--accept` names a row the run wrote, so the transaction rolls back whole."""
 
     def __init__(self, refused: list[dict[str, str]]) -> None:
         super().__init__("row_normalised")
@@ -504,9 +467,7 @@ class AcceptsRefused(Exception):
 
 @dataclass(frozen=True)
 class _Skip:
-    """A row the run leaves at schema version 1, its reasons in `RecipeSkip` order, the holder
-    of the key it would take, and `written`, the mark the run wrote on it for an `--accept`
-    (`recipe_store.FROZEN_MARK`), else `None`."""
+    """A row the run leaves at schema version 1."""
 
     plan: Plan
     reasons: tuple[RecipeSkip, ...]
@@ -515,15 +476,12 @@ class _Skip:
 
     @property
     def body(self) -> Mapping[str, Any]:
-        """The row's recipe as the run leaves it, the mark it wrote included."""
         body = self.plan.stored
         return body if self.written is None else {**body, FROZEN_MARK: self.written}
 
     @property
     def accepted(self) -> str | None:
-        """The owner's mark the row has as the run leaves it, written by this run or an
-        earlier one, else `None`. A mark that is no string leaves the body unreadable, and a
-        body that is no JSON object has no mark."""
+        """A mark that is no string leaves the body unreadable."""
         body = self.body
         if not isinstance(body, Mapping):
             return None
@@ -532,8 +490,7 @@ class _Skip:
 
     @property
     def verdict(self) -> Settleable | Frozen:
-        """The verdict of the row as the run leaves it (`replay_verdict.replay_verdict`), the
-        mark it wrote included. A row left at version 1 is never `Replayable`."""
+        """A row left at version 1 is never `Replayable`."""
         verdict = replay_verdict(self.body)
         assert not isinstance(verdict, Replayable)
         return verdict
@@ -541,16 +498,11 @@ class _Skip:
 
 @dataclass(frozen=True)
 class _Swept:
-    """What one transaction of the run did: each row it wrote, with whether it retired it, and
-    each row it left, both in table order."""
-
     written: list[tuple[Plan, bool]]
     skips: list[_Skip]
 
 
 class RolledBack(Exception):
-    """A dry run's transaction, rolled back once it has swept, including what it did."""
-
     def __init__(self, swept: _Swept) -> None:
         super().__init__("dry run")
         self.swept = swept
@@ -558,17 +510,12 @@ class RolledBack(Exception):
 
 @dataclass(frozen=True)
 class Run:
-    """The id and start of one run of `normalise-recipes` or `rekey-left-out-recipes`, which
-    each pre-image it writes includes."""
-
     run_id: str
     run_at: datetime
 
 
 class SweptElsewhere(Exception):
-    """A row the run planned is not the one it read when the run locks it: it is missing,
-    `normalise-recipes` finds it at schema version 2, or `rekey-left-out-recipes` finds another
-    body. Another run or a request wrote it."""
+    """A planned row changed between planning and locking: another run or a request wrote it."""
 
     def __init__(self, pair: str) -> None:
         super().__init__(pair)
@@ -576,13 +523,12 @@ class SweptElsewhere(Exception):
 
 
 def in_passes[T, B](items: Sequence[T], attempt: Callable[[T], B | None]) -> list[tuple[T, B]]:
-    """Call `attempt` on each of `items`, in order, and again on each it returned a blocker for,
-    pass after pass while a pass settles at least one item, and return each item still blocked
-    when a pass settles none, with the blocker its last attempt returned.
+    """Call `attempt` on each item, retrying those it returns a blocker for while a pass settles
+    any.
 
-    A row waiting on a replay key assigned to another row of the same task settles once that row moves
-    off the key, whichever of the two comes first in `items`. Rows that wait on each other in a
-    cycle never settle, and each is returned with the row it waits on."""
+    A row waiting on a replay key settles once the holder moves off it, whatever the order. Rows
+    waiting on each other in a cycle never settle and are returned with their blockers.
+    """
     waiting = list(items)
     while True:
         blocked = [(item, blocker) for item in waiting if (blocker := attempt(item)) is not None]
@@ -593,19 +539,13 @@ def in_passes[T, B](items: Sequence[T], attempt: Callable[[T], B | None]) -> lis
 
 @dataclass(frozen=True)
 class _SweepTables:
-    """The recipe table a run writes and the table its pre-images go to."""
-
     recipes: str
     preimages: str
 
 
 STORED = _SweepTables(recipes="datasets.frame_recipe", preimages="datasets.frame_recipe_preimage")
-"""The tables a real run writes."""
-
 
 _DRY = _SweepTables(recipes="sweep_frame_recipe", preimages="sweep_frame_recipe_preimage")
-"""The temporary tables a dry run writes, which `dry_copy` creates."""
-
 
 _RECIPE_ROW = (
     "subject_id, content_version, normal_form_hash, replay_key, recipe, recorded_at, superseded_at"
@@ -613,15 +553,11 @@ _RECIPE_ROW = (
 
 
 def dry_copy(tx: Transaction, plans: Sequence[Plan], *, accepts: frozenset[str]) -> _SweepTables:
-    """Create `_DRY`'s temporary tables in `tx`, with the recipe table's primary key and partial
-    unique index on live replay keys, copy into them every row a run of `plans` marking the
-    rows `accepts` names reads, and return them.
+    """Copy the rows a run reads into temporary tables with the same primary key and partial unique
+    index.
 
-    A run reads the row of each plan it would write or mark and the live holder of each replay
-    key it would give, and moves keys only onto keys of that set, so the copy answers every statement
-    of the run as the stored table would when the copy was taken. Plain reads do not take any row
-    locks, so a dry run has none on `datasets.frame_recipe` and does not keep any recipe write
-    waiting. The tables are dropped when the dry run's transaction rolls back.
+    A run moves keys only onto keys of that set, so the copy answers as the stored table would.
+    Plain reads take no row locks, so a dry run keeps no recipe write waiting.
     """
     tx.execute(
         f"CREATE TEMPORARY TABLE {_DRY.recipes} ("
@@ -661,9 +597,9 @@ def dry_copy(tx: Transaction, plans: Sequence[Plan], *, accepts: frozenset[str])
 
 
 def _copy_holders(tx: Transaction, tables: _SweepTables, replay_key: str) -> None:
-    """Copy into a dry run's `tables` the live stored row with `replay_key` when the copy
-    has no row of its pair, so a row the analysis route stores while the dry run reads is met
-    as the real run meets it. A real run's `tables` are the stored ones, and do not need any copy."""
+    """Copy in a live stored row stored while the dry run reads, so it is met as a real run meets
+    it.
+    """
     if tables == STORED:
         return
     tx.execute(
@@ -683,13 +619,10 @@ def upgrade_rows(
     now: Clock,
     tables: _SweepTables,
 ) -> _Swept:
-    """Write each planned row that has no skip reason in `tables` through `tx`, as
-    `run_normalise_recipes` describes, with its pre-image under `run` (`write_upgrade`), write
-    the owner's mark on each row `accepts` names that it leaves, with its pre-image too
-    (`_accepted`), and return what it wrote and left.
+    """Write each planned row without a skip reason, and each accept mark, each with a pre-image.
 
     Raises:
-        SweptElsewhere: A row it would write or mark has a schema version other than 1.
+        SweptElsewhere: A row it would write or mark is not at schema version 1.
         AcceptsRefused: `accepts` names a row it wrote.
     """
     order = {plan.pair: index for index, plan in enumerate(plans)}
@@ -697,7 +630,7 @@ def upgrade_rows(
     pending = [plan for plan in plans if plan.upgraded is not None]
     live: dict[str, bool] = {}
     for plan in pending:
-        # The lock has the row against a second run until this transaction ends.
+        # The lock keeps a second run off the row until this transaction ends.
         row = tx.fetch_one(
             f"SELECT recipe, superseded_at FROM {tables.recipes} "
             "WHERE subject_id = %s AND content_version = %s FOR UPDATE",
@@ -712,8 +645,7 @@ def upgrade_rows(
     def upgrade(plan: Plan) -> str | None:
         upgraded = cast(dict[str, Any], plan.upgraded)
         _copy_holders(tx, tables, upgraded["replay_key"])
-        # The replay key's unique index covers live rows alone, so a superseded row claims no
-        # key and is written beside any holder.
+        # The replay key's unique index covers live rows alone, so a superseded row claims no key.
         held = (
             tx.fetch_one(
                 "SELECT subject_id, content_version, normal_form_hash, replay_key, recipe "
@@ -736,7 +668,7 @@ def upgrade_rows(
             if taker is None:
                 written.append((plan, held is not None))
             else:
-                # A live row the route wrote after the holder check took the key first.
+                # A live row the v1 API wrote after the holder check took the key first.
                 skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=taker.holder))
         else:
             skips.append(_Skip(plan, (RecipeSkip.REPLAY_KEY_HELD,), holder=holder))
@@ -747,8 +679,7 @@ def upgrade_rows(
         for plan, holder in in_passes(pending, upgrade)
     )
     written.sort(key=lambda item: order[item[0].pair])
-    # The accepts are judged once the write set is settled, so a row the run planned to write
-    # but left, as `replay_key_held`, takes its mark.
+    # Judged after the write set settles, so a planned row left as `replay_key_held` takes its mark.
     if normalised := [
         {"pair": plan.pair, "reason": FlagRefusal.ROW_NORMALISED.value}
         for plan, _ in written
@@ -764,14 +695,11 @@ def upgrade_rows(
 
 
 def _accepted(tx: Transaction, skip: _Skip, *, run: Run, tables: _SweepTables) -> _Skip:
-    """Write the owner's mark (`recipe_store.FROZEN_MARK`) on `skip`'s row, which the run
-    leaves at schema version 1, with its first skip reason, with the row's pre-image under
-    `run` (`_write_preimage`), and return the skip with the mark it wrote. The mark is written
-    on the row as locked, so the body keeps its other fields, and its hashes and
-    `superseded_at` stay, so a restore of the run takes the mark off and leaves the rest.
+    """Mark a row left at version 1, with a pre-image. The body's other fields, the hashes and
+    `superseded_at` stay, so a restore takes off the mark alone.
 
     Raises:
-        SweptElsewhere: The row has a schema version other than 1.
+        SweptElsewhere: The row is not at schema version 1.
     """
     plan = skip.plan
     pair = (plan.spec_id, plan.content_version)
@@ -784,8 +712,7 @@ def _accepted(tx: Transaction, skip: _Skip, *, run: Run, tables: _SweepTables) -
         raise SweptElsewhere(plan.pair)
     mark = skip.reasons[0].value
     marked = {**cast(Mapping[str, Any], row["recipe"]), FROZEN_MARK: mark}
-    # The mark leaves the replay key as it is, so no unique index can refuse it and the
-    # savepoint only keeps the row and its pre-image together.
+    # No unique index can refuse a mark; the savepoint keeps the row and its pre-image together.
     tx.execute("SAVEPOINT recipe_upgrade", ())
     _write_preimage(
         tx,
@@ -805,8 +732,7 @@ def _accepted(tx: Transaction, skip: _Skip, *, run: Run, tables: _SweepTables) -
 
 
 def is_current_twin(held: Mapping[str, Any], upgraded: Mapping[str, Any]) -> bool:
-    """Whether the live row `held` is a schema version 2 row of the recipe `upgraded`: its body
-    states `RECIPE_FORM` and gives its hashes, which are `upgraded`'s."""
+    """Whether the live row `held` is a version 2 row of the same recipe as `upgraded`."""
     body = held["recipe"]
     if form_of(body) != RECIPE_FORM:
         return False
@@ -818,14 +744,11 @@ def is_current_twin(held: Mapping[str, Any], upgraded: Mapping[str, Any]) -> boo
 
 
 UNIQUE_VIOLATION = "23505"
-"""The SQLSTATE of a write a unique index refuses."""
 
 
 @dataclass(frozen=True)
 class KeyTaken:
-    """A live row took the replay key a write would give its row: `holder`, its
-    `spec_id@content_version`, `None` when it does not have the key by the time the run
-    reads it."""
+    """`holder` is `None` when the row no longer has the key by the time it is read."""
 
     holder: str | None
 
@@ -839,18 +762,10 @@ def write_upgrade(
     now: Clock,
     tables: _SweepTables,
 ) -> KeyTaken | None:
-    """Write `plan`'s upgraded body and hashes on its row, retiring it when `superseding`, with
-    the row's pre-image under `run`, and return `None`; or, when a live row has taken its new
-    replay key since the run looked, leave `plan`'s row as it was and name that row
-    (`KeyTaken`).
+    """Write a row's upgrade and its pre-image, or leave both when a live row has taken the new key.
 
-    The pre-image (`datasets.frame_recipe_preimage`) copies the row's old body, hashes and
-    `superseded_at` in the database, so `restore-recipes` puts back what the row had, and
-    records what the rewrite writes, so a restore can tell a row changed since. The route keeps
-    writing while the run does, and a row it inserts after the run's holder check, or commits
-    while the update waits on it, trips the key's unique index. Both statements run under a
-    savepoint, so that refusal rolls back this row and its pre-image alone and the run includes
-    on.
+    Writers may store rows during the run, so both statements run under a savepoint and a unique
+    violation rolls back this row alone.
     """
     upgraded = cast(dict[str, Any], plan.upgraded)
     retired_at = now() if superseding else None
@@ -907,12 +822,9 @@ def _write_preimage(
     retired_at: datetime | None,
     tables: _SweepTables,
 ) -> None:
-    """Write the pre-image of `pair`'s row under `run` to `tables.preimages`
-    (`datasets.frame_recipe_preimage` on a real run), before the run rewrites it: the
-    `schema_version` the old body states (`stated`, null when it states no integer), the row's
-    body, hashes and `superseded_at` copied in the database, and what the rewrite writes, `swept` (the body, `normal_form_hash` and `replay_key`) and
-    the `superseded_at` it leaves, either the row's stored value or `retired_at`. Every rewrite of a run goes
-    through it, so `restore-recipes` puts back each one."""
+    """Every rewrite of a run goes through here, before the row changes, so `restore-recipes` can
+    put each one back.
+    """
     body, normal_form_hash, replay_key = swept
     tx.execute(
         f"INSERT INTO {tables.preimages} "
@@ -937,8 +849,6 @@ def _write_preimage(
 
 
 def emit_skip(skip: _Skip, *, draws: Mapping[str, Draws] | None) -> None:
-    """One `datasets_recipe_normalise_skipped` line for `skip`, naming for a row this run marked
-    the card heads and live share slots drawing it (`draws`, `None` when unknown)."""
     plan, found = skip.plan, skip.plan.found
     undetermined = () if found is None else found.undetermined
     detail: dict[str, Any] = {}
@@ -998,6 +908,5 @@ def emit_skip(skip: _Skip, *, draws: Mapping[str, Draws] | None) -> None:
 
 
 def _holds_shared_root(recipe: Mapping[str, Any]) -> bool:
-    """Whether a root of `recipe` is marked `RENDERING_SHARED` true, which data-mcp's replay
-    refuses, so the card drawing its frame stops refreshing."""
+    """data-mcp's replay refuses a shared root, so the card drawing the frame stops refreshing."""
     return any(root.get(RENDERING_SHARED) is True for root in recipe["roots"])

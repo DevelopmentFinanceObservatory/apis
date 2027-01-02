@@ -1,6 +1,3 @@
-"""A list without a member, then summed, against the sum that leaves the member out, over random
-frames of the parties of the recorded code index and of places."""
-
 from __future__ import annotations
 
 import json
@@ -18,7 +15,7 @@ from dfo_analysis_engine.run.evaluate import Policy, RootFrame, evaluate
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.verbs.leave_out import Covered, with_coverage
 from dfo_apis.datasets.analysis.runner.covering import core_contributors, left_out_covers
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
+from dfo_apis.datasets.analysis.runner.requests import DatasetRoot
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, Stores, dataset
 from tests.apis.datasets.analysis.runner.test_analysis_leave_out import (
@@ -70,9 +67,8 @@ _FIRST_REASONS = {"place_levels_mixed", "op_spec_invalid"}
 @cache
 def _root() -> Any:
     frame = _flows(_DONOR, ("country/GBR", "2024", 1.0))
-    tree = AnalysisRequest.model_validate({"tree": _sum(dataset(AID, AID_V1))}).tree
-    data: Any = tree.inputs.data  # ty: ignore[unresolved-attribute]
-    return _reading(Stores(), frame, _DAC2A, _INDEX).resolve(data, latest=False, trace_id=None)
+    root = DatasetRoot(spec_id=AID, content_version=AID_V1)
+    return _reading(Stores(), frame, _DAC2A, _INDEX).resolve(root, latest=False)
 
 
 @cache
@@ -112,9 +108,6 @@ def _over(tree: dict[str, Any], verb: str, **parameters: Any) -> dict[str, Any]:
 
 
 def _trees(column: str, member: str, *, growth: bool) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The sum without `member`, and the sum of the list without it, each of the growth of the
-    figures where `growth`."""
-
     def grown(tree: dict[str, Any], *by: str) -> dict[str, Any]:
         window = {"window_start": _YEARS[0], "window_end": _YEARS[1], "change": "absolute"}
         return _over(tree, "growth", entity_by=by, **window) if growth else tree
@@ -128,7 +121,6 @@ def _trees(column: str, member: str, *, growth: bool) -> tuple[dict[str, Any], d
 
 
 def _outcome(tree: dict[str, Any], frame: Frame) -> tuple[str | dict[str, Any], dict[str, Any]]:
-    """The figure by period, or the code of the refusal, and what the steps state together."""
     try:
         done = evaluate(tree, {0: RootFrame(ref=_REF, frame=frame)}, policy=_policy())
     except AnalysisRefused as refused:
@@ -152,7 +144,6 @@ def _kind(party: str) -> str | None:
 
 
 def _by_year(rows: list[tuple[str, str, float]], *, growth: bool) -> dict[str, float]:
-    """The sum of `rows` by period, or of what each changed by over the window."""
     sums: dict[str, float] = {}
     for _, year, value in rows:
         sums[year] = sums.get(year, 0.0) + value
@@ -182,22 +173,13 @@ def _frame(column: str, *rows: tuple[str, str, float]) -> Frame:
 def test_a_list_without_a_member_then_summed_is_the_sum_without_it(
     growth: bool, frames: int
 ) -> None:
-    """The two give one figure with the same facts stated, or are both refused, with these
-    differences.
+    """Both give one figure or both refuse, except where the later sum sees the list without the
+    member's row:
 
-    - The member's row went before the later sum settled its totals. A total that only the
-      member stood beside is dropped by the first and refused `place_levels_mixed` by the second.
-    - Both are refused, and the sum names what it meets first: it settles the totals with the
-      member's row beside them, and finds no row left (`_FIRST_REASONS`).
-    - A period only the member has a row in is in no row of the list (`groups_left_empty`).
-    - The step that lists the members counts the row of a party total, which no sum adds
-      (`left_out_refs`).
-    - A region the sum leaves out goes with the countries it covers, and the places that stay are
-      of one level. The sum meets two levels in the rows it reads and is refused
-      `place_levels_mixed`. The list gives the figure of the places that stay.
-    - The list leaves out the row of a party total alone, which no sum of members adds. The sum
-      finds no row to leave out and is refused `left_out_member_absent`. The list gives the
-      figure of the rows that stay, and its step counts the row that went.
+    - totals beside only the member, and place levels, are settled after it went;
+    - a sum that refuses names what it meets first (`_FIRST_REASONS`);
+    - a period only the member has is in no row of the list;
+    - the listing step counts a party total's row, which no sum adds.
     """
     pick = random.Random(1)
     seen: set[str] = set()

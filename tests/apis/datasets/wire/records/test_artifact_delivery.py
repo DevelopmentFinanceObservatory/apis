@@ -1,5 +1,3 @@
-"""Test artifact filenames by media type and the attachment disposition header."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone

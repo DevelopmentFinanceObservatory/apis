@@ -1,11 +1,5 @@
-"""Every graph read on the search paths sees the catalogue bound at request entry.
-
-The origin client reads the bound catalogue on the calling thread and raises when none is
-bound. A recording proxy stands in for it here: it reads the catalogue the same way before
-each call and records what it saw and on which thread. The catalogue service serves a
-permissive catalogue with its own build id, so a read that saw the test thread's fake
-catalogue, or none, is told apart from one that saw the request's, and recall keeps the
-candidates the answer needs.
+"""Every graph read on the search paths must see the catalogue bound at request entry. The served
+catalogue has a distinct build id, which tells it apart from the test thread's fake.
 """
 
 from __future__ import annotations
@@ -37,8 +31,7 @@ pytestmark = pytest.mark.usefixtures(
 
 _REQUEST_BUILD = "request-catalogue"
 
-# Threads of the pools that request work fans out to, as opposed to the request's own
-# `asyncio.to_thread` hops.
+# Pools that request work fans out to, as opposed to `asyncio.to_thread` hops.
 _POOL_THREAD_PREFIXES = ("obs-preview", "search-place-options", "ThreadPoolExecutor")
 
 
@@ -50,8 +43,6 @@ class _Read:
 
 
 class _CatalogueReadingGraph:
-    """Forwards every call to `inner` after reading the bound catalogue on the calling thread."""
-
     def __init__(self, inner: object, reads: list[_Read]) -> None:
         self._inner = inner
         self._reads = reads
@@ -74,7 +65,6 @@ class _CatalogueReadingGraph:
 
 @pytest.fixture
 def request_catalogue() -> Iterator[None]:
-    """Serve a permissive catalogue with its own build id from the process-wide service."""
     service = fake_catalogue_service(FakeCatalogue(build_id=_REQUEST_BUILD))
     with catalogue_service_module.singleton.poisoned_for_test(service):
         yield
@@ -91,7 +81,6 @@ def _assert_every_read_saw_the_request_catalogue(reads: list[_Read]) -> None:
 
 
 def test_the_recording_proxy_reports_a_read_with_no_catalogue_bound() -> None:
-    """Control: a read on a thread with no binding is recorded as unbound."""
     reads: list[_Read] = []
     proxy = _CatalogueReadingGraph(FakeGraph(), reads)
     call: Callable[[], object] = lambda: proxy.node_label("country/KEN")  # noqa: E731

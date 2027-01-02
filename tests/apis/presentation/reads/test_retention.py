@@ -1,5 +1,3 @@
-"""The retention a card states is that of the frame its load reads."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -19,7 +17,6 @@ _STORED_AT = datetime(2025, 10, 1, tzinfo=UTC)
 
 
 def _reader() -> FakeSnapshotReader:
-    """A collapse whose own frame aged out of the working tier, over a pinned raw base."""
     reader = FakeSnapshotReader()
     for frame, base, tier in ((_BASE, None, "pinned"), (_COLLAPSE, _BASE, "working")):
         key = (frame.spec_id, frame.content_version)
@@ -61,8 +58,6 @@ def test_a_revoked_base_leaves_its_collapse_with_no_retention():
 
 
 class _EmptyStore:
-    """A dataset store with no rows, which counts its transactions and statements."""
-
     def __init__(self) -> None:
         self.transactions = 0
         self.statements: list[str] = []
@@ -83,11 +78,8 @@ class _EmptyStore:
         self.statements.append(sql)
 
 
-def test_a_frame_no_store_records_makes_three_reads_with_every_setting_off(monkeypatch):
-    """The v1 version read, the keyed `datasets.v2_version` read and the withdrawal check: a card
-    on a v2 version states its retention after a v2 setting is turned off."""
-    for name in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"):
-        monkeypatch.delenv(name, raising=False)
+def test_a_frame_no_store_records_makes_three_reads():
+    """The v1 version read, the keyed `datasets.v2_version` read and the withdrawal check."""
     store = _EmptyStore()
     reader = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS)  # ty: ignore[invalid-argument-type]
 

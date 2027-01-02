@@ -1,5 +1,3 @@
-"""The public surface of `check_steps`: error attributes and the bound order."""
-
 from __future__ import annotations
 
 from types import MappingProxyType
@@ -54,8 +52,7 @@ def test_the_count_bound_is_checked_before_the_size_bound() -> None:
 
 
 def test_the_size_bound_counts_utf8_bytes() -> None:
-    # Each "é" is one character and two bytes, so a list under the bound in
-    # characters breaks it in bytes.
+    # Under the bound in characters, over it in bytes.
     label = "é" * (MAX_STEPS_BYTES // 2)
     steps = [{"id": "s1", "op": "retrieve", "input": {**_VERSION, "label": label}}]
     with pytest.raises(StepsError) as excinfo:

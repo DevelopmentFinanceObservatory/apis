@@ -1,19 +1,17 @@
-"""Tests resubmission with measure axes absent from the selected grantEquivalent family.
-
-The padded identity keeps both axes unbound and lists them in `inapplicable_slots`.
-grantEquivalent publishes no alternatives, so the test pads the elected identity itself.
+"""Resubmission with measure axes absent from the selected grantEquivalent family. grantEquivalent
+publishes no alternatives, so the test pads the elected identity itself.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import IdentityBindingUnbound, IdentitySlot
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from search.engine.region.state import EngineOptions
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
     EXTRA_SV,
@@ -41,7 +39,6 @@ KEN = "country/KEN"
 
 
 def arcs_for_row(row) -> dict:
-    """Build a role-bearing StatVar's arcs from its fixture-index row."""
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": row.dcid}]},
@@ -60,7 +57,6 @@ def arcs_for_row(row) -> dict:
 
 
 def _real_nominal_family() -> list:
-    """Return fixture index `grantEquivalent`/`Nominal` rows for the CRS purpose and flow type."""
     index = get_index()
     return [
         row
@@ -105,10 +101,6 @@ def sibling_sdmx(sibling_sv: str) -> FakeSdmxClient:
 def test_an_identity_padded_with_never_asserted_measure_axes_resolves_with_inapplicable_slots(
     monkeypatch,
 ):
-    """Both padded axes stay unbound and appear in `inapplicable_slots`.
-
-    The fixture has no observations, so the result is `no_data` with `no_observations`.
-    """
     result = run(monkeypatch)
     elected_spec = spec_for(result.specs, EXTRA_SV)
     elected_identity = elected_spec.definition.identity
@@ -126,8 +118,8 @@ def test_an_identity_padded_with_never_asserted_measure_axes_resolves_with_inapp
     graph = family_graph(member_rows)
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)
 
-    inp = ResubmitIdentityPayload(identity=padded_identity)
-    region = resolve_spec_resubmit(
+    inp = DefinitionPayload(identity=padded_identity)
+    region = resolve_definition(
         identity_version="spec1",
         inp=inp,
         graph=graph,

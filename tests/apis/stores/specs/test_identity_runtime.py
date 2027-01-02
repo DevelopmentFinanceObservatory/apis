@@ -1,5 +1,3 @@
-"""Cross-service checks for the deployment switch and packaged identity rules."""
-
 import gzip
 import json
 import os
@@ -31,12 +29,12 @@ def test_release_requires_separate_working_and_cutover_files(tmp_path):
     rules = runtime.load_rules(tmp_path)
     assert rules.working == rules.baseline
     assert rules.aliases["later"] == "amount"
-    # The import digest reads the decompressed cutover, so a gzip header's timestamp leaves it.
+    # The digest reads the decompressed cutover, so a gzip header's timestamp does not change it.
     (tmp_path / "cutover.json.gz").write_bytes(
         gzip.compress((CONTRACT / "taxonomy.fixture.json").read_bytes(), mtime=1)
     )
     assert runtime.load_rules(tmp_path).import_digest == rules.import_digest
-    # The digest reads the parsed taxonomy, so the exporting commit leaves it.
+    # The digest reads the parsed taxonomy, so the exporting commit does not change it.
     for commit in ("a" * 40, "b" * 40):
         exported = json.loads((CONTRACT / "taxonomy.fixture.json").read_bytes())
         (tmp_path / "cutover.json.gz").write_bytes(
@@ -51,7 +49,6 @@ def test_release_requires_separate_working_and_cutover_files(tmp_path):
 
 
 def test_import_digest_is_the_same_in_every_process():
-    """Two processes with different hash seeds load one import digest."""
     script = (
         "from dfo_apis.stores.specs import runtime; print(runtime.runtime_rules().import_digest)"
     )
@@ -70,8 +67,9 @@ def test_import_digest_is_the_same_in_every_process():
 
 
 def test_a_cold_load_of_the_packaged_rules_stays_within_its_cpu_allowance():
-    """The session loads the rules before any test, so only a fresh process shows what a new
-    instance spends on them. CPU time leaves out the wait for a busy runner."""
+    """A fresh process shows what a new instance spends, and CPU time leaves out the wait for a busy
+    runner.
+    """
     script = (
         "import time\n"
         "from dfo_apis.stores.specs import runtime\n"
@@ -97,14 +95,11 @@ def test_packaged_taxonomy_names_its_release_and_covers_served_five_tuples():
         "stat_type": "measuredValue",
     }
     assert rules.working.families_for(shape)
-    # Every UN family lists the provenances publishing it, so a definition pinned to one
-    # selects it.
     un = [f for f in rules.baseline.families if f.five_tuple.startswith("undata/")]
     assert un and all(f.datasets for f in un)
     pinned = {"shape": shape, "facets": {"provenance": {"state": "value", "ref": "undata/p/SDG"}}}
     selected = select_family(pinned, rules.baseline.families_for(shape))
     assert selected.id == "@undata/sdg/SERIES-SP_DYN_ADKL|value|measuredValue||"
-    # Base and UN variables form one family per five-tuple, whatever their provenances.
     people = {**shape, "population_type": "Person", "measured_property": "count"}
     (family,) = rules.working.families_for(people)
     assert family.id == "@Person|count|measuredValue||"
@@ -141,8 +136,6 @@ def _version_2():
 def test_enabled_service_round_trip():
     from unittest.mock import patch
 
-    from dfo_apis.datasets.identities.adapter import build_identity_document
-    from dfo_apis.datasets.identities.shape import StatVarShape
     from dfo_apis.search.families.identity_edit import validate_edited_identity
     from dfo_apis.search.models.spec.spec_id import (
         build_spec_identity,
@@ -151,6 +144,7 @@ def test_enabled_service_round_trip():
     )
     from dfo_apis.search.models.terms.identity import BaseIdentity
     from dfo_apis.stores.specs.identity import recompute_identity
+    from tests.apis.datasets._identity_documents import identity_document
 
     taxonomy = runtime.Taxonomy.model_validate_json(
         (CONTRACT / "taxonomy.fixture.json").read_bytes()
@@ -220,11 +214,11 @@ def test_enabled_service_round_trip():
         assert spec_id == identity_spec_id(document)
         stored = recompute_identity(document.model_dump(exclude_none=True))
         assert stored.spec_id == spec_id
-        from dfo_apis.search.models.request import ResubmitIdentityPayload
         from dfo_apis.search.models.terms.identity import legacy_read_identity
-        from search.engine.region.resubmit import _member_query_payload
+        from search.engine.region.definition_read import _member_query_payload
+        from search.engine.region.definition_request import DefinitionPayload
 
-        read = _member_query_payload(ResubmitIdentityPayload(identity=document, entity_groups=None))
+        read = _member_query_payload(DefinitionPayload(identity=document, entity_groups=None))
         assert read.identity == legacy_read_identity(document)
         assert read.identity.identity_version == "spec1"
         assert read.minted_as == document
@@ -349,18 +343,7 @@ def test_enabled_service_round_trip():
             (measure,) = related.related_measures(group, BaseIdentity.model_validate(result))
             assert measure.definition.identity.family == "type"
         _check_composite_queries()
-        pin = build_identity_document(
-            StatVarShape(
-                stat_var="dcid:MalariaGrantDisbursements",
-                declared_roles=(),
-                slots=(),
-                measured_property="amount",
-                population_type="FinancialFlow",
-                stat_type=None,
-                measurement_denominator=None,
-            ),
-            scope=None,
-        )
+        pin = identity_document("MalariaGrantDisbursements")
         assert pin["identity_version"] == "spec1"
         pinned = recompute_identity({**pin, "identity_version": 2})
         assert recompute_identity(pinned.identity) == pinned
@@ -525,9 +508,6 @@ _DAC1 = "provenance/OECDDAC1"
 
 
 def _mint_taxonomy():
-    """A taxonomy as the builder writes one: the CRS and DAC1 families of a declared
-    shape, both publishing total commitments beside their own breakdowns, and the one
-    family of a base shape whose provenances carry different breakdowns."""
     from dfo_apis.stores.specs.v2 import Family
 
     total = {"financialObligationType": "Commitment"}
@@ -591,10 +571,6 @@ def _slots(bound: tuple[str, str], *unbound: str) -> list:
 
 @pytest.mark.usefixtures("_version_2")
 def test_a_fresh_mint_keeps_open_slots_of_the_elected_family():
-    """A fresh query whose variables span several families of a declared shape states the
-    family of the dataset the engine read; on a base shape it states the shape's one family
-    with no sources. Either way it keeps the slots it left open unbound and writes no slot
-    it left open as absent."""
     from unittest.mock import patch
 
     from dfo_apis.search.models.spec.spec_id import build_spec_identity
@@ -644,10 +620,6 @@ def test_a_fresh_mint_keeps_open_slots_of_the_elected_family():
 
 
 def _check_derived_mints_read_the_base_family(shape, slots, sources, family):
-    """An edit, a related measure and a sibling measure of a definition state `family`,
-    the family the base states: on a declared shape they read the datasets of that family
-    where the variable they read sits in several families, and on a base shape they take
-    the shape's one family."""
     from unittest.mock import patch
 
     from dfo_apis.search.families.series.facts import FiveTuple

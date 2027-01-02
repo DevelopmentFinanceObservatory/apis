@@ -44,28 +44,21 @@ from dfo_data_tools.materialise.vocabulary.continued_series import continuation_
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 _SERIES_ID_COLUMN = "series_id"
-"""The column of a resolved chart's rows (`_resolved_chart_rows`) that keeps its series apart. It
-groups points and is no label."""
+"""It groups the points of a resolved chart's series and is no label."""
 _SERIES_COLUMN = "series"
-"""The column of those rows that holds the series' label, which each drawing reads by name."""
+"""Each drawing reads the series' label from this column by name."""
 
 
 def _enrichment_columns(columns: Sequence[str]) -> frozenset[str]:
-    """Every column the rows can add beside `stat_var`, the roles and the facets in `columns`,
-    named as the rows' writer names them (`files.enrichment_requests`)."""
     return frozenset(f"{column}_{field}" for column, field in enrichment_requests(columns))
 
 
 def _roles(*, columns: Sequence[str]) -> tuple[str, ...]:
-    """The entity-role columns of a component's served rows (`role_columns`), leaving out the
-    enrichment columns (`_enrichment_columns`) and the two columns of a resolved chart's
-    series."""
     beside = _enrichment_columns(columns) | {_SERIES_ID_COLUMN, _SERIES_COLUMN}
     return tuple(role for role in role_columns(columns=columns) if role not in beside)
 
 
 def component_csv(rows: Sequence[Mapping[str, Any]]) -> bytes:
-    """Export the component's displayed rows in the same order and with the same cells."""
     columns = list(dict.fromkeys(key for row in rows for key in row))
     if not columns:
         return b""
@@ -99,7 +92,6 @@ _CELL_TEXT = 14
 _TICK_TEXT = 22
 _BAR_TEXT = 32
 _LEGEND_TEXT = 28
-"""The most characters a table cell, an axis tick, a bar's name and a legend entry print."""
 _FONT_FILE = Path(__file__).with_name("fonts") / "DejaVuSans.ttf"
 
 type _Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
@@ -115,9 +107,9 @@ def _clip(text: object, size: int) -> str:
 
 
 def _short_labels(labels: Sequence[str], *, size: int) -> list[str]:
-    """`labels` within `size` characters each and all different. Labels that read the same once cut
-    lose the words they share instead ("Official…net disbursements"), and one that repeats another
-    has its position after it."""
+    """Labels that read the same once cut lose the words they share, and a repeat has its position
+    after it.
+    """
     alike: dict[str, set[str]] = {}
     for label in labels:
         alike.setdefault(_clip(label, size), set()).add(label)
@@ -135,8 +127,6 @@ def _short_labels(labels: Sequence[str], *, size: int) -> list[str]:
 
 
 def _from_difference(label: str, group: Collection[str], *, size: int) -> str:
-    """The start of `label` and, from the first word in which the labels of `group` differ, the
-    rest."""
     shared = re.sub(r"\w+$", "", commonprefix(list(group)))  # noqa: RUF071 (words, no path)
     rest = _clip(label[len(shared) :], size - size // 3 - 1)
     return f"{label[: size - len(rest) - 1].rstrip()}…{rest}"
@@ -173,9 +163,7 @@ def _period(label: object) -> tuple[str, int] | None:
 
 
 def _unit_cell(unit: object) -> object:
-    """The logical unit behind a served row's unit text (`files.served_unit_text`: a ref as
-    it is, a converted or composed unit as its JCS object), a Parquet struct, or a resolved
-    chart's JSON cell."""
+    """The logical unit behind a served row's unit text (`native_units.served_unit_text`)."""
     if isinstance(unit, str) and unit.startswith("{"):
         try:
             return json.loads(unit)
@@ -196,14 +184,11 @@ def _unit_cell(unit: object) -> object:
 
 
 def _variable_text(ref: str) -> str:
-    """The words for the variable `ref` of a unit that has no label: a general one for the id of a
-    calculation, which says nothing to a reader."""
+    """A calculation's id says nothing to a reader, so it gets a general word."""
     return CALCULATED if is_calculated(ref) else ref.removeprefix("dcid:")
 
 
 def _unit_text(unit: object, *, one: bool = False) -> str:
-    """A unit in words, a countable noun in the plural ("Years", "Deaths per Person"), or in the
-    singular after the number 1 ("Year", "Death per Person")."""
     cell = _unit_cell(unit)
     if isinstance(cell, Mapping):
         if "numerator" in cell and "denominator" in cell:
@@ -232,10 +217,9 @@ def _unit_text(unit: object, *, one: bool = False) -> str:
 
 
 def _cell_text(row: Mapping[str, Any], column: str) -> str:
-    """The words of a row's cell: the label served beside it, else the cell itself, and "" for a
-    cell with neither. A converted unit is short ("USD/current") so that a table's narrow column
-    has its currency and prices, and a quotient has its label only where that names both units
-    (`quotient_label`)."""
+    """`""` for a cell with neither label nor value. A converted unit is short so that a narrow
+    column has its currency and prices.
+    """
     value = row.get(column)
     if column == UNIT_COLUMN:
         stated = row.get(f"{UNIT_COLUMN}_label")
@@ -271,7 +255,6 @@ def _series(
     selected: str | None,
     continuation: Continuation | None = None,
 ) -> dict[str, list[_Point]]:
-    """Group observation grains and join only the estimates recorded as continuations."""
     columns = tuple(dict.fromkeys(key for row in rows for key in row))
     roles = _roles(columns=columns)
     coordinates = tuple(
@@ -352,8 +335,9 @@ def _series(
 
 
 def _step(points: Sequence[_Point], *, chart: Iterable[Sequence[_Point]]) -> int:
-    """The periods between two neighbouring reports of a series, its shortest gap. Two reports tell
-    no gap from a step, so a series with fewer than three takes the shortest gap on the `chart`."""
+    """Two reports tell no gap from a step, so a series with fewer than three takes the shortest gap
+    on the `chart`.
+    """
     ticks = {point.tick for point in points}
     series = [ticks] if len(ticks) > 2 else [{point.tick for point in each} for each in chart]
     return min(
@@ -363,7 +347,6 @@ def _step(points: Sequence[_Point], *, chart: Iterable[Sequence[_Point]]) -> int
 
 
 def _segments(points: Sequence[_Point], *, step: int) -> list[list[_Point]]:
-    """Break a line at an absent observation or where a report `step` periods on is missing."""
     lines: list[list[_Point]] = []
     last: _Point | None = None
     for point in points:
@@ -389,9 +372,9 @@ def _table(
     *,
     show_values: bool = False,
 ) -> str:
-    """Draw the first rows, each cell in words (`_cell_text`). The columns that describe another
-    one are left out, and the period, the value and the unit always have a place. With
-    `show_values`, a chart's rows, the other columns are the ones that tell its series apart."""
+    """Draw the first rows, each cell in words. The period, the value and the unit always have a
+    place.
+    """
     served = tuple(dict.fromkeys(key for row in rows for key in row))
     beside = _enrichment_columns(served) | {_SERIES_ID_COLUMN}
     columns = [column for column in served if column not in beside]
@@ -435,8 +418,7 @@ def _table(
 
 @dataclass(frozen=True, slots=True)
 class _ValueAxis:
-    """The scale and the bounds a chart states for its values, `None` for a bound that follows the
-    data."""
+    """`None` for a bound that follows the data."""
 
     log: bool = False
     low: float | None = None
@@ -456,8 +438,7 @@ def _value_axis(chart: Mapping[str, Any]) -> _ValueAxis:
 def _value_scale(
     values: Sequence[float], *, axis: _ValueAxis
 ) -> tuple[Callable[[float], float], list[float]]:
-    """Where a value lies along `axis`, 0 at its low end and 1 at its high end, and the values of
-    its grid lines. An end that follows the data has every one of `values` and zero inside it."""
+    """An end that follows the data has every value and zero inside it."""
     if axis.log:
         return _log_scale(values, axis=axis)
     ends = [
@@ -474,9 +455,7 @@ def _value_scale(
 def _log_scale(
     values: Sequence[float], *, axis: _ValueAxis
 ) -> tuple[Callable[[float], float], list[float]]:
-    """`_value_scale` for a logarithmic axis of `values`, which are all positive, as the drawing
-    requires. An end that follows the data is the power of ten beyond it, and zero lies below every
-    one."""
+    """`values` must all be positive. Zero lies below every power of ten."""
     low = math.log10(axis.low) if axis.low else math.floor(math.log10(min(values)))
     high = math.log10(axis.high) if axis.high else math.ceil(math.log10(max(values)))
     if high <= low:
@@ -513,7 +492,6 @@ def _axes(
 def _rank_axis(
     draw: ImageDraw.ImageDraw, values: list[float], font: _Font
 ) -> Callable[[float], float]:
-    """The value axis of ranks, with 1 at the top and whole numbers beside it."""
     left, top, right, bottom = _PLOT
     last = max(2, math.ceil(max(values)))
 
@@ -647,8 +625,9 @@ def _dated_bars(
     *,
     axis: _ValueAxis,
 ) -> None:
-    """Draw one bar per period, over a time axis. Bars start at zero, or at the end of the value
-    axis nearest to it where a stated range leaves zero out."""
+    """Bars start at zero, or at the end of the value axis nearest to it where a stated range leaves
+    zero out.
+    """
     y = _axes(draw, [value for _, value in bars], font, axis=axis)
     left, top, right, bottom = _PLOT
     start = min(max(y(0.0), top), bottom)
@@ -669,7 +648,6 @@ def _named_bars(
     *,
     axis: _ValueAxis,
 ) -> None:
-    """Draw one bar per line, with its name beside it, from where `_dated_bars` starts them."""
     left, top, right, bottom = _NAMED_PLOT
     place, grid = _value_scale([value for _, value in bars], axis=axis)
 
@@ -740,8 +718,6 @@ def _key_number(
     *,
     of: str,
 ) -> None:
-    """Draw the figure of `row` with its year and unit, then its change, then what it is the figure
-    `of`."""
     value = _number(row.get(VALUE_COLUMN))
     headline = _display_number(value) if value is not None else "No value"
     headline_font = _font(min(54, 1400 // max(len(headline), 1)))
@@ -765,12 +741,9 @@ def _key_number(
 
 
 _FIGURE_TEXT = 82
-"""The most characters of a line under a key number."""
 
 
 def _figure_of(row: Mapping[str, Any]) -> str:
-    """The measure, the parties and the codes of the one figure `row`, which its dataset can have
-    beside those of other parties: "Gross ODA · Germany · Ethiopia"."""
     columns = [STAT_VAR_COLUMN, *_roles(columns=tuple(row))]
     return " · ".join(
         dict.fromkeys(text for column in columns if (text := _cell_text(row, column)))
@@ -778,8 +751,7 @@ def _figure_of(row: Mapping[str, Any]) -> str:
 
 
 def _stated_unit(row: Mapping[str, Any]) -> str | None:
-    """The unit of `row` in the words of its label, `None` for a row without one or whose label
-    states the prices of a quotient alone."""
+    """`None` without a unit label, or when the label states only the prices of a quotient."""
     stated = row.get(f"{UNIT_COLUMN}_label")
     cell = _unit_cell(row.get(UNIT_COLUMN))
     if not stated or (
@@ -790,7 +762,6 @@ def _stated_unit(row: Mapping[str, Any]) -> str | None:
 
 
 def _unit_of(row: Mapping[str, Any], *, one: bool = False) -> str:
-    """The unit of `row` in the words of its label, else of its cell."""
     stated, cell = _stated_unit(row), row.get(UNIT_COLUMN)
     if stated is not None and isinstance(_unit_cell(cell), Mapping):
         return stated
@@ -798,7 +769,6 @@ def _unit_of(row: Mapping[str, Any], *, one: bool = False) -> str:
 
 
 def _names_both(label: str) -> bool:
-    """Whether the `label` of a quotient names both units, where any other states its prices."""
     return label == RATIO or PER in label
 
 
@@ -807,8 +777,6 @@ _CITE_AS_TOP = 366
 
 
 def _sources(draw: ImageDraw.ImageDraw, component: Mapping[str, Any], *, top: int) -> str:
-    """Draw each source of a source card or a citation from `top` down, its name over its licence,
-    and the citation link under them."""
     name_font, small_font = _font(16), _font(13)
     named = list(
         dict.fromkeys(
@@ -831,8 +799,6 @@ def component_png(
     continuation: Continuation | None = None,
     dataset_title: str | None = None,
 ) -> bytes:
-    """Draw a labelled, bounded PNG preview of the component's displayed data, under its own title
-    or else that of its dataset."""
     image = Image.new("RGB", _SIZE, _BACKGROUND)
     draw = ImageDraw.Draw(image)
     title_font = _font(24)
@@ -878,8 +844,8 @@ def component_png(
                 for role in roles
                 if role not in varying_roles and (text := _cell_text(rows[0], role))
             ]
-            # A line names its periods on its axis. Bars at one period name it here, since the
-            # title may say "latest year" and the image outlives the data it was drawn from.
+            # Bars at one period name it here, since the title may say "latest year" and the image
+            # outlives its data.
             periods = {_cell_text(row, TIME_PERIOD_COLUMN) for row in rows}
             period = periods.pop() if kind == "bar" and len(periods) == 1 else ""
             axis = _value_axis(chart)

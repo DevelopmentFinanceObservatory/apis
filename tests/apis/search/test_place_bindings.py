@@ -1,9 +1,6 @@
 """Place-axis binding follows each entity's door occurrence.
 
-A role-bearing shape binds an axis-less place to its one required role and
-refuses it when the shape requires two. A subject-only shape binds a
-directional place as its subject and reports the dropped direction. Fixtures
-use a neutral namespace because the deployment corpus lacks these shapes.
+Fixtures use a neutral namespace because the deployment corpus lacks these shapes.
 """
 
 from __future__ import annotations
@@ -14,11 +11,10 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
 from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
     ParsedEntity,
+    ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResubmitParsedEntry,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.units.departures import warning_key
@@ -27,6 +23,7 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNam
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
@@ -34,7 +31,6 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
-from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.apis.search.test_role_bearing_pipeline_e2e import declaring_arcs
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -51,16 +47,13 @@ _SV_DCID = "TESTFIXTURE/PlaceBindings/Flow"
 _KEN = "country/KEN"
 _NOR = "country/NOR"
 
-# _declaring_arcs' own observationProperties, "creditor"/"debtor", mapped to
-# this deployment's fixed origin/destination axis labels -- the pair the
-# coverage rows below key their RoleNames under.
+# `_declaring_arcs`' "creditor"/"debtor" mapped to the deployment's origin/destination labels, which
+# the coverage rows are keyed by.
 _ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
 
 
 def _facet(*, obs_count: int = 3, facet_id: str = "f1") -> Facet:
-    """A summary-only fixture Facet: one dated point plus a facet_id, the two
-    things FakeSdmxClient's derived role_facet_index needs to see this as a
-    LATEST-confirmable candidate at all."""
+    """A dated point and a `facet_id` are what `FakeSdmxClient` needs to offer a LATEST candidate."""
     return Facet(
         earliest_date="2015",
         latest_date="2020",
@@ -72,8 +65,6 @@ def _facet(*, obs_count: int = 3, facet_id: str = "f1") -> Facet:
 
 
 class _FixedBindLLM:
-    """Elects shape index 0 unconditionally, with no constraint bindings."""
-
     async def generate_structured(self, *, prompt, system, schema):
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
@@ -128,13 +119,7 @@ def _run(
     )
 
 
-# ---------------------------------------------------------------------------
-# (a) A solitary place with no door occurrence refuses.
-# ---------------------------------------------------------------------------
-
-
 def test_solitary_axis_less_place_refuses_role_not_resolved():
-    """An "aid Kenya" query has no directional occurrence, so it refuses before probing."""
     sdmx = _sdmx({_SV_DCID: {(("debtor", _KEN),): [_facet()]}})
     result = _run(
         entities=["Kenya"],
@@ -149,13 +134,10 @@ def test_solitary_axis_less_place_refuses_role_not_resolved():
     assert result.specs == ()
     assert result.flagged_match is None
     assert sdmx.series_calls == []
-    # One place cannot fill both axes the shape declares, so no reading is kept.
     assert result.role_assignments == ()
 
 
 def test_two_axis_less_places_offer_each_reading_of_their_directions():
-    """ "aid Norway Kenya" leaves both directions untold: each reading puts one place on
-    each axis, origin first."""
     result = _run(
         entities=["Norway", "Kenya"],
         resolve={"Norway": _NOR, "Kenya": _KEN},
@@ -172,7 +154,6 @@ def test_two_axis_less_places_offer_each_reading_of_their_directions():
 
 
 def test_place_with_a_door_occurrence_still_binds_on_that_axis(monkeypatch):
-    """Adding "to" binds Kenya to the destination axis."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(_SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020])],
@@ -191,7 +172,6 @@ def test_place_with_a_door_occurrence_still_binds_on_that_axis(monkeypatch):
 
 
 def test_two_occurrences_of_one_name_on_opposite_axes_bind_both(monkeypatch):
-    """Two occurrences bind Kenya to both ends of the flow."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(_SV_DCID, "f1", _KEN, _KEN, [2018, 2019, 2020])],
@@ -212,11 +192,6 @@ def test_two_occurrences_of_one_name_on_opposite_axes_bind_both(monkeypatch):
     }
 
 
-# ---------------------------------------------------------------------------
-# (b) The subject idiom warns when it drops a direction.
-# ---------------------------------------------------------------------------
-
-
 def _subject_arcs() -> dict:
     return {
         "populationType": {"nodes": [{"dcid": "Person"}]},
@@ -226,7 +201,6 @@ def _subject_arcs() -> dict:
 
 
 def test_lone_origin_on_a_subject_only_shape_warns_and_answers_as_subject():
-    """A subject-only shape binds Kenya as subject and warns that "from" was dropped."""
     result = _run(
         entities=["Kenya"],
         resolve={"Kenya": _KEN},
@@ -253,7 +227,6 @@ def test_lone_origin_on_a_subject_only_shape_warns_and_answers_as_subject():
 
 
 def test_no_direction_at_all_on_a_subject_only_shape_carries_no_warning():
-    """A subject query without direction emits no dropped-direction warning."""
     result = _run(
         entities=["Kenya"],
         resolve={"Kenya": _KEN},
@@ -269,14 +242,9 @@ def test_no_direction_at_all_on_a_subject_only_shape_carries_no_warning():
 
 
 def test_parsed_door_role_text_also_warns_when_the_shape_drops_it():
-    """Parsed `role_text="to"` is dropped on a subject-only shape, with a warning.
-
-    The part remains definite and binds Kenya as its subject."""
-    entry = ResubmitParsedEntry(
-        part=ParsedPart(
-            variable_text="inward remittances",
-            entities=[ParsedEntity(text="Kenya", role_text="to")],
-        )
+    part = ParsedPart(
+        variable_text="inward remittances",
+        entities=[ParsedEntity(text="Kenya", role_text="to")],
     )
     graph = _graph(
         resolve={"Kenya": _KEN},
@@ -285,7 +253,7 @@ def test_parsed_door_role_text_also_warns_when_the_shape_drops_it():
         obs={f"{_SV_DCID}|{_KEN}": [{"earliestDate": "2015", "latestDate": "2020", "obsCount": 3}]},
     )
     response = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        ResolveRequest(input=ParsedInput(parts=[part])),
         graph=graph,
         llm=_FixedBindLLM(),
     )
@@ -298,13 +266,7 @@ def test_parsed_door_role_text_also_warns_when_the_shape_drops_it():
     assert "recipient" in warnings[0].message
 
 
-# ---------------------------------------------------------------------------
-# (c) The raw_text -> dataset_resubmit round trip keeps the status.
-# ---------------------------------------------------------------------------
-
-
 def test_directional_binding_replays_to_the_same_status(monkeypatch):
-    """A dataset-resubmit replay preserves the raw-text query's resolved direction."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [(_SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020])],
@@ -333,10 +295,9 @@ def test_directional_binding_replays_to_the_same_status(monkeypatch):
     )
     assert fresh.status == "definite", fresh
 
-    entry = identity_entry_from_spec(fresh.specs[0], "aid")
     replay_graph = _graph(resolve={"Kenya": _KEN}, sv_arcs=sv_arcs, detect_query=role_query)
     replay = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        describe_request(fresh.specs[0].definition.identity),
         graph=replay_graph,
         sdmx=_sdmx({}),
     )
@@ -344,16 +305,8 @@ def test_directional_binding_replays_to_the_same_status(monkeypatch):
     assert replay.parts[0].spec.definition.identity.entities == {"destination": [_KEN]}
 
 
-# ---------------------------------------------------------------------------
-# (d) The parsed door on a role-bearing shape refuses an axis-less place.
-# ---------------------------------------------------------------------------
-
-
 def test_parsed_door_roleless_place_on_a_role_bearing_shape_refuses_role_not_resolved():
-    """A parsed place without `role_text` refuses before observation probing."""
-    entry = ResubmitParsedEntry(
-        part=ParsedPart(variable_text="aid", entities=[ParsedEntity(text="Kenya")])
-    )
+    part = ParsedPart(variable_text="aid", entities=[ParsedEntity(text="Kenya")])
     graph = _graph(
         resolve={"Kenya": _KEN},
         sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
@@ -361,7 +314,7 @@ def test_parsed_door_roleless_place_on_a_role_bearing_shape_refuses_role_not_res
     )
     sdmx = _sdmx({_SV_DCID: {(("debtor", _KEN),): [_facet()]}})
     response = offline_resolve(
-        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        ResolveRequest(input=ParsedInput(parts=[part])),
         graph=graph,
         llm=_FixedBindLLM(),
         sdmx=sdmx,
@@ -371,16 +324,11 @@ def test_parsed_door_roleless_place_on_a_role_bearing_shape_refuses_role_not_res
     assert part.no_data.reason == "role_not_resolved"
 
 
-# ---------------------------------------------------------------------------
-# (e) An undirected place binds to a shape's one required role.
-# ---------------------------------------------------------------------------
-
 _UGA = "country/UGA"
 _ONE_ROLE_NAMES = RoleNames(donor=None, recipient="debtor")
 
 
 def test_undirected_place_binds_to_the_one_required_role(monkeypatch):
-    """A debtor-only shape binds the undirected Kenya in "debt Kenya" as the debtor."""
     index = patch_coverage(
         monkeypatch,
         [(_SV_DCID, "f1", ABSENT_ENTITY, _KEN, [2018, 2019, 2020])],
@@ -399,7 +347,6 @@ def test_undirected_place_binds_to_the_one_required_role(monkeypatch):
 
 
 def test_two_undirected_places_on_a_one_role_shape_refuse_role_not_resolved():
-    """ "debt Kenya Uganda" names two places for one role, so it refuses."""
     sdmx = _sdmx({})
     result = _run(
         entities=["Kenya", "Uganda"],
@@ -414,7 +361,6 @@ def test_two_undirected_places_on_a_one_role_shape_refuse_role_not_resolved():
 
 
 def test_undirected_place_refuses_when_a_directed_place_holds_the_required_axis():
-    """In "debt Kenya to Uganda" Uganda already holds the debtor axis, so Kenya refuses."""
     sdmx = _sdmx({})
     result = _run(
         entities=["Kenya", "Uganda"],
@@ -429,7 +375,6 @@ def test_undirected_place_refuses_when_a_directed_place_holds_the_required_axis(
 
 
 def test_undirected_place_beside_a_directed_one_on_a_two_role_shape_refuses():
-    """A creditor-debtor shape requires both roles, so undirected Kenya stays ambiguous."""
     sdmx = _sdmx({})
     result = _run(
         entities=["Kenya", "Norway"],

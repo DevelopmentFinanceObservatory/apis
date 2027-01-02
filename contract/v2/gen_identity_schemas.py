@@ -17,25 +17,28 @@ INTENTS = (
 
 
 def components() -> dict:
-    schemas = {}
-    for filename, name in (("definition", "DefinitionBase"), ("derived", "StoredDerivedV2")):
-        path = HERE.parent / "identity-v2" / f"{filename}.schema.json"
-        # Promote local references, including the derived discriminator mapping.
-        text = path.read_text().replace('"#/$defs/', f'"#/components/schemas/{name}_')
-        schema = json.loads(text)
-        del schema["$schema"]
-        schemas[name] = schema
-        for key, definition in schema.pop("$defs").items():
-            schemas[f"{name}_{key}"] = definition
+    """The two forms of a stored definition, their union, and `DefinitionV1`, the identity
+    version 1 definition that route 5's import form takes."""
+    schemas = {**_named("definition", "DefinitionBase"), **_named("derived", "StoredDerivedV2")}
     schemas["StoredDefinitionV2"] = {
         "oneOf": [
             {"$ref": "#/components/schemas/DefinitionBase"},
             {"$ref": "#/components/schemas/StoredDerivedV2"},
         ]
     }
-    schemas.update(_v1_components())
+    schemas.update(_named("definition-v1", "DefinitionV1"))
     schemas.update(intents())
     return schemas
+
+
+def _named(filename: str, name: str) -> dict:
+    path = HERE.parent / "identity-v2" / f"{filename}.schema.json"
+    # Promote local references, including the discriminator mappings.
+    text = path.read_text().replace('"#/$defs/', f'"#/components/schemas/{name}_')
+    schema = json.loads(text)
+    del schema["$schema"]
+    definitions = schema.pop("$defs")
+    return {name: schema, **{f"{name}_{key}": value for key, value in definitions.items()}}
 
 
 def intents() -> dict:
@@ -71,40 +74,7 @@ def intents() -> dict:
     return schemas
 
 
-def _v1_components() -> dict:
-    """The identity version 1 definition, `BaseIdentity` of the v1 contract, as `DefinitionV1`,
-    and every schema it reaches as `DefinitionV1_<name>`, so route 5's import form validates
-    against the schema the v1 contract publishes."""
-    v1 = json.loads((HERE.parent / "openapi.json").read_text())["components"]["schemas"]
-    names = {"BaseIdentity": "DefinitionV1"}
-    pending = ["BaseIdentity"]
-    while pending:
-        for ref in _refs(v1[pending.pop()]):
-            name = ref.removeprefix("#/components/schemas/")
-            if name not in names:
-                names[name] = f"DefinitionV1_{name}"
-                pending.append(name)
-    text = json.dumps({names[name]: v1[name] for name in sorted(names)})
-    for name, renamed in names.items():
-        text = text.replace(f'"#/components/schemas/{name}"', f'"#/components/schemas/{renamed}"')
-    return json.loads(text)
-
-
-def _refs(value: object) -> list[str]:
-    """Every `$ref` and discriminator mapping target inside `value`."""
-    if isinstance(value, dict):
-        found = [value["$ref"]] if isinstance(value.get("$ref"), str) else []
-        mapping = value.get("mapping")
-        if value.get("propertyName") and isinstance(mapping, dict):
-            found += list(mapping.values())
-        return found + [ref for item in value.values() for ref in _refs(item)]
-    if isinstance(value, list):
-        return [ref for item in value for ref in _refs(item)]
-    return []
-
-
 def render(source: str) -> str:
-    """`source`, the text of `openapi.yaml`, with its generated schemas written again."""
     before, rest = source.split(START)
     _, after = rest.split(END)
     generated = yaml.safe_dump(components(), sort_keys=False, width=100)

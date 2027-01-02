@@ -32,7 +32,6 @@ class CompositeUnproven(ValueError):
     """The release cannot identify a unique row count for this composite."""
 
 
-# Bound the amount of annual evidence retained by a single part.
 _MAX_SERIES = 4096
 _MAX_ROWS = 100_000
 
@@ -169,10 +168,8 @@ def _read_component(
 def composite_row_count(
     definition: Mapping[str, Any], members: Sequence[str], coverage: CoverageIndex
 ) -> int:
-    """Count proved annual cells under the stored definition's component reads.
-
-    The output count and years never enter the evidence. Currency requests need separate
-    rate and per-party omission evidence. Missing zero-fill templates cannot certify rows.
+    """Count proved annual cells under the definition's component reads. The output's count and
+    years never enter the evidence.
     """
     if definition.get("unit"):
         raise CompositeUnproven("conversion requires rates and retained rows")

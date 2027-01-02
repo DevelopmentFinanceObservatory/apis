@@ -1,6 +1,3 @@
-"""The eval's Cloud Run ID token source: which requests carry a token, minting per origin,
-refresh before expiry, the env override, and refusals that stop the run."""
-
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +15,13 @@ from dfo_data_tools.platform.cloud_run_auth import (
     IdTokenMinter,
 )
 from search.eval import apis_auth as module
-from search.eval.apis_auth import TOKEN_HEADER, ApisAuth, ApisAuthError
+from search.eval.apis_auth import (
+    FIRST_PARTY,
+    SERVICE_TOKEN_HEADER,
+    TOKEN_HEADER,
+    ApisAuth,
+    ApisAuthError,
+)
 
 _ISSUED_AT = 1_000_000.0
 _LIFETIME_S = 3600.0
@@ -33,8 +36,6 @@ class _Clock:
 
 
 class _Fetcher:
-    """Mints `<audience>#<n>` tokens valid for an hour, counting mints per audience."""
-
     def __init__(self, clock: _Clock, *, delay_s: float = 0.0) -> None:
         self.mints: dict[str, int] = {}
         self._clock = clock
@@ -53,7 +54,6 @@ def _auth(fetch_token, clock: _Clock | None = None) -> ApisAuth:
 
 
 def _token_id(sent: str | None) -> str | None:
-    """The `id` claim of a sent bearer token, or the sent value when it is not a JWT."""
     if sent is None:
         return None
     token = sent.removeprefix("Bearer ")
@@ -65,7 +65,10 @@ def _token_id(sent: str | None) -> str | None:
 
 def _echo(status: int = 200):
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, json={"token": request.headers.get(TOKEN_HEADER)})
+        sent = request.headers.get(TOKEN_HEADER)
+        named = request.headers.get(SERVICE_TOKEN_HEADER)
+        assert named is None or sent in (None, f"Bearer {named}")
+        return httpx.Response(status, json={"token": sent, "named": named})
 
     return handler
 
@@ -83,6 +86,50 @@ def test_plain_http_gets_no_token_and_mints_none(url):
     fetcher = _Fetcher(_Clock())
     assert _send(_auth(fetcher), url) is None
     assert fetcher.mints == {}
+
+
+@pytest.mark.parametrize(
+    ("path", "asked", "named"),
+    [
+        ("/internal/datasets/records/spec_1/members", {}, True),
+        ("/v2/search/resolve", FIRST_PARTY, True),
+        ("/v2/search/resolve", {}, False),
+        ("/v2", {}, False),
+    ],
+)
+@pytest.mark.parametrize(
+    ("origin", "audience", "to_cloud_run"),
+    [
+        ("https://apis.example", "https://apis.example", True),
+        ("http://localhost:8080", "https://apis.example", False),
+        ("http://apis.example", None, False),
+    ],
+    ids=["deployed", "proxied", "plain http elsewhere"],
+)
+def test_the_service_is_shown_an_account_only_where_a_request_proves_one(
+    path, asked, named, origin, audience, to_cloud_run
+):
+    auth = ApisAuth(
+        minter=IdTokenMinter(fetch_token=_Fetcher(_Clock()), clock=_Clock()),
+        local_audience="https://apis.example",
+    )
+
+    async def go() -> dict[str, str | None]:
+        transport = httpx.MockTransport(_echo())
+        async with httpx.AsyncClient(transport=transport, auth=auth) as client:
+            return (await client.post(origin + path, extensions=dict(asked))).json()
+
+    with httpx.Client(transport=httpx.MockTransport(_echo()), auth=auth) as client:
+        sent = client.post(origin + path, extensions=dict(asked)).json()
+    assert sent == asyncio.run(go())
+    assert _token_id(sent["named"]) == (f"{audience}#1" if named and audience else None)
+    assert _token_id(sent["token"]) == (f"{audience}#1" if to_cloud_run else None)
+
+
+def test_a_refused_token_behind_the_proxy_names_the_service_audience():
+    auth = ApisAuth(static_token="t", local_audience="https://apis.example")
+    with pytest.raises(ApisAuthError, match=r"audience must be https://apis\.example"):
+        _send(auth, "http://localhost:8080/internal/x", status=401)
 
 
 def test_an_https_request_carries_a_token_minted_for_its_origin():
@@ -130,29 +177,30 @@ def test_the_static_token_overrides_minting():
 
 def test_the_process_auth_reads_the_override_from_the_environment(monkeypatch):
     monkeypatch.setenv(module.TOKEN_ENV, "from-env")
+    monkeypatch.setenv(module.AUDIENCE_ENV, "https://apis.example/")
     module.apis_auth.cache_clear()
     try:
         assert _send(module.apis_auth(), "https://apis.example/a") == "Bearer from-env"
+        assert (
+            module.apis_auth().audience(httpx.URL("http://127.0.0.1:1")) == "https://apis.example"
+        )
     finally:
         module.apis_auth.cache_clear()
 
 
 @pytest.mark.parametrize("status", [401, 403])
-def test_a_refused_token_raises(status):
+@pytest.mark.parametrize("url", ["https://apis.example/a", "http://localhost/a"])
+def test_a_refused_caller_raises_with_or_without_a_token(url, status):
     auth = ApisAuth(static_token="t")
     with pytest.raises(ApisAuthError, match=f"HTTP {status}"):
-        _send(auth, "https://apis.example/a", status=status)
-
-
-def test_a_401_from_a_local_app_is_returned_as_the_response():
-    with httpx.Client(transport=httpx.MockTransport(_echo(401)), auth=ApisAuth()) as client:
-        assert client.get("http://localhost/a").status_code == 401
+        _send(auth, url, status=status)
 
 
 @pytest.mark.parametrize("flow", ["sync", "async"])
 def test_a_failed_mint_stops_the_run_with_the_routes_to_a_token(flow):
-    """A mint failure is an `httpx.RequestError` for the data clients. The eval must stop on
-    it, so it surfaces as `ApisAuthError`, which no eval path scores as infrastructure."""
+    """A mint failure is an `httpx.RequestError` to the data clients, so it must surface as
+    `ApisAuthError`, which nothing scores as infrastructure.
+    """
 
     def refuse(audience: str) -> str:
         raise CloudRunAuthError(f"cannot mint an ID token for {audience}")

@@ -34,30 +34,20 @@ __all__ = [
 
 
 UN_BASE_URL: Final[str] = "https://unsd-datacommons.gcp.un-icc.cloud/core/api"
-"""The UN System Data Commons API root. It needs no token."""
-
 
 UN_BASE_URL_ENV: Final[str] = "UN_GRAPH_BASE_URL"
-"""The one environment variable that overrides `UN_BASE_URL`, read by the
-catalogue job and every serving surface. The job records UN rows and the
-places the UN front door refuses from the deployment it read, so serving
-must read the same one."""
+"""The catalogue job records UN rows and refused places from the deployment it read, so serving must
+read the same one.
+"""
 
 
 DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "GRAPH_DUPLICATE_LONE_NODE_READS"
-"""Turns on `dfo_data_tools.datacommons.graph.client.GraphClient`'s `duplicate_lone_node_reads` for our mixer when `true`."""
-
 
 UN_DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "UN_GRAPH_DUPLICATE_LONE_NODE_READS"
-"""Turns on `dfo_data_tools.datacommons.graph.client.GraphClient`'s `duplicate_lone_node_reads` for the UN deployment when
-`true`."""
 
 
 def duplicate_lone_node_reads_from_env(name: str) -> bool:
-    """Read `GraphClient.duplicate_lone_node_reads` from environment variable `name`
-    (`DUPLICATE_LONE_NODE_READS_ENV` or `UN_DUPLICATE_LONE_NODE_READS_ENV`).
-    Missing, empty or `false` disables it. `true` enables it. Other values raise. Every builder of
-    a client to that backend reads it here."""
+    """Missing, empty or `false` disables it, `true` enables it, and other values raise."""
     value = os.environ.get(name, "").strip().lower()
     if value in ("", "false"):
         return False
@@ -67,20 +57,12 @@ def duplicate_lone_node_reads_from_env(name: str) -> bool:
 
 
 LABEL_TYPE_CACHE_SIZE: Final[int] = 50_000
-"""The label entries, and the type entries, an origin client keeps, enough for the deployment's
-referenced dcids. Search and the Datasets API size their clients from these four constants."""
-
 
 ARCS_CACHE_SIZE: Final[int] = 4096
-"""`node_arcs` entries, keyed by dcid."""
-
 
 OBS_PROPERTIES_CACHE_SIZE: Final[int] = 5000
-"""`node_observation_properties_batch` entries, kept apart from the full-arc cache."""
-
 
 OBS_CACHE_SIZE: Final[int] = 512
-"""Observation-facet entries, keyed by (stat_var, entity, needs_dates)."""
 
 
 class GraphClientOptions(TypedDict, total=False):
@@ -88,7 +70,6 @@ class GraphClientOptions(TypedDict, total=False):
     key keeps `GraphClient`'s default."""
 
     timeout: float
-    interactive_reads: bool
     transport: httpx.BaseTransport
     user_agent: str
     max_attempts: int
@@ -119,14 +100,9 @@ def build_graph_client(
     un_duplicate_lone_node_reads: bool | None = None,
     **options: Unpack[GraphClientOptions],
 ) -> OriginGraphClient:
-    """Build the origin client. `base_url` and `token` address our mixer,
-    whose caches key on `generation`. The UN backend does not send any token, reads
-    observations by GET under `un_observation_get_url_budget_bytes`, and
-    keys its caches on `UnGeneration`, the request's bound build and the UTC
-    date. `un_availability` is the UN deployment's SDMX client, which the
-    client closes with its backends. `duplicate_lone_node_reads` and
-    `un_duplicate_lone_node_reads` set each backend's `GraphClient` setting of that name, read
-    from `DUPLICATE_LONE_NODE_READS_ENV` and `UN_DUPLICATE_LONE_NODE_READS_ENV` when `None`."""
+    """Build the origin client. The UN backend sends no token. `None` for a duplicate-reads option
+    reads its environment variable.
+    """
     if duplicate_lone_node_reads is None:
         duplicate_lone_node_reads = duplicate_lone_node_reads_from_env(
             DUPLICATE_LONE_NODE_READS_ENV

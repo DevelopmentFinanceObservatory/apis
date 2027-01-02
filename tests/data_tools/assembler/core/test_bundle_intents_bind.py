@@ -1,8 +1,5 @@
-"""Check installed template select keys through `write_component` on a real frame.
-
-This uses the installed catalogue release, not the sibling checkout fixture. `prices` is a unit
-request field, and `health_oda` is absent from this frame's `stat_var` values. Those cases refuse
-on their offending dimensions; assertions distinguish them from an unrecognised select key.
+"""Uses the installed catalogue release, not the sibling checkout fixture. Refusals assert the
+offending dimension, to tell them from an unrecognised select key.
 """
 
 from __future__ import annotations
@@ -15,19 +12,19 @@ import pytest
 
 from dfo_data_tools.assembler.catalogue import load_release
 from dfo_data_tools.assembler.core.errors import BindingInvalid
-from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import (
     FakeFrameStore,
     FakeReleaseRegistry,
     FakeRevisionStore,
 )
 from dfo_data_tools.assembler.testing.frames import malaria_ethiopia_resolved_frame
+from tests.stored_components import create_component
 
 _SELECT_MEMBERS = ("line_chart", "bar_chart", "table", "stat_card")
 _NO_SELECT_MEMBERS = ("note_narration", "source_card")
 _MEMBERS = (*_SELECT_MEMBERS, *_NO_SELECT_MEMBERS)
 
-# Each tuple is (offending dimension, unrecognised frame key); None means success.
+# (offending dimension, unrecognised frame key); None means success.
 _WORKED_EXPECTATIONS: dict[str, tuple[str, bool] | None] = {
     "line_chart": ("prices", True),
     "bar_chart": ("recipient", False),
@@ -61,10 +58,8 @@ def _installed_worked_intent(member: str) -> dict[str, object]:
 def _write(intent: dict[str, object]):
     frame_store = FakeFrameStore()
     frame_store.put(resolved_frame=malaria_ethiopia_resolved_frame())
-    return write_component(
+    return create_component(
         intent=intent,
-        component_id=None,
-        composition_id=None,
         frame_store=frame_store,
         revision_store=FakeRevisionStore(),
         release_registry=FakeReleaseRegistry(release=load_release()),

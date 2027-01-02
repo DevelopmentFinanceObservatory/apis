@@ -1,5 +1,3 @@
-"""Pins the import key, the build lease and the conditional delete it releases through."""
-
 from __future__ import annotations
 
 import json
@@ -46,8 +44,7 @@ def _key(*, lock_owner: str | None = None, newest: dict[str, Any] | None = None)
 
 
 class _FakeSnapshot:
-    """A Spanner snapshot's `execute_sql`: rows as sequences in column order,
-    from the first marker the statement contains."""
+    """Rows come from the first marker the statement contains."""
 
     def __init__(self, responses: dict[str, list[Sequence[object]]]) -> None:
         self._responses = responses
@@ -56,9 +53,6 @@ class _FakeSnapshot:
     def execute_sql(self, sql: str) -> list[Sequence[object]]:
         self.statements.append(sql)
         return next(rows for marker, rows in self._responses.items() if marker in sql)
-
-
-# --- Import key --------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -122,8 +116,7 @@ def test_two_reads_with_no_new_row_give_equal_stamps_and_scan_no_observation():
     ids=["spanner-nanoseconds", "bigquery-datetime", "other-offset"],
 )
 def test_both_readers_give_one_stamp_for_one_history_row(created_at):
-    """BigQuery returns microsecond `datetime`s and the Spanner client
-    `DatetimeWithNanoseconds`. The key normalises both, so the readers agree."""
+    """BigQuery returns `datetime` and Spanner `DatetimeWithNanoseconds`."""
     bq_key = read_import_key_bq(FakeBigQuery(import_key_responses()), connection=_CONNECTION)
     spanner_row = tuple(history_row("wf-1", created_at=created_at).values())
     snapshot = _FakeSnapshot({"IngestionLock": [(None,)], "IngestionHistory": [spanner_row]})
@@ -142,9 +135,6 @@ def test_an_empty_history_gives_no_key():
 
     assert read_import_key_bq(bq, connection=_CONNECTION) is None
     assert read_import_key(snapshot) is None
-
-
-# --- Build lease -------------------------------------------------------------
 
 
 def _lease(tmp_path) -> dict:

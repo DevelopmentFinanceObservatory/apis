@@ -1,5 +1,3 @@
-"""The citations of roots read by computed frames."""
-
 from __future__ import annotations
 
 import json
@@ -41,8 +39,6 @@ def _version(
 
 
 class _Versions:
-    """Root versions holding one citation each, and the traces `traces` names."""
-
     def __init__(
         self,
         citations: dict[tuple[str, str], dict[str, Any]],

@@ -1,5 +1,3 @@
-"""Test SDMX facet grouping, request construction, caps, and error translation offline."""
-
 from __future__ import annotations
 
 import time
@@ -76,9 +74,6 @@ def _client(transport: httpx.BaseTransport | None = None) -> LiveSdmxClient:
     return LiveSdmxClient(base=_BASE, transport=transport)
 
 
-# Group rows into facets.
-
-
 def _row(**overrides: object) -> SdmxObservation:
     defaults = {
         "variable": "Count_Person",
@@ -121,7 +116,6 @@ def test_facets_from_rows_splits_by_distinct_facet_id():
     facets = facets_from_sdmx_rows(rows)
     assert len(facets) == 2
     assert {f.unit for f in facets} == {"USDollar", "EUR"}
-    # role_series filters by each Facet's id, on the wire and in the fake.
     assert {f.facet_id for f in facets} == {"facet1", "facet2"}
 
 
@@ -152,9 +146,6 @@ def test_facets_from_rows_same_facet_id_disagreeing_scaling_factor_raises():
     ]
     with pytest.raises(GraphInfraError, match="facet1"):
         facets_from_sdmx_rows(rows)
-
-
-# LiveSdmxClient.role_series request shape, guards, and caps.
 
 
 def test_role_series_request_shape_explicit_time_period():
@@ -193,10 +184,6 @@ def test_role_series_request_shape_explicit_time_period():
 
 
 def test_role_series_comma_joins_several_facet_ids_into_one_request():
-    """A comma-joined c[facetId] OR-list uses one request.
-
-    Each result keeps its row's facet id.
-    """
     captured: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -234,10 +221,6 @@ def test_role_series_comma_joins_several_facet_ids_into_one_request():
 
 
 def test_role_series_raises_when_wire_returns_a_different_facet_id():
-    """The server can ignore c[facetId].
-
-    An unexpected row id raises before it contaminates a facet.
-    """
     rows = [_csv_row(facet_id="facet1"), _csv_row(facet_id="facet2", recipient="country/NGA")]
     client = _client(_csv_transport(rows))
     with pytest.raises(GraphInfraError, match="facet1"):
@@ -252,10 +235,7 @@ def test_role_series_raises_when_wire_returns_a_different_facet_id():
 
 
 def test_role_series_splits_across_requests_when_facet_ids_exceed_url_budget(monkeypatch):
-    """Find a budget that splits two facet ids, then check their results merge.
-
-    Search the range because joint query encoding adds parameter separators.
-    """
+    """Searches the budget range because joint query encoding adds parameter separators."""
     entities = {"provider": ["country/USA"], "recipient": ["country/KEN"]}
     time_period = ["2020"]
     variables = ["Count_Person"]
@@ -276,7 +256,6 @@ def test_role_series_splits_across_requests_when_facet_ids_exceed_url_budget(mon
 
     split_budgets = [candidate for candidate in range(40, 500) if _chunk_count(candidate) == 2]
     assert split_budgets, "no budget in the search range split facet_ids into two chunks"
-    # The midpoint leaves room above the split boundary for the real /data call.
     budget = split_budgets[len(split_budgets) // 2]
 
     captured: list[httpx.Request] = []
@@ -312,11 +291,7 @@ def test_role_series_splits_across_requests_when_facet_ids_exceed_url_budget(mon
 
 
 def test_role_series_large_variables_with_one_facet_id_does_not_raise():
-    """SdmxClient.data chunks 400 variables within one facet id.
-
-    Variables that alone exceed the URL budget must not make the one-facet split look
-    unservable. Each variable is requested once.
-    """
+    """Variables that alone exceed the URL budget must not make a one-facet split look unservable."""
     variables = [
         f"dfo/statvar/crsAidReceived_{i:04d}_LongMeasureQualifierSuffix" for i in range(400)
     ]
@@ -353,7 +328,6 @@ def test_role_series_large_variables_with_one_facet_id_does_not_raise():
 
 
 def test_role_series_large_variables_x_many_facet_ids_covers_every_pair():
-    """Request every variable/facet pair exactly once across wire chunks."""
     variables = [
         f"dfo/statvar/crsAidReceived_{i:03d}_LongMeasureQualifierSuffix" for i in range(120)
     ]
@@ -394,10 +368,6 @@ def test_role_series_large_variables_x_many_facet_ids_covers_every_pair():
 
 
 def test_role_series_facet_id_alone_past_budget_raises_naming_a_facet_id(monkeypatch):
-    """An unservable facet id raises before HTTP.
-
-    The 300-character id exceeds the patched 200-byte budget.
-    """
     long_facet_id = "9" * 300
     client = _client()
     monkeypatch.setattr(client._client, "_url_budget_bytes", 200)
@@ -413,10 +383,6 @@ def test_role_series_facet_id_alone_past_budget_raises_naming_a_facet_id(monkeyp
 
 
 def test_role_series_facet_budget_boundary_matches_real_joint_query_cost(monkeypatch):
-    """Joint query separators count toward the URL budget.
-
-    One byte below the encoded length fails. The exact length serves one facet.
-    """
     entities = {"provider": ["country/USA"], "recipient": ["country/KEN"]}
     time_period = ["2020"]
     variable = "Count_Person"
@@ -482,10 +448,7 @@ def test_role_series_facet_budget_boundary_matches_real_joint_query_cost(monkeyp
 
 
 def test_role_series_long_facet_fits_with_longest_variable_not_with_half_budget_reservation():
-    """A single facet that fits with the longest variable is servable.
-
-    This holds even when the packer's reservation is larger.
-    """
+    """A facet that fits with the longest variable is servable though the packer reserves more."""
     entities = {"provider": ["country/USA"], "recipient": ["country/KEN"]}
     time_period = ["2020"]
     variables = ["Count_Person"]
@@ -528,7 +491,6 @@ def test_role_series_long_facet_fits_with_longest_variable_not_with_half_budget_
 
 
 def test_role_series_facet_ids_within_half_budget_of_headroom_pack_into_one_chunk():
-    """Facet ids within half the budget headroom fit in one chunk."""
     entities = {"provider": ["country/USA"], "recipient": ["country/KEN"]}
     time_period = ["2020"]
     variables = ["Count_Person"]
@@ -550,10 +512,6 @@ def test_role_series_facet_ids_within_half_budget_of_headroom_pack_into_one_chun
 
 
 def test_role_series_duplicate_variable_is_refused_before_any_request():
-    """#850 rejects duplicate variables before HTTP.
-
-    Cache settings produce the same refusal.
-    """
     captured: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -580,7 +538,6 @@ def test_role_series_duplicate_variable_is_refused_before_any_request():
 
 
 def test_role_series_singleton_facet_with_large_variables_matches_bulk_role_series_call_shape():
-    """A singleton facet id with 250 variables serves without raising."""
     variables = [f"dfo/statvar/crsAidReceivedConstant2023USD_{i:04d}" for i in range(250)]
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -634,7 +591,6 @@ def test_role_series_time_period_none_omits_time_period_param():
 
 
 def test_role_series_sends_latest_as_the_time_period_filter():
-    """`LATEST` reaches the wire whole, so the mixer returns each series' latest point."""
     captured: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -660,7 +616,6 @@ def test_role_series_sends_latest_as_the_time_period_filter():
 
 
 def test_role_series_rejects_other_bare_string_time_period():
-    """A bare string would split into characters, so reject it."""
     client = _client()
     with pytest.raises(ValueError, match="bare string"):
         client.role_series(
@@ -696,7 +651,6 @@ def test_role_series_rejects_empty_facet_ids():
     ids=["no-roles", "empty-role", "one-role-empty"],
 )
 def test_role_series_rejects_entities_without_a_filter(entities):
-    """The mixer rejects an entity-free request, so an empty role or mapping raises."""
     client = _client()
     with pytest.raises(ValueError, match="entit"):
         client.role_series(
@@ -723,9 +677,6 @@ def test_role_series_max_rows_cap_propagates_uncaught():
             max_rows=1,
             max_bytes=100_000,
         )
-
-
-# LiveSdmxClient.availability_values request shape.
 
 
 def test_availability_values_request_shape_and_parsing():
@@ -850,15 +801,11 @@ def test_availability_values_max_values_cap_propagates_uncaught():
 
 
 def test_availability_values_unsupported_time_period_raises_role_not_declared():
-    # LATEST has no availability endpoint and maps to RoleNotDeclaredError.
     client = _client()
     with pytest.raises(RoleNotDeclaredError):
         client.availability_values(
             variables=["Count_Person"], component="recipient", time_period="LATEST"
         )
-
-
-# Exception translation table
 
 
 def test_missing_filter_error_raises_role_not_declared():
@@ -977,9 +924,6 @@ def test_availability_unsupported_component_raises_role_not_declared():
         client.availability_values(variables=["v"], component="TIME_PERIOD")
 
 
-# Role-map construction with empty lists and None values.
-
-
 def test_role_series_none_entity_value_raises_type_error_uncaught():
     client = _client()
     with pytest.raises(TypeError):
@@ -991,8 +935,6 @@ def test_role_series_none_entity_value_raises_type_error_uncaught():
             max_bytes=1000,
         )
 
-
-# LiveSdmxClient.subject_observations wire assembly, LATEST, facet ids, and caps.
 
 _SUBJECT_CSV_HEADER = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,"
@@ -1105,8 +1047,7 @@ def test_subject_observations_groups_rows_by_variable_and_entity():
 
 
 def test_subject_observations_reads_a_long_place_list_in_url_budget_slices():
-    # 2,000 places cannot ride one GET. Each slice is its own read, and the row cap counts the
-    # rows of every slice together.
+    # 2,000 places do not fit one GET; the row cap counts the rows of every slice together.
     places = [f"wikidataId/Q{index:07d}" for index in range(2_000)]
     named: list[list[str]] = []
 

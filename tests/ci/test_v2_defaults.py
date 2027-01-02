@@ -1,43 +1,11 @@
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.runtime.v2_serving import keeping_enabled
 from dfo_apis.datasets.serving.builds.permanent_bytes import PermanentBytesSettings
-from dfo_apis.presentation.shares.operations import answer_shares_enabled
-from dfo_apis.search.runtime.response_cache import reduced_cache_layers
-from dfo_apis.stores.database.component_live import ComponentWriteSettings, scheduling_enabled
-from dfo_apis.stores.specs.runtime import IdentitySettings
-from dfo_data_tools.platform.memo import memo_enabled
 from scripts.check_migration_numbers import check
-from search.engine.definition_rows import definition_rows_enabled
-
-
-@pytest.mark.parametrize(
-    ("setting", "enabled", "on"),
-    [
-        pytest.param("DFO_V2_ANSWER_MEMO", memo_enabled, "true", id="answer-memo"),
-        pytest.param("DFO_V2_KEEPING", keeping_enabled, "true", id="keeping"),
-        pytest.param("DFO_SEARCH_CACHE_LAYERS", reduced_cache_layers, "reduced", id="cache-layers"),
-        pytest.param(
-            "DFO_V2_IDENTITY", lambda: IdentitySettings().v2_identity, "true", id="identity"
-        ),
-        pytest.param(
-            "DFO_V2_DEFINITION_ROWS", definition_rows_enabled, "true", id="definition-rows"
-        ),
-        pytest.param("DFO_V2_ANSWER_SHARES", answer_shares_enabled, "true", id="answer-shares"),
-        pytest.param("DFO_V2_COMPONENT_WRITES", scheduling_enabled, "true", id="component-writes"),
-    ],
-)
-def test_v2_production_defaults(
-    monkeypatch: pytest.MonkeyPatch, setting: str, enabled: Callable[[], bool], on: str
-) -> None:
-    monkeypatch.delenv(setting, raising=False)
-    assert enabled() is False
-    monkeypatch.setenv(setting, on)
-    assert enabled() is True
 
 
 def test_permanent_bytes_budget_defaults_to_500_gb(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -47,27 +15,68 @@ def test_permanent_bytes_budget_defaults_to_500_gb(monkeypatch: pytest.MonkeyPat
     assert PermanentBytesSettings().permanent_bytes_budget == 100
 
 
-_V2_MOUNTS = {
-    "DFO_V2_MOUNT_SERVICE": "service",
-    "DFO_V2_MOUNT_DATASETS": "datasets",
-    "DFO_V2_MOUNT_JOBS": "jobs",
-    "DFO_V2_MOUNT_SEARCH": "search",
-    "DFO_V2_MOUNT_GRAPH": "graph",
-    "DFO_V2_MOUNT_COMPONENTS": "components",
-}
+_SURFACES = ("DATASETS", "GRAPH", "PRESENTATION")
 
 
-@pytest.mark.parametrize(("setting", "group"), sorted(_V2_MOUNTS.items()))
-def test_v2_route_groups_mount_only_when_set(
-    monkeypatch: pytest.MonkeyPatch, setting: str, group: str
+@pytest.mark.parametrize(
+    ("surfaces", "groups"),
+    [
+        ((), ("service",)),
+        (("GRAPH",), ("service", "graph")),
+        (("DATASETS",), ("service", "datasets", "jobs", "search")),
+        (("PRESENTATION",), ("service",)),
+        (_SURFACES, ("service", "datasets", "jobs", "search", "graph", "components")),
+    ],
+    ids=["none", "graph", "datasets", "presentation", "all"],
+)
+def test_the_surfaces_select_the_v2_route_groups(
+    monkeypatch: pytest.MonkeyPatch, surfaces: tuple[str, ...], groups: tuple[str, ...]
 ) -> None:
     from dfo_apis.app import v2_route_groups
 
-    for name in _V2_MOUNTS:
-        monkeypatch.delenv(name, raising=False)
-    assert v2_route_groups() == ()
-    monkeypatch.setenv(setting, "true")
-    assert v2_route_groups() == (group,)
+    for name in _SURFACES:
+        monkeypatch.setenv(f"DFO_{name}_SURFACE", str(name in surfaces).lower())
+    assert v2_route_groups() == groups
+
+
+_RETIRED_SETTINGS = (
+    "DFO_ADMISSION",
+    "DFO_EMIT_V2_PATHS",
+    "DFO_SEARCH_CACHE_LAYERS",
+    "DFO_V2_ANSWER_MEMO",
+    "DFO_V2_ANSWER_SHARES",
+    "DFO_V2_COMPONENT_WRITES",
+    "DFO_V2_DEFINITION_ROWS",
+    "DFO_V2_IDENTITY",
+    "DFO_V2_KEEPING",
+    "DFO_V2_LIVE_SLOT_PASS",
+    "DFO_V2_MOUNT_COMPONENTS",
+    "DFO_V2_MOUNT_DATASETS",
+    "DFO_V2_MOUNT_GRAPH",
+    "DFO_V2_MOUNT_JOBS",
+    "DFO_V2_MOUNT_SEARCH",
+    "DFO_V2_MOUNT_SERVICE",
+)
+
+
+def test_an_app_whose_environment_sets_the_retired_settings_false_serves_v2(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dfo_apis.app import create_app
+
+    for name in _RETIRED_SETTINGS:
+        monkeypatch.setenv(name, "false")
+    for name in _SURFACES:
+        monkeypatch.setenv(f"DFO_{name}_SURFACE", "true")
+    monkeypatch.setenv("DFO_PUBLIC_SITE_URL", "https://site.test")
+
+    client = TestClient(create_app())
+
+    assert client.get("/v2").status_code == 200
+    paths = client.get("/v2/openapi.json").json()["paths"]
+    assert {"/v2/datasets", "/v2/jobs/{id}", "/v2/search/resolve", "/v2/graph/node"} <= paths.keys()
+    assert "post" in paths["/v2/components"]
+    assert hasattr(client.app.state, "class_admission")
 
 
 def test_visitor_token_verification_defaults_to_no_trusted_issuer_or_keys(
@@ -82,49 +91,24 @@ def test_visitor_token_verification_defaults_to_no_trusted_issuer_or_keys(
     assert settings.audience == "api.developmentfinance.org"
 
 
-def test_service_account_principals_default_to_secret_mode_with_shadow_logging_off(
+def test_no_service_account_is_admitted_until_the_environment_names_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Grant
 
-    for name in ("PRINCIPAL_SOURCE", "PRINCIPAL_ACCOUNTS", "SERVICE_TOKEN_AUDIENCE"):
+    for name in ("PRINCIPAL_ACCOUNTS", "SERVICE_TOKEN_AUDIENCE"):
         monkeypatch.delenv(f"DATASETS_{name}", raising=False)
     settings = DatasetsBuildSettings.from_env()
-    assert settings.principal_source == "secret"
     assert settings.principal_accounts == {}
     assert settings.service_token_audience == ""
 
-    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "account")
     monkeypatch.setenv(
         "DATASETS_PRINCIPAL_ACCOUNTS", '{"refresh": ["site@project.iam.gserviceaccount.com"]}'
     )
     monkeypatch.setenv("DATASETS_SERVICE_TOKEN_AUDIENCE", "https://api.step6.test")
     settings = DatasetsBuildSettings.from_env()
-    assert settings.principal_source == "account"
     assert settings.principal_accounts == {Grant.refresh: {"site@project.iam.gserviceaccount.com"}}
     assert settings.service_token_audience == "https://api.step6.test"
-
-
-def test_admission_defaults_to_separate_module_capacity(monkeypatch: pytest.MonkeyPatch) -> None:
-    from dfo_apis.datasets.admission.classes import AdmissionSettings, build_class_executors
-
-    monkeypatch.delenv("DFO_ADMISSION", raising=False)
-    settings = AdmissionSettings()
-    assert settings.admission == "modules"
-    assert not build_class_executors(settings)
-
-
-def test_component_writes_are_disabled_independently_of_the_reader_mount(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from dfo_apis.app import _SurfaceFlags
-
-    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "true")
-    monkeypatch.delenv("DFO_V2_COMPONENT_WRITES", raising=False)
-    assert _SurfaceFlags().v2_mount_components
-    assert not ComponentWriteSettings().v2_component_writes
-    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    assert ComponentWriteSettings().v2_component_writes
 
 
 def test_migration_numbers_advance_in_separate_blocks() -> None:
@@ -203,8 +187,6 @@ def test_v2_waits_for_the_push_run_and_checks_the_tip_again(
 
     check = _workflow("deploy-v2.yml")["jobs"]["ci"]["steps"][0]
     assert check["id"] == "check"
-    # Run the workflow's shell and jq against an absent, a running and a
-    # completed CI run. A second push can advance the tip during that wait.
     api = """
     gh() {
       [[ "$1" == api && "$3" == --jq ]] || return 91
@@ -257,8 +239,9 @@ def test_v2_waits_for_the_push_run_and_checks_the_tip_again(
 def test_a_v2_rollback_dispatch_skips_the_ci_wait_and_fails_when_the_tip_moved(
     tmp_path: Path, tip: str, exit_code: int, deploy: bool
 ) -> None:
-    """A rollback deploys an older commit, so the tip's CI does not gate it; a moved tip
-    fails the run, since a later push would deploy over the rollback."""
+    """A rollback deploys an older commit, so the tip's CI does not gate it; a moved tip fails the
+    run, since a later push would deploy over the rollback.
+    """
     from tests.ci.test_deploy_workflows import _workflow
 
     check = _workflow("deploy-v2.yml")["jobs"]["ci"]["steps"][0]
@@ -319,14 +302,3 @@ def test_deploy_rechecks_tip_after_environment_approval(tmp_path, tip):
         timeout=5,
     )
     assert output.read_text() == ("sha=abc\n" if tip == "abc" else "sha=\n")
-
-
-def test_the_first_party_stated_scope_read_mounts_only_when_set(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from dfo_apis.app import _SurfaceFlags
-
-    monkeypatch.delenv("DFO_V2_MOUNT_SEARCH", raising=False)
-    assert _SurfaceFlags().v2_mount_search is False
-    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
-    assert _SurfaceFlags().v2_mount_search is True

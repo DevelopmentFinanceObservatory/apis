@@ -1,17 +1,7 @@
-"""The seeded case generator behind `engine_cases.jsonl`: frames and op
-parameters for every verb engine, built to reach the arithmetic, ordering and
-refusal paths an engine rewrite could silently change.
+"""The seeded case generator behind `engine_cases.jsonl`, built to reach the arithmetic, ordering
+and refusal paths an engine rewrite could silently change.
 
-Every case is plain JSON: its input frames in canonical form (`frame_spec`),
-and keyword arguments that `harness.IMPLEMENTATIONS` passes straight to a verb
-engine. `generate_cases()` is deterministic for `SEED`, so the committed
-fixture's inputs can be regenerated and checked
-(`test_engine_differential.test_generator_reproduces_fixture_inputs`).
-
-Each verb gets a block of hand-built edge cases (cancellation sums,
-overflowing groups, ties, signed zeros, gaps, zero denominators, repeated
-keys, converted units, more than 20 excluded entities) followed by a block of
-random cases drawn from the same vocabulary.
+`generate_cases()` is deterministic for `SEED`, so the committed inputs can be checked.
 """
 
 from __future__ import annotations
@@ -48,22 +38,17 @@ MONTHS = ("2020-01", "2020-02", "2020-03", "2021-01", "2021-06")
 
 AGGREGATIONS = ("sum", "mean", "max", "min")
 
-# Exact sums that a naive left-to-right `+` gets wrong: `1e16 + 1` rounds back
-# to `1e16`, so only a correctly-rounded sum sees the three ones.
+# A naive left-to-right `+` loses the ones, since `1e16 + 1` rounds to `1e16`.
 CANCELLATION = (1e16, 1.0, 1.0, 1.0)
 CANCELLATION_TO_ONE = (1e16, 1.0, -1e16)
-# `2**53 + 1` is exactly halfway between two doubles and rounds to even,
-# down to `2**53`. The `1e-30` makes the exact sum round up instead. Python's
-# compensated `sum()` (3.12+) loses the `1e-30` in its correction term and
-# returns `2**53`. Only a correctly-rounded sum returns `2**53 + 2`.
+# `2**53 + 1` is halfway between two doubles and rounds down to even. The `1e-30` makes the exact
+# sum round up, and Python's compensated `sum()` (3.12+) loses it. Only a correctly-rounded sum
+# returns `2**53 + 2`.
 TIE_BREAK = (9007199254740992.0, 1e-30, 1.0)
 NEAR_MAX = 1.5e308
 
 
 def frame_spec(role_keys: Sequence[str], rows: Iterable[Mapping[str, object]]) -> Spec:
-    """`Frame.build(role_keys=..., rows=...)` in canonical JSON form: the
-    built frame's columns (minus `status`) and its canonically sorted rows,
-    with a `UnitRequest` unit written as its JSON object."""
     frame = Frame.build(role_keys=role_keys, rows=rows)
     document = json.loads(canonical_frame_bytes(frame))
     columns = list(frame.columns)
@@ -76,7 +61,6 @@ def frame_spec(role_keys: Sequence[str], rows: Iterable[Mapping[str, object]]) -
 
 
 def frame_from_spec(spec: Spec) -> Frame:
-    """The `Frame` a `frame_spec` describes."""
     columns = spec["columns"]
     return Frame.build(
         role_keys=spec["role_keys"],
@@ -85,7 +69,6 @@ def frame_from_spec(spec: Spec) -> Frame:
 
 
 def _nonround(rng: random.Random) -> float:
-    """A finite double with a full-precision mantissa, sign mostly positive."""
     magnitude = rng.uniform(1.0, 10.0) * 10.0 ** rng.randint(-3, 11)
     return -magnitude if rng.random() < 0.15 else magnitude
 
@@ -173,9 +156,6 @@ def grid(
     facets: str = "none",
     values: str = "general",
 ) -> Spec:
-    """A frame over every (role values, stat_var, period) cell, each kept
-    with probability `density`, its unit, facets and value drawn from the
-    named policies."""
     rows: list[dict[str, object]] = []
     for combination in itertools.product(*roles.values()):
         for stat_var in stat_vars:
@@ -198,7 +178,6 @@ def grid(
 
 
 def rows_frame(role_keys: Sequence[str], rows: Sequence[Mapping[str, object]]) -> Spec:
-    """A hand-built frame. Every row defaults to `SV_A` and `USD`."""
     return frame_spec(role_keys, [{"stat_var": SV_A, "unit": USD, **row} for row in rows])
 
 
@@ -238,15 +217,13 @@ def _string_units(spec: Spec) -> list[str]:
 
 
 def _column_values(spec: Spec, column: str) -> list[Any]:
-    """The distinct cells of `column`, `None` last, unit requests left out."""
     index = spec["columns"].index(column)
     distinct = {row[index] for row in spec["rows"] if not isinstance(row[index], dict)}
     return sorted(distinct, key=lambda value: (value is None, value))
 
 
 def _computing_overrides(rng: random.Random) -> dict[str, Any]:
-    """Grid arguments for a two-sided verb's random case that leave it more
-    likely to compute than to refuse: one role, one unit, few facets."""
+    """Makes a two-sided verb's random case more likely to compute than refuse."""
     return {
         "roles": {"donor": list(rng.sample(DONORS, rng.randint(1, 4)))},
         "unit": rng.choice(("usd", "usd", "usd", "usd", "usd_or_null", "null", "usd_or_pct")),
@@ -256,8 +233,6 @@ def _computing_overrides(rng: random.Random) -> dict[str, Any]:
 
 
 def _random_pin(rng: random.Random, spec: Spec) -> str | None:
-    """`None` most of the time; otherwise a unit the frame declares, or one
-    it does not."""
     roll = rng.random()
     units = _string_units(spec)
     if roll < 0.7:
@@ -268,8 +243,6 @@ def _random_pin(rng: random.Random, spec: Spec) -> str | None:
 
 
 def _random_binding(rng: random.Random, spec: Spec) -> dict[str, str]:
-    """An entity binding over the frame's role columns: usually one
-    present value, sometimes empty, a value it lacks, or a disallowed column."""
     roles = spec["role_keys"]
     roll = rng.random()
     if roll < 0.08:
@@ -284,8 +257,7 @@ def _random_binding(rng: random.Random, spec: Spec) -> dict[str, str]:
 
 
 def _cancelling_frame(series: Sequence[Sequence[float]]) -> Spec:
-    """One provider per entry of `series`, its values in period order, so a
-    group's canonical row order is the order a naive sum would add them in."""
+    """Each group's canonical row order is the order a naive sum would add its series in."""
     return rows_frame(
         ["donor"],
         [
@@ -311,7 +283,6 @@ def _many_entities_frame(rng: random.Random, *, count: int, unit: str = "usd") -
 
 
 def aggregate_cases(rng: random.Random) -> list[Case]:
-    """`run_aggregate(frame, group_by=, aggregation=, pinned_unit=)`."""
     cases = []
 
     def aggregate(
@@ -440,9 +411,7 @@ def aggregate_cases(rng: random.Random) -> list[Case]:
     return cases
 
 
-# Unit policy pairs for two-sided verbs where a converted unit meets a ref,
-# another converted unit, or an unbound side. Drawn after each verb's random
-# block, so the cases before them keep their inputs.
+# Drawn after each verb's random block, so the cases before keep their inputs.
 _CROSS_SIDE_CONVERTED_UNITS = (
     ("request", "usd"),
     ("usd", "request"),
@@ -453,8 +422,6 @@ _CROSS_SIDE_CONVERTED_UNITS = (
 
 
 def compare_cases(rng: random.Random) -> list[Case]:
-    """`run_compare(left, right, stat_var=, left_entity=, right_entity=,
-    left_pinned_unit=, right_pinned_unit=)`. One frame spec means both sides read it."""
     cases = []
     two_donors = grid(rng, roles={"donor": DONORS[:2]}, periods=YEARS[:5], values="signed")
     left, right = {"donor": DONORS[0]}, {"donor": DONORS[1]}
@@ -593,8 +560,6 @@ def _compare_params(
 
 
 def growth_cases(rng: random.Random) -> list[Case]:
-    """`run_growth(frame, window_start=, window_end=, entity_by=, change=,
-    pinned_unit=)`."""
     cases = []
 
     def growth(name: str, frame: Spec, **params: Any) -> None:
@@ -691,8 +656,6 @@ def growth_cases(rng: random.Random) -> list[Case]:
 
 
 def rank_cases(rng: random.Random) -> list[Case]:
-    """`run_rank(frame, rank_by=, aggregation=, window_start=, window_end=,
-    ascending=, pinned_unit=, per_period=, limit=)`."""
     cases = []
 
     def rank(name: str, frame: Spec, **params: Any) -> None:
@@ -807,9 +770,6 @@ def rank_cases(rng: random.Random) -> list[Case]:
 
 
 def share_of_cases(rng: random.Random) -> list[Case]:
-    """`run_share_of(numerator, denominator, stat_var=, numerator_entity=,
-    denominator_entity=, numerator_by=, denominator_by=,
-    numerator_pinned_unit=, denominator_pinned_unit=)`."""
     cases = []
 
     def share(name: str, frames: Sequence[Spec], **params: Any) -> None:
@@ -963,7 +923,6 @@ def share_of_cases(rng: random.Random) -> list[Case]:
 
 
 def join_cases(rng: random.Random) -> list[Case]:
-    """`run_join(left, right, join_keys=, left_pinned_unit=, right_pinned_unit=)`."""
     cases = []
 
     def join(name: str, frames: Sequence[Spec], **params: Any) -> None:
@@ -1049,7 +1008,6 @@ def join_cases(rng: random.Random) -> list[Case]:
 
 
 def filter_cases(rng: random.Random) -> list[Case]:
-    """`run_filter(frame, predicates=)`, predicates as `FilterOpSpec` JSON."""
     cases = []
 
     def filter_case(name: str, frame: Spec, predicates: Sequence[Mapping[str, Any]]) -> None:
@@ -1194,8 +1152,9 @@ VERB_GENERATORS: dict[str, Callable[[random.Random], list[Case]]] = {
 
 
 def generate_cases() -> list[Case]:
-    """Every case, verb by verb, each verb drawing from its `SEED`-derived
-    stream so that adding a case to one verb leaves the others unchanged."""
+    """Each verb draws from a separate stream, so adding a case to one verb leaves the others
+    unchanged.
+    """
     cases: list[Case] = []
     for offset, generator in enumerate(VERB_GENERATORS.values()):
         cases.extend(generator(random.Random(SEED + offset)))

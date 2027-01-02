@@ -1,13 +1,6 @@
-"""Track when an estimated method continues earlier rows.
+"""Estimated methods that continue earlier rows.
 
-A dataset version records the estimated method in `trace.continuations`
-(`facets.FacetSelection.continued_by`) and the selected facet in `trace.facets`.
-`continued_series_of_trace` reads both as `ContinuedSeries`. A computed version
-stores the entries for its input versions (`ContinuedSeries.as_entry`,
-`dfo_apis.datasets.wire.records.lineage_continuations`). `continued_series_of_entries` reads them back.
-
-`continuation_leads` applies the matching rule shared by Presentation's
-`dfo_data_tools.assembler.core.frame_view.series_keys` and the statistics fold (`statistics.SeriesStatisticsSink`).
+`continuation_leads` is the one matching rule Presentation and the statistics fold share.
 """
 
 from __future__ import annotations
@@ -29,18 +22,13 @@ _PROVENANCE_AXIS = "provenance"
 
 @dataclass(frozen=True)
 class ContinuedSeries:
-    """Describe rows under `method` that continue rows under `continues` for `provenance`.
-
-    `provenance=None` applies regardless of source. `continues=None` represents a null
-    `measurementMethod`.
-    """
+    """`provenance=None` applies to any source. `continues=None` is a null `measurementMethod`."""
 
     method: str
     continues: str | None
     provenance: str | None
 
     def as_entry(self) -> dict[str, object]:
-        """The form stored in a computed version's `continuations`."""
         return {
             "axis": _METHOD_AXIS,
             "method": self.method,
@@ -49,14 +37,10 @@ class ContinuedSeries:
         }
 
     def admits(self, *, method: object, provenance: object) -> bool:
-        """Whether a row under `method` from `provenance` is one of the continuing rows."""
         return method == self.method and self.provenance in (None, provenance)
 
 
 def continued_series_of_trace(trace: Mapping[str, object]) -> tuple[ContinuedSeries, ...]:
-    """The continuations a dataset version's trace records, each scoped to the
-    `measurementMethod` and `provenance` selections its `facets` name. An entry naming no
-    method string is skipped."""
     selected: dict[object, object] = {}
     for facet in _mappings(trace.get("facets")):
         selected.setdefault(facet.get("axis"), facet.get("ref"))
@@ -75,8 +59,7 @@ def continued_series_of_trace(trace: Mapping[str, object]) -> tuple[ContinuedSer
 
 
 def continued_series_of_entries(entries: object) -> tuple[ContinuedSeries, ...]:
-    """The `ContinuedSeries` from a computed version's stored `continuations`. An entry not in
-    the `as_entry` shape is skipped, so no stored value fails a read."""
+    """A malformed entry is skipped, so no stored value fails a read."""
     return tuple(
         dict.fromkeys(
             ContinuedSeries(method=method, continues=continues, provenance=provenance)
@@ -96,12 +79,10 @@ def continuation_leads(
     methods: Sequence[object],
     provenances: Sequence[object] | None,
 ) -> list[int | None]:
-    """For each row, return the index of the row it continues, or `None` when it has no match.
+    """For each row, the index of the row it continues, or `None`.
 
-    `identities` gives each row's grouping key without its method. A row admitted by a
-    continuation entry matches the first row with the same key and the entry's `continues`
-    method that no continuation entry admits. Without a match, the row counts as a separate
-    group. `provenances=None` leaves the match unrestricted by source.
+    `identities` are the grouping keys without method. A continuing row matches the first row of its
+    key under `continues` that is not itself continuing. `provenances=None` matches any source.
     """
     admitting = [
         [

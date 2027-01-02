@@ -1,107 +1,33 @@
 name: Eval gate
 
-# Paired Search eval for a pull request. Head is the PR merge commit that
-# actions/checkout fetches; base is its first parent, the base branch as the
-# merge would land on it. The changes job decides whether the PR touches
-# anything the eval reads. The run job is a matrix of EVAL_SHARDS shards on
-# parallel runners. Each shard builds an environment in each tree, stages the
-# deployed graph release and origin catalogue build
-# (scripts/stage_eval_data.py, read as the eval reader service account;
-# it stages the release and catalogue root each tree's own format reads, and
-# each tree rebuilds the release's DFO layer, the declarations, base parties
-# and code index, with its own DFO code under head's copied rebuild script,
-# reading the base parties from the graph at DATASETS_GRAPH_BASE_URL, so each
-# app serves the code index its tree builds),
-# migrates one Postgres database per tree with that tree's dataset_store
-# migrations, serves both trees with the
-# eval profile and the Datasets surface on two ports, each reading raw_text
-# through the parser and its Gemini fallback replayed from the committed reader
-# bank (corpus/readers.jsonl, search.eval.reader_bank; the shard checks the
-# bank covers every eligible raw_text query first, and a reading the bank lacks
-# fails the shard on either side), and runs
-# scripts/eval_paired.py --shard K/N over the
-# eligible cases in corpus/ whose id hashes to K, with at most
-# EVAL_CONCURRENCY posts in flight per app. Each in-flight request holds one of
-# the 6 workers in a 2-core runner's default thread pool while the engine
-# materialises, and at 6 posts per app heavy CRS requests stalled together
-# into the engine's 45 s timeout (HTTP 504) on both apps. 3 posts per app keep
-# them clear of it. Over every eligible case, four shards took 14 to 16
-# minutes (run 47687039691); the core tier takes about a quarter of that.
-# Each shard uploads its JSON report, every response body, both app logs and
-# its exit code as the `eval-gate-<K>` artifact, and writes its Markdown
-# summary to its own job summary. Nothing here writes to Langfuse.
+# Paired Search eval for a pull request: the PR merge commit (head) against its first parent
+# (base). Each shard serves both trees side by side, with readings replayed from the committed
+# reader bank, and compares their answers to the corpus cases.
 #
-# The run keeps to the cases whose `tier` is `core` (eval_paired.py --tier
-# core), which covers what the corpus exercises (corpus/README.md), plus
-# every case the PR adds or changes; eval-nightly.yml's Sunday full run
-# covers every case. A dispatch with scope `full`, which the `run-eval-full`
-# label requests, runs every eligible case.
+# EVAL_CONCURRENCY stays at 3 posts per app: at 6, heavy CRS requests filled the thread pool of a
+# 2-core runner and hit the engine's 45 s timeout on both apps.
 #
-# Every case calls Gemini, so the eval runs by itself only on a PR into main:
-# when a non-draft PR is opened, reopened, pushed to, or marked ready for
-# review. A PR into dev runs nothing until asked. Every job requires a
-# non-draft PR, so a draft's opened or reopened run skips them all; a draft
-# cannot merge, and marking it ready runs the eval on its head. Adding the
-# `run-eval` label asks for a core run on a PR into dev or main, draft or not,
-# and `run-eval-full` for a full one. eval-request.yml removes the label and
-# dispatches this workflow on the PR's head branch with the PR number as the
-# `pr` input and the scope as `scope`. A dispatched run reports
-# its checks on that branch's latest commit, the PR head, and checks out
-# refs/pull/<pr>/merge, the merge commit a pull_request run reads. The changes
-# job fails when that merge commit's second parent is not the commit the run
-# reports on, as happens when GitHub has not yet rebuilt the merge ref after a
-# push. A label event never starts this workflow, so no label can replace a
-# commit's `Eval gate` result.
+# Every case calls Gemini, so the eval runs by itself only on a non-draft PR into main, over the
+# `core` tier and the cases the PR changes. Elsewhere the `run-eval` and `run-eval-full` labels
+# ask for it through eval-request.yml, which dispatches this workflow. A label event never starts
+# it directly, so no label can replace a commit's `Eval gate` result.
 #
-# eval_paired.py exits 0 when it found nothing to report, 1 when it found a
-# regression and 3 on infrastructure. Each shard writes that code to the `code`
-# file in its artifact and passes; any other code is a crash and fails the
-# shard. A shard that could not judge also writes a `reason` file: head_crash
-# (the PR's app or migrations failed), infra, or crash.
+# eval_paired.py exits 0 with nothing to report, 1 on a regression and 3 on infrastructure. Any
+# other code is a crash. The eval is advisory: the verdict passes when the eval judged the PR (0
+# or 1) and fails when it could not. Re-running a superseded run cancels the newer one, so re-run
+# the latest.
 #
-# The eval is advisory. The report job merges the shards into one Markdown
-# comment (python -m search.eval.summary pr-comment) and uploads it as the
-# `eval-comment` artifact. The comment job, which runs no PR code, posts it as
-# one sticky comment on the PR and edits it on every later run. The verdict
-# job reads every shard's code: 3 if any shard exited 3, else 1 if any exited
-# 1, else 0. It passes when the eval judged the PR (0 or 1, whatever the
-# comment reports) and fails when it could not (3, a missing code, a failed
-# shard, or no eval when one was expected). The reviewer decides whether a
-# reported regression is acceptable. A cancelled run reports no verdict: a newer
-# run for the PR cancelled it. Re-running a superseded run cancels the newer
-# one, so re-run the latest.
-#
-# The path check runs in a job the verdict job needs, so a PR that touches
-# nothing the eval reads still reports a passing check.
-#
-# A run whose verdict judged the PR (0 or 1) uploads the artifact
-# `eval-judged-<scope>-<head sha>-<base sha>`, kept 30 days. Before a run, the
-# changes job looks for one through the GitHub API: a core run accepts a core
-# or full record, a full run only a full one. When it finds one, the run and
-# report jobs skip, the verdict passes with a notice naming the earlier run,
-# and the PR comment is left as it is. A native v2 run names its record
-# `eval-judged-v2-...` and reads only those. A dispatch with `force` set runs the
-# eval anyway: `gh workflow run eval-gate.yml --ref <head branch> -f pr=<n>
+# A judged run uploads `eval-judged-<scope>-<head sha>-<base sha>`, and a later run for the same
+# commits skips on it. To run anyway: `gh workflow run eval-gate.yml --ref <head branch> -f pr=<n>
 # -f force=true`.
-#
-# A dispatch with `native_v2` set scores /v2/search/resolve. It runs beside a v1
-# run for the same PR, reports the check `Eval gate (v2)`, writes its report to
-# the run summary and posts no PR comment, so `Eval gate` and the comment stay
-# the v1 run's.
 
 on:
   pull_request:
-    # A PR into dev runs the eval only through the `run-eval` label
-    # (eval-request.yml), which still covers dev and main.
+    # A PR into dev runs the eval only through the `run-eval` label.
     branches: [main]
-    # `synchronize` reruns the eval on each push to a PR into main, so a
-    # change merged into dev after the release PR opened is judged before it
-    # reaches main; the concurrency group cancels the superseded run. `edited`
-    # is omitted because a skipped check on a commit would replace the failed
-    # one (see the hazard recorded in ci.yml), and `labeled` for the same
-    # reason: eval-request.yml handles the `run-eval` label.
+    # `synchronize` judges a change merged into dev after the release PR opened. `edited` and
+    # `labeled` are omitted because a skipped check on a commit would replace the failed one.
     types: [opened, reopened, synchronize, ready_for_review]
-  # Dispatched by eval-request.yml on the PR's head branch.
   workflow_dispatch:
     inputs:
       pr:
@@ -114,15 +40,10 @@ on:
         default: core
         type: choice
         options: [core, full]
-      # eval-request.yml never sends it, so a head branch whose gate predates
-      # the input still takes the labels.
+      # eval-request.yml never sends it, so a head branch whose gate predates the input still
+      # takes the labels.
       force:
         description: Run the eval even when an earlier run judged this head on this base
-        required: false
-        default: false
-        type: boolean
-      native_v2:
-        description: Score /v2/search/resolve instead of /api/search/resolve
         required: false
         default: false
         type: boolean
@@ -130,53 +51,43 @@ on:
 permissions:
   contents: read
 
-# One group per PR and API version across both triggers, so a newer eval cancels
-# an older one of its version.
-# The expression is PR_NUMBER's, since workflow concurrency cannot read env.
+# One group per PR across both triggers. The expression repeats PR_NUMBER's, since workflow
+# concurrency cannot read env.
 concurrency:
-  group: eval-gate-${{ inputs.native_v2 && 'v2-' || '' }}${{ github.event.pull_request.number || inputs.pr }}
+  group: eval-gate-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 env:
-  # The PR under evaluation, on either trigger.
   PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
-  # The cases to run: core on a pull_request event, the dispatch's choice otherwise.
   EVAL_SCOPE: ${{ inputs.scope || 'core' }}
-  EVAL_API_VERSION: ${{ inputs.native_v2 && '2' || '1' }}
-  JUDGED_RECORD: ${{ inputs.native_v2 && 'eval-judged-v2' || 'eval-judged' }}
+  EVAL_API_VERSION: "2"
+  JUDGED_RECORD: eval-judged
   UV_SYNC_ARGS: --frozen --extra eval --extra api --extra engine --extra datasets --extra graph
   UV_NO_SYNC: "1"
-  # Both apps bind on Gemini: CI holds no TypeSafe key, and the recorded bind fixtures are
-  # Gemini's. The code default is Jev (`SearchSettings.binder`).
+  # CI has no TypeSafe key, and the recorded bind fixtures are Gemini's.
   SEARCH_BINDER: gemini
-  # The deployed artifact roots, owned by the `apis` stack in `infra`. The eval
-  # reader service account reads these buckets and nothing else.
+  # The eval reader service account reads these buckets and nothing else.
   DEPLOYED_RELEASE_URI: ${{ vars.GRAPH_RELEASE_URI }}
   DEPLOYED_CATALOGUE_URI: gs://dfo-dev-origin-catalogue-dev-fin-observatory/
   HEAD_PORT: "8100"
   BASE_PORT: "8101"
-  # The parser replays (search.eval.reader_bank serve) each app reads.
+  # Ports of the parser replays (search.eval.reader_bank serve).
   HEAD_PARSER_PORT: "8102"
   BASE_PARSER_PORT: "8103"
-  # The run job's shard count, and the posts each shard keeps in flight per app.
+  # EVAL_CONCURRENCY is per shard and app.
   EVAL_SHARDS: "4"
   EVAL_CONCURRENCY: "3"
 
 jobs:
-  # Runs the path filter once for every shard and lists the shards.
   changes:
     name: Detect eval changes
-    # The eval reads dev's deployed builds and calls Gemini with the
-    # repository's secrets, which a fork PR does not receive, so every job
-    # skips on a fork PR. Every job also skips on a draft. A dispatched run has
-    # no pull_request payload and passes both clauses. The run job needs this
-    # one, so it skips with it.
+    # A fork PR does not receive the secrets the eval needs, so every job skips on one. A
+    # dispatched run has no pull_request payload and passes both clauses.
     if: github.event.pull_request.draft != true && github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
-      # The lookup of an earlier run's eval-judged artifact.
       actions: read
     outputs:
       eval: ${{ steps.filter.outputs.eval }}
@@ -188,17 +99,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The merge commit and its parents: HEAD^1 is the base. A
-          # pull_request run checks out the event's merge commit; a dispatched
-          # run reads the PR's merge ref as it stands.
+          # Depth 2 includes HEAD^1, the base.
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/merge', env.PR_NUMBER) || '' }}
           fetch-depth: 2
           persist-credentials: false
 
-      # The run reports on HEAD_SHA, so it must evaluate a merge of that commit.
-      # A PR that conflicts with its base keeps a stale merge ref, or none, in
-      # which case the checkout above fails first.
-      # The run job checks out this same merge commit by its sha.
+      # The run reports on HEAD_SHA, so it must evaluate a merge of that commit. A PR that
+      # conflicts with its base keeps a stale merge ref, or none.
       - name: Check the merge commit
         id: merge
         env:
@@ -245,7 +152,6 @@ jobs:
             echo "judged=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # A full record covers a core run; a core record does not cover a full one.
           case "$EVAL_SCOPE" in
             core) scopes="core full" ;;
             full) scopes="full" ;;
@@ -283,7 +189,6 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # The run job's matrix: [{"index": 1, "label": "1/4"}, ...].
       - name: List the shards
         id: shards
         run: |
@@ -309,13 +214,11 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.shards) }}
-    # The Datasets store both apps read, one database per tree, as in
-    # migrations.yml. Checks read membership from each app's Datasets surface.
+    # One database per tree, as in migrations.yml.
     services:
       postgres:
-        # The multi-arch index digest of postgres:18. Dependabot updates
-        # `uses:` lines only, so refresh this by hand from
-        # `docker buildx imagetools inspect postgres:18`.
+        # The multi-arch index digest. Dependabot updates `uses:` lines only, so refresh it by
+        # hand from `docker buildx imagetools inspect postgres:18`.
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: dataset_store_migrator
@@ -328,11 +231,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The merge commit the changes job checked, and its parents: HEAD^1
-          # is the base.
           ref: ${{ needs.changes.outputs.merge }}
           fetch-depth: 2
-          # No step needs an authenticated git after checkout.
           persist-credentials: false
 
       - name: Check out the base
@@ -359,22 +259,17 @@ jobs:
           uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups
           (cd "$BASE_DIR" && uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups)
 
-      # The graph service admits only callers holding roles/run.invoker. This
-      # step writes the workload identity credentials that both apps read as
-      # Application Default Credentials. For each *.run.app host,
-      # dfo_data_tools.platform.cloud_run_auth mints an ID token as the eval reader, which
-      # holds roles/iam.serviceAccountOpenIdTokenCreator on itself, and
-      # refreshes it before it expires.
+      # The graph service admits only callers with roles/run.invoker. Both apps mint ID tokens
+      # from these credentials, for which the eval reader needs
+      # roles/iam.serviceAccountOpenIdTokenCreator on itself.
       - name: Authenticate to Google Cloud as the eval reader
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_WIF_SA }}
 
-      # Both apps refuse to start without a resolvekit cache directory. Each side
-      # has its own, keyed by that tree's entity_resolution sources and lock file
-      # (git tree and blob ids), so a side serves only a pack its own tree built.
-      # A miss builds the pack afresh, since there is no fallback key.
+      # Keyed by each tree's entity_resolution sources and lock file, with no fallback key, so a
+      # side serves only a pack its tree built.
       - name: Key the resolvekit caches
         id: keys
         run: |
@@ -406,22 +301,17 @@ jobs:
           BASE_SHA: ${{ steps.base.outputs.sha }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SEARCH_GRAPH_BASE: ${{ vars.SEARCH_GRAPH_BASE }}
-          # WAF bypass for the graph: CI runner IPs are datacenter ranges the
-          # graph's bot protection challenges, and this header exempts them.
+          # WAF bypass: the graph's bot protection challenges datacenter addresses, which CI
+          # runners have.
           SEARCH_GRAPH_TOKEN: ${{ secrets.SEARCH_GRAPH_TOKEN }}
           HEAD_RESOLVEKIT_DIR: ${{ runner.temp }}/resolvekit-head
           BASE_RESOLVEKIT_DIR: ${{ runner.temp }}/resolvekit-base
-          # The eval profile: every request reaches the engine and the LLM.
+          # Every request must reach the engine and the LLM.
           SEARCH_RESPONSE_CACHE_ENABLED: "false"
           SEARCH_LLM_MEMO_MAX_BYTES: "0"
           SHARD: ${{ matrix.shard.index }}
-          # The Datasets surface, for its members door. Each app reads its own
-          # database (DATASET_STORE_DATABASE, set per app below) as the runtime
-          # role over plain TCP. The graph and SDMX roots are the graph service's
-          # API, as in sdmx-live.yml; stage_eval_data.py reads each tree's base
-          # parties from the same graph root. The eval reads only the members door, which
-          # writes nothing, so the buckets, the worker and the task queue name
-          # nothing that exists, and a write or enqueue fails.
+          # The eval only reads the members door, so the buckets, the worker and the task queue
+          # name nothing that exists, and a write or enqueue fails.
           DFO_DATASETS_SURFACE: "1"
           DFO_PUBLIC_SITE_URL: https://eval-gate.invalid
           DATASET_STORE_HOST: localhost
@@ -459,18 +349,11 @@ jobs:
             echo crash > "$out/reason"
             exit "$rc"
           fi
-          # GRAPH_RELEASE_URI (head's rebuilt release, for the head app and the
-          # driver), BASE_GRAPH_RELEASE_URI (base's) and ORIGIN_CATALOGUE_URI.
+          # Sets GRAPH_RELEASE_URI (head's), BASE_GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI.
           while IFS="=" read -r name uri; do export "$name=$uri"; done <<< "$staged"
 
-          # The reader bank must hold every reading each app will ask for:
-          # each eligible raw_text query of head's corpus, which the driver
-          # posts to both apps, on each tree's parser model and fallback. A
-          # head gap is the PR's to record; a base gap leaves nothing to
-          # compare with. Each check judges a reading against its own tree's
-          # release, so both follow the staging. A base tree without the
-          # fallback replay (reader_bank.replay_app) cannot replay its reads,
-          # and one without reader_bank.py reads raw_text as it always did.
+          # Each check judges a reading against its tree's release, so both follow the staging. A
+          # head gap is the PR's to record, and a base gap leaves nothing to compare with.
           store="$PWD/corpus/readers.jsonl"
           queries="$out/raw-text-queries.jsonl"
           driver_dir="$PWD/scripts"
@@ -480,27 +363,16 @@ jobs:
             echo head_crash > "$out/reason"
             exit 1
           fi
-          base_replay=""
-          if grep -qs "def replay_app" "$BASE_DIR/src/search/eval/reader_bank.py"; then
-            base_replay=1
-            if ! (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
-              uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"); then
-              echo "::error::corpus/readers.jsonl lacks readings the base app will ask for, on the base tree's parser model. Record them with the base tree's configuration and commit corpus/readers.jsonl."
-              echo 3 > "$out/code"
-              echo infra > "$out/reason"
-              exit 0
-            fi
-          elif [ -f "$BASE_DIR/src/search/eval/reader_bank.py" ]; then
-            echo "::error::The base tree's reader_bank.py has no replay_app, so its fallback would read live Gemini."
+          if ! (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+            uv run python -m search.eval.reader_bank --store "$store" coverage --queries "$queries"); then
+            echo "::error::corpus/readers.jsonl lacks readings the base app will ask for, on the base tree's parser model. Record them with the base tree's configuration and commit corpus/readers.jsonl."
             echo 3 > "$out/code"
             echo infra > "$out/reason"
             exit 0
           fi
 
-          # One database per tree, migrated by that tree's own migrations. The
-          # service container has neither database nor the runtime, worker and
-          # `reference_gate_reader` roles, which migrations 0001, 0012 and 0054
-          # grant to.
+          # One database per tree. The service container has neither these nor the roles that
+          # migrations 0001, 0012 and 0054 grant to.
           pg() { PGPASSWORD=ci-throwaway psql -h localhost -U dataset_store_migrator \
             -d postgres -v ON_ERROR_STOP=1 -q -c "$1"; }
           pg "CREATE ROLE \"$DATASET_STORE_RUNTIME_DB_USER\" LOGIN PASSWORD '$DATASET_STORE_RUNTIME_DB_PASSWORD';"
@@ -515,8 +387,8 @@ jobs:
               DATASET_STORE_WORKER_DB_USER=worker-placeholder@ci.dev \
               uv run python -m dfo_apis.stores.database.migrate up
           }
-          # Head's migrations are the PR's, so their failure fails the run. A
-          # base that does not migrate is infrastructure.
+          # Head's migrations are the PR's, so their failure fails the run. A base that does not
+          # migrate is infrastructure.
           if ! migrate datasets_head; then
             echo "::error::The head tree's dataset_store migrations did not apply."
             echo head_crash > "$out/reason"
@@ -528,42 +400,29 @@ jobs:
             echo infra > "$out/reason"
             exit 0
           fi
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            # Head's code registers the datasets the corpus posts back, in each
-            # database.
-            seed() {
-              DATASET_STORE_DATABASE="$1" DFO_V2_IDENTITY=true \
-                uv run python scripts/stage_eval_resubmits.py
-            }
-            if ! seed datasets_head; then
-              echo "::error::The corpus resubmits did not register in the head database."
-              echo head_crash > "$out/reason"
-              exit 1
-            fi
-            if ! seed datasets_base; then
-              echo "::error::The corpus resubmits did not register in the base database."
-              echo 3 > "$out/code"
-              echo infra > "$out/reason"
-              exit 0
-            fi
+          seed() {
+            DATASET_STORE_DATABASE="$1" uv run python scripts/stage_eval_resubmits.py
+          }
+          if ! seed datasets_head; then
+            echo "::error::The corpus resubmits did not register in the head database."
+            echo head_crash > "$out/reason"
+            exit 1
+          fi
+          if ! seed datasets_base; then
+            echo "::error::The corpus resubmits did not register in the base database."
+            echo 3 > "$out/code"
+            echo infra > "$out/reason"
+            exit 0
           fi
 
-          # Each app reads raw_text through the parser, replayed from head's
-          # reader bank (corpus/readers.jsonl) by search.eval.reader_bank
-          # serve, and its Gemini fallback, replayed by the app factory
-          # for that checkout, so no remote parser service runs and
-          # no reading reaches the network. Each replay answers for its own
-          # tree's parser model and fallback, refuses to start on a gap, and
-          # appends every reading the bank lacks to <side>-reader-misses.jsonl.
+          # Each app reads raw_text through a parser replayed from head's reader bank, so no
+          # reading reaches the network. Each replay answers for its tree's parser model, refuses
+          # to start on a gap, and appends every reading the bank lacks to
+          # <side>-reader-misses.jsonl.
           replay() {
-            if [ "$EVAL_API_VERSION" = 2 ]; then
-              EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
-                exec uv run python "$driver_dir/eval_reader_server.py" --store "$store" \
-                serve --port "$1" --misses "$out/$2-reader-misses.jsonl" --queries "$queries"
-            else
-              exec uv run python -m search.eval.reader_bank --store "$store" \
-                serve --port "$1" --misses "$out/$2-reader-misses.jsonl" --queries "$queries"
-            fi
+            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+              exec uv run python "$driver_dir/eval_reader_server.py" --store "$store" \
+              serve --port "$1" --misses "$out/$2-reader-misses.jsonl" --queries "$queries"
           }
           wait_for_replay() {
             for _ in $(seq 1 60); do
@@ -580,109 +439,63 @@ jobs:
           }
           (replay "$HEAD_PARSER_PORT" head) > "$out/head-parser.log" 2>&1 &
           head_parser_pid=$!
-          base_parser_pid=""
-          base_parser_url=""
-          if [ -n "$base_replay" ]; then
-            (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
-              replay "$BASE_PARSER_PORT" base) > "$out/base-parser.log" 2>&1 &
-            base_parser_pid=$!
-            base_parser_url="http://127.0.0.1:$BASE_PARSER_PORT"
-          fi
-          trap 'kill "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
+          (cd "$BASE_DIR" && GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+            replay "$BASE_PARSER_PORT" base) > "$out/base-parser.log" 2>&1 &
+          base_parser_pid=$!
+          trap 'kill "$head_parser_pid" "$base_parser_pid" 2>/dev/null || true' EXIT
           if ! wait_for_replay "$HEAD_PARSER_PORT" "$head_parser_pid" "$out/head-parser.log"; then
             echo "::error::The head tree's parser replay did not serve /health."
             echo head_crash > "$out/reason"
             exit 1
           fi
-          if [ -n "$base_parser_pid" ] &&
-            ! wait_for_replay "$BASE_PARSER_PORT" "$base_parser_pid" "$out/base-parser.log"; then
+          if ! wait_for_replay "$BASE_PARSER_PORT" "$base_parser_pid" "$out/base-parser.log"; then
             echo "::error::The base tree's parser replay did not serve /health."
             echo 3 > "$out/code"
             echo infra > "$out/reason"
             exit 0
           fi
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            if [ -z "$base_parser_pid" ]; then
-              echo "::error::The base checkout cannot replay its parser reads."
+          for port in "$HEAD_PARSER_PORT" "$BASE_PARSER_PORT"; do
+            if ! uv run python "$driver_dir/eval_reader_control.py" --store "$store" --port "$port"; then
+              echo "::error::A parser replay or its read counter failed its control."
               echo 3 > "$out/code"
               echo infra > "$out/reason"
               exit 0
             fi
-            for port in "$HEAD_PARSER_PORT" "$BASE_PARSER_PORT"; do
-              if ! uv run python "$driver_dir/eval_reader_control.py" --store "$store" --port "$port"; then
-                echo "::error::A parser replay or its read counter failed its control."
-                echo 3 > "$out/code"
-                echo infra > "$out/reason"
-                exit 0
-              fi
-            done
-          fi
+          done
 
-          base_app=dfo_apis.app:create_app
-          if [ -n "$base_replay" ]; then
-            base_app=search.eval.reader_bank:replay_app
-          fi
-          head_app=search.eval.reader_bank:replay_app
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
-            export DFO_V2_IDENTITY=true
-            export RECORDS_PRINCIPAL=eval-records-ci-only
-            export DATASETS_FIRST_PARTY_PRINCIPAL=eval-first-party-ci-only
-            export HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"
-            export BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"
-          fi
-          if [ "$EVAL_API_VERSION" = 2 ]; then
-            DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
-              SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/head-reader-misses.jsonl" \
-              EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
-              uv run python "$driver_dir/eval_v2_app.py" --port "$HEAD_PORT" \
-              > "$out/head-app.log" 2>&1 &
-            head_pid=$!
-            (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
-              GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
-              SEARCH_PARSER_SERVICE_URL="$base_parser_url" \
-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
-              RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" \
-              EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
-              exec uv run python "$driver_dir/eval_v2_app.py" --port "$BASE_PORT") \
-              > "$out/base-app.log" 2>&1 &
-            base_pid=$!
-          else
-            DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
-              SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/head-reader-misses.jsonl" \
-              uv run uvicorn --factory \
-              "$head_app" --host 127.0.0.1 --port "$HEAD_PORT" \
-              > "$out/head-app.log" 2>&1 &
-            head_pid=$!
-            (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
-              GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
-              SEARCH_PARSER_SERVICE_URL="$base_parser_url" \
-              READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
-              RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" exec uv run uvicorn \
-              --factory "$base_app" --host 127.0.0.1 --port "$BASE_PORT") \
-              > "$out/base-app.log" 2>&1 &
-            base_pid=$!
-          fi
-          trap 'kill "$head_pid" "$base_pid" "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
+          # The base tree can be a build that reads these. The head tree reads none.
+          export DFO_V2_MOUNT_SERVICE=1 DFO_V2_MOUNT_DATASETS=1 DFO_V2_MOUNT_SEARCH=1
+          export DFO_V2_IDENTITY=true
+          export RECORDS_PRINCIPAL=eval-records-ci-only
+          export DATASETS_FIRST_PARTY_PRINCIPAL=eval-first-party-ci-only
+          export HEAD_PARSER_OBSERVER_URL="http://127.0.0.1:$HEAD_PARSER_PORT"
+          export BASE_PARSER_OBSERVER_URL="http://127.0.0.1:$BASE_PARSER_PORT"
+          DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
+            SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
+            READER_BANK_STORE="$store" READER_BANK_MISSES="$out/head-reader-misses.jsonl" \
+            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+            uv run python "$driver_dir/eval_v2_app.py" --port "$HEAD_PORT" \
+            > "$out/head-app.log" 2>&1 &
+          head_pid=$!
+          (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
+            GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+            SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$BASE_PARSER_PORT" \
+            READER_BANK_STORE="$store" READER_BANK_MISSES="$out/base-reader-misses.jsonl" \
+            RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" \
+            EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+            exec uv run python "$driver_dir/eval_v2_app.py" --port "$BASE_PORT") \
+            > "$out/base-app.log" 2>&1 &
+          base_pid=$!
+          trap 'kill "$head_pid" "$base_pid" "$head_parser_pid" "$base_parser_pid" 2>/dev/null || true' EXIT
 
-          # Both surfaces must serve: a Datasets surface that did not mount
-          # would leave every members read a 404.
+          # A Datasets surface that did not mount would leave every members read a 404.
           wait_for_app() {
             for _ in $(seq 1 120); do
-              if [ "$EVAL_API_VERSION" = 2 ]; then
-                if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2"; then
-                  # The read control uses head's evaluator against either app.
-                  GRAPH_RELEASE_URI="$3" EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
-                    uv run python "$driver_dir/eval_v2_app.py" --check-reads --port "$1"
-                  return $?
-                fi
-              else
-                if curl -fsS -o /dev/null "http://127.0.0.1:$1/api/search/capabilities" &&
-                  curl -fsS -o /dev/null "http://127.0.0.1:$1/api/datasets/healthz"; then
-                  return 0
-                fi
+              if curl -fsS -o /dev/null "http://127.0.0.1:$1/v2"; then
+                # The read control uses head's evaluator against either app.
+                GRAPH_RELEASE_URI="$3" EVAL_SELECTED_CHECKOUT="$PWD" PYTHONPATH="$PWD/src:$PWD" \
+                  uv run python "$driver_dir/eval_v2_app.py" --check-reads --port "$1"
+                return $?
               fi
               if ! kill -0 "$2" 2>/dev/null; then
                 break
@@ -692,8 +505,8 @@ jobs:
             tail -n 50 "$4"
             return 1
           }
-          # A head that does not serve is the PR's fault and fails the run. A
-          # base that does not serve is infrastructure.
+          # A head that does not serve fails the run. A base that does not serve is
+          # infrastructure.
           if ! wait_for_app "$HEAD_PORT" "$head_pid" "$GRAPH_RELEASE_URI" "$out/head-app.log"; then
             echo "::error::The head app did not serve its required readiness endpoints."
             echo head_crash > "$out/reason"
@@ -717,6 +530,7 @@ jobs:
             --head-url "http://127.0.0.1:$HEAD_PORT" \
             --base-url "http://127.0.0.1:$BASE_PORT" \
             --base-ref "$BASE_SHA" \
+            --test-accounts \
             --shard "$SHARD/$EVAL_SHARDS" \
             "${tier_args[@]}" \
             --concurrency "$EVAL_CONCURRENCY" \
@@ -726,9 +540,8 @@ jobs:
           if [ -f "$out/summary.md" ]; then
             cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
           fi
-          # A head app that died during the run is the PR's crash, and every
-          # later case then read as infrastructure. A base app that died keeps
-          # the driver's code.
+          # A head app that died during the run is the PR's crash, although every later case reads
+          # as infrastructure.
           if ! kill -0 "$head_pid" 2>/dev/null; then
             tail -n 50 "$out/head-app.log"
             echo "The head app exited during the run." >> "$GITHUB_STEP_SUMMARY"
@@ -740,10 +553,8 @@ jobs:
             tail -n 50 "$out/base-app.log"
             echo "::warning::The base app exited during the run; the exit code stands."
           fi
-          # A reading the reader bank lacks answered as a failed reader, so
-          # that side's answer is neither the parser's nor the recorded
-          # fallback's and the comparison does not stand. Head's misses are
-          # the PR's to record; base's leave nothing to compare with.
+          # A reading the bank lacks was answered as a failed reader, so the comparison does not
+          # stand. Head's misses are the PR's to record, and base's leave nothing to compare with.
           for side in head base; do
             misses="$out/$side-reader-misses.jsonl"
             if [ -s "$misses" ]; then
@@ -765,7 +576,6 @@ jobs:
           case "$rc" in
             0|1) echo "$rc" > "$out/code" ;;
             3) echo 3 > "$out/code"; echo infra > "$out/reason" ;;
-            # 2 is a setup error or crash.
             *)
               echo "::error::eval_paired.py exited $rc: a setup error or crash."
               echo crash > "$out/reason"
@@ -783,14 +593,13 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
-  # Merges the shards into the PR comment. It runs the PR's own summary code,
-  # so it holds no write permission; the comment job posts what it uploads.
+  # This runs the PR's summary code, so it has no write permission. The comment job posts what it
+  # uploads.
   report:
     name: Eval report
     needs: [changes, run]
-    # !cancelled() rather than always(): a newer run for the PR cancels this one
-    # (cancel-in-progress) and reports itself. It runs when a shard failed, so
-    # the comment can say which.
+    # `!cancelled()` and not `always()`: a newer run for the PR cancels this one and reports
+    # itself. It runs when a shard failed, so the comment can say which.
     if: >-
       !cancelled() &&
       needs.changes.outputs.eval == 'true' &&
@@ -817,7 +626,6 @@ jobs:
       - name: Install dependencies
         run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups
 
-      # A shard that uploaded nothing is missing here, and the comment says so.
       # No artifact at all must still render, so a failed download continues.
       - name: Download every shard's artifact
         continue-on-error: true
@@ -828,9 +636,8 @@ jobs:
 
       - name: Write the comment
         env:
-          # dfo_apis.search.runtime.config builds its settings on import and requires a graph
-          # root. The renderer reads no graph, so a placeholder that resolves
-          # nowhere is enough.
+          # dfo_apis.search.runtime.config requires a graph root on import, and the renderer reads
+          # no graph.
           SEARCH_GRAPH_BASE: https://eval-report.invalid
           SHARDS_DIR: ${{ runner.temp }}/shards
           COMMENT: ${{ runner.temp }}/eval-comment/comment.md
@@ -856,10 +663,9 @@ jobs:
           overwrite: true
 
   verdict:
-    name: ${{ inputs.native_v2 && 'Eval gate (v2)' || 'Eval gate' }}
+    name: Eval gate
     needs: [changes, run]
-    # !cancelled(), as in the report job: a cancelled, superseded run leaves no
-    # failed check behind.
+    # A cancelled, superseded run leaves no failed check behind.
     if: >-
       !cancelled() &&
       github.event.pull_request.draft != true &&
@@ -891,7 +697,6 @@ jobs:
             echo "eval=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # A shard that crashed, or whose head app died, fails the run job.
           if [ "$RUN" != "success" ]; then
             echo "::error::An eval run shard ended with $RUN; see the Eval run jobs."
             exit 1
@@ -912,10 +717,8 @@ jobs:
           SHARDS_DIR: ${{ runner.temp }}/shards
         run: |
           set -euo pipefail
-          # 3 if any shard exited 3, else 1 if any exited 1, else 0. A shard
-          # that wrote no code, or a code other than 0, 1 or 3, fails the gate.
-          # A shard that could not judge outranks a regression, as in the
-          # comment's headline.
+          # A shard that could not judge (3) outranks a regression (1). A missing code, or any
+          # other, fails the gate.
           CODE=0
           read_codes=0
           for k in $(seq 1 "$EVAL_SHARDS"); do
@@ -941,15 +744,13 @@ jobs:
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           case "$CODE" in
             0) echo "The eval judged the PR and reported no regression." ;;
-            1) echo "::notice::The eval found something to review; see the $([ "$EVAL_API_VERSION" = 2 ] && echo "Eval run summaries" || echo "PR comment"). It does not block the merge." ;;
+            1) echo "::notice::The eval found something to review; see the Eval run summaries. It does not block the merge." ;;
             3)
               echo "::error::Eval exited 3: an infrastructure failure left the PR unjudged; see the Eval run summaries."
               exit 1
               ;;
           esac
 
-      # The changes job of a later run for this head and base finds this record
-      # and skips the eval.
       - name: Write the judgement record
         if: steps.combine.outputs.code == '0' || steps.combine.outputs.code == '1'
         env:
@@ -976,17 +777,15 @@ jobs:
           retention-days: 30
           overwrite: true
 
-  # Posts the report as one sticky PR comment. It checks nothing out and runs no
-  # PR code: it reads the report as a file and sends it with `-F body=@`.
+  # This job can write to the PR, so it checks nothing out and runs no PR code: it reads the
+  # report as a file and sends it with `-F body=@`.
   comment:
     name: Eval comment
     needs: [changes, report, verdict]
-    # !cancelled(), as in the report job: a cancelled run leaves the comment to
-    # the newer run that cancelled it. A run that found an earlier judgement
-    # leaves that run's comment in place, and so does a native v2 run.
+    # A cancelled run leaves the comment to the newer run, and a run that found an earlier
+    # judgement leaves that run's comment in place.
     if: >-
       !cancelled() &&
-      !inputs.native_v2 &&
       needs.changes.outputs.judged != 'true' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.fork != true
@@ -995,8 +794,8 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      # Re-running an old run's jobs keeps that run's head SHA, so without this
-      # guard it would overwrite the comment of a newer commit.
+      # Re-running an old run keeps its head SHA, so without this guard it would overwrite the
+      # comment of a newer commit.
       - name: Check this run is for the PR's current head
         id: guard
         env:
@@ -1013,7 +812,6 @@ jobs:
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Absent when the report job was skipped or failed.
       - name: Download the comment
         if: steps.guard.outputs.current == 'true'
         continue-on-error: true
@@ -1040,7 +838,7 @@ jobs:
           ids="$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- eval-gate-report"))) | .id')"
           existing="${ids%%$'\n'*}"
-          # Earlier runs that raced may have left more than one; keep the first.
+          # Earlier runs that raced may have left more than one.
           extra="$(printf '%s\n' "$ids" | tail -n +2)"
 
           first=""
@@ -1050,7 +848,6 @@ jobs:
           if [[ "$first" == "$marker"* ]]; then
             body="$REPORT"
           elif [ "$CHANGES" = "success" ] && [ "$EVAL" = "false" ]; then
-            # A PR that never needed the eval gets no new comment.
             if [ -z "$existing" ]; then
               echo "No eval-relevant changes and no earlier comment; nothing to post."
               exit 0

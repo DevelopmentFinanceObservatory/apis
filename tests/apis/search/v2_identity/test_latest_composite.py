@@ -1,7 +1,3 @@
-"""A question for the latest year of DAC2a's total ODA on `/v2`: the bilateral composite reads one
-line, so its definition keeps the `latest` window and each build elects the year. The inclusive one
-reads two, which can end in different years, so its definition holds the year both have."""
-
 from __future__ import annotations
 
 import pytest
@@ -32,8 +28,7 @@ pytestmark = pytest.mark.usefixtures(
 def test_a_latest_question_is_stored_as_latest_where_its_composite_reads_one_line(
     scenario: str, unit_text: str | None, follows: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The answer and its resubmit agree on every figure of the elected year. The euro has no rate
-    for 2019, which a `latest` answer does not serve."""
+    """The euro has no rate for 2019, which a `latest` answer does not serve."""
     if unit_text is None:
         dac2a.patched_coverage(monkeypatch, dac2a.HELD)
         fresh = dac2a.definite_part(

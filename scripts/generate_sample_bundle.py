@@ -1,12 +1,5 @@
-"""Generate a deterministic Data Package v2 bundle for the R round-trip gate.
-
-The fixed sample table uses `csv.writer`'s default dialect. `assemble_bundle` produces the
-descriptor, citation, readme and codes table checked by R's `frictionless` package. The two
-entity columns carry foreign keys to the codes table, so the gate reads that shape too.
-
-Writes the CSV at the descriptor's resource path, plus `datapackage.json`, `CITATION.cff`,
-`README.md`, `SOURCES.md` and `data/codes.csv`, under the output directory. Exits non-zero if any file is
-empty.
+"""Generate a deterministic Data Package v2 bundle for the R round-trip gate. Exits non-zero if any
+file is empty.
 """
 
 from __future__ import annotations
@@ -19,6 +12,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+from dfo_apis.citations import cite_as
 from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
     BundleContext,
@@ -36,6 +30,7 @@ from dfo_data_tools.materialise.download.bundle_naming import heading, sources_s
 
 _SPEC_ID = "spec_00000000000000000000000000000001"
 _CONTENT_VERSION = "cv_1a2b3c4d5e6f708192a3b4c5d6e7f809"
+_VERSIONS_PATH = f"/v2/datasets/{_SPEC_ID}/versions"
 _SITE_URL = "https://example.org"
 _SOURCE_NAME = "Sample Source (SS)"
 
@@ -85,7 +80,6 @@ def _digest(data: bytes) -> str:
 
 
 def build_sample_bundle() -> tuple[str, bytes, dict[str, bytes]]:
-    """Assemble the bundle and return the CSV's bundle path, its bytes, and the other files."""
     csv_bytes = _render_csv()
     slug = sources_slug([_SOURCE_NAME])
     title = heading(source_names=[_SOURCE_NAME], start_year=2023, end_year=2024)
@@ -124,15 +118,15 @@ def build_sample_bundle() -> tuple[str, bytes, dict[str, bytes]]:
         prepared_at=datetime(2026, 1, 1, tzinfo=UTC),
         site_url=_SITE_URL,
         links=BundleLinks(
-            version=f"{_SITE_URL}/api/datasets/{_SPEC_ID}/{_CONTENT_VERSION}",
-            latest=f"{_SITE_URL}/api/datasets/{_SPEC_ID}",
+            version=cite_as(_CONTENT_VERSION, site=_SITE_URL),
+            latest=f"{_SITE_URL}{_VERSIONS_PATH}",
         ),
     )
     files = assemble_bundle(
         spec={"schema_version": 1, "spec_id": _SPEC_ID},
         members=[member],
         reproducing_call=ReproducingCall(
-            path=f"/api/datasets/{_SPEC_ID}", options={"format": "csv", "bundle": True}
+            path=_VERSIONS_PATH, options={"rebuild": _CONTENT_VERSION}, method="POST"
         ),
         context=context,
         codes=_CODES,

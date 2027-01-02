@@ -1,5 +1,3 @@
-"""Tests projected-row warnings from ``_attach_observations`` and materialise conversions."""
-
 from __future__ import annotations
 
 import httpx
@@ -55,7 +53,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Fabricated conversions isolate warning handling from conversion arithmetic.
+# Fabricated conversions isolate warning handling from arithmetic.
 
 
 def _conversion(
@@ -89,16 +87,14 @@ def _observations(series: list[ObservationSeries]) -> SpecObservations:
     return SpecObservations(series=series, total_obs=0, truncated=False)
 
 
-def _attach(observations: SpecObservations, *, include_points: bool = True) -> list[Warning]:
+def _attach(observations: SpecObservations) -> list[Warning]:
     spec = Spec.model_validate(minimal_spec())
     warnings: list[Warning] = []
-    _attach_observations(spec, (observations, None), warnings, include_points=include_points)
+    _attach_observations(spec, (observations, None), warnings)
     return warnings
 
 
 def test_single_projected_series_warns_with_count_and_example():
-    """One projected row names its ``entity@year`` example; an unconverted series or zero
-    projected rows emit no warning."""
     observations = _observations(
         [
             _series(
@@ -113,8 +109,6 @@ def test_single_projected_series_warns_with_count_and_example():
     assert warn.message.endswith(" It applies to 1 row.")
     assert warn.params == {"count": 1, "examples": ["country/KEN@2022"]}
 
-    # Perturbation. Sets projected_count and projected_examples to zero and
-    # confirms the warning is absent.
     unprojected = _observations(
         [_series("country/KEN", conversion=_conversion(projected_count=0, projected_examples=[]))]
     )
@@ -126,9 +120,6 @@ def test_single_projected_series_warns_with_count_and_example():
 
 
 def test_two_projected_series_total_counts_and_cap_examples():
-    """Counts sum across series.
-
-    Examples are sorted, deduplicated, and capped at ten."""
     examples_a = [f"country/A{i}@2020" for i in range(1, 7)]
     examples_b = [f"country/B{i}@2020" for i in range(1, 7)]
     observations = _observations(
@@ -153,8 +144,6 @@ def test_two_projected_series_total_counts_and_cap_examples():
 
 
 def test_five_rows_at_one_entity_and_year_carry_one_example():
-    """`count` counts rows and `examples` distinct keys, so five rows at one entity and year
-    count five and carry one example."""
     observations = _observations(
         [
             _series(
@@ -167,21 +156,7 @@ def test_five_rows_at_one_entity_and_year_carry_one_example():
     assert warn.params == {"count": 5, "examples": ["country/KEN@2022"]}
 
 
-def test_include_points_false_never_warns():
-    """A facets-only prefetch emits no projected-row warning."""
-    observations = _observations(
-        [
-            _series(
-                "country/KEN",
-                conversion=_conversion(projected_count=1, projected_examples=["country/KEN@2022"]),
-            )
-        ]
-    )
-    warnings = _attach(observations, include_points=False)
-    assert not any(w.code == DEFLATOR_PROJECTED for w in warnings)
-
-
-# A production currency conversion exercises the attached-warning path.
+# A real currency conversion exercises the attached-warning path.
 
 _SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 _BARE_STAT_VAR = "Test_DeflatorProjected_Amount"
@@ -193,7 +168,6 @@ _EUR = "CurrencyEUR"
 
 
 def _recipe_arcs() -> dict[str, dict[str, tuple[str, ...]]]:
-    """Builds the conversion arcs for the DAC deflator recipe."""
     arcs = conversion_arcs(
         recipe_id=_RECIPE, provenance_id=_PROVENANCE, currencies=["CurrencyUSD", _EUR]
     )
@@ -209,14 +183,12 @@ def _usd_fixture() -> ObsFacetFixture:
         provenance_id=_PROVENANCE,
         measurement_method="Actual",
         unit="CurrencyUSD",
-        # The facet's one observation, the row each fixture serves.
+        # The one row each fixture serves.
         obs_count=1,
     )
 
 
 def _elected_combo() -> dict[str, FacetSelection]:
-    """Returns the elected provenance, measurement method, and unit selections."""
-
     def _selection(axis: str, ref: str) -> FacetSelection:
         return FacetSelection(
             axis=axis,
@@ -257,7 +229,6 @@ def _sdmx_router(*, eur_projected: bool, main_body: str) -> MaterialiseSdmxClien
 
 
 def _fetch_and_attach(*, eur_projected: bool) -> list[Warning]:
-    """Builds and attaches a converted series with the requested rate method."""
     usd_fixture = _usd_fixture()
     graph = FakeGraphReader(
         arcs=_recipe_arcs(),
@@ -286,9 +257,6 @@ def _fetch_and_attach(*, eur_projected: bool) -> list[Warning]:
 
 
 def test_real_conversion_projected_rate_warns_on_the_text_door():
-    """The IMF-projected EUR rate produces a warning.
-
-    The actual EUR rate leaves the warning list empty."""
     warnings = _fetch_and_attach(eur_projected=True)
     matches = [w for w in warnings if w.code == DEFLATOR_PROJECTED]
     assert len(matches) == 1, f"expected exactly one deflator_projected warning, got {warnings}"

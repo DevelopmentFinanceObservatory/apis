@@ -1,8 +1,7 @@
 {
   "format_version": 1,
   "name": "ref-without-party-totals",
-  "description": "A ref a fetch with the default party totals rule writes, its rendering naming without_party_totals, the member of fetch-spec-known-sentence.",
-  "scenario": "fetch-spec-known-sentence",
+  "description": "A ref a fetch with the default party totals rule writes, its rendering naming without_party_totals.",
   "ref": {
     "format_version": 1,
     "members": [

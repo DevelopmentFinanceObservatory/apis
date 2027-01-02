@@ -1,5 +1,3 @@
-"""Catalogue-dependent caches key on the build the request is bound to, and a swap clears them."""
-
 from __future__ import annotations
 
 import contextvars

@@ -1,9 +1,3 @@
-"""Run `/v2` tests with version 2 enabled and no wire admission policy set.
-
-A request sets its own policy (`issued.IdentityAdmission`). A test validating a wire
-identity outside a request can set the policy with `admitting`.
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Generator
@@ -14,19 +8,17 @@ import pytest
 
 from dfo_apis.search.runtime import answer_profile
 from search.engine import core
-from tests.version_2 import no_admission_policy, version_2_on
+from tests.version_2 import no_admission_policy
 
 
 @pytest.fixture(scope="package", autouse=True)
-def _version_2_on() -> Generator[None]:
-    with version_2_on(), no_admission_policy():
+def _no_admission_policy() -> Generator[None]:
+    with no_admission_policy():
         yield
 
 
 @pytest.fixture(scope="package", autouse=True)
 def _engine_states_its_profile() -> Generator[None]:
-    """Fail a `/v2` test that runs the engine at identity version 2 with version 1's profile, whose names and
-    limits would reach a `/v2` answer."""
     run = core.resolve_events
 
     async def stated(*args: Any, **options: Any) -> AsyncIterator[Any]:

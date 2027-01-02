@@ -1,8 +1,4 @@
-"""`CoverageIndex` lookups read each requested variable's row block by binary
-search. This module checks every lookup against a reference index that
-filters the whole table with membership masks, over a generated table and
-random variable lists, role bindings and windows.
-"""
+"""Every `CoverageIndex` lookup against a reference that masks the whole table."""
 
 from __future__ import annotations
 
@@ -43,8 +39,6 @@ _ROLE_NAMES = {
 
 
 def _rows() -> list[tuple[str, str, str, str, list[int]]]:
-    """Up to 12 series per variable, some variables with none, years
-    spanning both mask words, in shuffled order so the index sorts them."""
     rng = random.Random(2)
     keys = list(itertools.product(_FACETS, _DONORS, _RECIPIENTS))
     rows = [
@@ -67,9 +61,6 @@ def _is_in(column: pa.ChunkedArray, values: Iterable[str]) -> pa.ChunkedArray:
 
 
 class _ReferenceMemberRows:
-    """`_member_rows` computed by masking every row of the table, counting
-    its calls so a test can show the reference index reads through it."""
-
     def __init__(self, index: CoverageIndex) -> None:
         self._index = index
         self.calls = 0
@@ -86,9 +77,6 @@ class _ReferenceMemberRows:
 
 @pytest.fixture(scope="module", params=["plain", "repeated-dictionaries"])
 def indexes(request: pytest.FixtureRequest) -> tuple[CoverageIndex, CoverageIndex]:
-    """The index under test and a reference index over the same plain-string
-    table. The index under test reads either that table or the same data
-    encoded over one-chunk dictionaries holding each value twice."""
     table, horizon = coverage_table(_rows())
     source = table if request.param == "plain" else with_repeated_dictionaries(table, chunks=1)
     index = CoverageIndex(source, _ROLE_NAMES, horizon=horizon)
@@ -126,7 +114,7 @@ def test_block_reads_match_the_whole_table_filter(
 
     filtered = index._filtered(variables=variables, bound=bound, **window)
     assert filtered.equals(reference._filtered(variables=variables, bound=bound, **window))
-    # `PairRows` reads each column's one chunk. Empty results return before any read.
+    # `PairRows` reads each column's one chunk.
     assert filtered.num_rows == 0 or all(column.num_chunks == 1 for column in filtered.columns)
 
     assert index.filter_candidates(
@@ -159,10 +147,7 @@ def test_block_reads_match_the_whole_table_filter(
 def test_the_generated_cases_reach_every_branch(
     indexes: tuple[CoverageIndex, CoverageIndex],
 ) -> None:
-    """Guards the equivalence test against vacuous cases: some requests
-    return rows and some none, and the requests include an empty variable
-    list, unknown variables, and a role bound to an empty set. The
-    reference index reads its rows through the whole-table override."""
+    """Guards the equivalence test against vacuous cases."""
     index, reference = indexes
     requests = [_request(case) for case in range(300)]
     sizes = [
@@ -199,7 +184,6 @@ def test_key_values_decodes_every_row_of_every_chunk() -> None:
 
 @pytest.mark.parametrize("seed", range(5))
 def test_the_rows_of_many_codes_are_their_runs_in_code_order(seed: int) -> None:
-    """One search for every code finds the rows a search per code finds."""
     rng = random.Random(seed)
     codes = np.sort(np.array([rng.randrange(30) for _ in range(200)], dtype=np.int32))
     wanted = set(rng.sample(range(40), rng.randrange(0, 12)))

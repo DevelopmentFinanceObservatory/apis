@@ -1,5 +1,3 @@
-"""Degradation follows the modal response, independently of pass rates."""
-
 import sys
 from dataclasses import replace
 
@@ -43,8 +41,8 @@ def test_degraded_pass_reaches_the_private_record_and_trend(tmp_path, monkeypatc
     sync.main(
         [
             f"--corpus-dir={corpus}",
-            "--api-version=1",
             "--nightly=http://app",
+            "--test-accounts",
             f"--records={records}",
             "--run-id=nightly-test",
             f"--summary={summary}",

@@ -1,8 +1,3 @@
-"""Tests the dependency fingerprint a materialisation produces (`dfo_data_tools.materialise.run.dependencies`):
-what `build_dependencies` records, how `dependency_changes` compares a stored fingerprint with a
-current one, and that a run reads each dispatched provenance's refresh date from a precomputed
-probe or, lacking one, from the graph, giving the same fingerprint either way."""
-
 from __future__ import annotations
 
 import gzip
@@ -34,9 +29,6 @@ from dfo_data_tools.materialise.conversion.convert import ConversionRecord
 from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
     probe_provenance_refresh,
-)
-from dfo_data_tools.materialise.facets.facets import (
-    probe_collection_facets,
 )
 from dfo_data_tools.materialise.frames.content_version import recipe_dependency_fingerprint
 from dfo_data_tools.materialise.frames.stated_unit import stated_unit_of
@@ -87,7 +79,6 @@ def _parse_index():
         return parse_index(json.load(handle), source="fixture", composites=COMPOSITES)
 
 
-# A code index declaring every composite, whose DAC2a population every destination places.
 _INDEX = _parse_index()
 
 
@@ -193,8 +184,6 @@ def test_dependency_changes_compares_the_years_a_latest_run_recorded(stored, exp
 
 
 def test_build_dependencies_records_each_latest_member_and_the_stored_shape_reads_back():
-    """A `latest` member the run holds no year for records that it elected none, so a check
-    of the same requests names the same members."""
     latest = RequestedWindow(kind="latest")
 
     dependencies = build_dependencies(
@@ -256,9 +245,6 @@ def test_a_run_at_an_unsettled_scope_records_it_and_a_check_keeps_it():
 def test_a_stored_latest_head_rebuilds_only_when_its_members_served_several_years(
     stat_vars, served, changed
 ):
-    """A head stored under the current schema whose `latest` members served different years
-    differs once refreshed, the rebuild a read serving one year needs; a group that served
-    one year, a member that served nothing, and a single StatVar compare as stored."""
     latest = RequestedWindow(kind="latest")
     stored = replace(
         _BASE,
@@ -285,7 +271,6 @@ def test_a_stored_latest_head_rebuilds_only_when_its_members_served_several_year
 
 
 def _entry(elected: int | None, served: int | None, period: str | None = None) -> dict[str, Any]:
-    """One stored `latest_years` entry, recording `served_period` when `period` is set."""
     entry: dict[str, Any] = {"stat_var": "dcid:M", "elected": elected, "served": served}
     return entry | ({"served_period": period} if period is not None else {})
 
@@ -314,17 +299,10 @@ def _entry(elected: int | None, served: int | None, period: str | None = None) -
     ],
 )
 def test_a_stored_latest_head_serves_several_periods(entries, several):
-    """A multi-member `latest` head serves several periods when its members recorded
-    different served years or periods, and, recorded before members recorded a period, when
-    its members elected no year, as a sub-annual group does: such a head rebuilds once and
-    records each member's period. A head electing a year and a single StatVar do not."""
     assert serves_several_latest_periods({"latest_years": entries}) is several
 
 
 def test_a_refreshed_fingerprint_reads_every_stored_ref_in_one_call():
-    """The freshness side keeps the stored refs and recipe ids, dates every source and
-    conversion source from one `node_arcs_many`, and takes members and window from the
-    requests."""
     graph = FakeGraphReader(
         arcs={
             "provenance/OECDDAC2A": {"lastDataRefreshDate": ("2026-10-10",)},
@@ -406,9 +384,9 @@ def test_a_composite_head_rebuilds_when_its_deployed_declaration_changes(
 def test_a_stacked_composite_head_composed_under_an_earlier_years_rule_rebuilds(
     monkeypatch: pytest.MonkeyPatch, provenance, changed
 ):
-    """A head a stacked composite was composed under the previous served-years rule fails its
-    fingerprint check, though its declaration is unchanged; a spliced composite, which that
-    rule never reads, keeps its head."""
+    """The served-years rule changed with no change to the declaration, and it applies to stacked
+    composites only.
+    """
     with monkeypatch.context() as patched:
         patched.setattr(
             composites_module, "STACKED_YEARS_RULE", composites_module.STACKED_YEARS_RULE - 1
@@ -442,9 +420,6 @@ def test_a_stacked_composite_head_composed_under_an_earlier_years_rule_rebuilds(
 def test_a_composite_whose_population_is_unavailable_rebuilds_without_raising(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Under a code index that cannot place a DAC2a destination on a side, the
-    bilateral composite has no digest: the check reports it changed, so the head rebuilds and
-    the mint answers the refusal, and nothing raises out of the check."""
     stored = replace(
         _BASE,
         composites=((DAC2A_BILATERAL, declared_composite_digest(DAC2A_BILATERAL, index=_INDEX)),),
@@ -512,8 +487,6 @@ def test_applied_horizons_records_marks_and_declared_projections():
 
 
 def _ledger_nodes(north: str | None, south: str | None) -> dict[str, dict[str, tuple[str, ...]]]:
-    """`LEDGER`'s member provenances as the catalogue documents them, each marking the partial
-    period given, or none."""
     crs = dev_provenance_nodes()["provenance/OECDCreditorReportingSystem"]
     unmarked = {prop: values for prop, values in crs.items() if prop != "partialObservationDate"}
     return {
@@ -534,10 +507,6 @@ def _ledger_nodes(north: str | None, south: str | None) -> dict[str, dict[str, t
 def test_a_dataset_of_two_member_provenances_holds_back_each_period_a_member_marks(
     north, south, horizon
 ):
-    """`dataset/Ledger`'s series sit under two member provenances, which the catalogue
-    documents, and the dataset holds back every period either marks partial. The members come
-    from the bound code index, whatever dataset the request elects; outside it the id is a
-    provenance the catalogue does not document."""
     request = _request(_STAT_VAR, RequestedWindow(kind="all"))
 
     with bound_catalogue(documenting(_ledger_nodes(north, south))):
@@ -556,7 +525,6 @@ def test_a_dataset_of_two_member_provenances_holds_back_each_period_a_member_mar
     assert dependencies.held_back == horizon
 
 
-# A third member provenance the Ledger gains in a later code index.
 _EAST = "provenance/LedgerEast"
 
 
@@ -613,13 +581,9 @@ _EAST = "provenance/LedgerEast"
 def test_a_declared_dataset_is_stale_when_a_member_moves_or_its_membership_changes(
     source, before, after, changed
 ):
-    """The run records the dataset's newest member date in `sources`, a digest of each
-    member with its own date in `revisions` and a digest of the members alone in
-    `member_sets`. A member moving from January to February under another at March leaves
-    the newest date at March and moves the revision. A member added or removed moves the
-    member set, whether or not its date is known. A member whose date the graph stops
-    serving makes the revision unknown, and an unknown revision never differs. A plain table
-    records its date alone and no `revisions` or `member_sets` entry."""
+    """A member moving under another's newer date leaves the newest date and moves the revision. A
+    member whose date is unknown makes the revision unknown, which never differs.
+    """
     request = _request(_STAT_VAR, RequestedWindow(kind="all"))
 
     def graph(dates: dict[str, str | None]) -> FakeGraphReader:
@@ -668,9 +632,6 @@ def test_a_declared_dataset_is_stale_when_a_member_moves_or_its_membership_chang
     ],
 )
 def test_a_stored_fingerprint_with_no_member_sets_key_does_not_know_the_member_set(after, changed):
-    """A fingerprint stored before `member_sets` was recorded names no member set, so its
-    member set is unknown, as an unknown date is, and never differs; its other members
-    compare as stored."""
     request = _request(_STAT_VAR, RequestedWindow(kind="all"))
     before = {NORTH: "2026-01-01", SOUTH: "2026-03-01"}
 
@@ -709,9 +670,9 @@ def test_a_stored_fingerprint_with_no_member_sets_key_does_not_know_the_member_s
     ],
 )
 def test_a_mint_of_a_declared_dataset_keys_on_the_import_its_members_name(source, origins, keyed):
-    """The run's source is the dataset's id, which the catalogue does not list; its member
-    provenances are what the catalogue lists, so the run keys on the import when each is
-    DFO's."""
+    """The catalogue lists the member provenances and not the dataset id, so the run keys on the
+    import when each is DFO's.
+    """
     catalogue = FakeCatalogue(
         provenances={ref: provenance_row(ref, origin) for ref, origin in origins.items()},
         dfo_variables=frozenset({_BARE_STAT_VAR}),
@@ -806,8 +767,6 @@ def _keyed_run(
     *,
     held_by_dfo: bool = True,
 ) -> Dependencies:
-    """The fingerprint of a run over the sources `source_origins` names, converted under
-    `_TABLES`, with the bound catalogue listing each provenance under the origin given."""
     record = _record(recipe_id=_RECIPE_ID, provenance=_TABLES, refresh="2026-09-30")
     rows = {ref: provenance_row(ref, origin) for ref, origin in source_origins.items()}
     catalogue = FakeCatalogue(
@@ -862,8 +821,9 @@ def test_a_provenance_the_catalogue_does_not_list_keys_on_no_import():
 
 
 def test_a_run_over_a_statvar_another_origin_holds_keys_on_no_import():
-    """The fake catalogue names base as holding every StatVar outside `dfo_variables`, so a
-    base facet could win the member's election though the run dispatched DFO's."""
+    """The fake catalogue names base as holding every `StatVar` outside `dfo_variables`, so a base
+    facet could win.
+    """
     assert _keyed_run({"provenance/X": DFO}, DFO, held_by_dfo=False).imported_data is None
 
 
@@ -927,7 +887,6 @@ _FACET = Facet(
     latest_date="2016",
 )
 
-# A second member, so a run of both takes the group path (`generation._generate_group`).
 _SECOND_STAT_VAR = "dcid:MalariaGrantCommitments"
 
 _CSV_HEADER = (
@@ -937,7 +896,6 @@ _CSV_HEADER = (
 
 
 def _csv(request: httpx.Request) -> str:
-    """One observation for each StatVar the SDMX request names."""
     named = str(request.url.params.get("c[variableMeasured]", "")).split(",")
     return _CSV_HEADER + "".join(
         f"dataflow,DC:DF_OBS(1.0.0),I,{stat_var},country/TGO,USD,GrantEquivalent,"
@@ -949,15 +907,10 @@ def _csv(request: httpx.Request) -> str:
 
 def _materialise(
     *,
-    with_probe: bool,
     refreshed_during_fetch: str | None = None,
     members: int = 1,
     other_provenance: str | None = None,
 ):
-    """Materialise `members` members (one or two) against a fake graph whose `OECD_DAC2A`
-    refresh date reads 2026-10-07, moving to `refreshed_during_fetch` on the first SDMX request
-    when given, and whose coverage also holds a facet of `other_provenance` when given.
-    Returns the result, the refresh reads the run made, the graph and the requests."""
     stat_vars = (_STAT_VAR, _SECOND_STAT_VAR)[:members]
     bare = [stat_var.removeprefix("dcid:") for stat_var in stat_vars]
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
@@ -1010,17 +963,6 @@ def _materialise(
         )
         for stat_var in stat_vars
     ]
-    probe = (
-        probe_collection_facets(
-            requests,
-            graph=graph,
-            availability=sdmx,
-            settle=True,
-            coverage=coverage,
-        )
-        if with_probe
-        else None
-    )
     reads_before = len(graph.node_arcs_many_calls)
     result = materialise_group(
         requests,
@@ -1030,7 +972,6 @@ def _materialise(
         materialiser_build="build-1",
         capability_version="cap-1",
         coverage=coverage,
-        precomputed_probe=probe,
     )
     refresh_reads = [
         dcids
@@ -1040,27 +981,21 @@ def _materialise(
     return result, refresh_reads, graph, requests
 
 
-def test_a_run_takes_source_tokens_from_its_probe_and_reads_them_without_one():
-    probed, probed_reads, _, _ = _materialise(with_probe=True)
-    unprobed, unprobed_reads, _, _ = _materialise(with_probe=False)
+def test_a_run_reads_its_sources_refresh_dates_once():
+    result, refresh_reads, _, _ = _materialise()
 
-    assert probed.dependencies.sources == (("OECD_DAC2A", "2026-10-07"),)
-    assert probed.dependencies == unprobed.dependencies
-    assert probed_reads == []
-    assert unprobed_reads == [("OECD_DAC2A",)]
+    assert result.dependencies.sources == (("OECD_DAC2A", "2026-10-07"),)
+    assert refresh_reads == [("OECD_DAC2A",)]
 
 
 @pytest.mark.parametrize("members", [1, 2], ids=["member", "group"])
-@pytest.mark.parametrize("with_probe", [True, False], ids=["probed", "unprobed"])
 def test_a_refresh_during_the_fetch_records_the_pre_fetch_token_and_the_next_check_sees_it(
-    with_probe, members
+    members,
 ):
-    """A run records the refresh date it read before its first SDMX request, on the member
-    path and the group path alike, so a source refresh that lands while the rows stream is
-    caught by the next freshness check."""
-    result, _, graph, requests = _materialise(
-        with_probe=with_probe, refreshed_during_fetch="2026-10-11", members=members
-    )
+    """The refresh date is read before the first SDMX request, so a refresh during streaming is
+    caught by the next check.
+    """
+    result, _, graph, requests = _materialise(refreshed_during_fetch="2026-10-11", members=members)
 
     assert result.coverage.rows == members
     assert result.dependencies.sources == (("OECD_DAC2A", "2026-10-07"),)
@@ -1079,9 +1014,9 @@ def test_a_refresh_during_the_fetch_records_the_pre_fetch_token_and_the_next_che
 def test_a_run_keys_on_no_import_when_its_election_ranked_a_facet_outside_dfo(
     bind_catalogue, other_provenance, keyed, members
 ):
-    """A base facet the mixer holds for a StatVar the catalogue lists under DFO alone, at a
-    place the catalogue's scan does not cover, is a candidate election ranks though the run
-    dispatches DFO's. The run that ranked it keys on no import."""
+    """A base facet at a place the catalogue's scan misses is still ranked, so the run keys on no
+    import.
+    """
     bind_catalogue(
         FakeCatalogue(
             provenances={
@@ -1091,9 +1026,7 @@ def test_a_run_keys_on_no_import_when_its_election_ranked_a_facet_outside_dfo(
         )
     )
 
-    result, _, _, _ = _materialise(
-        with_probe=False, members=members, other_provenance=other_provenance
-    )
+    result, _, _, _ = _materialise(members=members, other_provenance=other_provenance)
 
     assert result.dependencies.sources == (("OECD_DAC2A", "2026-10-07"),)
     assert result.dependencies.imported_data == (current_release().imported_data if keyed else None)
@@ -1112,9 +1045,6 @@ _DAC1 = "provenance/OECDDAC1"
     ],
 )
 def test_a_run_over_an_official_finance_table_records_the_donor_membership(source, stamped):
-    """A run whose sources include DAC2a or the CRS, a composite's components counted,
-    records the donor membership it read under, and its stored fingerprint decodes with it; a
-    run over another table records none."""
     dependencies = build_dependencies(
         [_request(_STAT_VAR, RequestedWindow(kind="all"))],
         source_refs=[source],
@@ -1167,8 +1097,6 @@ _WDI = "provenance/WorldDevelopmentIndicators"
 
 
 def _growth_request(stat_type: str | None) -> MaterialisationRequest:
-    """A request for the growth rate as `adapter.to_materialisation_request` builds it, its
-    `stated_unit` the one `stat_type` fixes."""
     window = election_window(RequestedWindow(kind="range", start_year=2015), clock_year=2026)
     return MaterialisationRequest(
         stat_var=_GROWTH,
@@ -1194,11 +1122,9 @@ def _growth_request(stat_type: str | None) -> MaterialisationRequest:
 def test_a_head_rebuilds_when_the_unit_its_mint_stated_differs_from_the_rule_now(
     minted_stat_type, now_stat_type, changed, composed
 ):
-    """A head minted with identical upstream inputs differs only on `stated_units` when the
-    unit a mint states for its unitless rows has moved, so a head minted before the growth
-    rate's `Percent` rule rebuilds at its next check, and one the rule leaves alone serves.
-    A composite's fingerprint keeps the units its components state, since its check reads
-    the component requests."""
+    """The rule for the unit stated on unitless rows can change with identical inputs. A composite
+    keeps its components' units.
+    """
     minted = build_dependencies(
         [_growth_request(minted_stat_type)],
         source_refs=[_WDI],

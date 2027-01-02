@@ -7,26 +7,12 @@
 # [tool.uv]
 # exclude-newer = "7 days"
 # ///
-"""Validate every file under vectors/identity/ against schemas/vectors/identity-vector.schema.json.
+"""Check the identity vectors: schema, names, and that bytes and `spec_id` follow the projection.
 
-Run with: uv run contract/tools/validate_vectors.py
+It does not check the projection against the input, which would re-implement the identity algorithm.
+`spec_id` need not be unique: two spellings of "no facets bound" converge on one.
 
-Beyond schema conformance (which covers field shapes, the positive/negative
-structural split, the input/input_bytes exclusivity, and the closed
-failure_category vocabulary), this checks what a JSON Schema cannot express
-on its own: filename-vs-name consistency, name uniqueness, and -- for every
-positive vector -- that canonical_bytes is genuinely JCS(expected_projection)
-and that spec_id is genuinely "spec_" plus the first 32 lowercase hex
-characters of SHA-256(canonical_bytes). It does not implement the identity
-algorithm's normalisation steps -- the stages that build expected_projection
-from input/input_bytes -- so it does not check expected_projection against
-input/input_bytes; that would mean re-implementing the reference identity
-algorithm rather than validating the fixture format.
-
-spec_id is deliberately NOT required to be unique across the suite: the
-facets-explicit-empty-object-converges/facets-omitted-member-converges pair
-shares one spec_id on purpose, proving two distinct spellings of "no facets
-bound" converge on one id. Only `name` is required unique.
+Usage: `uv run contract/tools/validate_vectors.py`
 """
 
 from __future__ import annotations
@@ -47,7 +33,7 @@ VECTORS_DIR = REPO_ROOT / "vectors" / "identity"
 
 
 class ValidationError(Exception):
-    """Raised to collect a validation error for reporting; not a control-flow signal."""
+    """A validation error to report."""
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -62,15 +48,12 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _reject_non_finite_constant(constant: str) -> Any:
-    # json.loads calls this for the bare NaN/Infinity/-Infinity tokens; a strict
-    # fixture format must not silently accept what I-JSON forbids.
+    # I-JSON forbids NaN and Infinity.
     raise ValueError(f"non-finite number literal {constant!r}")
 
 
 def _check_finite(value: Any, where: str = "<root>") -> None:
-    # A number literal like 1e400 parses without hitting parse_constant at all --
-    # Python's float() silently overflows it to inf -- so finiteness needs a
-    # second, structural pass after parsing, not just the parse_constant hook.
+    # A literal like 1e400 overflows to inf without reaching `parse_constant`.
     if isinstance(value, float):
         if not math.isfinite(value):
             raise ValueError(f"non-finite float at {where}: {value}")
@@ -115,7 +98,6 @@ def check_filename(path: Path, record: dict[str, Any]) -> list[str]:
 
 
 def check_consistency(record: dict[str, Any]) -> list[str]:
-    """Recompute canonical_bytes and spec_id from expected_projection and compare."""
     problems: list[str] = []
     if record.get("classification") != "positive":
         return problems
@@ -148,7 +130,6 @@ def check_consistency(record: dict[str, Any]) -> list[str]:
 
 
 def check_input_bytes_hex(record: dict[str, Any]) -> list[str]:
-    """Confirm input_bytes, when present, is well-formed hex (beyond the schema's regex, decode it)."""
     raw = record.get("input_bytes")
     if raw is None:
         return []
@@ -195,7 +176,6 @@ def main() -> int:
 
         problems += check_schema(record, validator)
         if problems:
-            # Structural failures make every further check unreliable; report and move on.
             all_problems[path.name] = problems
             continue
 

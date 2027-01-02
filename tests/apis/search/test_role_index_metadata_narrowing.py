@@ -1,5 +1,3 @@
-"""A posted facet binding narrows a bulk plan's candidates by their shared facet metadata."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -23,8 +21,8 @@ from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_covera
 from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import BulkPlan
+from search.engine.region.definition_request import _facet_filter_from_bindings
 from search.engine.region.facets import FacetAdmission
-from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from tests.apis.search.support._harness import lead_selected
 from tests.apis.search.support._role_candidates import role_candidate
 from tests.fixtures import FakeGraph
@@ -44,7 +42,6 @@ _TZA = (("recipient", "country/TZA"),)
 
 
 def _usd_candidate() -> RoleFacetCandidate:
-    """Facet F1: USD, Census, latest 2022, over KEN and NGA."""
     return role_candidate(
         facet_id="F1",
         role_tuples=frozenset({_KEN, _NGA}),
@@ -56,7 +53,7 @@ def _usd_candidate() -> RoleFacetCandidate:
 
 
 def _eur_candidate() -> RoleFacetCandidate:
-    """Facet F2: EUR, Estimate, latest 2023 (the overall latest), over TZA."""
+    """F2's 2023 is the overall latest year."""
     return role_candidate(
         facet_id="F2",
         role_tuples=frozenset({_TZA}),
@@ -72,8 +69,6 @@ def _role_index() -> dict[str, list[RoleFacetCandidate]]:
 
 
 def _served_facet_after(bindings, candidates: list[RoleFacetCandidate]) -> str | None:
-    """The facet a bulk plan over `candidates` serves once the posted `bindings` narrow it
-    (`resubmit_request._facet_filter_from_bindings`, `facets.FacetAdmission`)."""
     merged = merge_role_candidates({"sv_a": candidates}, ["sv_a"])
     plan = BulkPlan(
         members=("sv_a",),
@@ -87,7 +82,6 @@ def _served_facet_after(bindings, candidates: list[RoleFacetCandidate]) -> str |
 
 
 def test_multiple_axes_combine_as_a_conjunction():
-    """F1 and F2 each fail one of the two bound axes."""
     bindings = {
         "unit": IdentityBindingValue(ref="USD"),
         "measurementMethod": IdentityBindingValue(ref="dcAggregate/Estimate"),
@@ -104,8 +98,6 @@ def test_multiple_axes_admit_the_candidate_satisfying_both():
 
 
 def test_candidate_dropped_when_a_bound_axis_has_no_value():
-    """A missing measurement_method fails every posted ref and set binding: the predicate
-    `_facet_binding_admits` builds receives `None` and admits only declared values."""
     candidate = replace(_usd_candidate(), measurement_method=None)
     for binding in (
         IdentityBindingValue(ref="dcAggregate/Census"),
@@ -115,21 +107,16 @@ def test_candidate_dropped_when_a_bound_axis_has_no_value():
 
 
 def test_null_ref_binding_keeps_only_candidates_without_the_axis():
-    """A posted null ref admits the candidate that declares no measurement method."""
     no_method = replace(_eur_candidate(), measurement_method=None)
     bindings = {"measurementMethod": IdentityFacetValueAbsent(ref=None)}
     assert _served_facet_after(bindings, [_usd_candidate(), no_method]) == "F2"
-
-
-# A discovered bulk plan narrowed by a unit filter states coverage from what it still serves.
 
 
 _DISCOVERED = CoverageForm(variables=True, open_axis=("recipients", "recipient"))
 
 
 def _discovered_plan(years) -> BulkPlan:
-    """The bulk plan discovery records over the unfiltered index: `F1` covers two pairs to
-    `F2`'s one, so it is elected."""
+    """F1 covers two pairs to F2's one, so it is elected."""
     merged = merge_role_candidates(_role_index(), ["sv_a"])
     return BulkPlan(
         members=("sv_a",),
@@ -146,7 +133,6 @@ def _eur(_sv: str, candidate) -> bool:
 
 
 def test_a_unit_filter_reelects_and_recounts_the_served_recipients():
-    """EUR drops `F1`; the narrowed plan serves `F2` at Tanzania alone, one source."""
     narrowed = _discovered_plan(None).narrowed(_eur)
 
     coverage = answer_coverage(narrowed, _DISCOVERED)
@@ -161,7 +147,6 @@ def test_a_unit_filter_reelects_and_recounts_the_served_recipients():
 
 
 def test_a_unit_filter_under_latest_dates_the_reelected_facets_year():
-    """Unfiltered, `F1` dates the answer 2022; under EUR `F2` serves and dates it 2023."""
     plan = _discovered_plan("latest")
 
     assert answer_coverage(plan, _DISCOVERED).window == TimeWindow(start_year=2022, end_year=2022)

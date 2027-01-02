@@ -10,31 +10,18 @@ from dfo_apis.search.models.terms.vocab import Axis
 from dfo_apis.search.runtime.clients.llm_clients import SCHEMA_REFUSAL
 
 DraftBindingKind = Literal["value", "set", "unbound", "absent"]
-"""The LLM's own four-valued binding vocabulary -- an INPUT signal, distinct
-from the wire's three-valued `models.BindingKind` (value/set/unbound).
-"absent" (the property does not decompose the resolved series at all) never
-reaches the wire as a Binding arm: spec_build.build_slot's "absent" arm
-collapses it to BindingUnbound, and the fact itself is reported separately via
-ResolvedSpec.inapplicable_slots (spec_build.inapplicable_property_dcid). Keeping
-this a distinct type (not a re-export of BindingKind) means a future change to
-either vocabulary can never silently widen or narrow the other."""
+"""The model's binding vocabulary, kept apart from the wire's `BindingKind` so neither changes the
+other. "absent" collapses to `BindingUnbound` on the wire.
+"""
 
 
 DraftBindingEvidence = Literal["mentioned", "sole_option", "requested_all"]
-"""Which BINDING RULES clause produced a draft: "mentioned" (the variable
-phrase names the value) vs "sole_option" (the slot's taxonomy has only one
-member, bound regardless of the phrase) -- both meaningful for kind="value"
-only. "requested_all" is meaningful for kind="unbound" only: the query asked
-for every value of this constraint slot by name (e.g. "across all flows"),
-rather than simply leaving the slot unaddressed -- paired with
-SlotBindingDraft.requested_all_phrase, the verbatim DROPPED QUALIFIERS
-phrase that asked for it. Meaningless for any other kind combination. Lets
-engine.bind_repair.apply_declared_defaults tell an open slot the query left
-unaddressed apart from one it explicitly asked to see in full, which a
-declared default must never narrow. region/phase_rank_bind.py's _phase_bind
-verbatim-checks requested_all_phrase before that consumer trusts this value --
-an unverified "requested_all" is untrusted model output, not a fact about the
-query."""
+"""Which binding rule produced a draft.
+
+"requested_all" applies to unbound drafts only: the query asked for every value, which a declared
+default must never narrow. It is untrusted model output until `requested_all_phrase` is checked
+verbatim against the query.
+"""
 
 
 class SlotBindingDraft(BaseModel):
@@ -92,31 +79,21 @@ class SlotBindingDraft(BaseModel):
         ),
     )
 
-    # Who wrote the draft: the bind reply (`bind_universal` stamps its drafts) or the
-    # engine, which writes every other one. Left out of the schema the model fills and of
-    # every dump. A ``sole_option`` draft of the reply claims that every member asserts
-    # its value. One the engine wrote is bound by the rule that wrote it.
+    # Left out of the model's schema and every dump. A `sole_option` draft of the reply claims that
+    # every member asserts its value.
     drafted_by: SkipJsonSchema[Literal["reply", "engine"]] = Field(default="engine", exclude=True)
-    # Whether a ``sole_option`` claim of the reply rests on a recall sample that does not
-    # refute it (`phase_election._validate_sole_option_bindings`), so the walk of the
-    # family reads the slot open and confirms or refutes the claim
-    # (`phase_place_materialise._judge_sampled_claims`). Every rule before the walk that
-    # asks whether a slot is bound reads such a claim open, and a binding one of them writes
-    # replaces it (`phase_election.without_sampled_claims`). False for a claim the whole
-    # family backs and for every draft the validator did not judge. Left out of the schema
-    # and of every dump, as `drafted_by` is.
+    # A `sole_option` claim that rests on a recall sample. Rules before the walk read the slot as
+    # open, and the walk confirms or refutes it. Left out of the schema and dumps.
     sampled: SkipJsonSchema[bool] = Field(default=False, exclude=True)
-    # The values of a drafted set the shape it was grounded on contains none of, removed from
-    # it (`bind.grounded_drafts`): the answer departs ``measure_not_applied`` for each. Left
-    # out of the schema and of every dump, as `drafted_by` is.
+    # Values removed from a drafted set because the grounded shape has none of them. The answer
+    # departs `measure_not_applied` for each. Left out of the schema and dumps.
     narrowed_out: SkipJsonSchema[tuple[str, ...]] = Field(default=(), exclude=True)
 
     @model_validator(mode="after")
     def _names_its_values(self) -> SlotBindingDraft:
-        """A ``value`` or ``set`` draft names at least one dcid and no empty one. Read as no
-        binding, an empty one would leave the slot open and answer for every value, so the
-        response that contains it is refused at parse, as a `SCHEMA_REFUSAL` error: the
-        model's answer, which the caller answers for."""
+        """An empty dcid would leave the slot open and answer for every value, so refuse it at
+        parse.
+        """
         if self.kind in ("value", "set") and (
             not self.value_dcids or not all(dcid.strip() for dcid in self.value_dcids)
         ):

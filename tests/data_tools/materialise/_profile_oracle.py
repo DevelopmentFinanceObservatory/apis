@@ -1,10 +1,5 @@
-"""Row-loop oracle for `dfo_data_tools.materialise.output.profile.compute_output_profile_from_chunks`.
-
-This module is a permanent copy of the Python row-loop profile that the Arrow
-implementation replaced. It shares only the profile dataclasses and column
-classification with production, so the differential test in
-`test_profile_arrow_parity.py` keeps comparing against the row semantics. A
-deliberate change to a profile rule changes both, or deletes that test.
+"""The row-loop profile, kept as the oracle for `compute_output_profile_from_chunks`. A deliberate
+change to a profile rule changes both, or deletes the differential test.
 """
 
 from __future__ import annotations
@@ -46,7 +41,6 @@ _ROWS_SLICE = 8192
 
 
 def _iter_rows(table: TableLike) -> Iterator[tuple[object, ...]]:
-    """Read `Frame` rows in `_ROWS_SLICE`-row slices; other tables expose stored rows."""
     if not isinstance(table, Frame):
         yield from table.rows
         return
@@ -63,16 +57,8 @@ def reference_output_profile_from_chunks(
     enrichment: EnrichmentLookup,
     parties: Mapping[str, PartyRow],
 ) -> OutputProfile:
-    """Compute the exact profile from a fresh chunk iterator on each pass.
-    State is bounded by distinct column values and candidate pivot keys,
-    rather than row count. Pass one gathers distinct counts, functional
-    dependencies, and duplicate keys; only duplicate keys trigger pass two,
-    which finds columns that vary within those groups. Each candidate stops
-    accumulating state once its result is known.
-
-    `role_columns` must exist in the first chunk, and every chunk must share
-    its column order. The iterator must yield at least one chunk, including
-    for an empty result; pivot pairs follow that shared column order.
+    """`role_columns` must exist in the first chunk and every chunk must share its column order,
+    with at least one chunk even for an empty result.
     """
     chunks = frame_chunks()
     try:
@@ -101,9 +87,6 @@ def reference_output_profile_from_chunks(
     )
     distinct_by_column: dict[str, set[object]] = {name: set() for name in distinct_columns}
 
-    # Candidate sources come from column kinds before distinct counts are known.
-    # Tracking stops when a dependency fails or a key repeats; pivot output
-    # uses candidates with multiple distinct values.
     candidate_sources = tuple(
         name
         for name in columns
@@ -252,7 +235,6 @@ def reference_output_profile_from_chunks(
 
 
 def _chain_first(first: TableLike, rest: Iterator[TableLike]) -> Iterator[TableLike]:
-    """Yield the peeked first chunk, then the rest in order."""
     yield first
     yield from rest
 
@@ -277,11 +259,6 @@ def _second_pass_varying(
     positions: Mapping[str, int],
     candidates_by_pair: Mapping[tuple[str, str], Sequence[str]],
 ) -> dict[tuple[str, str], frozenset[str]]:
-    """Scan a fresh chunk iterator only for pairs with duplicate keys.
-    Pass one releases its seen-key set at the first duplicate; this pass
-    records the first value per key for candidate columns and drops a column
-    once it varies. All affected pairs share this pass.
-    """
     first_seen: dict[tuple[str, str], dict[tuple[object, object], dict[str, object]]] = {
         pair: {} for pair in candidates_by_pair
     }
@@ -313,13 +290,6 @@ def _second_pass_varying(
 
 
 def _stringification_collides(distinct_b: set[object], *, index: str) -> bool:
-    """`True` when two distinct `columns` values stringify to the same
-    output column name, or a `columns` value's string equals `index`'s
-    own column name. Either way `pivot` would produce a `Table` with a
-    duplicate column name. Runs over the distinct `columns` value set
-    alone, order-independent, since only the existence of a collision
-    matters here.
-    """
     seen_names: set[str] = set()
     for value in distinct_b:
         name = value if isinstance(value, str) else str(value)
@@ -375,10 +345,6 @@ def _enrichment_coverage_for_column(
     parties: Mapping[str, PartyRow],
     datasets: Mapping[object, set[object]] | None,
 ) -> tuple[EnrichmentCoverage, ...]:
-    # Role columns contain string dcids. `resolved` is the shared lookup
-    # across all role columns; `party_kind` comes from `parties` on the
-    # column's axis, covered where a long download fills it for each row's
-    # provenance and a pivot fills it over every provenance the ref is in.
     refs = sorted({ref for ref in refs_seen if isinstance(ref, str)})
     if not refs:
         return ()

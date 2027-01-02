@@ -1,9 +1,3 @@
-"""Standard queries bind places as a set and probe the expanded country union.
-
-One bound governs the places a Spec binds and the places it is probed at.
-Region members enter probes. Bindings retain named regions.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,8 +26,6 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# A single SV resolved via the standard resolve path.
-# The arcs provide populationType and measuredProperty for derive_shapes.
 _SV = "Count_Person"
 _DETECT_QUERY = "population"
 
@@ -49,8 +41,8 @@ _NODES: dict = {
             "statType": {"nodes": [{"dcid": "measuredValue"}]},
         },
     },
-    # "Guatemala City area" is a listed alternate name, so the fallback
-    # ladder admits the second surface name for this same dcid.
+    # "Guatemala City area" is a listed alternate name, so the fallback ladder admits a second
+    # surface name for this dcid.
     "country/GTM": {
         "label": "Guatemala",
         "type": "Country",
@@ -58,7 +50,6 @@ _NODES: dict = {
     },
     "country/SLV": {"label": "El Salvador", "type": "Country"},
     "country/HND": {"label": "Honduras", "type": "Country"},
-    # Continent types route both names through place expansion.
     "boreal": {"label": "Boreal", "type": "Continent", "arcs": {}},
     "austral": {"label": "Austral", "type": "Continent", "arcs": {}},
 }
@@ -72,8 +63,7 @@ _PLACES: dict = {
     "Boreal": {"dcid": "boreal", "type_of": "Continent"},
     "Austral": {"dcid": "austral", "type_of": "Continent"},
 }
-# Three members each, so the two regions' probe union holds six places
-# (see test_probe_union_over_the_place_bound_answers_entity_set_too_large).
+# Three members each, so the two regions' probe union has six places.
 _BOREAL = ["country/B1", "country/B2", "country/B3"]
 _AUSTRAL = ["country/A1", "country/A2", "country/A3"]
 _CHILDREN: dict = {"boreal": {"Country": _BOREAL}, "austral": {"Country": _AUSTRAL}}
@@ -81,7 +71,6 @@ _CHILDREN: dict = {"boreal": {"Country": _BOREAL}, "austral": {"Country": _AUSTR
 
 @pytest.fixture
 def _regions(declare_regions):
-    """Search reads a region's members from the membership policy."""
     declare_regions({"boreal": _BOREAL, "austral": _AUSTRAL})
 
 
@@ -90,8 +79,6 @@ _SOURCE = "dc/base/PlaceFixture"
 
 
 class _FixedBindLLM:
-    """Elects the sole candidate shape with no constraint bindings, unconditionally."""
-
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -106,10 +93,8 @@ def _run(
     obs: dict,
     resolve: dict | None = None,
     nodes: dict | None = None,
-    emit=None,
     variable_index: int = 0,
 ) -> RegionResult:
-    """Run resolve_variable with an inline FakeGraph over the fixtures above."""
     graph = FakeGraph(
         nodes=nodes if nodes is not None else _NODES,
         detect=_DETECT,
@@ -131,7 +116,6 @@ def _run(
             resolver=make_resolver(graph),
             llm=_FixedBindLLM(),
             base_timing={},
-            emit=emit,
             variable_index=variable_index,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -143,12 +127,7 @@ def _where_slot(result: RegionResult):
     return next(s for s in result.specs[0].resolved.slots if s.key.axis == "where")
 
 
-# A multi-place binding states its places sorted by dcid (`place_roles.place_order`), as the
-# identity stores them, so a first answer and its resubmit name them alike.
-
-
 def test_two_named_countries_bind_as_set_with_distinct_country_count():
-    """Two countries bind as a set. Guatemala's 2 facets count as one country."""
     obs = {
         f"{_SV}|country/GTM": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE},
@@ -176,8 +155,6 @@ def test_two_named_countries_bind_as_set_with_distinct_country_count():
 
 
 def test_probe_union_covers_region_mix():
-    """Boreal's node holds no observation, so the binding holds Guatemala and Boreal's member
-    countries, and the probe covers them."""
     obs = {
         f"{_SV}|country/GTM": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE},
@@ -200,8 +177,6 @@ def test_probe_union_covers_region_mix():
 
 
 def test_probe_union_covers_two_regions():
-    """Neither region's node holds an observation, so the binding and the probe cover the
-    member countries of both named regions."""
     obs = {
         f"{_SV}|country/B1": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE},
@@ -226,13 +201,7 @@ def test_probe_union_covers_two_regions():
     assert countries_dim.count == 2  # one positive member from EACH region
 
 
-# The one bound on the places a Spec binds.
-
-
 def test_eleven_named_countries_all_bind_and_no_warning_is_served():
-    """Every named place binds. Eleven countries give an eleven-place where set, the same
-    eleven entities, and no warning about its places. The one warning served is the
-    fixture's own, since no member walk runs here."""
     dcids = [f"country/N{i:02d}" for i in range(11)]
     names = [f"Northland {i:02d}" for i in range(11)]
     obs = {
@@ -262,7 +231,6 @@ def test_eleven_named_countries_all_bind_and_no_warning_is_served():
 
 
 def test_named_places_over_the_place_bound_answer_entity_set_too_large(search_settings):
-    """More named places than a Spec binds refuse whole, and no place is dropped to fit."""
     search_settings(max_child_places=2)
     obs = {
         f"{_SV}|country/GTM": [
@@ -280,7 +248,6 @@ def test_named_places_over_the_place_bound_answer_entity_set_too_large(search_se
 
 
 def test_named_places_at_the_place_bound_bind(search_settings):
-    """Places at the bound all bind."""
     search_settings(max_child_places=3)
     obs = {
         f"{_SV}|country/GTM": [
@@ -301,8 +268,6 @@ def test_named_places_at_the_place_bound_bind(search_settings):
 
 
 def test_probe_union_over_the_place_bound_answers_entity_set_too_large(search_settings):
-    """Two regions bind two places, under the bound of 3, and are probed at six members,
-    over it. The answer refuses whole and no member is dropped to fit."""
     search_settings(max_child_places=3)
     obs = {
         f"{_SV}|country/B1": [
@@ -319,11 +284,7 @@ def test_probe_union_over_the_place_bound_answers_entity_set_too_large(search_se
     assert result.specs == ()
 
 
-# Scalar bindings for one resolved place.
-
-
 def test_two_surface_names_one_dcid_stays_scalar():
-    """Listed name and alternate name for one DCID collapse to a scalar binding."""
     obs = {
         f"{_SV}|country/GTM": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE},
@@ -345,7 +306,6 @@ def test_two_surface_names_one_dcid_stays_scalar():
 
 
 def test_single_named_place_stays_scalar_value_binding():
-    """One named place keeps a scalar where binding."""
     obs = {
         f"{_SV}|country/GTM": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE},
@@ -358,12 +318,7 @@ def test_single_named_place_stays_scalar_value_binding():
     assert where.binding.value.ref.ref == "country/GTM"
 
 
-# Sentence events preserve the multi-place binding.
-
-
-def test_sentence_event_carries_both_places():
-    """Count_Person's answer keeps both places in its where slot, the slots its part's
-    sentence event carries (`sentence_events.response_sentence_events`)."""
+def test_the_answer_keeps_both_places_in_its_where_slot():
     obs = {
         f"{_SV}|country/GTM": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE},
@@ -380,12 +335,7 @@ def test_sentence_event_carries_both_places():
     assert {v.ref.ref for v in where.binding.values} == {"country/GTM", "country/SLV"}
 
 
-# Candidate specs retain the full place set.
-
-
 class TestCandidatesEveryShapeCarriesFullPlaceSet:
-    """Every candidate on a 2-place query retains the full where set."""
-
     _SV_A = "Count_Person"
     _SV_B = "Count_Household"
     _NODES: ClassVar[dict] = {
@@ -400,7 +350,6 @@ class TestCandidatesEveryShapeCarriesFullPlaceSet:
                 "statType": {"nodes": [{"dcid": "measuredValue"}]},
             },
         },
-        # A different population type creates a second ShapeDraft.
         _SV_B: {
             "label": "Count Household",
             "type": "StatisticalVariable",
@@ -416,7 +365,6 @@ class TestCandidatesEveryShapeCarriesFullPlaceSet:
         "country/SLV": {"label": "El Salvador", "type": "Country"},
     }
     _DETECT_QUERY = "population"
-    # Scores elect _SV_A first and mark _SV_B as the alternate.
     _DETECT: ClassVar[dict] = {
         _DETECT_QUERY: {"svs": [_SV_A, _SV_B], "cosine_scores": [0.9, 0.85]},
     }
@@ -437,8 +385,6 @@ class TestCandidatesEveryShapeCarriesFullPlaceSet:
     }
 
     class _CandidatesBindLLM:
-        """Elect the first shape and flag the second as also plausible."""
-
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING

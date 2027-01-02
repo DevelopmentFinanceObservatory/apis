@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from typing import get_args
 
 from dfo_apis.search.families.values.measure_election import identity_dataset
-from dfo_apis.search.models.request import Operation
 from dfo_apis.search.models.spec.scope import Entry, PartScope
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
@@ -27,11 +26,10 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
 @dataclasses.dataclass(frozen=True)
 class StoredScope:
-    """What the scope of the stored definition `identity` is built over, read once. These are the basis
-    record it reads (`basis.identity_basis_record`) in `records`, the facts of its dataset
-    alone in `facts`, and its axis tables (`scope.build.part_tables`). A stored definition states no operation, group or excluded
-    source. `compile` builds its scope
-    under any entries from them."""
+    """What a stored definition's scope is built over, read once.
+
+    A stored definition states no operation, group or excluded source.
+    """
 
     identity: BaseIdentity
     records: dict[ScopeAxis, AxisRecord]
@@ -39,15 +37,11 @@ class StoredScope:
     tables: PartTables
 
     def compile(self, entries: Sequence[Entry] = ()) -> PartScope | Refusal:
-        """The scope of the definition under `entries`, or the refusal of an entry. Every axis
-        takes the option the definition selects (`PartTables.held`) unless an entry settles it
-        or conflicts with that option. The definition compiles to itself with no entry. A
-        dataset minted under an option other than its axis's first preference describes
-        with that option active. A switch of one axis keeps every other option it does
-        not conflict with (`scope.compile.HeldEntry`). A definition asking for the latest
-        year keeps its `latest` window while its source stays the one it selects. It reads
-        the one year its tables both cover where `entries` switch it onto a composite,
-        whose mint refuses `latest` (`scope.build.build_part_scope`)."""
+        """The definition's scope under `entries`, or the refusal of one.
+
+        Every axis takes the definition's option unless an entry settles it or conflicts with it, so
+        the definition compiles to itself with no entry.
+        """
         return build_part_scope(
             base=self.identity,
             entries=entries,
@@ -62,40 +56,20 @@ class StoredScope:
 def read_stored_scope(
     identity: BaseIdentity, *, coverage: CoverageSnapshot, identity_version: IdentityVersion
 ) -> StoredScope:
-    """What the scope of the stored definition `identity` is built over, under `coverage`."""
     basis = identity_basis_record(identity, get_index(), ())
     records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
-    facts = part_scope_facts(identity, coverage, identity_version=identity_version)
-    facts = dataclasses.replace(
-        facts, part=dataclasses.replace(facts.part, regions_by_members=True)
-    )
-    tables = part_tables(base=identity, records=records, facts=facts)
-    return StoredScope(identity=identity, records=records, facts=facts, tables=tables)
-
-
-def part_scope_facts(
-    identity: BaseIdentity,
-    coverage: CoverageSnapshot,
-    *,
-    identity_version: IdentityVersion,
-    operations: tuple[Operation, ...] = (),
-    groups: dict[str, EntityGroup] | None = None,
-    excluded: frozenset[str] = frozenset(),
-) -> ScopeFacts:
-    """The facts a scope of `identity` is built over: the code index, `coverage`, the
-    dataset `identity` reads, and the part's `operations`, `groups` and `excluded` sources."""
     dataset = identity_dataset(identity)
-    return ScopeFacts(
+    facts = ScopeFacts(
         identity_version=identity_version,
         index=get_index(),
         coverage=coverage,
         part=PartFacts(
-            operations=operations,
-            entity_groups=groups or {},
             datasets=() if dataset is None else (dataset,),
-            excluded=excluded,
+            regions_by_members=True,
         ),
     )
+    tables = part_tables(base=identity, records=records, facts=facts)
+    return StoredScope(identity=identity, records=records, facts=facts, tables=tables)
 
 
 # A heading names up to this many entities one by one, which says more than their group does.
@@ -104,10 +78,10 @@ _ROLE_KEYS: tuple[EntityRoleKey, ...] = get_args(EntityRoleKey)
 
 
 def stored_groups(identity: BaseIdentity, *, index: CodeIndex) -> dict[EntityRoleKey, EntityGroup]:
-    """The group each role of a stored definition names by its members alone: the recipients'
-    region (`region.stored_region_groups`), else the one group or region of the membership
-    policy that has exactly the role's entities. Of two with the same members the one with a
-    graph node names them, as Africa does for the African Union's."""
+    """The group each role names by its members alone.
+
+    Of two with the same members the one with a graph node names them.
+    """
     groups = stored_region_groups(identity, index=index)
     for role in _ROLE_KEYS:
         entities = identity.entities.get(role, ())

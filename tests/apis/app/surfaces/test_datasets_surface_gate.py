@@ -1,8 +1,3 @@
-"""Tests the Datasets surface gate, including truthy values, imports, and route mounting.
-
-Each test clears all optional-surface flags to isolate its result from the environment.
-"""
-
 from __future__ import annotations
 
 import subprocess
@@ -28,8 +23,7 @@ _SURFACE_GATE_ENVIRONMENT_VARIABLES = (
 
 
 def _fake_search_surface(**kwargs: object):
-    # Injects fake Search clients so surface-gate tests need no credentials or network.
-    # Accepts other factory kwargs such as `rate_cache`.
+    # Fake Search clients, so no credentials or network are needed.
     return search_surface(
         graph=FakeGraph(),
         llm=FakeLLM(),
@@ -162,7 +156,6 @@ def test_all_surfaces_always_includes_datasets_regardless_of_the_flag(
 def test_flags_unset_never_import_optional_surface_dependencies(
     monkeypatch: pytest.MonkeyPatch, module_prefixes: tuple[str, ...]
 ) -> None:
-    """Restore removed optional modules after the isolation check."""
     for environment_variable in _SURFACE_GATE_ENVIRONMENT_VARIABLES:
         monkeypatch.delenv(environment_variable, raising=False)
 
@@ -192,11 +185,10 @@ def test_flags_unset_never_import_optional_surface_dependencies(
 def test_flag_unset_app_starts_without_dataset_store_runtime_env(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """It says once, at start, that no answer is checked for a withdrawn dataset."""
+    """The log says once, at start, that no answer is checked for a withdrawn dataset."""
     monkeypatch.delenv("DFO_DATASETS_SURFACE", raising=False)
     monkeypatch.delenv("DATASET_STORE_RUNTIME_DB_USER", raising=False)
 
-    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     app = create_v2_app()
     with TestClient(app) as client:
         resp = client.get("/v2")
@@ -233,7 +225,6 @@ def test_search_shares_the_series_whose_lists_passed_the_cap_where_it_has_a_stor
 def test_import_with_flags_unset_does_not_pull_in_optional_surface_dependencies(
     monkeypatch: pytest.MonkeyPatch, module_prefixes: tuple[str, ...]
 ) -> None:
-    """A fresh subprocess verifies that disabled surfaces do not import optional packages."""
     for environment_variable in _SURFACE_GATE_ENVIRONMENT_VARIABLES:
         monkeypatch.delenv(environment_variable, raising=False)
 

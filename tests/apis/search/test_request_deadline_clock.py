@@ -1,5 +1,3 @@
-"""Pins request deadline arithmetic and elapsed-deadline handling with an injected monotonic clock."""
-
 from __future__ import annotations
 
 import asyncio
@@ -9,18 +7,13 @@ import types
 
 import pytest
 
-from dfo_apis.search.models.request import (
-    DatasetResubmitInput,
-    ParsedEntity,
-    ParsedPart,
-    ResolveRequest,
-    ResubmitParsedEntry,
-)
 from dfo_apis.search.runtime.budgets import deadline as deadline_mod
 from dfo_apis.search.runtime.budgets.deadline import await_bounded, await_read
 from search.engine import core as core_mod
 from search.engine import envelope as envelope_mod
-from search.engine.entry import dataset_resubmit as dataset_resubmit_mod
+from search.engine.entry import described_dataset
+from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._described import describe_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
@@ -37,8 +30,6 @@ _TIMEOUT_S = 7.5
 
 
 class _FakeClock:
-    """A settable monotonic clock for deterministic deadline tests."""
-
     def __init__(self, start: float) -> None:
         self.now = start
 
@@ -47,14 +38,12 @@ class _FakeClock:
 
 
 class _ReachedTheDoor(Exception):
-    """Stops the request after the door records its deadline inputs."""
+    """Stops the request at the door."""
 
 
 def test_request_deadline_is_start_plus_the_configured_timeout(monkeypatch, search_settings):
-    """The door receives `start_ms / 1000 + SEARCH_REQUEST_TIMEOUT_S`."""
     clock = _FakeClock(4321.25)
     fake_time = types.SimpleNamespace(monotonic=clock)
-    # `now_ms` stamps the start; `deadline` checks bounded awaits.
     monkeypatch.setattr(envelope_mod, "time", fake_time)
     monkeypatch.setattr(deadline_mod, "time", fake_time)
     search_settings(request_timeout_s=_TIMEOUT_S)
@@ -67,19 +56,9 @@ def test_request_deadline_is_start_plus_the_configured_timeout(monkeypatch, sear
         raise _ReachedTheDoor
         yield  # pragma: no cover -- the raise above is the only exit
 
-    monkeypatch.setattr(dataset_resubmit_mod, "handle", _door_stub)
+    monkeypatch.setattr(described_dataset, "handle", _door_stub)
 
-    request = ResolveRequest(
-        input=DatasetResubmitInput(
-            entries=[
-                ResubmitParsedEntry(
-                    part=ParsedPart(
-                        variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")]
-                    )
-                )
-            ]
-        )
-    )
+    request = describe_request(make_identity(GDP_SHAPE, entities=[subject_entity("country/IND")]))
 
     async def _drive() -> None:
         graph = FakeGraph()
@@ -102,7 +81,6 @@ def test_request_deadline_is_start_plus_the_configured_timeout(monkeypatch, sear
 
 
 def test_await_bounded_refuses_an_elapsed_deadline_without_starting_the_awaitable(monkeypatch):
-    """An elapsed deadline raises before the awaitable runs or reaches the task factory."""
     clock = _FakeClock(1000.0)
     monkeypatch.setattr(deadline_mod, "time", types.SimpleNamespace(monotonic=clock))
 
@@ -117,7 +95,7 @@ def test_await_bounded_refuses_an_elapsed_deadline_without_starting_the_awaitabl
         target_code = _never_run.__code__
 
         def _factory(loop, coro, **kwargs):
-            # Exclude asyncio.run's shutdown tasks.
+            # Exclude `asyncio.run`'s shutdown tasks.
             if getattr(coro, "cr_code", None) is target_code:
                 scheduled.append(coro)
             return asyncio.Task(coro, loop=loop, **kwargs)
@@ -133,8 +111,6 @@ def test_await_bounded_refuses_an_elapsed_deadline_without_starting_the_awaitabl
 
 
 def test_await_read_drops_a_read_still_running_at_the_deadline():
-    """The await ends at the deadline with the thread still running, so an answer never waits
-    longer than the read's budget."""
     release, returned = threading.Event(), threading.Event()
 
     def _read() -> None:
@@ -179,8 +155,9 @@ def test_await_read_raises_the_error_of_a_read_that_failed_while_the_loop_was_he
 
 
 def test_await_read_takes_no_result_from_a_read_that_raises_cancelled_error(held_loop):
-    """Such a read has no outcome, so the await raises: the error itself, or `TimeoutError`
-    where the held loop runs the timer first."""
+    """Such a read has no outcome, so the await raises that error, or `TimeoutError` where the held
+    loop runs the timer first.
+    """
 
     def _read() -> None:
         raise asyncio.CancelledError

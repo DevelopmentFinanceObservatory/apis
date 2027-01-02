@@ -1,5 +1,3 @@
-"""`strip_schema_annotations` drops annotation keywords and keeps field names and literals."""
-
 from __future__ import annotations
 
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations

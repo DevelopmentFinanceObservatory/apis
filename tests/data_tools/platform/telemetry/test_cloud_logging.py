@@ -1,5 +1,3 @@
-"""Log lines are JSON objects that Cloud Logging groups under the request's trace."""
-
 from __future__ import annotations
 
 import io
@@ -28,7 +26,6 @@ _TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 
 
 def _app_logging_to(stream: io.StringIO, *, project: str | None):
-    """An app whose one route logs a WARNING through a JSON handler writing to `stream`."""
     log = logging.getLogger("tests.platform.cloud_logging")
     handler = logging.StreamHandler(stream)
     handler.setFormatter(JsonFormatter(project=project))
@@ -153,12 +150,11 @@ def test_the_handler_is_silent_when_the_project_is_set(monkeypatch, capsys):
 
 
 def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_stdout_as_json():
-    """Applies the committed config in a subprocess, since dictConfig replaces global state.
+    """Runs in a subprocess, since dictConfig replaces global state.
 
-    The Datasets doors log their `datasets.timings` line at INFO on `datasets_api.*`, and
-    startup logs its stage timings on `dfo_apis.*`, `dfo_data_tools.release.*` and
-    `dfo_data_tools.indexes.origin_catalogue.*`. Uvicorn's access line is off: it prints a
-    path as sent, and `dfo_platform.request` prints it with a share's id as a digest."""
+    Uvicorn's access line must be off: it prints the raw path, while `dfo_platform.request` prints a
+    share's id as a digest.
+    """
     dockerfile = (_REPO_ROOT / "Dockerfile").read_text()
     assert "--log-config /app/log-config.json" in dockerfile
     assert "COPY log-config.json /app/log-config.json" in dockerfile

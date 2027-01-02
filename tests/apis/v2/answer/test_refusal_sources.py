@@ -1,5 +1,3 @@
-"""Static checks on where route 4's refusals take their codes and actions."""
-
 from __future__ import annotations
 
 import ast
@@ -13,9 +11,6 @@ _ANSWER = Path(dfo_apis.v2.answer.__file__).parent
 
 
 def _literal_actions(tree: ast.AST) -> list[int]:
-    """The lines of `tree` that write a string constant as a refusal's `action`: a dict
-    display's `"action"` key, a `dict(action=...)` keyword, or a `[...]["action"] = ...`
-    assignment."""
     lines = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Dict):
@@ -50,7 +45,6 @@ def _literal_actions(tree: ast.AST) -> list[int]:
 
 @pytest.mark.parametrize("path", sorted(_ANSWER.glob("*.py")), ids=lambda p: p.name)
 def test_no_answer_module_writes_a_literal_refusal_action(path: Path) -> None:
-    """Every refusal action comes from the contract's code registry (`contract.code_rules`)."""
     assert _literal_actions(ast.parse(path.read_text())) == []
 
 
@@ -76,32 +70,24 @@ _UNSUPPORTED_SITES = {
     "_unsupported": ("code", 1),
     "_unsupported_region": ("code", 1),
 }
-"""Each call that states an unsupported part's code, with the keyword and position of the
-code argument."""
-
 _PASSED_ON = {
-    # A wrapper's own `code` parameter: its callers are sites above.
+    # A wrapper's `code` parameter: its callers are sites too.
     ("search/engine/assemble.py", "code"),
     ("search/engine/region/phase_shared.py", "code"),
-    ("search/engine/region/promote_materialise.py", "code"),
+    ("search/engine/region/definition_materialise.py", "code"),
     # An `Unsupported` an earlier site built.
     ("search/engine/conjoin.py", "region.unsupported.code"),
     # An `UnsupportedDraft`, then the `UnsupportedMaterialise` built from it.
     ("search/engine/region/materialise_step.py", "mat_result.code"),
     ("search/engine/region/phase_answer.py", "mat_result.code"),
     ("search/engine/region/phase_place_materialise.py", "outcome.code"),
-    ("search/engine/region/promote_materialise.py", "outcome.code"),
+    ("search/engine/region/definition_materialise.py", "outcome.code"),
     # `UnitRequestUnsupported.code`, a `Literal` checked below.
     ("search/engine/region/phase_place_materialise.py", "unit_outcome.code"),
-    # A version 1 resubmit placeholder's posted code, which route 4 never sends.
-    ("search/engine/entry/dataset_resubmit.py", "entry.code"),
 }
-"""The code arguments that pass on a code some other site states, by file and expression."""
 
 
 def _unsupported_codes() -> list[tuple[str, int, str]]:
-    """The file, line and code argument of every call in `src` that states an unsupported
-    part's code, the argument as source text."""
     found = []
     for path in sorted(_SRC.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text())):
@@ -121,9 +107,9 @@ def _unsupported_codes() -> list[tuple[str, int, str]]:
 
 
 def test_every_unsupported_code_a_route_4_answer_can_carry_is_a_route_refusal_code() -> None:
-    """`projection._action` reads the registry action of each unsupported part's code, so a
-    code route 4 does not list would answer 500. Every code an unsupported part is built
-    with is a string the route lists, or passes on a code another site states."""
+    """`projection._action` reads the registry action of each code, so a code route 4 does not list
+    would answer 500.
+    """
     from typing import get_args, get_type_hints
 
     from dfo_apis import contract

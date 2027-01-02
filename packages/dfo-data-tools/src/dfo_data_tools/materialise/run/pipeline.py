@@ -1,8 +1,4 @@
-"""Materialisation entry points, result types and request validation.
-
-A mint generates its data, then finishes it into a frame, trace and content version. A preview can
-mint the same content version over its full survivor frame.
-"""
+"""Materialisation entry points, result types and request validation."""
 
 from __future__ import annotations
 
@@ -11,14 +7,12 @@ from typing import TYPE_CHECKING
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.indexes.binding.catalogue import note_un_unserved
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.materialise.conversion.member_conversion import (
     decide_member_conversion,
     refuse_if_every_row_omitted,
 )
 from dfo_data_tools.materialise.facets.candidates import (
-    CollectionFacetProbe,
     FacetBinding,
     MemberProbe,
     admitted_candidates,
@@ -80,7 +74,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
 
 if TYPE_CHECKING:
-    # Keep the optional coverage index lazy because it imports NumPy, absent from pure installs.
+    # Lazy: it imports NumPy, absent from pure installs.
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 
@@ -95,65 +89,20 @@ def materialise_group(
     parties: Mapping[str, PartyRow],
     member_concurrency: int = DEFAULT_MEMBER_CONCURRENCY,
     rate_cache: RateTableCache | None = None,
-    precomputed_probe: CollectionFacetProbe | None = None,
     coverage: CoverageIndex | None = None,
     deadline: float | None = None,
     progress: RowProgress | None = None,
     absent_reads_zero: AbsentRule | None = None,
 ) -> MaterialisationResult:
-    """Generate and finish a group. Returns one frame, trace and content version covering every
-    member.
+    """One frame, trace and content version covering every member.
 
-    Before any network call, raises `MaterialisationUsageError` for an empty request, duplicate
-    statistical variables, different declared-role sets or conflicting unit bindings, and
-    `FacetBindingUnsupportedError` for a unit bound to each place's national currency across
-    several members. Other facet-axis mismatches are graph-state refusals when a member lacks
-    the requested facet.
-
-    A unit bound to each place's national currency serves each place the facets in its national
-    currency, unconverted (`national_currency.narrow_to_national_currency`), and the trace
-    lists places it serves no row at (`ManifestTrace.coverage_gaps`).
-
-    When no member's facet probe returns a candidate, the result is empty and says so
-    (`MaterialisationResult.probe_empty`): no facet is selected and no conversion is planned.
-    A group with a candidate on some member selects among those members' facets as usual.
-
-    One request uses the member path. Multiple requests select a shared facet, group members with
-    the same entity scope and `latest` status, and fetch each chunk with one SDMX call. At most
-    `member_concurrency` chunks run at once. The aggregate row ceiling applies to the group.
-
-    A `latest` window serves one period for the whole group: the year `coverage` elects over
-    the pooled observation groups of every member (`generation.family_latest_year`), each member counting
-    the facets it dispatches, under its bound roles and the request's source scope, less the
-    entities a conversion omits. Every chunk reads that year alone, and a member with no row
-    in it serves nothing. A group the index elects no year for, or whose year no member
-    has a row of, serves the newest period across the read, and `latest_years` records
-    the year elected and the year served.
-
-    `precomputed_probe` must match requests in order, and generation reuses it. What its UN reads
-    could not serve joins the caller's `recording_un_blocked_places` record. Groups above the
-    probe-pair limit require a supplied probe. `deadline` is one absolute monotonic bound shared by
-    every SDMX stream and retry.
-
-    Request-form unit bindings raise `MaterialisationUsageError` before fetch when `rate_cache` is
-    absent. Role-bearing requests require `coverage` for facet counts and SDMX dispatch. Missing
-    coverage raises the same error. `progress` increments
-    by rows entering frames. The caller supplies deployment-level `materialiser_build` and
-    `capability_version`.
-
-    Every member converts against one version of each rate table, because the call loads tables
-    through a `RateTableCache.for_request` view. A conversion into each entity's currency
-    omits the rows of entities no single currency names, and a constant-price conversion the
-    rows whose deflator the table lacks. When no row of the group survives and some were
-    omitted, the call refuses `currency_unmapped` naming the unnamed entities, else
-    `deflator_missing` naming each entity and year (`refuse_if_every_row_omitted`).
-
-    `absent_reads_zero` says whether a dataset reads an absent observation of a member
-    provenance in a year as zero (`generation.AbsentRule`,
-    `dfo_data_tools.indexes.code_index.views.members.absent_reads_zero_in`), the rule a sum over the frame reads. A group
-    served from one dataset does not raise any warning for a member with no observation in the
-    requested years that it reads as zero in each of them (`generation.absent_zero_members`,
-    `finish.build_warnings`). Without it every dataset reads unknown.
+    Bad requests raise `MaterialisationUsageError` or `FacetBindingUnsupportedError` before any
+    network call. A `latest` window serves one period for the whole group. `deadline` is absolute
+    monotonic time shared by every stream and retry. Unit requests need `rate_cache`, and
+    role-bearing requests need `coverage`. Every member converts against one version of each rate
+    table. A group with no row left after conversion omissions refuses `currency_unmapped` or
+    `deflator_missing`. A member that `absent_reads_zero` reads as zero in every requested year
+    raises no warning.
     """
     if not requests:
         raise MaterialisationUsageError("materialise_group requires at least one member")
@@ -162,9 +111,6 @@ def materialise_group(
     _check_group_unit_binding_agreement(requests)
     _refuse_group_national_currency(requests)
     rate_cache = rate_cache.for_request() if rate_cache is not None else None
-    if precomputed_probe is not None:
-        note_un_unserved(precomputed_probe.un_unserved)
-    # The graph serving revision the run reads, which its trace records.
     graph_revision = graph.generation_stamp().token
 
     if len(requests) == 1:
@@ -175,7 +121,6 @@ def materialise_group(
             ceiling=ceiling,
             rate_cache=rate_cache,
             coverage=coverage,
-            precomputed_probe=precomputed_probe,
             deadline=deadline,
             progress=progress,
         )
@@ -208,7 +153,6 @@ def materialise_group(
         member_concurrency=member_concurrency,
         rate_cache=rate_cache,
         coverage_index=coverage,
-        precomputed_probe=precomputed_probe,
         deadline=deadline,
         progress=progress,
     )
@@ -258,13 +202,7 @@ def materialise_spec(
     deadline: float | None = None,
     progress: RowProgress | None = None,
 ) -> MaterialisationResult:
-    """Single-member form of `materialise_group`. Empty filtered results return a result with the
-    `empty_result` warning and no applied window.
-
-    Only request-form unit bindings use `rate_cache`.
-    `coverage` and `progress` pass through to `materialise_group`. The caller supplies the deployed
-    `materialiser_build` and `capability_version`.
-    """
+    """Only unit requests use `rate_cache`. No rows gives `empty_result` and no applied window."""
     return materialise_group(
         [request],
         sdmx=sdmx,
@@ -290,8 +228,6 @@ def decide_member_unit(
     deadline: float | None = None,
     on_unsettled_scope: Callable[[str], None] | None = None,
 ) -> Mapping[str, FacetSelection]:
-    """The single-member form of `decide_group_unit`: the facets and conversion decision a
-    mint of `request` alone would use, over its probe. One member always serves."""
     (selections,) = decide_group_unit(
         [request],
         [None],
@@ -317,31 +253,12 @@ def decide_group_unit(
     deadline: float | None = None,
     on_unsettled_scope: Callable[[str], None] | None = None,
 ) -> tuple[Mapping[str, FacetSelection] | None, ...]:
-    """Return the facets each member of `requests` dispatches under, in request order, and
-    check each served member's conversion, as a mint of the group would decide them
-    (`materialise_group`). A member the group leaves out (`GroupElection.unserved`) has
-    None: it dispatches no rows, so it has no conversion to decide. The function reads facet
-    candidates but stops before observations and rate-table loading.
+    """The facets each member dispatches and its conversion check, as a mint would decide them.
 
-    `probes` has each request's election input in request order, its candidates and
-    their observation group counts (`facets.MemberProbe`), or None for a member the call probes itself
-    (`facets.probe_facets`, with `settle`; Search passes `False`). One request elects as a
-    mint's member path does (`generation._select_member_facets`), and several elect one group
-    across every member (`group_facets.select_group_facets`), led by their summed observation group
-    counts (`group_breadth`) with a tie broken on their whole variables
-    (`group_variable_breadth`), as `generation._plan_group_members` elects it. Each served
-    member's conversion is then decided under the one selection (`decide_member_conversion`).
-    The call passes `on_unsettled_scope` the bare `StatVar` of each member it probed at a
-    default scope that is a countries fallback this request alone took
-    (`facets.MemberProbe.settled`), since the decision rests on it.
-
-    Role-bearing requests require `coverage` or raise `MaterialisationUsageError` before
-    probing. Selection can raise `DefaultFacetUndefinedError` or `FacetNotAvailableError`.
-    Request-form units can raise `RateCoverageGapError`, `NonCurrencyUnitError` or
-    `RecipeNotDeclaredError`. Ref and unbound bindings return selected facets only.
+    A member the group leaves out gets `None`. No observations or rate tables are read.
+    `on_unsettled_scope` is told each member probed at a fallback default scope.
     """
-    # Every member the call probes at its default scope has that scope read in one call, so
-    # the request waits one window for all of them.
+    # Read in one call, so the request waits one window for all of them.
     unbound = [
         bare_stat_var_ref(request.stat_var)
         for request, probe in zip(requests, probes, strict=True)
@@ -381,7 +298,7 @@ def decide_group_unit(
         for request, given, probe in zip(requests, probes, probed, strict=True):
             if given is None and not probe.settled:
                 on_unsettled_scope(bare_stat_var_ref(request.stat_var))
-    # A decision fetches no rows, so its candidates do not need any place admission.
+    # No rows are fetched, so candidates need no place admission.
     candidates = [
         admitted_candidates(probe.candidates, request.candidate_filter)
         for request, probe in zip(requests, probed, strict=True)
@@ -429,18 +346,7 @@ def prepare_materialise_preview(
     allowed_series_keys: frozenset[tuple[str, ...]] | None = None,
     elected_year: int | None = None,
 ) -> PreparedPreview:
-    """Read and reduce a preview without applying conversion arithmetic.
-
-    ``finish_materialise_preview`` may select one exact period before it
-    converts.  This is intended for coordinated Search latest reads.
-
-    `elected_year` is the year the caller's plan elected for the `StatVar` under a `latest`
-    window, None when it elected none. The read is a mint's (`materialise_group`): `LATEST`
-    rows, and the rows at that year when an observation group ends after it. The prepared rows have
-    that year's period beside the newest period of each observation group, so the caller can serve
-    the year when any read of the `StatVar` has it (`PreparedPreview.elected_period`) and
-    the newest period otherwise. The read itself elects nothing from `coverage`.
-    """
+    """Read and reduce a preview without conversion, so a caller can pick one period first."""
     if limit < 1:
         raise MaterialisationUsageError(f"materialise_preview requires limit >= 1, got {limit!r}")
     if series_roles and (series_limit is None or series_limit < 1):
@@ -482,8 +388,7 @@ def prepare_materialise_preview(
 def finish_materialise_preview(
     prepared: PreparedPreview, *, time_period: str | None = None
 ) -> PreviewResult:
-    """Convert and render a prepared preview at one exact period, or with none given at
-    its elected period when it has a row there, else at every available period."""
+    """At `time_period`, else the elected period when a row has it, else every period."""
     outcome = finish_preview_member(prepared._prepared, time_period=time_period)
     return _preview_result(outcome, prepared._prepared.request)
 
@@ -505,48 +410,14 @@ def materialise_preview(
     refuse_when_every_row_omitted: bool = True,
     span: SpanRead | None = None,
 ) -> PreviewResult:
-    """Generate a write-free, single-member preview through the mint's facet selection and
-    dispatch. The preview reads every row a mint reads and reports `truncated` and the full
-    `total_rows`. `limit` bounds only the rows it delivers. `ceiling` sizes the raw-fetch guard
-    as it does for a mint, 20 times `ceiling` raw rows, and a read past the guard raises
-    `SdmxCapExceededError`. Every survivor is counted, which a caller whose `ceiling` equals
-    its `limit` needs to truncate.
+    """A write-free single-member preview through a mint's facet selection and dispatch.
 
-    Selection errors (`DefaultFacetUndefinedError`, `FacetNotAvailableError`),
-    role-divergence errors and upstream failures match `materialise_spec`. Invalid input, including
-    `limit < 1`, raises `MaterialisationUsageError`, a caller bug that must not fail open.
-    Request-form units require `rate_cache` before fetching. Ref and unbound bindings skip
-    caching. An absolute monotonic `deadline` bounds the read. An omitted deadline leaves the SDMX
-    transport timeout as the only bound.
-
-    With `with_content_version`, the preview's `content_version` matches a mint for the same
-    request, including converted requests and any `limit`. Without it, `content_version` is
-    `None`. Role-bearing requests use `coverage` for
-    the mint's facet counts. `precomputed` hands over candidates the caller already probed, which
-    skips the probe (`facets.probe_facets`). `request.candidate_filter` still narrows them.
-
-    `series_roles` names roles the request leaves open whose every dcid is one observation group of the
-    caller's: a `latest` window keeps each observation group's latest period and elects no year, where
-    a mint keeps the member's one, and conversion records each observation group
-    (`PreviewResult.series_conversion_records`).
-    Each observation group keeps its most recent `series_limit` rows, which such a read requires, and
-    `PreviewResult.series_total_rows` counts each observation group before the cut. `ceiling` sizes the raw
-    fetch guard, so the caller sizes it for the whole read.
-
-    A conversion that does not leave any row, having omitted some entity's rows, refuses
-    `currency_unmapped` or `deflator_missing` as a mint does (`refuse_if_every_row_omitted`).
-    A caller previewing one part of a request passes `refuse_when_every_row_omitted=False`,
-    gets the part's empty result with the omissions on its conversion records, and
-    decides for the whole request.
-
-    `span` reads the years a caller serves inside a range or every-date `request.window`
-    (`SpanRead`): the read elects under `request.window`, as a mint of the request does,
-    asks SDMX for `SpanRead.fetched` alone where set, ranks contested facets by
-    `SpanRead.ranks` where given, and keeps the rows in `SpanRead.served` alone before it
-    counts, truncates or builds them. A composite's component preview reads so, since a mint
-    of the composite elects each component under its window and keeps the years the
-    composite serves afterwards (`composite.compose_components`). A `span` outside
-    `request.window` raises `MaterialisationUsageError`.
+    Every survivor is read and counted; `limit` bounds only the rows delivered, and past `20 *
+    ceiling` raw rows it raises `SdmxCapExceededError`. With `with_content_version`, the version
+    matches a mint's. `series_roles` names open roles whose every dcid is a separate observation
+    group, each keeping its latest period and `series_limit` rows. A caller previewing part of a
+    request passes `refuse_when_every_row_omitted=False` and decides for the whole. A `span` outside
+    the window raises `MaterialisationUsageError`.
     """
     if limit < 1:
         raise MaterialisationUsageError(f"materialise_preview requires limit >= 1, got {limit!r}")
@@ -585,10 +456,7 @@ def materialise_preview(
 
 
 def _preview_result(outcome: PreviewOutcome, request: MaterialisationRequest) -> PreviewResult:
-    """Build a preview result from one generation. With `outcome.full_frame`, mint
-    `content_version` over the full survivor frame, including rows beyond the delivered limit.
-    Without it, `content_version` is `None`.
-    """
+    """`content_version` is minted over the full frame, and is `None` without one."""
     full_frame = outcome.full_frame
     content_version = mint_version(full_frame) if full_frame is not None else None
     return PreviewResult(
@@ -608,9 +476,6 @@ def _preview_result(outcome: PreviewOutcome, request: MaterialisationRequest) ->
 
 
 def _check_group_role_agreement(requests: Sequence[MaterialisationRequest]) -> None:
-    """Raise `MaterialisationUsageError` before network access when members declare different role
-    sets.
-    """
     role_sets = {frozenset(request.declared_roles) for request in requests}
     if len(role_sets) > 1:
         raise MaterialisationUsageError(
@@ -620,10 +485,7 @@ def _check_group_role_agreement(requests: Sequence[MaterialisationRequest]) -> N
 
 
 def _check_group_stat_var_uniqueness(requests: Sequence[MaterialisationRequest]) -> None:
-    """Raise `MaterialisationUsageError` before network access for duplicate statistical variables. Group
-    observation counts use `stat_var` as their key, so duplicates would attach one member's count to
-    both results.
-    """
+    """Counts are keyed by `stat_var`, so duplicates would share one member's count."""
     seen: set[str] = set()
     for request in requests:
         if request.stat_var in seen:
@@ -634,9 +496,7 @@ def _check_group_stat_var_uniqueness(requests: Sequence[MaterialisationRequest])
 
 
 def _refuse_group_national_currency(requests: Sequence[MaterialisationRequest]) -> None:
-    """Raise `FacetBindingUnsupportedError` before network access when a group of several
-    members binds its unit to each place's national currency: group selection elects one
-    unit across the members, and the binding serves one subject-only variable."""
+    """Group selection elects one unit, and this binding serves one subject-only variable."""
     unit = requests[0].facet_bindings.get("unit")
     if len(requests) > 1 and unit is not None and unit.state == "national_currency":
         raise FacetBindingUnsupportedError(
@@ -647,14 +507,7 @@ def _refuse_group_national_currency(requests: Sequence[MaterialisationRequest]) 
 
 
 def _check_group_unit_binding_agreement(requests: Sequence[MaterialisationRequest]) -> None:
-    """Raise `MaterialisationUsageError` before network access when members bind different unit
-    values. The shared facet pool uses the first request's unit preference, so members must agree.
-    A missing unit binding counts as unbound.
-
-    Other facet axes narrow per member. A requested provenance or measurement method absent from a
-    member's candidates is a graph-state refusal with that member's alternatives. A unit mismatch is
-    a caller error.
-    """
+    """The shared facet pool uses the first request's unit preference, so members must agree."""
     first = requests[0].facet_bindings.get("unit", FacetBinding(state="unbound"))
     for other in requests[1:]:
         binding = other.facet_bindings.get("unit", FacetBinding(state="unbound"))

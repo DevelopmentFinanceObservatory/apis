@@ -1,7 +1,3 @@
-"""Tests manifest assembly and the separation between assembly and storage, and the encoded
-version-record bodies.
-"""
-
 from __future__ import annotations
 
 import json
@@ -13,7 +9,6 @@ import pytest
 from pydantic import ValidationError
 
 from dfo_apis.datasets.models.manifest import (
-    ArtifactEntryModel,
     CitationModel,
     CitationSource,
     CitedDataCommons,
@@ -24,7 +19,6 @@ from dfo_apis.datasets.models.manifest import (
     Manifest,
     TransformationStepModel,
 )
-from dfo_apis.datasets.render.reshape import DerivedVersion
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.coverage import (
     coverage_model,
@@ -32,27 +26,20 @@ from dfo_apis.datasets.versions.manifests.coverage import (
 from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     build_citation,
-    collapsed_head_manifest,
+    citation_healed_from,
     definition_version_record,
-    healed_citation,
     manifest_facts,
-    persisted_manifest,
-    record_collapsed_head_version,
+    stored_manifest,
     stored_output_profile,
     stored_series_conversions,
 )
 from dfo_apis.datasets.wire.records.versions import (
-    ArtifactRecord,
-    NullVersionRecordWriter,
     VersionRecord,
 )
 from dfo_apis.stores.database.version_facts import ManifestFacts
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.description.text.citation import citation_line
-from dfo_data_tools.indexes.binding.catalogue import (
-    bound_catalogue,
-)
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -99,20 +86,16 @@ from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 
-_STAT_VAR_B = "GrantB"
-
-
 _PREPARED_AT = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
 
 
 _STAT_VAR_A = "GrantA"
 _REF_A = f"dcid:{_STAT_VAR_A}"
 _RETRIEVED = date(2026, 9, 28)
-_REF_B = f"dcid:{_STAT_VAR_B}"
 
 
-# The mixer uses bare StatVar ids in queries and CSV. Graph refs use the `dcid:` prefix.
-# Role-bearing probes group rows by the bare `row.variable`.
+# The mixer uses bare `StatVar` ids in queries and CSV, graph refs use the `dcid:` prefix, and
+# role-bearing probes group rows by the bare `row.variable`.
 
 
 def test_build_citation_keeps_one_entry_per_ref_and_processing_level_pair():
@@ -133,9 +116,6 @@ def test_build_citation_keeps_one_entry_per_ref_and_processing_level_pair():
 
 
 def test_build_citation_names_a_catalogued_source_from_the_provenance_table():
-    """A Provenance the origin catalogue lists takes its label, url, source, Data Commons and
-    licence, as a display label, its dcid and its terms page, from the provenance table.
-    `citation.text` is the citation line over the label."""
     wdi = "dc/base/WorldDevelopmentIndicators"
     graph = FakeMintGraphReader()
     row = ProvenanceRow(
@@ -180,8 +160,6 @@ def test_build_citation_names_a_catalogued_source_from_the_provenance_table():
 
 
 def test_build_citation_snapshots_each_source_s_documentation():
-    """The documentation read beside a citation lands on its source, mapped member by member;
-    a source read without documentation carries none."""
     crs = "provenance/OECDCreditorReportingSystem"
     graph = FakeMintGraphReader(
         arcs={
@@ -233,8 +211,6 @@ def test_build_citation_snapshots_each_source_s_documentation():
 
 
 def test_build_citation_names_an_unlisted_source_after_its_graph_dataset():
-    """A Provenance the catalogue does not list takes its parent Dataset's graph name and
-    carries no source or Data Commons."""
     graph = FakeMintGraphReader(
         arcs={
             "dc/base/SomeImport": {
@@ -272,7 +248,6 @@ def test_build_citation_falls_back_to_the_ref_for_a_source_with_no_resolved_entr
 
 
 def test_build_citation_names_every_source_in_one_line_in_first_seen_order():
-    """Two sources read as one citation line, in the order the refs arrive."""
     citation, _warnings = build_citation(
         processed=False,
         provenance_refs=["dc/base/B", "dc/base/A"],
@@ -287,8 +262,6 @@ _WDI = "dc/base/WorldDevelopmentIndicators"
 
 
 def _documented_wdi() -> CatalogueSnapshot:
-    """A catalogue listing a licensed and documented source: a mint fills every citation
-    field."""
     row = ProvenanceRow(
         id=_WDI,
         data_commons=BASE,
@@ -358,16 +331,12 @@ def test_a_citation_source_refuses_licence_spellings_that_differ(
     assert error["ctx"]["member"] == member
 
 
-def test_healed_citation_fills_an_old_body_with_what_a_fresh_mint_stores():
-    """A body stored before the citation carried a licence, url, source and Data Commons heals to
-    the source a first mint builds from the same catalogue."""
+def test_a_healed_citation_fills_an_old_body_with_what_a_fresh_mint_stores():
     graph = FakeMintGraphReader()
     catalogue = _documented_wdi()
+    live = read_source_citations(graph, [_WDI], catalogue=catalogue, documented=True)
     fresh, _ = build_citation(
-        processed=False,
-        provenance_refs=[_WDI],
-        source_citations=read_source_citations(graph, [_WDI], catalogue=catalogue, documented=True),
-        retrieved=_RETRIEVED,
+        processed=False, provenance_refs=[_WDI], source_citations=live, retrieved=_RETRIEVED
     )
     stored = fresh.model_copy(
         update={
@@ -384,33 +353,9 @@ def test_healed_citation_fills_an_old_body_with_what_a_fresh_mint_stores():
         }
     )
 
-    with bound_catalogue(catalogue):
-        healed, complete = healed_citation(stored, graph=graph, deadline=None, coverage_index=None)
-
     assert fresh.sources[0].documentation is not None
-    assert (healed, complete) == (fresh, True)
-    assert graph.calls["node_arcs_many"] == graph.calls["node_subjects"] == 0
+    assert citation_healed_from(stored, live) == fresh
 
-
-def test_healed_citation_reads_nothing_for_a_fully_populated_body():
-    graph = FakeMintGraphReader()
-    catalogue = _documented_wdi()
-    stored, _ = build_citation(
-        processed=False,
-        provenance_refs=[_WDI],
-        source_citations=read_source_citations(graph, [_WDI], catalogue=catalogue, documented=True),
-        retrieved=_RETRIEVED,
-    )
-    reads_before = dict(graph.calls)
-
-    with bound_catalogue(catalogue):
-        healed, complete = healed_citation(stored, graph=graph, deadline=None, coverage_index=None)
-
-    assert (healed, complete) == (stored, True)
-    assert graph.calls == reads_before
-
-
-# Citations from a catalogue the catalogue job built over the same graph.
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _CRS_DATASET = "dc/d/OECD_CreditorReportingSystem"
@@ -436,9 +381,6 @@ label = "World Health Organization (WHO)"
 
 
 def _catalogued_graph() -> FakeMintGraphReader:
-    """A documented DFO provenance under its Dataset, a licensed base orphan, and a base
-    Dataset with two children, each carrying the citation's licence and documentation
-    arcs."""
     return FakeMintGraphReader(
         arcs={
             _OECD: {"typeOf": ("Source",), "name": ("OECD",)},
@@ -525,7 +467,6 @@ def _catalogued_graph() -> FakeMintGraphReader:
 
 
 def _catalogue_built_from(graph: FakeMintGraphReader) -> CatalogueSnapshot:
-    """The catalogue the job's provenance stage builds from `graph`."""
     stage = build_provenance_table(
         registry=parse_registry(_CATALOGUED_REGISTRY.encode()),
         dfo_provenances=frozenset({_CRS}),
@@ -550,9 +491,9 @@ _CATALOGUED_CITATION = Path(__file__).parent / "fixtures" / "catalogued_citation
 
 
 def test_a_first_mint_s_catalogued_citation_is_the_wire_the_graph_reads_gave():
-    """The citation of catalogued sources, licence and documentation included, is the bytes a
-    first mint stored when it read them from the graph. The coverage lookup names the
-    Provenances each document covers as its currencies, so the bytes pin that set too."""
+    """The coverage lookup names the Provenances each document covers as its currencies, so the
+    bytes pin that set too.
+    """
     graph = _catalogued_graph()
     catalogue = _catalogue_built_from(graph)
 
@@ -574,8 +515,6 @@ def test_a_first_mint_s_catalogued_citation_is_the_wire_the_graph_reads_gave():
 
 
 def test_a_first_mint_s_catalogued_citation_reads_no_graph():
-    """Licence and documentation come from the catalogue, and each document is the one
-    `read_provenance_doc` reads from the graph, members off the wire included."""
     graph = _catalogued_graph()
     catalogue = _catalogue_built_from(graph)
     reads_before = dict(graph.calls)
@@ -595,9 +534,6 @@ def test_a_first_mint_s_catalogued_citation_reads_no_graph():
         )
         for ref in _CATALOGUED_REFS
     }
-
-
-# Statistics placement in definition manifests.
 
 
 def _statistics_fixture_frame():
@@ -627,9 +563,6 @@ def _statistics_fixture_frame():
 
 
 def _statistics_file(frame):
-    """Builds the production `series-statistics/1` artifact.
-    These tests cover manifest wiring.
-    """
     sink = SeriesStatisticsSink(continuing=())
     sink.write(compute_series_statistics_table(frame))
     return sink.finish()
@@ -683,7 +616,6 @@ def test_assemble_manifest_carries_the_materialisations_own_series_count():
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -697,7 +629,6 @@ def test_assemble_manifest_carries_the_materialisations_own_series_count():
 
 
 def test_assemble_manifest_carries_code_index_stamp_beside_graph_revision():
-    # Assembly stamps the manifest from the `CodeIndex` used for capabilities.
     frame = _statistics_fixture_frame()
     result = _statistics_fixture_result(frame)
     stored = StoredDefinition(
@@ -712,7 +643,6 @@ def test_assemble_manifest_carries_code_index_stamp_beside_graph_revision():
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -734,7 +664,6 @@ def _assemble_fixture_manifest() -> Manifest:
     return assemble_manifest(
         stored=_fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:f"),
         materialisation=_statistics_fixture_result(_statistics_fixture_frame()),
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -785,9 +714,6 @@ def test_top_level_series_count_is_allowed_on_a_definition_manifest():
     assert manifest.series_count == 1
 
 
-# Assembly builds the response. Record functions write version bodies.
-
-
 def _fixture_stored_definition(*, spec_id: str, identity_digest: str) -> StoredDefinition:
     return StoredDefinition(
         spec_id=spec_id,
@@ -806,7 +732,6 @@ def test_assemble_manifest_derives_output_options_and_writes_nothing():
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -826,16 +751,6 @@ def test_assemble_manifest_derives_output_options_and_writes_nothing():
     ]
 
 
-_ARTIFACT_ENTRY = ArtifactEntryModel(
-    artifact_digest="sha256:" + "ab" * 32,
-    rendering={"format": "csv"},
-    bytes=12,
-    media_type="text/csv",
-    created_at="2026-10-04T12:00:00Z",
-    tier="working",
-    url="https://example.test/a.csv",
-)
-
 _CONVERSION_ENTRY = {
     "recipe": "ConversionRecipeDAC",
     "rate_table_version": "ab" * 32,
@@ -848,17 +763,15 @@ _CONVERSION_ENTRY = {
     [
         pytest.param("plain", "via", id="plain"),
         pytest.param("converted", "processed by", id="converted"),
-        pytest.param("collapsed", "processed by", id="collapsed"),
         pytest.param("unbuildable", "via", id="unbuildable-steps"),
     ],
 )
 def test_a_manifest_citation_routes_through_the_dfo_as_the_version_s_steps_do(
     version: str, route: str, monkeypatch: pytest.MonkeyPatch
 ):
-    """The manifest's line reads "processed by" the DFO where the version's description
-    record holds a step that changes figures: a conversion, or a collapse's sum of variables.
-    A version that passes its source's figures through reads "via", as does a converted
-    version whose steps cannot be built. The mint still goes on."""
+    """A version that passes its source's figures through reads "via", as does a converted version
+    whose steps cannot be built.
+    """
     frame = _statistics_fixture_frame()
     result = _statistics_fixture_result(frame)
     if version in {"converted", "unbuildable"}:
@@ -872,7 +785,6 @@ def test_a_manifest_citation_routes_through_the_dfo_as_the_version_s_steps_do(
     manifest = assemble_manifest(
         stored=_fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:f"),
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -881,26 +793,6 @@ def test_a_manifest_citation_routes_through_the_dfo_as_the_version_s_steps_do(
         code_index=get_index(),
         settings=DatasetsBuildSettings(),
     )
-    if version == "collapsed":
-        assert manifest.output_options is not None
-        manifest = collapsed_head_manifest(
-            manifest=manifest,
-            derived=DerivedVersion(
-                frame_chunks=lambda: iter((frame,)),
-                role_columns=(),
-                rows=frame.num_rows,
-                distinct={},
-                frame_sha256="",
-                content_version="cv_fixture_collapsed",
-                summed=True,
-                party_totals_left_out=(),
-            ),
-            artifact=_ARTIFACT_ENTRY,
-            statistics_artifact=_ARTIFACT_ENTRY,
-            series_count=1,
-            output_options=manifest.output_options,
-        )
-
     assert (
         manifest.citation.text == f"OECD_DAC2A (2026), {route} the Development Finance Observatory"
     )
@@ -947,9 +839,6 @@ def test_definition_version_record_stores_its_facts(
     default_scope: tuple[str, ...],
     plural: bool,
 ):
-    """The facts store each converted series' record and whether the default place scope was
-    plural, alongside the Manifest fields, and assemble the manifest the mint built. Facts
-    without them read no records and an unknown scope, and assemble the same manifest."""
     frame = _statistics_fixture_frame()
     result = replace(
         _statistics_fixture_result(frame),
@@ -960,7 +849,6 @@ def test_definition_version_record_stores_its_facts(
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -973,7 +861,6 @@ def test_definition_version_record_stores_its_facts(
         manifest=manifest,
         stored=stored,
         materialisation=result,
-        artifacts=[],
     )
 
     facts = record.facts
@@ -985,7 +872,7 @@ def test_definition_version_record_stores_its_facts(
     )
     assert isinstance(facts, ManifestFacts)
     stored_version = _stored_version(record)
-    assert persisted_manifest(stored=stored_version, served=manifest) == manifest
+    assert stored_manifest(stored_version, output_options=manifest.output_options) == manifest
     assert stored_output_profile(facts) == result.output_profile
     assert stored_series_conversions(facts) == series_conversions
     assert (facts.series_conversions is not None) == bool(series_conversions)
@@ -993,136 +880,21 @@ def test_definition_version_record_stores_its_facts(
     without_records = manifest_facts(manifest, output_profile=result.output_profile)
     assert stored_series_conversions(without_records) == {}
     assert without_records.default_scope_plural is None
-    assert persisted_manifest(
-        stored=replace(stored_version, facts=without_records), served=manifest
-    ) == persisted_manifest(stored=stored_version, served=manifest)
-
-    derived = definition_version_record(
-        manifest=manifest,
-        stored=stored,
-        materialisation=result,
-        artifacts=[],
-        base_content_version="cv_" + "0" * 32,
-        frame_summed=True,
-    )
-    # Only raw versions are read for per-series records, so a derived version's record stores none.
-    assert isinstance(derived.facts, ManifestFacts)
-    assert derived.facts.series_conversions is None
-    assert derived.facts == replace(facts, series_conversions=None)
+    unread = replace(stored_version, facts=without_records)
+    assert stored_manifest(unread, output_options=manifest.output_options) == manifest
 
 
 def _stored_version(record: VersionRecord) -> StoredVersion:
     return StoredVersion(
         subject_id=record.subject_id,
-        subject_kind=record.subject_kind,
+        subject_kind="spec",
         content_version=record.content_version,
-        schema_version=record.schema_version,
-        facts=record.facts,
-        base_content_version=record.base_content_version,
-    )
-
-
-def test_definition_version_record_carries_base_content_version_on_the_record():
-    """`base_content_version` is the record's own field, outside the strict Manifest schema."""
-    frame = _statistics_fixture_frame()
-    result = _statistics_fixture_result(frame)
-    stored = _fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:fixture")
-    manifest = assemble_manifest(
-        stored=stored,
-        materialisation=result,
-        artifacts=[],
-        provenance_refs=["OECD_DAC2A"],
-        source_citations={},
-        prepared_at=_PREPARED_AT,
-        capability_version="dset_test",
-        materialiser_build="test-build",
-        code_index=get_index(),
-        settings=DatasetsBuildSettings(),
-    )
-    record = definition_version_record(
-        manifest=manifest,
-        stored=stored,
-        materialisation=result,
-        artifacts=[],
-        base_content_version="cv_base",
-        frame_summed=False,
-    )
-
-    assert record.base_content_version == "cv_base"
-    assert record.frame_summed is False
-
-
-class _RecordedVersions(NullVersionRecordWriter):
-    def __init__(self) -> None:
-        self.records: list[VersionRecord] = []
-
-    def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
-        self.records.append(record)
-        return True
-
-
-def test_a_version_record_links_its_artifacts_under_the_digest_they_were_rendered_under():
-    """A derived or collapsed version links each file it lists under the digest the file was
-    rendered under, its `enrichment_stamp`, which salts the link key of a rendering with a
-    party-kind column. A record-only artifact keeps the digest it carries."""
-    frame = _statistics_fixture_frame()
-    result = _statistics_fixture_result(frame)
-    stored = _fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:fixture")
-    manifest = assemble_manifest(
-        stored=stored,
-        materialisation=result,
-        artifacts=[],
-        provenance_refs=["OECD_DAC2A"],
-        source_citations={},
-        prepared_at=_PREPARED_AT,
-        capability_version="dset_test",
-        materialiser_build="test-build",
-        code_index=get_index(),
-        settings=DatasetsBuildSettings(),
-    )
-    own = ArtifactRecord(
-        artifact_digest="sha256:" + "cd" * 32,
-        rendering={"format": "frame"},
-        media_type="application/vnd.dfo.frame",
-        enrichment_digest="own",
-    )
-    rendered = _ARTIFACT_ENTRY.model_copy(
-        update={"rendering": {"format": "csv", "bundle": False}, "enrichment_stamp": "current"}
-    )
-    written = definition_version_record(
-        manifest=manifest,
-        stored=stored,
-        materialisation=result,
-        artifacts=[rendered],
-        record_only_artifacts=[own],
-    )
-    recorder = _RecordedVersions()
-    record_collapsed_head_version(
-        manifest=manifest.model_copy(update={"artifacts": [rendered]}),
-        subject_id="spec_fixture",
         schema_version=1,
-        base_content_version="cv_base",
-        output_profile=result.output_profile,
-        frame_sha256=result.frame_sha256,
-        frame_summed=False,
-        code_index_stamp="index",
-        reporter_policy_key="policy",
-        record_only_artifacts=[own],
-        version_writer=recorder,
+        facts=record.facts,
     )
-
-    (collapsed,) = recorder.records
-    assert collapsed.frame_summed is False
-    for record in (written, collapsed):
-        assert [artifact.enrichment_digest for artifact in record.artifacts] == ["current", "own"]
-
-
-# The caller's injected CodeIndex must also supply the manifest capability stamp.
 
 
 def _fixture_code_index(*, code_system: str = "syntheticAxis") -> CodeIndex:
-    """Builds an index with a synthetic axis absent from the fixture index, which
-    `_STAT_VAR_A` carries, so a frame of it can sum over it."""
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="https://fixture.example.org",
@@ -1157,7 +929,6 @@ def _fixture_code_index(*, code_system: str = "syntheticAxis") -> CodeIndex:
 
 
 def _with_resolved_stat_var_a(result: MaterialisationResult) -> MaterialisationResult:
-    """`result` with `_STAT_VAR_A` in its trace's resolved StatVars."""
     return replace(result, trace=replace(result.trace, resolved_stat_vars=({"ref": _REF_A},)))
 
 
@@ -1174,7 +945,6 @@ def test_assemble_manifest_never_reads_the_process_singleton(monkeypatch):
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -1198,7 +968,6 @@ def test_assemble_manifest_reports_the_injected_declarations_not_the_singletons(
     manifest = assemble_manifest(
         stored=stored,
         materialisation=result,
-        artifacts=[],
         provenance_refs=["OECD_DAC2A"],
         source_citations={},
         prepared_at=_PREPARED_AT,
@@ -1216,8 +985,7 @@ def test_assemble_manifest_reports_the_injected_declarations_not_the_singletons(
 def test_coverage_dimensions_name_their_flow_axis_and_its_members(
     family: FlowFamily | None,
 ) -> None:
-    """The family words the members a flow dimension counts (`role_wording`), which its
-    label does not: `financingProvider` counts providers of aid and creditors of debt."""
+    """`financingProvider` counts providers of aid and creditors of debt."""
     coverage = Coverage(
         rows=3,
         dimensions=(

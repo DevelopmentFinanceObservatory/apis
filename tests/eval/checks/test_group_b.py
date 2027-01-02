@@ -1,7 +1,3 @@
-"""Check group B: skills, entry_path, structural, groundedness and task_outcome pass, fail
-and stand aside (n/a) on recorded and minimal responses, and the registry carries every
-check name. ``test_materialisation.py`` covers materialisation."""
-
 from __future__ import annotations
 
 import copy
@@ -20,16 +16,25 @@ from search.eval.checks import (
     score,
     score_results,
 )
-from tests.conftest import base_response, minimal_spec
-from tests.eval.checks.conftest import make_case, panel, response_schema
-from tests.eval.conftest import RaisingGraphClient, make_worked_example_response
+from tests.eval.checks.conftest import (
+    answer_contract,
+    make_case,
+    panel,
+    panel_context,
+    panel_datasets,
+    redefine,
+)
+from tests.eval.conftest import RaisingGraphClient
 
 PASS, FAIL, NA, U = Verdict.PASS, Verdict.FAIL, Verdict.NA, Verdict.UNVERIFIABLE
 
+CRS_032_STAT_VAR = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow21_CRSTypeOfFinance421"
+    "_CRSPurposeCode23230_Nominal"
+)
+
 
 class KnownGraph:
-    """Knows every dcid except ``missing``."""
-
     def __init__(self, missing: frozenset[str] = frozenset()):
         self.missing = missing
         self.calls: list[list[str]] = []
@@ -40,39 +45,21 @@ class KnownGraph:
 
 
 def ctx_with(**fields: Any) -> ScoreContext:
-    return ScoreContext(schema=WireSchema.from_document({"response": response_schema()}), **fields)
+    return panel_context(**fields)
 
 
-def definite(
-    skills: list[str] | None,
-    *,
-    warning_codes: tuple[str, ...] = (),
-    skills_map: list[str] | None = None,
-) -> dict[str, Any]:
-    """A definite response; the envelope skills map defaults to the ids the spec names."""
-    spec = minimal_spec()
-    if skills is not None:
-        spec["resolved"]["skills"] = skills
-    response = base_response(status="definite", parts=[{"status": "definite", "spec": spec}])
-    response["diagnostics"]["warnings"] = [
-        {"code": code, "severity": "warn", "message": code} for code in warning_codes
-    ]
-    response["skills"] = {
-        skill_id: {"id": skill_id}
-        for skill_id in (skills or [] if skills_map is None else skills_map)
-    }
+def definite(guides: list[str] | None, *, listed: list[str] | None = None) -> dict[str, Any]:
+    response = panel("crs-032")
+    if guides is not None:
+        response["parts"][0]["guides"] = guides
+    response["guides"] = (guides or []) if listed is None else listed
     return response
 
 
-def no_data_naming_a_skill() -> dict[str, Any]:
-    """A definite part with no skills beside a no-data part whose flagged match names one."""
+def no_data_naming_a_guide() -> dict[str, Any]:
     response = definite([])
-    flagged = minimal_spec("s2")
-    flagged["resolved"]["skills"] = ["oda-concepts"]
     response["status"] = "mixed"
-    response["parts"].append(
-        {"status": "no_data", "no_data": {"reason": "no_observations", "flagged_match": flagged}}
-    )
+    response["parts"].append({**panel("crs-023")["parts"][0], "guides": ["oda-concepts"]})
     return response
 
 
@@ -97,24 +84,18 @@ SKILLS_ROWS = [
         FAIL,
         id="ids-missing",
     ),
-    pytest.param(skills_case(present=True), definite(None), FAIL, id="skills-omitted"),
+    pytest.param(skills_case(present=True), definite(None), FAIL, id="guides-omitted"),
     pytest.param(
         skills_case(present=True),
-        definite(["oda-measures"], warning_codes=("skills_index_unavailable",)),
+        definite(["oda-measures", "oda-concepts"], listed=["oda-measures"]),
         FAIL,
-        id="index-warning",
-    ),
-    pytest.param(
-        skills_case(present=True),
-        definite(["oda-measures", "oda-concepts"], skills_map=["oda-measures"]),
-        FAIL,
-        id="orphan-in-the-map",
+        id="orphan-in-the-list",
     ),
     pytest.param(
         make_case({"parts": [{"definite": {"skills": {"present": False}}}, {"no_data": {}}]}),
-        no_data_naming_a_skill(),
+        no_data_naming_a_guide(),
         FAIL,
-        id="orphan-on-a-flagged-match",
+        id="orphan-on-another-part",
     ),
     pytest.param(make_case({"definite": {}}), definite(["oda-measures"]), NA, id="not-asserted"),
     pytest.param(skills_case(present=True), panel("crs-023"), Verdict.UNREACHED, id="no-data-part"),
@@ -122,78 +103,62 @@ SKILLS_ROWS = [
 
 
 @pytest.mark.parametrize(("case", "response", "verdict"), SKILLS_ROWS)
-def test_skills(case, response, verdict, ctx: ScoreContext):
-    result = CHECKS["skills"](case, response, ctx)
+def test_skills(case, response, verdict):
+    result = CHECKS["skills"](case, response, ctx_with(guide_index_complete=True))
     assert result.verdict == verdict, result.detail
 
 
-def test_skills_runs_inside_parts_under_a_per_part_expectation(ctx: ScoreContext):
-    """Only the first part asserts skills, and it found none."""
+def test_skills_runs_inside_parts_under_a_per_part_expectation():
     response = definite([])
     second = copy.deepcopy(response["parts"][0])
-    second["spec"]["resolved"]["skills"] = ["oda-measures"]
+    second["guides"] = ["oda-measures"]
     response["parts"].append(second)
-    response["skills"] = {"oda-measures": {"id": "oda-measures"}}
+    response["guides"] = ["oda-measures"]
     case = make_case({"parts": [{"definite": {"skills": {"present": True}}}, {"definite": {}}]})
-    results = score_results(case, response, ctx)
+    results = score_results(case, response, ctx_with(guide_index_complete=True))
     assert (results["skills"].verdict, results["parts"].verdict) == (FAIL, FAIL)
     assert results["skills"].detail.startswith("parts[0]")
 
 
-def with_echo(response: dict[str, Any], *, skipped: bool) -> dict:
-    response = copy.deepcopy(response)
-    response["query_echo"]["extract_skipped"] = skipped
-    return response
-
-
 PARSED = make_case({"definite": {}}, door="parsed")
 UNSUPPORTED_FACET = {
-    "type": "/codes/facet_binding_unsupported",
+    "type": "/v2/codes/facet_binding_unsupported",
     "title": "Facet binding unsupported",
     "status": 501,
     "detail": "the unit facet cannot bind XDR",
     "code": "facet_binding_unsupported",
-    "trace_id": "0" * 32,
-    "capability_version": "1",
-    "retryable": False,
+    "action": "stop",
 }
 
 ENTRY_PATH_ROWS = [
-    pytest.param(PARSED, with_echo(definite([]), skipped=True), PASS, id="parsed-skips"),
-    pytest.param(PARSED, with_echo(definite([]), skipped=False), FAIL, id="echo-not-skipped"),
-    pytest.param(make_case({"definite": {}}), definite([]), NA, id="raw-text"),
-    pytest.param(PARSED, UNSUPPORTED_FACET, NA, id="problem-document"),
+    pytest.param(PARSED, panel("crs-032"), 0, PASS, id="parsed-skips"),
+    pytest.param(PARSED, panel("crs-032"), 1, FAIL, id="parser-ran"),
+    pytest.param(PARSED, UNSUPPORTED_FACET, 0, NA, id="problem-document"),
 ]
 
 
-@pytest.mark.parametrize(("case", "response", "verdict"), ENTRY_PATH_ROWS)
-def test_entry_path(case, response, verdict, ctx: ScoreContext):
+@pytest.mark.parametrize(("case", "response", "calls", "verdict"), ENTRY_PATH_ROWS)
+def test_entry_path(case, response, calls: int, verdict):
+    ctx = ctx_with(parser_observer="http://127.0.0.1:1", parser_calls=calls)
     result = CHECKS["entry_path"](case, response, ctx)
     assert result.verdict == verdict, result.detail
 
 
-def bad_schema_version() -> dict[str, Any]:
-    response = make_worked_example_response()
-    response["schema_version"] = 0
-    return response
-
-
 def bad_body() -> dict[str, Any]:
-    response = make_worked_example_response()
-    del response["parts"][0]["spec"]["spec_id"]
+    response = panel("crs-032")
+    del response["parts"][0]["dataset"]
     return response
 
 
 @pytest.mark.parametrize(
     ("response", "side", "verdict"),
     [
-        pytest.param(make_worked_example_response(), "head", PASS, id="valid"),
-        pytest.param(bad_schema_version(), "head", FAIL, id="schema-version"),
+        pytest.param(panel("crs-032"), "head", PASS, id="valid"),
         pytest.param(bad_body(), "head", FAIL, id="invalid-body"),
         pytest.param(bad_body(), "base", NA, id="base-side"),
         pytest.param(UNSUPPORTED_FACET, "head", PASS, id="problem-document"),
         pytest.param(
-            {k: v for k, v in UNSUPPORTED_FACET.items() if k != "title"},
+            {k: v for k, v in UNSUPPORTED_FACET.items() if k != "action"},
             "head",
             FAIL,
             id="invalid-problem-document",
@@ -206,40 +171,34 @@ def test_structural(response, side, verdict):
     assert result.verdict == verdict, result.detail
 
 
+def grounded_answer() -> dict[str, Any]:
+    """crs-032 without the count of every member its dataset serves."""
+    response = panel("crs-032")
+    del response["parts"][0]["members"]["served"]
+    return response
+
+
 def test_groundedness_passes_when_every_reference_exists():
     graph = KnownGraph()
     result = CHECKS["groundedness"](
-        make_case({"definite": {}}), make_worked_example_response(), ctx_with(graph=graph)
+        make_case({"definite": {}}), grounded_answer(), ctx_with(graph=graph)
     )
     assert result.verdict == PASS, result.detail
-    (asked,) = graph.calls
-    assert {"country/ETH", "ODAGrants", "DAC/Health"} <= set(asked)
+    asked = {ref for call in graph.calls for ref in call}
+    assert {"country/DEU", "country/BRA", "Disbursement", CRS_032_STAT_VAR} <= asked
 
 
-def first_value_slot(resolved: dict[str, Any]) -> tuple[int, str]:
-    return next(
-        (i, s["binding"]["value"]["ref"]["ref"])
-        for i, s in enumerate(resolved["slots"])
-        if s["binding"]["kind"] == "value"
-    )
-
-
-@pytest.mark.parametrize("where", ["shape", "slot", "entity"])
-def test_groundedness_names_the_path_of_a_fabricated_reference(where: str):
-    response = panel("crs-032")
-    resolved = response["parts"][0]["spec"]["resolved"]
-    at = "/parts/0/spec/resolved"
-    slot, slot_dcid = first_value_slot(resolved)
-    fabricated, path = {
-        "shape": (resolved["shape"]["population_type"]["ref"], f"{at}/shape/population_type/ref"),
-        "slot": (slot_dcid, f"{at}/slots/{slot}/binding/value/ref/ref"),
-        "entity": (resolved["entities"][0]["ref"], f"{at}/entities/0/ref"),
-    }[where]
+@pytest.mark.parametrize(
+    "fabricated", ["FinancialFlow", "CRSTypeOfFlow21", "country/BRA", CRS_032_STAT_VAR]
+)
+def test_groundedness_names_a_fabricated_reference(fabricated: str):
     result = CHECKS["groundedness"](
-        make_case({"definite": {}}), response, ctx_with(graph=KnownGraph(frozenset({fabricated})))
+        make_case({"definite": {}}),
+        grounded_answer(),
+        ctx_with(graph=KnownGraph(frozenset({fabricated}))),
     )
     assert result.verdict == FAIL
-    assert f"{path}={fabricated}" in result.detail
+    assert fabricated in result.detail
 
 
 _DISBURSEMENTS = "IATITransactionTypeDisbursements"
@@ -255,44 +214,39 @@ _DISBURSEMENTS = "IATITransactionTypeDisbursements"
 def test_groundedness_grounds_a_declared_parent_code_by_its_declaration(
     bound_under: str, verdict: Verdict
 ):
-    """The graph holds no node of IATI's declared disbursements parent. Bound in its own code
-    system it is grounded by the declaration and left out of the graph read; bound under
-    another property it is read, and the graph does not hold it."""
-    response = panel("crs-032")
-    resolved = response["parts"][0]["spec"]["resolved"]
-    i, _ = first_value_slot(resolved)
-    slot = resolved["slots"][i]
-    slot["key"]["property"]["ref"] = bound_under
-    slot["binding"]["value"]["ref"]["ref"] = _DISBURSEMENTS
+    """The graph has no node for IATI's declared parent: in its declared code system the declaration
+    grounds it, under another property it is read and missing.
+    """
+    response = grounded_answer()
+    part = response["parts"][0]
+    shape = panel_datasets(part["dataset"]["id"])["definition"]["shape"]
+    slots = {**shape["slots"], bound_under: _DISBURSEMENTS}
+    redefine(part, shape={**shape, "slots": slots})
     graph = KnownGraph(frozenset({_DISBURSEMENTS}))
     result = CHECKS["groundedness"](make_case({"definite": {}}), response, ctx_with(graph=graph))
     assert result.verdict == verdict, result.detail
-    assert (_DISBURSEMENTS in graph.calls[0]) == (verdict == FAIL)
+    asked = {ref for call in graph.calls for ref in call}
+    assert (_DISBURSEMENTS in asked) == (verdict == FAIL)
 
 
-def test_groundedness_walks_candidates_and_equivalent_readings():
+def test_groundedness_reads_the_definition_of_a_candidate_that_states_its_members():
     response = panel("weo-034")
-    specs = response["parts"][0]["candidates"]["specs"]
-    twin = copy.deepcopy(specs[0])
-    twin["resolved"].pop("equivalent_readings", None)
-    twin["resolved"]["shape"]["population_type"]["ref"] = "TwinPop"
-    specs[-1]["resolved"]["equivalent_readings"] = [twin]
+    last = response["parts"][0]["candidates"][-1]
+    shape = panel_datasets(last["dataset"]["id"])["definition"]["shape"]
+    redefine(last, shape={**shape, "population_type": "TwinPop"})
+    last["members"] = {"count": 1}
     graph = KnownGraph(frozenset({"TwinPop"}))
     result = CHECKS["groundedness"](make_case({"candidates": {}}), response, ctx_with(graph=graph))
     assert result.verdict == FAIL
-    last = len(specs) - 1
-    assert f"/parts/0/candidates/specs/{last}/resolved/equivalent_readings/0/" in result.detail
-    assert specs[0]["resolved"]["entities"][0]["ref"] in graph.calls[0]
+    assert "TwinPop" in result.detail
 
 
 @pytest.mark.parametrize(
     ("graph", "response", "verdict", "infra"),
     [
-        pytest.param(RaisingGraphClient(), panel("crs-032"), U, True, id="graph-error"),
-        pytest.param(None, panel("crs-032"), U, True, id="no-graph-client"),
-        pytest.param(
-            KnownGraph(), {"kind": "declined", "reason": "out_of_scope"}, NA, False, id="no-refs"
-        ),
+        pytest.param(RaisingGraphClient(), grounded_answer(), U, True, id="graph-error"),
+        pytest.param(None, grounded_answer(), U, True, id="no-graph-client"),
+        pytest.param(KnownGraph(), {"status": "declined", "parts": []}, NA, False, id="no-refs"),
     ],
 )
 def test_groundedness_infra_and_nothing_to_check(graph, response, verdict, infra: bool):
@@ -301,21 +255,21 @@ def test_groundedness_infra_and_nothing_to_check(graph, response, verdict, infra
 
 
 def test_groundedness_lets_an_error_that_is_no_read_failure_propagate():
-    """A bug in the check or its client stops the run; it is no infrastructure result."""
+    """A bug in the check is no infrastructure result, so it stops the run."""
     graph = RaisingGraphClient(ValueError("a bug"))
     with pytest.raises(ValueError, match="a bug"):
-        CHECKS["groundedness"](make_case({"definite": {}}), panel("crs-032"), ctx_with(graph=graph))
+        CHECKS["groundedness"](
+            make_case({"definite": {}}), grounded_answer(), ctx_with(graph=graph)
+        )
 
 
 def test_groundedness_reads_a_renamed_field_as_unverifiable():
-    """Base renamed `entity_type`, so the references under it cannot be read there."""
-    renamed = copy.deepcopy(response_schema())
-    entity = renamed["$defs"]["ResolvedEntity"]["properties"]
-    entity["entity_kind"] = entity.pop("entity_type")
-    ctx = ScoreContext(
-        schema=WireSchema.from_document({"response": renamed}), graph=KnownGraph(), side="base"
-    )
-    result = score_results(make_case({"definite": {}}), panel("crs-032"), ctx)["groundedness"]
+    renamed = answer_contract()
+    for status in ("Definite", "Candidates", "NoData", "Unsupported"):
+        part = renamed["components"]["schemas"][f"Part{status}"]["properties"]
+        part["labels"] = part.pop("names")
+    ctx = panel_context(schema=WireSchema.from_openapi(renamed), graph=KnownGraph(), side="base")
+    result = score_results(make_case({"definite": {}}), grounded_answer(), ctx)["groundedness"]
     assert (result.verdict, result.infra) == (U, False)
 
 

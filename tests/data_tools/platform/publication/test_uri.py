@@ -1,5 +1,3 @@
-"""Pins `file://` generation-checked reads, writes, and recursive listings."""
-
 from __future__ import annotations
 
 import os
@@ -48,8 +46,6 @@ def test_write_uri_bytes_if_unchanged_requires_absence_when_expected_generation_
     assert write_uri_bytes_if_unchanged(uri, b"first", expected_generation=None) is True
     assert (tmp_path / "current.json").read_bytes() == b"first"
 
-    # A second write also claiming "nothing there yet" loses: the object
-    # now exists.
     assert write_uri_bytes_if_unchanged(uri, b"second", expected_generation=None) is False
     assert (tmp_path / "current.json").read_bytes() == b"first"
 

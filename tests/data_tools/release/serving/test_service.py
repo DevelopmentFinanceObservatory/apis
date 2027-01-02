@@ -1,9 +1,4 @@
-"""Pins `ReleaseService`: load at start, a request-triggered recheck, the swap
-inside its guards, one release per request across a swap, file cleanup after
-the last holder, the memory of a refused release, the events a recheck and a swap log,
-the serving views and origin view built as a release opens, the process service, the
-Datasets surface and worker wiring, and the Graph, Presentation and Search surfaces'
-binding under it."""
+"""`ReleaseService`: loading, rechecks, swaps, cleanup, views and each surface's binding."""
 
 from __future__ import annotations
 
@@ -40,7 +35,7 @@ from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH, build_worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.execution.deps import DepsOverrides, open_deps
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR
 from dfo_apis.datasets.versions.manifests.manifest import code_index_stamp_entry
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.presentation.app import presentation_surface
@@ -79,10 +74,9 @@ from dfo_data_tools.release.serving.service import (
     get_release_service,
 )
 from dfo_data_tools.release.serving.views import ViewBuild, ViewRefused
-from search.engine.app import search_documents, search_surface
+from search.engine.app import search_surface
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets._operation_store import FakeOperationDatasetStore
-from tests.apis.datasets.doors.worker.test_worker_app import _complete_run, _submit, _task_body
+from tests.apis.datasets.doors.worker.test_worker_app import _FakeJobStore, _job, _task_body
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import (
     build_test_release,
@@ -104,16 +98,12 @@ class _Clock:
 
 
 def _unkeyed(build: Callable[[], object]) -> Callable[[LoadedRelease], ViewBuild[object]]:
-    """An `origin_view_build` stand-in whose view `build` gives, keyed on nothing, so every
-    release builds it."""
     return lambda _loaded: ViewBuild(build=build, arguments={}, key=None)
 
 
 @pytest.fixture
 def _views_stubbed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Placeholder views and origin view for releases built from `sample_tables`, which hold no
-    view parts. The load, swap and cleanup tests read neither, and a real build costs about a
-    second per release."""
+    """Real views cost about a second per release, and the load, swap and cleanup tests read none."""
     monkeypatch.setattr(service_module, "build_release_views", lambda _loaded, **_: object())
     monkeypatch.setattr(service_module, "origin_view_build", _unkeyed(object))
 
@@ -129,7 +119,6 @@ def local_dir(tmp_path: Path) -> Path:
 
 
 def _other_tables() -> dict[str, pa.Table]:
-    """`sample_tables` with different `nodes`, so the release shares every part but one."""
     tables = sample_tables()
     nodes = tables["nodes"]
     tables["nodes"] = nodes.set_column(
@@ -160,8 +149,6 @@ def test_repeated_before_serve_callback_names_get_an_index_suffix():
 
 
 def _recheck(service: ReleaseService, clock: _Clock) -> Release:
-    """Moves the clock past the interval, runs the recheck it starts, and
-    returns the release served after it."""
     clock.now += _RECHECK
     service.snapshot()
     service.close()
@@ -169,8 +156,7 @@ def _recheck(service: ReleaseService, clock: _Clock) -> Release:
 
 
 def _point(root: str, release_id: str, *, epoch: int, hold: str | None = None) -> None:
-    """Writes the release pointer naming `release_id` with storage epoch `epoch`, the
-    modification time a local pointer gives as its generation."""
+    """The storage epoch is the modification time, which a local pointer gives as its generation."""
     uri = pointer_uri(root)
     write_uri_bytes(uri, Pointer(release_id=release_id, hold=hold).to_json())
     path = Path(uri.removeprefix("file://"))
@@ -178,16 +164,16 @@ def _point(root: str, release_id: str, *, epoch: int, hold: str | None = None) -
 
 
 class _CachedEntry:
-    """A cache entry in a reference cycle, as a member group or page may form."""
+    """In a reference cycle, as a cached member group or page may form."""
 
     def __init__(self) -> None:
         self.cycle = self
 
 
 def _heap_frozen() -> bool:
-    """Whether the heap is frozen: the frozen generation outnumbers the tracked objects the
-    collector still walks. A collection moves immortal objects into the frozen generation on
-    Python 3.12, so a count above zero does not tell."""
+    """A Python 3.12 collection moves immortal objects into the frozen generation, so a count above
+    zero does not mean frozen.
+    """
     return gc.get_freeze_count() > len(gc.get_objects())
 
 
@@ -205,7 +191,6 @@ def _collector_off() -> Iterator[None]:
 
 
 def _events(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, object]]:
-    """The JSON fields of each `event` line the service logged."""
     return [
         fields
         for record in caplog.records
@@ -256,11 +241,6 @@ class TestService:
     def test_each_release_carries_the_activation_of_the_pointer_that_named_it(
         self, root: str, local_dir: Path, tmp_path: Path
     ):
-        """Releases A then B, then `hold set A`: the pointer's storage epoch rises on each move,
-        so A served again after the hold has a higher activation than B, though it read the
-        graph earlier. A replica that served A from before B and missed both moves serves the
-        same mapped A under the hold's activation after its recheck, and a release a request
-        bound before keeps the activation it was bound with."""
         a = build_test_release(root, tables=sample_tables())
         _point(root, a.release_id, epoch=1_000)
         clock, lagging_clock = _Clock(), _Clock()
@@ -407,8 +387,6 @@ class TestService:
     def test_a_replaced_release_unlinks_its_own_files_once_its_last_holder_drops_it(
         self, root: str, local_dir: Path
     ):
-        """With the collector off, so the release dies by its reference count and no cycle
-        keeps it until a collection."""
         first = build_test_release(root, tables=sample_tables())
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
@@ -450,8 +428,6 @@ class TestService:
     def test_the_replaced_release_is_unreachable_when_memory_is_handed_back(
         self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        """With the collector off, nothing the swap keeps (`ViewReuse` included) holds the
-        replaced release once the reuse decisions finish."""
         build_test_release(root, tables=sample_tables())
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
@@ -472,13 +448,10 @@ class TestService:
     def test_a_swap_collects_a_frozen_cycle_holding_the_replaced_release(
         self, root: str, local_dir: Path
     ):
-        """Under a frozen heap (`dfo_data_tools.platform.runtime.heap.freeze_heap`), a reference cycle that
-        holds the replaced release is collected by its swap, and the new heap is frozen."""
         build_test_release(root, tables=sample_tables())
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
         served = service.snapshot()
-        # A cycle through the release, as a view or cache it holds may form.
         object.__setattr__(served, "probe_cycle", [served])
         replaced = weakref.ref(served)
         del served
@@ -518,9 +491,6 @@ class TestService:
     def test_a_swap_collects_a_frozen_cache_its_swap_callback_drops(
         self, root: str, local_dir: Path
     ):
-        """The refreeze runs after the `on_swap` callbacks, as the member enumerator's drop
-        of its groups, so a cyclic entry a callback drops is collected rather than frozen
-        again."""
         build_test_release(root, tables=sample_tables())
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
@@ -539,9 +509,6 @@ class TestService:
     def test_a_platform_app_serves_across_a_swap_and_refreezes_without_the_old_release(
         self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        """With the startup freeze on, a request starts the recheck that swaps the release.
-        The replaced release, frozen at startup and in a reference cycle, is collected, and
-        the heap is frozen again after the swap."""
         monkeypatch.setenv(FREEZE_HEAP_ENV, "true")
         build_test_release(root, tables=sample_tables())
         clock = _Clock()
@@ -566,7 +533,6 @@ class TestService:
         with TestClient(app) as client:
             first = service.snapshot()
             assert client.get("/api/probe/release").json() == {"release_id": first.release_id}
-            # A cycle through the release, as a view or cache it holds may form.
             object.__setattr__(first, "probe_cycle", [first])
             replaced = weakref.ref(first)
             del first
@@ -639,8 +605,7 @@ def _no_new_thread(_thread: threading.Thread) -> None:
 
 
 class _GatedLoader:
-    """Opens releases as `open_release` does, holding each load after the first until `gate`
-    is set."""
+    """Holds each load after the first until `gate` is set."""
 
     def __init__(self) -> None:
         self.gate = threading.Event()
@@ -693,7 +658,6 @@ class TestRefresh:
         with ThreadPoolExecutor(1) as pool:
             joined = pool.submit(service.refresh, timeout=10)
             try:
-                # Still waiting while the load is held.
                 with pytest.raises(TimeoutError):
                     joined.result(0.2)
             finally:
@@ -912,7 +876,6 @@ class TestRefusal:
         assert _recheck(service, clock).release_id == second.release_id
 
         [swapped] = _events(caplog, "graph_release_swapped")
-        # Views are stubbed in this class, so the steps left are the origin view and the callback.
         build_ms = swapped["build_ms_by_view"]
         assert isinstance(build_ms, dict)
         assert set(build_ms) == {
@@ -920,7 +883,7 @@ class TestRefusal:
             f"before_serve:{_prepare_pack.__module__}.{_prepare_pack.__qualname__}",
         }
         assert swapped["unkeyed_views"] == ["origin"]
-        # A release with an unkeyed view keys its caches on its own id.
+        # A release with an unkeyed view keys its caches on its id.
         assert swapped["content_key"] == second.release_id
         assert isinstance(swapped["build_cpu_seconds"], float)
         assert isinstance(swapped["build_thread_cpu_seconds"], float)
@@ -977,14 +940,11 @@ class TestViews:
     def test_a_swap_builds_the_new_views_only_once_every_permit_is_held(
         self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        """The views are heap that would sit beside the old release's and every frame being
-        built, so a swap builds them inside the guard, after a running materialisation has
-        given its permit back."""
         build_test_release(root, tables=sample_tables())
         clock = _Clock()
         permits = ByteLedger.single(1)
         loaded = threading.Event()
-        # Whether a materialisation could take a permit as each release's views were built.
+        # Whether a materialisation could take a permit as the views were built.
         permit_free: list[bool] = []
 
         def loader(root_uri: str, *, local_dir: Path, release_id: str | None = None):
@@ -1022,8 +982,7 @@ class TestViews:
     def test_a_recheck_keeps_the_served_release_when_the_new_views_do_not_build(
         self, root: str, local_dir: Path
     ):
-        """The views fail inside the guard, which the recheck then leaves, and the new
-        release's own files are unlinked."""
+        """A view failure keeps the served release and unlinks the new one's files."""
         first = build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
@@ -1040,7 +999,6 @@ class TestViews:
 
 
 _READ_AT = "2026-10-19T00:00:00+00:00"
-"""`build_test_release`'s default read timestamp."""
 _CODE = "code_and_measure_index"
 
 
@@ -1049,29 +1007,25 @@ def _same_parts(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
 
 
 def _declarations_noted(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
-    """A `declarations` part with other bytes and the same role axes, as most publishes make."""
     document = json.loads(blobs["declarations"])
     document["note"] = "a declaration the views do not read"
     blobs["declarations"] = json.dumps(document, sort_keys=True).encode()
 
 
 def _nodes_renamed(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
-    """A `nodes` part with every name changed, which only the origin view reads."""
     nodes = tables["nodes"]
     names = pa.array([f"Renamed {n}" for n in range(nodes.num_rows)])
     tables["nodes"] = nodes.set_column(nodes.schema.get_field_index("name"), "name", names)
 
 
 def _role_axes_changed(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
-    """A `declarations` part declaring one role fewer, which only the coverage view reads."""
     document = json.loads(blobs["declarations"])
     del document["role_axes"]["creditor"]
     blobs["declarations"] = json.dumps(document, sort_keys=True).encode()
 
 
 def _blocks_changed(tables: dict[str, pa.Table], blobs: dict[str, bytes]) -> None:
-    """A `code_index_blocks` part with other blocks (`_provenance_moved`), which only the code
-    index reads."""
+    """Only the code index reads the blocks."""
     _provenance_moved(blobs)
 
 
@@ -1080,11 +1034,9 @@ _MOVED_INTO = "dataset/InternationalAidTransparencyInitiative"
 
 
 def _provenance_moved(blobs: dict[str, bytes]) -> None:
-    """A code index part that makes `_MOVED_PROVENANCE`, a plain table the coverage facets
-    name, a member of the declared dataset `_MOVED_INTO`. The coverage view reads no code
-    index part, so its inputs match the served release's. The provenance's source codes go too, since each
-    names a variable whose row carries the provenance as its dataset, which the parse refuses
-    for a member of another dataset."""
+    """Makes a faceted provenance a member of a declared dataset, which only the code index reads.
+    Its source codes go too, or the parse refuses them.
+    """
     document = json.loads(gzip.decompress(blobs["code_index_blocks"]))
     [dataset] = [held for held in document["datasets"] if held["id"] == _MOVED_INTO]
     dataset["members"].append(_MOVED_PROVENANCE)
@@ -1095,8 +1047,6 @@ def _provenance_moved(blobs: dict[str, bytes]) -> None:
 
 
 def _held_datasets(release: Release) -> dict[str, str]:
-    """The dataset the held-back cut of `release`'s coverage reads for each facet it judges,
-    by facet id, read with `release` bound."""
     coverage = release.views.coverage
     with bound_release(release):
         held = coverage._cut.held_facets()
@@ -1131,8 +1081,7 @@ def _origin_reads(origin: ReleaseOrigin) -> tuple[object, ...]:
 
 
 def _buffer_ranges(root: object) -> list[tuple[int, int]]:
-    """The address range of every Arrow and numpy buffer `root` reaches through Python
-    references, leaving out modules, classes and functions."""
+    """Every Arrow and numpy buffer reachable from `root`, skipping modules, classes and functions."""
     ranges: list[tuple[int, int]] = []
     seen: set[int] = set()
     stack = [root]
@@ -1192,10 +1141,9 @@ class TestViewReuse:
         read_timestamp: str,
         reused: list[str],
     ):
-        """A view taken over answers as the view built for the new release does. The code index
-        is the served index object while the `code_index_blocks` part is unchanged, so the
-        memos held per index survive the swap. The two releases' content keys are equal
-        exactly when every view is taken over."""
+        """A view taken over answers as a rebuilt one would, and content keys are equal only when
+        all are taken over.
+        """
         build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
@@ -1246,17 +1194,10 @@ class TestViewReuse:
     def test_a_code_index_taken_over_reports_the_lineage_of_the_release_a_read_binds(
         self, root: str, local_dir: Path
     ):
-        """A release with the served `code_index_blocks` part and a later read time serves the
-        served code index, and a capability document read under each release names that
-        release's read time, as does the code index stamp a mint's trace stores. The search
-        capability document is held per index and read time, so each read names its own
-        release's."""
         build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
         served = service.snapshot()
-        with bound_release(served):
-            documents = search_documents()
         tables, blobs = view_release_parts()
         build_test_release(
             root,
@@ -1275,18 +1216,12 @@ class TestViewReuse:
         ]:
             assert release.exported_at == exported_at
             with bound_release(release):
-                document = json.loads(documents.capabilities(get_index()).identity)
                 trace_stamp = code_index_stamp_entry(get_index())
-            assert document["code_index"]["exported_at"] == exported_at
             assert trace_stamp["exported_at"] == exported_at
 
     def test_a_coverage_view_taken_over_cuts_by_the_bound_release_s_datasets(
         self, root: str, local_dir: Path
     ):
-        """The held-back cut reads each facet's dataset in the code index of the release a read
-        binds, so a coverage view taken over by a release whose code index regroups a
-        provenance cuts as a fresh build does, and a read bound to the replaced release
-        cuts by that release's datasets."""
         build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
@@ -1311,8 +1246,9 @@ class TestViewReuse:
     def test_a_view_taken_over_holds_nothing_of_the_replaced_release(
         self, root: str, local_dir: Path
     ):
-        """No buffer of a view taken over lies in a part file the replaced release mapped, and
-        the replaced release and its mapped parts die with their last holder."""
+        """No buffer of a view taken over may lie in a part the replaced release mapped, or that
+        release never dies.
+        """
         build_view_release(root)
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
@@ -1341,10 +1277,8 @@ class TestViewReuse:
 class TestProcessService:
     @pytest.fixture(autouse=True)
     def _fresh_singleton(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-        # Restores the session's service on exit, so later tests serve the release
-        # `tests/conftest.py` bound. The shared member enumerator would otherwise follow
-        # each test's service and stop caching the session's member groups; a test that
-        # records the follow replaces this stub.
+        # Restores the session's service. The shared member enumerator would otherwise follow each
+        # test's service and stop caching the session's groups.
         monkeypatch.setattr(shared_enumerator(), "follow_swaps", lambda service: None)
         with service_module.singleton.isolated():
             yield
@@ -1460,9 +1394,6 @@ class TestDatasetsSurface:
     def test_a_swap_waits_for_every_materialise_permit_while_the_deps_are_open(
         self, root: str, local_dir: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        """The coverage the deps register a load guard on is the release's (`ReleaseCoverage`),
-        and the swap takes the whole ledger once. A second `exclusive` on the same ledger
-        would wait on the first, and the flip would never end."""
         monkeypatch.setenv("GRAPH_RELEASE_URI", root)
         first = build_test_release(root, tables=sample_tables())
         clock = _Clock()
@@ -1498,7 +1429,7 @@ class TestDatasetsSurface:
                 await asyncio.sleep(0.2)
                 assert service.snapshot().release_id == first.release_id
                 held.release()
-                # Polled, so a flip that waits on itself fails here rather than hanging `close`.
+                # Polled, so a flip that waits on itself fails rather than hanging `close`.
                 for _ in range(50):
                     if service.snapshot().release_id == second.release_id:
                         break
@@ -1511,20 +1442,14 @@ class TestDatasetsSurface:
 
 
 def _every_dependency_injected() -> dict[str, object]:
-    """Doubles for every dependency `open_deps` would build live, so it builds nothing."""
     return {
         name: object()
         for name in (
             "registry",
             "spec_reader",
             "snapshot_reader",
-            "version_writer",
-            "head_store",
             "version_lister",
-            "operation_store",
             "recipe_store",
-            "export_store",
-            "description_store",
             "reference_writer",
             "allowances",
             "graph",
@@ -1536,54 +1461,51 @@ def _every_dependency_injected() -> dict[str, object]:
 
 @pytest.mark.usefixtures("_views_stubbed")
 class TestWorker:
-    def _store_reading_at_claim[T](
-        self, read: Callable[[], T]
-    ) -> tuple[LiveOperationStore, list[T]]:
-        """An operation store, and the list each claim appends `read()` to before it runs."""
+    def _store_reading_at_claim[T](self, read: Callable[[], T]) -> tuple[_FakeJobStore, list[T]]:
         readings: list[T] = []
 
-        class ReadingStore(LiveOperationStore):
+        class ReadingStore(_FakeJobStore):
             def claim(self, *args, **kwargs):
                 readings.append(read())
                 return super().claim(*args, **kwargs)
 
-        return ReadingStore(store=FakeOperationDatasetStore()), readings
+        return ReadingStore(_job()), readings
 
     def _bound_release(
         self,
         release: ReleaseService,
         *,
         catalogue: CatalogueService | None = None,
-        operation_store: LiveOperationStore | None = None,
+        job_store: _FakeJobStore | None = None,
     ) -> list[str]:
-        if operation_store is None:
-            operation_store = LiveOperationStore(store=FakeOperationDatasetStore())
-        operation_id = _submit(operation_store)
+        if job_store is None:
+            job_store = _FakeJobStore(_job())
         bound: list[str] = []
 
-        def run(*, operation, deps, operation_store, **_) -> None:
+        def run(*, job, job_store, **_) -> None:
             bound.append(current_release().release_id)
-            _complete_run(operation=operation, deps=deps, operation_store=operation_store)
+            job_store.fail(job.id, attempt=job.attempt_count, problem=INTERNAL_ERROR)
 
         app = build_worker_app(
-            operation_store=operation_store,
             deps=object(),  # never read: `run` stands in for the runner
             oidc_verifier=FakeOidcVerifier(),
             worker_url="https://worker.example.org",
             worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
-            run_in_thread=run,
+            job_store=job_store,
+            job_runners={"build": run},
+            build_services=object(),
             catalogue=catalogue if catalogue is not None else _catalogue_service(),
             release=release,
         )
         response = TestClient(app).post(
-            RUN_ROUTE_PATH.format(operation_id=operation_id),
+            RUN_ROUTE_PATH.format(operation_id=job_store.job.id),
             json=_task_body(),
             headers={"Authorization": "Bearer t"},
         )
         assert response.status_code == 200
         return bound
 
-    def test_an_operation_runs_on_the_release_served_when_it_is_delivered(
+    def test_a_job_runs_on_the_release_served_when_it_is_delivered(
         self, root: str, local_dir: Path
     ):
         build_test_release(root, tables=sample_tables())
@@ -1609,11 +1531,11 @@ class TestWorker:
             loader=lambda _uri: FakeCatalogue(build_id=next(builds)),
         )
         clock.now += _RECHECK
-        operation_store, served_at_claim = self._store_reading_at_claim(
+        job_store, served_at_claim = self._store_reading_at_claim(
             lambda: (service._served.release.release_id, catalogue.loaded_build_id())
         )
 
-        bound = self._bound_release(service, catalogue=catalogue, operation_store=operation_store)
+        bound = self._bound_release(service, catalogue=catalogue, job_store=job_store)
 
         assert served_at_claim == [(second.release_id, "fake-catalogue")]
         assert bound == [second.release_id]
@@ -1688,9 +1610,9 @@ class TestWorker:
         second = build_test_release(root, tables=_other_tables())
         clock.now += _RECHECK
 
-        operation_store, attempts_at_claim = self._store_reading_at_claim(lambda: list(attempts))
+        job_store, attempts_at_claim = self._store_reading_at_claim(lambda: list(attempts))
 
-        bound = self._bound_release(service, operation_store=operation_store)
+        bound = self._bound_release(service, job_store=job_store)
 
         assert attempts_at_claim == [[second.release_id]]
         assert bound == [first.release_id]
@@ -1699,8 +1621,6 @@ class TestWorker:
 def test_opening_a_release_checks_its_destination_populations_against_its_coverage(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """A population missing a destination coverage serves is logged as the release opens, and
-    the release still serves; the session release's own populations hold every destination."""
     loaded = current_release().loaded
     views = current_release().views
     assert population_check(views.code_index, views.coverage).unclassified == {}

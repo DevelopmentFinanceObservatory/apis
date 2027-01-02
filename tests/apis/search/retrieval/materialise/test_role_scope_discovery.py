@@ -1,6 +1,3 @@
-"""Role-bearing open-axis discovery uses coverage rows for members and facets.
-Synthetic fixtures pin filters, windows, dimensions, and no-data outcomes."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -50,7 +47,6 @@ _SV_B = "TESTFIXTURE/RoleScopeDiscovery/FlowB"
 
 
 def _role_arcs(declared_roles: tuple[str, ...] | None) -> dict:
-    """Build member arcs consistent with the shape's declared roles."""
     arcs: dict = {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -65,7 +61,6 @@ def _role_arcs(declared_roles: tuple[str, ...] | None) -> dict:
 def _shape(
     *, declared_roles: tuple[str, ...] | None, sv_dcids: tuple[str, ...] = (_SV,)
 ) -> ShapeDraft:
-    """Build a synthetic role-bearing shape."""
     return ShapeDraft(
         shape_id="test_role_scope_discovery_shape",
         label="test flow",
@@ -106,10 +101,9 @@ def _coverage_seed_for(
     time_period: list[str] | None = None,
     facet_id: str = "f1",
 ) -> tuple[list[CoverageRow], dict[str, RoleNames]]:
-    """Seed rows for every SV/member pair and optional opposite-role binding.
-
-    Unbound axes use a placeholder dcid; years default to 2020. Facet metadata filters are
-    excluded because coverage rows do not carry that metadata."""
+    """Unbound axes use a placeholder dcid. Coverage rows have no facet metadata, so facet filters
+    are left out.
+    """
     discover_axis = axis_for_role(role_name)
     assert discover_axis is not None, f"{role_name!r} has no flow axis"
     opposite_role_name, opposite_dcids = next(iter(filters.items())) if filters else (None, None)
@@ -163,14 +157,7 @@ def _resolve(shape: ShapeDraft, sdmx: FakeSdmxClient, **kwargs):
     )
 
 
-# ---------------------------------------------------------------------------
-# Trigger
-# ---------------------------------------------------------------------------
-
-
 def _read_years(result: Materialised) -> list[str] | None:
-    """The years the plan reads a range over, as a year list; None for `latest` and
-    dateless reads."""
     years = result.read_plan.years if result.read_plan is not None else None
     if not isinstance(years, TimeWindow):
         return None
@@ -211,14 +198,10 @@ def test_neither_axis_bound_discovers_destination_with_no_opposite_filter(monkey
     assert result.discovered_scope is not None
     assert result.discovered_scope.role_name == "debtor"
     assert result.discovered_scope.filters == {}
-    # No availability_values call exists on this path any more (a local
-    # coverage lookup, not a network read) -- see role_scope.py's own
-    # docstring.
     assert sdmx.availability_calls == []
 
 
 def test_discover_role_scope_headline_reflects_open_axis_population(monkeypatch):
-    """Headline counts both discovered members in 2020, including the unbound donor role."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     rows, role_names = _coverage_seed_for("debtor", ["country/KEN", "country/UGA"], [_SV])
     observations = {_SV: {(("debtor", "country/KEN"),): [_facet(4)]}}
@@ -254,17 +237,12 @@ def test_origin_bound_carries_the_opposite_role_filter(monkeypatch):
     )
 
     assert isinstance(result, Materialised)
-    # filters is still recorded on DiscoveredScope for echo (see that
-    # field's own docstring); coverage's own bound narrowing is asserted
-    # via the discovered members/confirmed svs below instead of a captured
-    # SDMX call, since there is no more SDMX call on this path.
     assert result.discovered_scope.filters == filters
     assert result.discovered_scope.member_dcids == ["country/KEN"]
     assert sdmx.availability_calls == []
 
 
 def test_multiple_origins_carry_the_full_opposite_role_filter(monkeypatch):
-    """All bound origins filter coverage, regardless of order."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     origins = ["country/FRA", "country/USA"]
     filters = {"creditor": origins}
@@ -293,12 +271,6 @@ def test_multiple_origins_carry_the_full_opposite_role_filter(monkeypatch):
 
 
 def test_origin_only_signature_without_discovery_stays_role_incompatible():
-    """An origin-only shape (no destination role at all) refuses through both
-    entry points when discover_scope is left at its default. A direct call
-    (region/grounding.py's own calling shape) names a subject_dcids entity
-    the way _suggest_nearest_real always does; role_incompatible is the
-    outcome once a non-empty subject_dcids reaches a shape with no
-    destination role to bind it under."""
     shape = _shape(declared_roles=("financingProvider",))
 
     direct = graph_confirm_resolve(
@@ -331,8 +303,6 @@ def test_origin_only_signature_without_discovery_stays_role_incompatible():
 def _provider_only_seed(
     members: list[str], svs: list[str]
 ) -> tuple[list[CoverageRow], dict[str, RoleNames]]:
-    """Rows of a variable declaring `financingProvider` alone: each member in `donor` and
-    the recipient empty, as the coverage build stores a one-role origin-axis variable."""
     rows: list[CoverageRow] = [
         (sv, "f1", member, ABSENT_ENTITY, [2020]) for sv in svs for member in members
     ]
@@ -393,9 +363,6 @@ def test_origin_only_signature_discovers_the_origin_axis(monkeypatch, seed):
 )
 @pytest.mark.parametrize("discover_scope", [False, True])
 def test_origin_only_signature_confirms_at_its_bound_origin(seed, discover_scope):
-    """An origin-only shape whose origin carries a bound entity is confirmed there, its
-    one role read from its axis: the member holding coverage at the bound provider answers,
-    with no destination to check. No SDMX call is made."""
     shape = _shape(declared_roles=("financingProvider",))
     sdmx = FakeSdmxClient(observations={}, availability={})
     rows, role_names = seed(["country/FRA"], [_SV])
@@ -432,10 +399,6 @@ def _constrained(arcs: dict, flow_type: str) -> dict:
 
 @pytest.mark.parametrize("discover_scope", [False, True])
 def test_a_bound_origin_confirms_the_donor_total_beside_an_optional_recipient(discover_scope):
-    """A shape holds a donor-only total and, at another constraint value, a flow that also
-    declares a recipient, so its recipient role is optional. A request binding the donor
-    alone elects the total, whose anchor axis is origin, and confirms it at the bound donor
-    whether or not an open axis may be discovered, as a relaxed suggestion's read asks."""
     provider, pair = ("financingProvider",), ("financingProvider", "financingRecipient")
     shape = dataclasses.replace(
         _shape(declared_roles=pair),
@@ -475,12 +438,9 @@ def test_a_bound_origin_confirms_the_donor_total_beside_an_optional_recipient(di
 
 
 def test_origin_only_signature_with_named_subject_skips_discovery():
-    """A direct caller passing a non-empty subject_dcids on an origin-only
-    shape does not trigger origin-axis discovery. subject_dcids names a
-    destination-role entity this shape declares no destination role to
-    bind, so the non-discovery path answers role_incompatible. A discovered
-    scope here would silently drop the named entity and enumerate the whole
-    provider axis."""
+    """A named subject on an origin-only shape skips discovery, which would silently drop the entity
+    and enumerate the whole provider axis.
+    """
     shape = _shape(declared_roles=("financingProvider",))
     sdmx = FakeSdmxClient(observations={}, availability={})
 
@@ -499,11 +459,6 @@ def test_origin_only_signature_with_named_subject_skips_discovery():
     assert isinstance(result, NoDataDraft)
     assert result.reason == "role_incompatible"
     assert sdmx.availability_calls == []
-
-
-# ---------------------------------------------------------------------------
-# Time filter
-# ---------------------------------------------------------------------------
 
 
 def test_dateless_request_carries_no_time_filter(monkeypatch):
@@ -568,12 +523,9 @@ def test_bounded_window_becomes_an_explicit_year_list(monkeypatch):
 
 
 def test_open_start_window_floors_at_the_configured_minimum_year(monkeypatch):
-    """An open-started window floors at the coverage horizon's epoch,
-    BUILD_EPOCH_YEAR (1960), which equals SEARCH_SCOPE_MIN_YEAR's default:
-    coverage's own bitmask cannot represent a year before its epoch
-    (YearHorizon.masks_from_years' own range check), so a floor below it would
-    report a window start this lookup never actually confirmed. No monkeypatch
-    of SEARCH_SCOPE_MIN_YEAR here; the real default stays in force."""
+    """Coverage's bitmask cannot represent a year before its epoch (1960, equal to the
+    `SEARCH_SCOPE_MIN_YEAR` default), so an open start floors there.
+    """
     shape = _shape(declared_roles=("creditor", "debtor"))
     date_request = DateRequest(window=TimeWindow(end_year=BUILD_EPOCH_YEAR + 2), latest=False)
     time_period = [str(y) for y in range(BUILD_EPOCH_YEAR, BUILD_EPOCH_YEAR + 3)]
@@ -597,12 +549,9 @@ def test_open_start_window_floors_at_the_configured_minimum_year(monkeypatch):
 
 
 def test_explicit_pre_floor_start_reports_the_floored_window(monkeypatch, search_settings):
-    """An explicit (not open-started) start below SEARCH_SCOPE_MIN_YEAR floors
-    the read the same as an open start does. The reported coverage window
-    matches the read actually applied, not the requested one: a member
-    whose only data predates the floor would otherwise look silently
-    excluded rather than out of range. SEARCH_SCOPE_MIN_YEAR is set to 2015 so
-    the floor sits above the requested start."""
+    """The reported window is the floored read, not the requested one, so a member with only earlier
+    data reads as out of range. The floor is set to 2015, above the requested start.
+    """
     search_settings(scope_min_year=2015)
     shape = _shape(declared_roles=("creditor", "debtor"))
     date_request = DateRequest(window=TimeWindow(start_year=2005, end_year=2020), latest=False)
@@ -625,9 +574,7 @@ def test_explicit_pre_floor_start_reports_the_floored_window(monkeypatch, search
 
 
 def test_open_end_window_caps_at_the_current_year(monkeypatch):
-    """PINNED_DATE (tests.fixtures.PINNED_DATE, 2026-06-23) governs
-    dfo_apis.search.runtime.durable_memo.today() for every test in this package, so an
-    open-ended window caps at 2026."""
+    """The pinned date is 2026-06-23, so an open end caps at 2026."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     date_request = DateRequest(window=TimeWindow(start_year=2024), latest=False)
     rows, role_names = _coverage_seed_for(
@@ -685,18 +632,10 @@ def test_window_too_long_refuses_before_any_read(search_settings):
     assert sdmx.availability_calls == []
 
 
-# ---------------------------------------------------------------------------
-# Facet-axis filters
-# ---------------------------------------------------------------------------
-
-
 def test_unit_and_source_bound_facets_reach_the_envelope(monkeypatch):
-    """A bound facet-axis (source/unit) value is recorded on
-    DiscoveredScope.filters for echo, but coverage carries no per-row facet
-    metadata to narrow by (see role_scope.py's own docstring), so it never
-    reaches the coverage lookup itself -- unlike the opposite-role binding,
-    which does (covered by the origin-bound test above). The coverage seed
-    below is unbound on the opposite role, matching that."""
+    """Coverage has no per-row facet metadata, so a facet-axis filter is recorded but never narrows
+    the lookup, unlike the opposite-role binding.
+    """
     shape = _shape(declared_roles=("creditor", "debtor"))
     bindings = [
         SlotBindingDraft(
@@ -722,15 +661,7 @@ def test_unit_and_source_bound_facets_reach_the_envelope(monkeypatch):
     assert sdmx.availability_calls == []
 
 
-# ---------------------------------------------------------------------------
-# No-data outcomes
-# ---------------------------------------------------------------------------
-
-
 def test_window_entirely_before_the_floor_reports_no_observations():
-    """A window that ends before SEARCH_SCOPE_MIN_YEAR floors its start past its own end,
-    so `read_plan.role_years` raises `NoYearsToRead`; discovery reports `no_observations`
-    before any read, never `role_incompatible`."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     date_request = DateRequest(window=TimeWindow(start_year=1950, end_year=1950), latest=False)
     sdmx = FakeSdmxClient(observations={}, availability={})
@@ -744,9 +675,6 @@ def test_window_entirely_before_the_floor_reports_no_observations():
 
 
 def test_window_entirely_after_the_current_year_reports_no_observations():
-    """PINNED_DATE (2026-06-23) caps an open end at 2026; a start after that
-    narrows to no year at all, the same no_observations outcome as a window
-    entirely before the floor."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     date_request = DateRequest(window=TimeWindow(start_year=2030), latest=False)
     sdmx = FakeSdmxClient(observations={}, availability={})
@@ -760,10 +688,6 @@ def test_window_entirely_after_the_current_year_reports_no_observations():
 
 
 def test_empty_members_reports_no_observations():
-    """No coverage row exists for this synthetic sv at all (no patch_coverage
-    call, so the process-wide test artifact tests/conftest.py points at --
-    which carries no TESTFIXTURE rows -- answers the lookup): open_axis
-    returns no members, producing the no_observations outcome."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     sdmx = FakeSdmxClient(observations={}, availability={})
 
@@ -775,10 +699,6 @@ def test_empty_members_reports_no_observations():
 
 
 def test_empty_statvars_reports_no_observations():
-    """No coverage row exists for this synthetic sv either, so both
-    open_axis (members) and filter_candidates (confirmed svs) come back
-    empty -- the `not members or not confirmed_svs` no-data branch fires on
-    the members check first, same outcome as the empty-members test above."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     sdmx = FakeSdmxClient(observations={}, availability={})
 
@@ -789,15 +709,7 @@ def test_empty_statvars_reports_no_observations():
     assert result.sv_dcids == [_SV]
 
 
-# ---------------------------------------------------------------------------
-# Cap trips
-# ---------------------------------------------------------------------------
-
-
 def test_role_index_by_sv_covers_every_confirmed_sv(monkeypatch):
-    """role_index_by_sv is built directly from confirmed_coverage now, so it
-    always carries an entry for every confirmed_sv -- never partial the way
-    an SDMX role_facet_index read could come back."""
     shape = _shape(declared_roles=("creditor", "debtor"), sv_dcids=(_SV_A, _SV_B))
     rows, role_names = _coverage_seed_for("debtor", ["country/KEN"], [_SV_A, _SV_B])
     sdmx = FakeSdmxClient(observations={}, availability={})
@@ -812,11 +724,6 @@ def test_role_index_by_sv_covers_every_confirmed_sv(monkeypatch):
     assert _SV_B in result.role_index_by_sv
     assert [c.facet_id for c in result.role_index_by_sv[_SV_A]] == ["f1"]
     assert [c.facet_id for c in result.role_index_by_sv[_SV_B]] == ["f1"]
-
-
-# ---------------------------------------------------------------------------
-# Confirmed StatVars, sources, member ordering, and the shared envelope
-# ---------------------------------------------------------------------------
 
 
 def test_confirmed_svs_keep_surviving_svs_order(monkeypatch):
@@ -835,10 +742,9 @@ def test_confirmed_svs_keep_surviving_svs_order(monkeypatch):
 def test_sources_dimension_counts_the_served_facet_and_the_role_index_keeps_every_source(
     monkeypatch,
 ):
-    """The role index keeps every candidate's provenance, read off
-    CoverageIndex.facet_metadata, while the sources dimension counts only the facet the
-    preview serves: two facets with two provenance ids give two indexed sources and one
-    counted source."""
+    """The role index keeps every candidate's provenance, while the sources dimension counts only
+    the served facet.
+    """
     shape = _shape(declared_roles=("creditor", "debtor"))
     rows: list[CoverageRow] = [
         (_SV, "fA", _UNBOUND_DONOR, "country/KEN", [2020]),
@@ -881,18 +787,7 @@ def test_members_are_sorted_by_dcid(monkeypatch):
     assert result.scope_member_dcids == result.discovered_scope.member_dcids
 
 
-# ---------------------------------------------------------------------------
-# discover_role_scope(): the `variables` coverage dimension
-# (role-bearing discovered-scope path)
-# ---------------------------------------------------------------------------
-
-
 def test_discovered_scope_reports_the_shapes_own_member_count(monkeypatch):
-    """This shape's five-tuple is a self-authored test fixture, absent from
-    the fixture CRS index, so member_facts falls back to
-    shape.sv_arc_facts unchanged. The resolved population is exactly this
-    shape's own one confirmed member, alongside the open-axis (destination)
-    and sources dimensions discover_role_scope already builds."""
     shape = _shape(declared_roles=("creditor", "debtor"))
     rows, role_names = _coverage_seed_for("debtor", ["country/KEN", "country/UGA"], [_SV])
     observations = {_SV: {(("debtor", "country/KEN"),): [_facet(4)]}}
@@ -910,15 +805,7 @@ def test_discovered_scope_reports_the_shapes_own_member_count(monkeypatch):
 
 
 def test_discovered_scope_counts_confirmed_members_not_the_declared_population(monkeypatch):
-    """Two candidate StatVars survive into this call (member_facts carries
-    both), but coverage confirms only one of them (no row exists for
-    _SV_B at all), the same narrowing standard.py/role_resolve.py apply to
-    their own `variables` dimension. The dimension must count the narrower,
-    confirmed set (Materialised.sv_dcids, also asserted here) rather than
-    member_facts' pre-narrowing declared population of two."""
     shape = _shape(declared_roles=("creditor", "debtor"), sv_dcids=(_SV_A, _SV_B))
-    # Coverage seeded for _SV_A only: filter_candidates confirms it and
-    # narrows _SV_B out.
     rows, role_names = _coverage_seed_for("debtor", ["country/KEN"], [_SV_A])
     observations = {_SV_A: {(("debtor", "country/KEN"),): [_facet(4)]}}
     sdmx = FakeSdmxClient(observations=observations, availability={})

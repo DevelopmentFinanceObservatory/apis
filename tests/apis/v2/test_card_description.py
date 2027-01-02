@@ -1,19 +1,19 @@
-"""What a card of `/v2` states of its version beside the version's record: the unit of its rows, the
-warnings of the version, and what nobody counted."""
-
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
+from types import SimpleNamespace
 from typing import get_args
 
 import pytest
 
 from dfo_apis.contract import caveat_severity
+from dfo_apis.datasets.versions.manifests.stored_description import StoredDescription
 from dfo_apis.presentation.components.card_description import CardDescriber
 from dfo_apis.stores.database.stored_facts import BuildFacts, FindingFacts, FindingKind, ZeroFacts
 from dfo_data_tools.assembler.mint.provenance import WARNINGS_AS_CAVEATS
 from dfo_data_tools.description.records.card_facts import UnitWords
-from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
+from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact, LabelEvidence
 from dfo_data_tools.description.records.steps import (
     ComposedUnit,
     LeftOut,
@@ -22,6 +22,7 @@ from dfo_data_tools.description.records.steps import (
     VariableSide,
 )
 from dfo_data_tools.description.text.compose import describe_card
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.datasets.support.stand_ins import version_stand_in
 from tests.apis.v2.support import contract, facts_of
 from tests.data_tools.description.text.test_accept_compose import (
@@ -51,8 +52,6 @@ def _card(
     made=(),
     zeros=None,
 ):
-    """The description of a card of one series in `unit`, which its rows call `units`. `steps` make
-    it a card of a calculation, and `made` are those of a dataset."""
     record = (
         computed_record([retrieve("s0", ODA), *steps], list(caveats), [ODA])
         if steps
@@ -147,7 +146,6 @@ def test_a_quotient_has_the_unit_of_its_rows_on_the_card_and_on_its_last_step(wo
 
     unit = made["about"]["unit"]
     assert tuple(side["label"] for side in unit.values()) == said
-    # A client shows one unit on both sides as a ratio.
     assert (unit["numerator"] == unit["denominator"]) == words.ratio
     [step] = [step["unit"] for step in made["steps"] if step["op"] == "quotient"]
     assert (step == unit) != unknown
@@ -197,11 +195,9 @@ _USD_PER_PPP = UnitWords(f"{_USD} per {_PPP}", sides=(_USD, _PPP))
     ids=["join", "over-a-join", "one-input", "sum", "quotient", "one-step-two-names", "convert"],
 )
 def test_the_steps_that_the_figures_came_through_name_the_unit_of_the_card(steps, words, said):
-    """Aid in US dollars and GDP in purchasing-power ones have one ref. A step of the one never has
-    the words of the other."""
+    """Aid in US dollars and GDP in purchasing-power dollars share one ref."""
     made = _card(*steps, unit=steps[-1].unit, units=[words])["steps"]
 
-    # The steps of the version follow the dataset that they read, `s1`.
     served = dict(zip([step.id for step in steps], made[1:], strict=False))
     found = {at: step["unit"].get("label") for at, step in served.items()}
     plain = {step.id: None if step.unit is _OVER else "US dollars" for step in steps}
@@ -236,7 +232,6 @@ def test_what_nobody_counted_is_named_as_unknown():
     ],
 )
 def test_a_caveat_says_whether_it_concerns_the_figures(kind, severity):
-    """Composed at the read, whatever the version stores."""
     opening = [{"kind": kind, "text": "Mine."}] if kind in WARNINGS_AS_CAVEATS else []
     caveats = [] if opening else [CaveatFact(kind=kind, periods=["2015"])]
 
@@ -326,7 +321,6 @@ def _converted(*reasons):
 def test_a_caveat_that_a_warning_states_too_is_stated_once_by_the_warning(
     caveat, code, made, trace
 ):
-    """Whatever other warnings the version has, a caveat has the one of its own cause."""
     served = _card(
         caveats=[caveat, caveat, _BREAK], warnings=list(map(_warning, _ALL)), trace=trace, made=made
     )
@@ -364,7 +358,6 @@ def test_a_wrong_unit_is_the_first_caveat_beside_the_unit_the_description_names(
     ids=["left-out", "in-a-total", "at-an-end-of-a-change"],
 )
 def test_no_step_says_that_it_leaves_out_a_year_that_counts_as_zero(zeros, silent):
-    """A share of a total has a value where one side has no figure. A sum of two series has not."""
     sides = {"numerator": "s1", "denominator": "gni"}
     steps = _card(
         retrieve("gni", GNI),
@@ -378,3 +371,35 @@ def test_no_step_says_that_it_leaves_out_a_year_that_counts_as_zero(zeros, silen
     says = {step["op"] for step in steps if "both report" in step["text"]}
     says |= {step["op"] for step in steps if "skipping absent" in step["text"]}
     assert says == {"aggregate", "share", "quotient", "sum"} - silent
+
+
+def test_a_card_names_a_member_that_its_version_stored_no_name_for():
+    listed = [party for party in get_index().parties.values() if party.label][:3]
+    members = [*(party.dcid for party in listed), "a caller's"]
+    out = [{"column": "provider", "values": members}]
+    record = computed_record(
+        [
+            retrieve("s0", ODA),
+            Step(id="s1", op="aggregate", input="s0", params={"leave_out": out}),
+        ],
+        [],
+        [ODA],
+    )
+    stored = LabelEvidence(ref=listed[0].dcid, label="Of the graph", read=date(2024, 1, 1))
+    evidence = record.evidence.model_copy(update={"labels": [stored]})
+    held = StoredDescription(record.model_copy(update={"evidence": evidence}))
+    describer = CardDescriber(
+        reads=SimpleNamespace(code_index=get_index()),
+        component_id="",
+        revision=1,
+        version=SimpleNamespace(),
+        warnings=(),
+        severity=caveat_severity,
+        frame=lambda: None,
+    )
+
+    # A label that repeats its id is no name.
+    labels = {listed[1].dcid: "Of the frame", listed[2].dcid: listed[2].dcid}
+    known = describer._known(held, labels=labels)
+
+    assert known == {listed[2].dcid: listed[2].label}

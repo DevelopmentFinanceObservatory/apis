@@ -1,8 +1,5 @@
-"""Which statistical variables are of one measure, and so may be added.
-
-A measure is what a variable states beside its codes. Gross and net disbursements are two
-measures. The parts of a composite are of unlike measures by its declaration, so this rule applies
-to each part separately.
+"""Which statistical variables are of one measure, and so may be added. A measure is what a variable
+states beside its codes, and each part of a composite is checked separately.
 """
 
 from __future__ import annotations
@@ -28,9 +25,9 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 def measures_apart(
     refs: Iterable[str], index: CodeIndex, *, parts_of: Frame | None = None
 ) -> list[list[str]]:
-    """The statistical variables `refs` that may be added, a list for each measure. The parts of a
-    composite that `parts_of` has rows of are of unlike measures by its declaration and serve cells
-    of their own, so the first measure of each is in the first list, and so on."""
+    """The variables that may be added, a list for each measure. The parts of a composite serve
+    cells of their own, so the first measure of each is in the first list, and so on.
+    """
     found: dict[object, list[dict[str, str | None]]] = {}
     lists: list[list[str]] = [[]]
     for ref, part, measure in measure_of_each(refs, index, parts_of=parts_of):
@@ -50,11 +47,9 @@ def measures_apart(
 def two_measures(
     stands_for: Iterable[Iterable[str]], index: CodeIndex, *, parts_of: Frame
 ) -> dict[str, Any] | None:
-    """The first `property` that the statistical variables of two names of `parts_of` differ in
-    beside their codes, with the two `variables` and the `values` they state of it, `None` for one
-    that states none. Variables that differ so, as gross and net do, are of two measures, which no
-    sum may add. `stands_for` gives the variables of each name, which a sum has added already. Each
-    part of a composite is checked separately."""
+    """The first `property` in which the variables of two names of `parts_of` differ beside their
+    codes, with the `variables` and `values`, or `None`.
+    """
     first: dict[object, _Measured] = {}
     for refs in stands_for:
         held: dict[object, _Measured] = {}
@@ -71,8 +66,6 @@ type _Measured = list[tuple[str, dict[str, str | None]]]
 
 
 def _unlike(ones: _Measured, others: _Measured) -> dict[str, Any] | None:
-    """What `two_measures` states of `ones` and `others`, `None` where they have the same
-    measures."""
     for mine, theirs, swapped in ((others, ones, False), (ones, others, True)):
         for ref, measure in mine:
             if any(measure == other for _, other in theirs):
@@ -89,8 +82,7 @@ def _unlike(ones: _Measured, others: _Measured) -> dict[str, Any] | None:
     return None
 
 
-# What the name of a result starts with, where the name of a statistical variable does not: that of
-# a dataset, of a step, and of a stored step (`output_digest.minted_variable_names`).
+# What the name of a result starts with, and no statistical variable's does.
 _RESULTS = ("spec_", "ops_", "mv_")
 
 
@@ -101,9 +93,6 @@ def names_a_result(ref: str) -> bool:
 def measure_of_each(
     refs: Iterable[str], index: CodeIndex, *, parts_of: Frame | None
 ) -> Iterator[tuple[str, object, dict[str, str | None] | None]]:
-    """Each of the statistical variables `refs` in order, the part it serves of a composite that
-    `parts_of` has rows of, and what it measures beside its codes, `None` for one `index` has no row
-    for."""
     provenances = () if parts_of is None else distinct_cells(parts_of.table, PROVENANCE_COLUMN)
     composites = [each for each in COMPOSITES if each.provenance in provenances]
     codes = index.declarations.keys()
@@ -127,8 +116,6 @@ def measure_of_each(
 
 
 def unsummable_codes(frame: Frame, index: CodeIndex) -> str | None:
-    """The first code column of which the statistical variables of `frame` state several codes,
-    where its codes are not declared to add up."""
     stated: dict[str, set[str]] = {}
     for ref in distinct_cells(frame.table, STAT_VAR_WORD):
         if (row := index.statvar_by_dcid(bare_dcid(ref))) is not None:
@@ -145,8 +132,7 @@ def unsummable_codes(frame: Frame, index: CodeIndex) -> str | None:
 
 
 def unindexed(frame: Frame, index: CodeIndex) -> list[str]:
-    """The statistical variables of `frame` that `index` has no row for, and those that state a
-    code it has no row for."""
+    """Also those that state a code `index` has no row for."""
     return [
         bare_dcid(ref)
         for ref in distinct_cells(frame.table, STAT_VAR_WORD)

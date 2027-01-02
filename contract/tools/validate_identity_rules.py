@@ -48,8 +48,6 @@ def _table(text: str | bytes, where: str) -> dict[str, str]:
 
 
 def baseline_files(ref: str) -> dict[Path, bytes]:
-    """The rules files `ref` has, by path. A missing commit is an error."""
-
     def git(*args: str) -> bytes:
         return subprocess.check_output(["git", *args], cwd=ROOT)
 
@@ -62,9 +60,7 @@ def baseline_files(ref: str) -> dict[Path, bytes]:
 
 
 def taxonomy_names(taxonomy: Taxonomy) -> frozenset[str]:
-    """Every node name `taxonomy` states: each family's five-tuple members, properties,
-    datasets, composite sources, member provenances and the datasets they map to, fixed
-    binding values, and the constraint codes of its variables and their expansions."""
+    """Every node name `taxonomy` states."""
     names: set[str] = set()
     for family in taxonomy.families:
         names.update(part for part in family.five_tuple.split("|") if part)
@@ -83,12 +79,11 @@ def taxonomy_names(taxonomy: Taxonomy) -> frozenset[str]:
 def added_keys(
     table: dict[str, str], baseline: dict[str, str], *, held: frozenset[str] = frozenset()
 ) -> list[str]:
-    """The keys `table` adds to `baseline`, after refusing any change that is not an addition
-    and any added key in `held`, the names a packaged list states (`taxonomy_names`).
+    """The keys `table` adds to `baseline`.
 
     Raises:
-        ValueError: a baseline row is gone or names another first name, a key is a first
-            name of some row, or an added key is in `held`.
+        ValueError: a baseline row is gone or names another first name, a key is a first name of
+            some row, or an added key is in `held`.
     """
     for key, first in baseline.items():
         if key not in table:
@@ -108,16 +103,13 @@ def added_keys(
 def check_taxonomy(
     *, cutover: bytes, working: bytes, base_cutover: bytes | None, base_working: bytes | None
 ) -> None:
-    """Refuse a cutover taxonomy that differs from `base_cutover` in content, and a working
-    taxonomy that does not extend `base_working`. All four are gzipped JSON; a baseline file
-    that is `None` did not exist yet.
+    """Refuse a changed cutover taxonomy, or a working one that does not extend its baseline.
 
-    `Taxonomy.check_extension` leaves expansions out, and it also runs when every process
-    loads its rules, so the expansion and name comparisons against the baseline live here.
+    `Taxonomy.check_extension` leaves expansions out and also runs at every process start, so
+    expansions and names are compared here. A `None` baseline did not exist yet.
 
     Raises:
-        ValueError: the cutover content changed, or the working taxonomy rewrites or drops
-            a family, an expansion or a name of the baseline's.
+        ValueError: either check fails.
     """
     if base_cutover is not None and json.loads(gzip.decompress(cutover)) != json.loads(
         gzip.decompress(base_cutover)

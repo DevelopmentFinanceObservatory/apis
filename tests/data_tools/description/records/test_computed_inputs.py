@@ -1,9 +1,5 @@
-"""A computed version's inputs whose ids are unknown, as served by `describe_version`.
-
-A version published without steps keeps each input's content version alone. Its description
-serves the input with `id: null` in `freshness.inputs` and `cite.inputs`, and with `ref: null`
-and no `description` link in `sources`, each with a gap. The label is the one stored with the
-input, else the content version with a gap.
+"""A version published without steps keeps only each input's content version, so its id and link are
+served as null with gaps.
 """
 
 from __future__ import annotations

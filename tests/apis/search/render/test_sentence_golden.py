@@ -1,15 +1,6 @@
-"""Checks that the renderer reproduces every sentence plan the recorded sentence panel holds.
-
-`tests/fixtures/sentence_panel/<slice>.jsonl.gz` holds the panel's responses trimmed to what
-the renderer reads (`scripts/sentence_golden.py`, whose `--rerender` rewrites the recorded
-plans after a renderer change), each Spec with the sentence facts the engine holds off the
-wire (`golden_parts`). Each query re-renders, with no graph and no LLM, the plan
-of every definite and candidate Spec, every candidates part's plan and the envelope plan,
-and compares them with the recorded ones. A no-data part's own plan needs
-inputs the wire does not carry (the request's entity terms, bound roles and qualifiers), so
-the envelope plan covers it.
-
-The same plans state each edit target of a part at most once (`SentenceToken.states`).
+"""Re-renders every plan in the recorded sentence panel with no graph or LLM and compares. Rewrite
+recorded plans with `scripts/sentence_golden.py --rerender`. A no-data part's plan needs inputs
+the wire does not have, so the envelope plan covers it.
 """
 
 from __future__ import annotations
@@ -67,7 +58,6 @@ def _golden_lines() -> list[dict[str, Any]]:
 def _assert_plan(
     rendered: list[SentenceToken], recorded: list[SentenceToken] | None, where: str
 ) -> None:
-    """The sentence first, for a readable failure, then every token."""
     recorded = recorded or []
     assert sentence_from_plan(rendered) == sentence_from_plan(recorded), where
     assert rendered == recorded, where
@@ -116,8 +106,6 @@ def test_renderer_reproduces_the_recorded_panel(line: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("line", _golden_lines(), ids=lambda line: line["id"])
 def test_plan_words_are_the_recorded_sentences_content_words(line: dict[str, Any]) -> None:
-    """The words a departure is checked against are those of the heading and byline the
-    reader sees, connectives and possessive forms included."""
     for part in golden_parts(line["parts"]):
         if isinstance(part, DefinitePart):
             shown, keep = [part.spec], frozenset[str]()
@@ -134,11 +122,6 @@ def test_plan_words_are_the_recorded_sentences_content_words(line: dict[str, Any
 
 
 def _edit_targets(spec: Spec) -> set[str]:
-    """The refs a client edits on a Spec: every bound slot, every unbound slot with
-    options, the when slot, the byline's unit and source, and the flow roles. A flow
-    family edits both roles, and another answer each role it names or counts. The
-    destination is edited through the where slot's token, as
-    `render.labels.entity_token` keys it."""
     resolved = spec.resolved
     bound = {slot.key.as_ref() for slot in resolved.slots if slot.binding.kind != "unbound"}
     unbound = {slot.key.as_ref() for slot in resolved.slots if slot.binding.kind == "unbound"}
@@ -160,15 +143,11 @@ def _edit_targets(spec: Spec) -> set[str]:
         for role in roles & {"origin", "destination"}
     }
     if resolved.scope is not None and resolved.scope.axis == "observationAbout":
-        # A request that named no place reads across a place scope the heading states
-        # ("worldwide", "across 210 places"), edited through the where slot's token.
         role_refs.add(where or WHERE_REF)
     return bound | with_options | when | role_refs | {UNIT_REF, SOURCE_REF}
 
 
 def _folded_into(parts: list[Part]) -> dict[int, int]:
-    """Each folded part's index mapped to the earlier definite part whose Spec it carries,
-    as `render.envelope` reads a `binding_folded` part."""
     first: dict[str, int] = {}
     folds: dict[int, int] = {}
     for index, part in enumerate(parts):
@@ -184,12 +163,8 @@ def _folded_into(parts: list[Part]) -> dict[int, int]:
 
 @pytest.mark.parametrize("line", _golden_lines(), ids=lambda line: line["id"])
 def test_each_edit_target_is_stated_by_at_most_one_token(line: dict[str, Any]) -> None:
-    """On a definite part's own plan and on the envelope plan, no ref is stated by two
-    tokens with text, a token without text states nothing, and every stated ref is an edit
-    target of the part or a measure axis no slot carries (`axis:`).
-
-    On the envelope a token with no part index stands for every part, so it counts for
-    each. A folded part is stated by the tokens of the part it folded into.
+    """A token without part index stands for every part, and a folded part is stated by the tokens
+    of the part it folded into.
     """
     parts = golden_parts(line["parts"])
     declarations = declared_axis_names()
@@ -226,7 +201,6 @@ def test_each_edit_target_is_stated_by_at_most_one_token(line: dict[str, Any]) -
             {"how:crsCooperationModality", "how:crsPurpose", "how:crsTypeOfFinance"},
             id="label-states-flow-and-measure-axes",
         ),
-        # Every member is a project-type intervention, and finance types vary.
         pytest.param(
             "crs-025",
             ["how:crsCooperationModality"],
@@ -241,8 +215,6 @@ def test_each_edit_target_is_stated_by_at_most_one_token(line: dict[str, Any]) -
 def test_measure_token_states_what_its_noun_silences(
     query_id: str, measure_states: list[str], refine: set[str]
 ) -> None:
-    """The measure token states the slots its noun leaves silent, and an open slot whose
-    members vary stays in Refine."""
     line = next(line for line in _golden_lines() if line["id"] == query_id)
     (part,) = golden_parts(line["parts"])
     assert isinstance(part, DefinitePart)

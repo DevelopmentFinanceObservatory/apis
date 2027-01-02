@@ -1,7 +1,3 @@
-"""The code index serves the declared quantities (`dfo_data_tools.indexes.code_index.model.types.Quantity`) and concepts
-(`dfo_data_tools.indexes.code_index.model.types.Concept`) the export writes into it, and its code-to-code readers translate
-one table's bound codes into another's (`CodeIndex.counterpart`)."""
-
 from __future__ import annotations
 
 import dataclasses
@@ -51,21 +47,16 @@ def test_the_recorded_index_serves_the_declared_quantities_and_concepts(index: C
 
 
 def _production_codes() -> dict[str, str]:
-    """The code rows of production's published code index (`PRODUCTION_CODES`), a graph that
-    holds no IATI import and so no node IATI alone defines, such as the withdrawn finance
-    type `CRSTypeOfFinance400`."""
+    """Production's graph holds no IATI, so no node IATI alone defines."""
     document = json.loads(PRODUCTION_CODES.read_text())
     return {dcid: system for system, dcids in document["codes"].items() for dcid in dcids}
 
 
 @pytest.mark.parametrize("graph", ["dev", "production"])
 def test_every_concept_member_names_a_code_each_recorded_graph_holds(index: CodeIndex, graph: str):
-    """The export refuses a concept naming a code of an enumerated system that the graph does
-    not hold (`dfo_data_tools.indexes.code_index.exchange.export_codes._check_concepts`), so each concept member must name codes
-    that dev's graph (`INDEX_FIXTURE`), which holds IATI, holds, and the members production
-    builds with, IATI withheld, must name codes production's graph holds. Production withholds
-    IATI's `iatiTransactionType` with every member binding it, and the codes only IATI's
-    ontology defines (`MemberCodes.dataset_codes`)."""
+    """The export refuses a concept naming a code the graph lacks. Production withholds IATI's
+    members and the codes only IATI defines.
+    """
     if graph == "dev":
         codes = {row.dcid: row.code_system for row in index.codes}
         concepts = CONCEPTS
@@ -92,9 +83,9 @@ def test_every_concept_member_names_a_code_each_recorded_graph_holds(index: Code
 def test_oda_loans_names_the_iati_loan_type_only_where_iati_is_held(
     withheld: tuple[str, ...], finance: tuple[str, ...]
 ):
-    """IATI loans state finance types 410 and 411, children of the withdrawn type 400 that
-    only IATI's ontology defines, so the CRS member of `oda_loans` names 400 where the release
-    holds IATI and leaves it out where IATI is withheld."""
+    """IATI loans state finance types 410 and 411, children of the withdrawn 400 that only IATI
+    defines.
+    """
     concepts = withhold_datasets(DECLARATIONS, withheld).concepts
     (loans,) = (concept for concept in concepts if concept.id == "oda_loans")
     hash(loans)
@@ -318,7 +309,6 @@ def _two_concepts_bind_the_same_codes() -> dict:
 
 
 def _bindings_equal_once_stripped() -> dict:
-    """Two concepts whose bindings differ only by a code an absent dataset alone defines."""
     entry = MemberCodes(
         "crsTypeOfFinance",
         ("CRSTypeOfFinance400", *_LOAN_FINANCE),
@@ -368,8 +358,7 @@ def test_the_loader_refuses_malformed_declarations(declarations: Callable[[], di
 def test_the_loader_drops_a_member_or_nesting_naming_a_code_the_release_lacks(
     caplog: pytest.LogCaptureFixture,
 ):
-    """A deploy whose declarations name a code the served release predates keeps serving:
-    the member reads as undeclared and the nesting as absent, each logged."""
+    """A deploy whose declarations name a code the release predates keeps serving and logs it."""
     missing = ConceptMember(codes=(MemberCodes("dac2aAidType", ("DAC2aAidTypeMissing",)),))
     refugees = next(concept for concept in CONCEPTS if concept.id == "refugees_in_donor")
     concepts = tuple(
@@ -411,9 +400,7 @@ def test_the_loader_drops_a_member_or_nesting_naming_a_code_the_release_lacks(
 
 
 def test_the_loader_serves_a_member_less_the_codes_only_an_absent_dataset_defines():
-    """An index holding no row of the dataset whose ontology alone defines a code serves the
-    member without that code, as production's index, which holds no IATI, serves `oda_loans`
-    without `CRSTypeOfFinance400`."""
+    """As production, which holds no IATI, serves `oda_loans` without `CRSTypeOfFinance400`."""
     absent = "dataset/NotHeld"
     concepts = tuple(
         dataclasses.replace(

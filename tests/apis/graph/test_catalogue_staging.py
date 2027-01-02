@@ -1,5 +1,3 @@
-"""Catalogue staging must not spend the release lease or defeat its checks."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace

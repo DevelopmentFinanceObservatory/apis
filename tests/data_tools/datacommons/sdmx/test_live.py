@@ -1,6 +1,6 @@
-"""Live SDMX smoke tests, skipped unless `DFO_SDMX_LIVE_BASE` is set.
-Use a Cloud Run API root ending in `/core/api`; set `DFO_SDMX_LIVE_TOKEN` behind a WAF.
-`DFO_SDMX_LIVE_REQUIRED` makes collection fail when the base URL is unset.
+"""Live SDMX smoke tests, needing `DFO_SDMX_LIVE_BASE`, a Cloud Run API root ending in `/core/api`,
+and `DFO_SDMX_LIVE_TOKEN` behind a WAF. `DFO_SDMX_LIVE_REQUIRED` makes collection fail when the
+base URL is unset.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ pytestmark = [
     ),
 ]
 
-# Engine base queries need this count; an authenticated deployment returning no rows is unusable.
+# Engine base queries need this count, so a deployment returning no rows is unusable.
 _PROBE_VARIABLE = "Count_Person"
 _PROBE_ENTITY = "country/USA"
 _PROBE_ROLE = "observationAbout"
@@ -61,7 +61,7 @@ def test_live_availability_query_returns_filtered_member(live_client):
 
 
 def test_live_availability_query_time_period_two_year_list(live_client):
-    # The 2020-2021 OR-list covers years USA has population data.
+    # USA has population data for these years.
     result = live_client.availability(
         variables=[_PROBE_VARIABLE],
         component=_PROBE_ROLE,
@@ -72,7 +72,7 @@ def test_live_availability_query_time_period_two_year_list(live_client):
 
 
 def test_live_data_time_period_latest_returns_fewer_rows(live_client):
-    # USA's history has multiple observations; LATEST returns one per facet series.
+    # LATEST returns one observation per facet series.
     unfiltered = live_client.data(
         variables=[_PROBE_VARIABLE], entities={_PROBE_ROLE: [_PROBE_ENTITY]}
     )

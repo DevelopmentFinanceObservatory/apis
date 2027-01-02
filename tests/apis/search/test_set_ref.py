@@ -1,5 +1,3 @@
-"""Test set-reference detection, propagation, and geographic-slot exclusion."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -43,11 +41,10 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# Agg has 3 children. AggPartial has 4, and partial-set tests use 2.
+# Partial-set tests use 2 of `AggPartial`'s 4 children.
 
 
 def _agg_nodes() -> dict:
-    """Minimal _nodes dict with a parent Agg and its three full children."""
     return {
         "Agg": {
             "label": "Aggregate Label",
@@ -75,7 +72,6 @@ def _agg_nodes() -> dict:
                 "isPartOf": {"nodes": [{"dcid": "Agg"}]},
             },
         },
-        # Tests use two of four children to exercise the partial-set guard.
         "AggPartial": {
             "label": "Partial Aggregate",
             "type": "TestEnum",
@@ -101,7 +97,7 @@ def _agg_nodes() -> dict:
             "type": "TestEnum",
             "arcs": {"isPartOf": {"nodes": [{"dcid": "AggPartial"}]}},
         },
-        # AggNoLabel intentionally has no label.
+        # `AggNoLabel` intentionally has no label.
         "AggNoLabel": {
             "type": "TestEnum",
             "arcs": {},
@@ -135,11 +131,6 @@ def _multiple_parent_graph() -> FakeGraph:
     return FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
 
 
-# ---------------------------------------------------------------------------
-# FakeGraph.child_dcids
-# ---------------------------------------------------------------------------
-
-
 def test_child_dcids_returns_full_children() -> None:
     g = _fake_graph()
     children = set(g.child_dcids("Agg"))
@@ -163,13 +154,7 @@ def test_child_dcids_raise_on_call() -> None:
         g.child_dcids("Agg")
 
 
-# ---------------------------------------------------------------------------
-# detect_set_ref
-# ---------------------------------------------------------------------------
-
-
 def test_detect_set_ref_full_children_returns_graphref() -> None:
-    """All 3 Agg children resolve to its labelled GraphRef."""
     g = _fake_graph()
     result = detect_set_ref(value_dcids=["c1", "c2", "c3"], graph=g)
     assert result is not None
@@ -195,17 +180,11 @@ def test_detect_set_ref_returns_none_for_incomplete_or_ambiguous_sets(
     assert detect_set_ref(value_dcids=value_dcids, graph=graph_factory()) is None
 
 
-# ---------------------------------------------------------------------------
-# build_slot passes set_ref into BindingSet.
-# ---------------------------------------------------------------------------
-
-
 def _key_draft(axis: Axis = "what") -> SlotKeyDraft:
     return SlotKeyDraft(axis=axis, property_dcid="prop/A", label="prop A")
 
 
 def test_build_slot_set_ref_none_by_default() -> None:
-    """Omitting set_ref leaves BindingSet.set_ref=None (backward compat)."""
     draft = SlotBindingDraft(
         axis="what", property_dcid="prop/A", kind="set", value_dcids=["c1", "c2"]
     )
@@ -220,7 +199,6 @@ def test_build_slot_set_ref_none_by_default() -> None:
 
 
 def test_build_slot_set_ref_propagates_to_binding_set() -> None:
-    """A supplied set_ref appears in the returned BindingSet."""
     draft = SlotBindingDraft(
         axis="what", property_dcid="prop/A", kind="set", value_dcids=["c1", "c2"]
     )
@@ -234,11 +212,6 @@ def test_build_slot_set_ref_propagates_to_binding_set() -> None:
     )
     assert isinstance(slot.binding, BindingSet)
     assert slot.binding.set_ref == ref
-
-
-# ---------------------------------------------------------------------------
-# collapse_same_shape passes set_ref_for to merged slots.
-# ---------------------------------------------------------------------------
 
 
 def _shape(pop: str = "Pop", mp: str = "MP", axis: Axis = "what") -> Shape:
@@ -295,7 +268,6 @@ def _region(shape: Shape, slot: Slot, sv: str = "sv/X", index: int = 0) -> Regio
 
 
 def test_collapse_same_shape_what_axis_set_ref_for_called() -> None:
-    """A what-axis merge stores the set_ref_for result in BindingSet."""
     sh = _shape(axis="what")
     r1 = _region(sh, _value_slot("what", "c1"), sv="sv/1", index=0)
     r2 = _region(sh, _value_slot("what", "c2"), sv="sv/2", index=1)
@@ -316,13 +288,11 @@ def test_collapse_same_shape_what_axis_set_ref_for_called() -> None:
     diff_slot = next(s for s in merged.resolved.slots if s.binding.kind == "set")
     assert isinstance(diff_slot.binding, BindingSet)
     assert diff_slot.binding.set_ref == parent_ref
-    # Verify the correct dcids were passed to set_ref_for.
     assert len(captured) == 1
     assert set(captured[0]) == {"c1", "c2"}
 
 
 def test_collapse_same_shape_set_ref_for_none_leaves_set_ref_none() -> None:
-    """With set_ref_for=None (default), merged BindingSet.set_ref stays None."""
     sh = _shape(axis="what")
     r1 = _region(sh, _value_slot("what", "c1"), sv="sv/1", index=0)
     r2 = _region(sh, _value_slot("what", "c2"), sv="sv/2", index=1)
@@ -335,7 +305,6 @@ def test_collapse_same_shape_set_ref_for_none_leaves_set_ref_none() -> None:
 
 
 def test_collapse_same_shape_where_axis_not_labelled() -> None:
-    """Where-axis merges skip set_ref_for entirely (geographic containment guard)."""
     sh = _shape(axis="where")
     r1 = _region(sh, _entity_slot("where", "c1"), sv="sv/1", index=0)
     r2 = _region(sh, _entity_slot("where", "c2"), sv="sv/2", index=1)
@@ -356,7 +325,6 @@ def test_collapse_same_shape_where_axis_not_labelled() -> None:
 
 
 def test_collapse_same_shape_how_axis_set_ref_for_called() -> None:
-    """The how axis is a taxonomy axis, so set_ref_for runs."""
     sh = _shape(axis="how")
     slot1 = Slot(
         key=SlotKey(axis="how", property=_gr("prop/A"), label="prop A"),
@@ -379,7 +347,6 @@ def test_collapse_same_shape_how_axis_set_ref_for_called() -> None:
 
 
 def test_collapse_same_shape_set_ref_for_returns_none_propagates() -> None:
-    """When set_ref_for returns None (no full-children match), set_ref stays None."""
     sh = _shape(axis="what")
     r1 = _region(sh, _value_slot("what", "c1"), sv="sv/1", index=0)
     r2 = _region(sh, _value_slot("what", "c2"), sv="sv/2", index=1)
@@ -422,9 +389,7 @@ def _set_slot(axis: Axis, *values: SlotValue, set_ref: GraphRef | None = None) -
     ids=["where-axis-set", "set-with-a-literal"],
 )
 def test_collapse_same_shape_refuses_a_set_it_cannot_union(axis: Axis, second: Slot) -> None:
-    """A place set reads a region whose containment the merge cannot read, and a literal
-    names no code, so the second part stays apart. Identity rejects a literal on every axis
-    it hashes (`spec_id`), so the literal sits on the when axis."""
+    """Identity rejects a literal on every axis it hashes, so the literal sits on the when axis."""
     sh = _shape(axis=axis)
     first = _entity_slot(axis, "c1") if axis == "where" else _value_slot(axis, "c1")
     r1 = _region(sh, first, sv="sv/1", index=0)

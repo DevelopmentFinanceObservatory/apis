@@ -1,14 +1,9 @@
-"""A standard resubmit accepts an unresolved measurementDenominator arc.
-The display id uses `_per_unresolved`; the identity marks the denominator as
-unresolved.
-"""
-
 from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.models.request import ResubmitIdentityPayload
-from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.definition_read import resolve_definition
+from search.engine.region.definition_request import DefinitionPayload
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -25,12 +20,8 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _UNRESOLVED_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_PerUnresolved"
-# The display shape_id derive_shapes mints for this five-tuple (kept for the
-# wire Shape.shape_id assertion below); the identity shape is _UNRESOLVED_SHAPE.
 _UNRESOLVED_SHAPE_ID = "economicactivity_amount_measuredvalue_per_unresolved"
-# Mirrors _UNRESOLVED_DENOM_ARCS below -- resolve_spec_resubmit's standard
-# path re-derives the shape from the posted resolved_stat_var_dcids' real
-# arcs and requires it to match the posted shape structurally.
+# The resubmit requires this shape to match the posted `StatVar` arcs.
 _UNRESOLVED_SHAPE: dict = {
     "kind": "statvar_schema",
     "population_type": "EconomicActivity",
@@ -58,10 +49,8 @@ def _graph_with_unresolved_sv() -> FakeGraph:
             "arcs": _UNRESOLVED_DENOM_ARCS,
         },
     }
-    # Facets keyed "sv|entity" (FakeGraph.observation_facets) -- a real GDP
-    # entry's own facets, reused so the synthetic SV has observation coverage
-    # for _GDP_ENTITY_DCID and the promote path reaches "definite" rather than
-    # no_observations.
+    # A real GDP entry's facets give the synthetic `StatVar` coverage, so the promote reaches
+    # "definite".
     real_gdp_key = f"Amount_EconomicActivity_GrossDomesticProduction_Nominal|{_GDP_ENTITY_DCID}"
     synthetic_key = f"{_UNRESOLVED_SV_DCID}|{_GDP_ENTITY_DCID}"
     default_obs = _load_json("graph_obs.json")
@@ -70,15 +59,12 @@ def _graph_with_unresolved_sv() -> FakeGraph:
 
 
 class TestUnresolvedDenominatorPromote:
-    """A standard promote/refine resubmit of an unresolved-denominator shape
-    is accepted, not rejected as shape_mismatch."""
-
     def test_unresolved_denominator_promote_is_accepted(self):
         entities = [subject_entity(_GDP_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(_UNRESOLVED_SHAPE, entities=entities),
         )
-        region = resolve_spec_resubmit(
+        region = resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_graph_with_unresolved_sv(),
@@ -95,26 +81,23 @@ class TestUnresolvedDenominatorPromote:
 
 
 class TestUnresolvedDenominatorShapeDraftFlag:
-    """The ShapeDraft built on the resubmit path carries
-    meas_denom_unresolved=True for an unresolved-denominator five-tuple."""
-
     def test_shape_draft_carries_meas_denom_unresolved(self, monkeypatch):
-        import search.engine.region.promote_shape as promote_shape
+        import search.engine.region.definition_shape as definition_shape
 
         captured: dict[str, object] = {}
-        real_shape_draft_from = promote_shape.shape_draft_from
+        real_shape_draft_from = definition_shape.shape_draft_from
 
         def _recording_shape_draft_from(*args, **kwargs):
             captured["meas_denom_unresolved"] = kwargs.get("meas_denom_unresolved")
             return real_shape_draft_from(*args, **kwargs)
 
-        monkeypatch.setattr(promote_shape, "shape_draft_from", _recording_shape_draft_from)
+        monkeypatch.setattr(definition_shape, "shape_draft_from", _recording_shape_draft_from)
 
         entities = [subject_entity(_GDP_ENTITY_DCID)]
-        inp = ResubmitIdentityPayload(
+        inp = DefinitionPayload(
             identity=make_identity(_UNRESOLVED_SHAPE, entities=entities),
         )
-        resolve_spec_resubmit(
+        resolve_definition(
             identity_version="spec1",
             inp=inp,
             graph=_graph_with_unresolved_sv(),

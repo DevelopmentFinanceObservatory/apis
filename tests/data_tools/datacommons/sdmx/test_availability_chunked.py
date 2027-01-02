@@ -1,8 +1,5 @@
-"""Test chunked `availability()` unions, limits, ordering, deadlines, and failures.
-
-With no filters or period, 10-character A/B/C/D variables take 34, 47, 60,
-or 73 query bytes. Each extra variable adds 13 bytes.
-Responses are keyed by variable so concurrent reads merge in chunk-plan order.
+"""Chunked `availability()` reads. With no filters or period, 10-character A/B/C/D variables take
+34, 47, 60 or 73 query bytes, each extra one adding 13.
 """
 
 from __future__ import annotations
@@ -58,15 +55,12 @@ def _client(transport: httpx.BaseTransport, *, url_budget_bytes: int) -> SdmxCli
 
 
 def _error_body(code: int, message: str) -> bytes:
-    # This message avoids `_ERROR_SUBSTRING_MAP` entries and maps to plain `SdmxHttpError`.
+    # Matches no `_ERROR_SUBSTRING_MAP` entry, so it maps to plain `SdmxHttpError`.
     return json.dumps({"code": code, "message": message}).encode("utf-8")
 
 
 class _KeyedErrorTransport(httpx.BaseTransport):
-    """Return keyed error responses for concurrent chunk reads.
-
-    Per-key delays control completion order; a lock protects request counts.
-    """
+    """Per-key delays control completion order."""
 
     def __init__(
         self,
@@ -102,12 +96,7 @@ class _KeyedErrorTransport(httpx.BaseTransport):
                 self._in_flight -= 1
 
 
-# --- The union equals a single request's own result -------------------------
-
-
 def test_three_chunk_union_equals_a_single_requests_result(keyed_concurrent_transport):
-    # Three chunks, one variable each; financingProvider values overlap
-    # across chunks (p2 appears in both chunk 1 and chunk 2).
     bodies = {
         _VAR_A: _body({"financingProvider": ["p1", "p2"]}),
         _VAR_B: _body({"financingProvider": ["p2", "p3"]}),
@@ -120,19 +109,15 @@ def test_three_chunk_union_equals_a_single_requests_result(keyed_concurrent_tran
 
     assert len(transport.requests) == 3
 
-    # What a single request over the same combined result would parse to:
-    # the mixer's own dedup, first-seen order across the whole variable list.
     single_request_body = _body({"financingProvider": ["p1", "p2", "p3", "p4"]})
     expected = parse_availability_json(json.loads(single_request_body))
     assert result.components == expected.components
-    # Under concurrency, union order is chunk-plan order regardless of
-    # which worker's request arrived first.
+    # Union order is chunk-plan order, whichever request arrived first.
     assert result.components["financingProvider"] == ("p1", "p2", "p3", "p4")
 
 
 def test_every_chunk_request_counts_on_the_callers_timings(keyed_concurrent_transport):
-    """Chunk reads run on the client's own threads, which carry the caller's timings and
-    request tally, so both count every request sent, and the tally times them."""
+    """Chunk reads run on the client's threads, which must carry the caller's timings and tally."""
     bodies = {
         variable: _body({"financingProvider": ["p1"]}) for variable in (_VAR_A, _VAR_B, _VAR_C)
     }
@@ -151,9 +136,6 @@ def test_every_chunk_request_counts_on_the_callers_timings(keyed_concurrent_tran
 
 
 def test_chunked_union_merges_every_component_the_response_carries(keyed_concurrent_transport):
-    # Each chunk also echoes a second component (provenance) alongside the
-    # requested one (variableMeasured is the caller's own axis here), and
-    # The merge includes both response components.
     bodies = {
         _VAR_A: _body({"variableMeasured": ["v1"], "provenance": ["dc/base"]}),
         _VAR_B: _body({"variableMeasured": ["v2"], "provenance": ["dc/base", "dc/alt"]}),
@@ -168,11 +150,8 @@ def test_chunked_union_merges_every_component_the_response_carries(keyed_concurr
     assert result.components["provenance"] == ("dc/base", "dc/alt")
 
 
-# --- max_values counts the running union -----------------------------------
-
-
 def test_overlapping_chunks_do_not_double_count_toward_max_values(keyed_concurrent_transport):
-    # Two overlapping 30-value chunks form a 30-value union; cap 30 accepts it.
+    # Two overlapping 30-value chunks form a 30-value union, which cap 30 accepts.
     values = [f"country/E{i}" for i in range(30)]
     bodies = {
         _VAR_A: _body({"observationAbout": values}),
@@ -189,13 +168,10 @@ def test_overlapping_chunks_do_not_double_count_toward_max_values(keyed_concurre
     assert len(result.components["observationAbout"]) == 30
 
 
-# --- A cap bounds overread --------------------------------------------------
-
-
 def test_max_values_cap_reports_identical_numbers_regardless_of_concurrency(
     keyed_concurrent_transport,
 ):
-    # Chunk 1's 3 values meet the cap; chunk 2 adds 2, taking the union to 5.
+    # Chunk 1's 3 values meet the cap; chunk 2 takes the union to 5.
     chunk1_values = ["country/USA", "country/KEN", "country/NGA"]
     chunk2_values = ["country/KEN", "country/NGA", "country/BRA", "country/CHN"]
     bodies = {
@@ -224,16 +200,14 @@ def test_max_values_cap_reports_identical_numbers_regardless_of_concurrency(
 
     assert sequential_error.cap_kind == concurrent_error.cap_kind == "values"
     assert sequential_error.cap == concurrent_error.cap == 3
-    # The running union is 3 + 2 = 5 at either concurrency level.
     assert sequential_error.observed == concurrent_error.observed == 5
 
 
 def test_max_bytes_cap_reports_identical_numbers_regardless_of_concurrency(
     keyed_concurrent_transport,
 ):
-    # Each worker gets the full byte cap, so chunk 2 trips inside its own read.
-    # The error's observed count is cumulative on the sequential path.
-    # Under concurrency, observed is a lower bound when chunk 1 completes later.
+    # Each worker gets the full byte cap. Under concurrency `observed` is a lower bound when chunk 1
+    # completes later.
     small_body = _body({"observationAbout": ["country/USA"]})
     large_body = _body({"observationAbout": [f"country/E{i}" for i in range(200)]})
     bodies = {_VAR_A: small_body, _VAR_B: large_body}
@@ -260,8 +234,6 @@ def test_max_bytes_cap_reports_identical_numbers_regardless_of_concurrency(
 
     assert sequential_error.cap_kind == concurrent_error.cap_kind == "bytes"
     assert sequential_error.cap == concurrent_error.cap == cap
-    # The cumulative pin: chunk 1's full body plus the tripping chunk's own
-    # bytes at its abort (which, from this transport, is its whole body).
     expected_observed = len(small_body) + len(large_body)
     assert sequential_error.observed == expected_observed
     assert len(large_body) <= concurrent_error.observed <= expected_observed
@@ -269,7 +241,6 @@ def test_max_bytes_cap_reports_identical_numbers_regardless_of_concurrency(
 
 def test_both_caps_trip_same_chunk_bytes_wins(keyed_concurrent_transport):
     # Chunk 2 exceeds the byte cap before the coordinator checks the value cap.
-    # Observed is a lower bound when chunk 2 fails before chunk 1 completes.
     chunk1_values = [f"country/E{i}" for i in range(30)]
     chunk2_values = [f"country/E{i}" for i in range(30, 230)]
     chunk1_body = _body({"observationAbout": chunk1_values})
@@ -306,8 +277,7 @@ def test_both_caps_trip_same_chunk_bytes_wins(keyed_concurrent_transport):
 
 
 def test_cap_trip_bounds_requests_by_concurrency_not_chunk_count(keyed_concurrent_transport):
-    # Chunk 5 trips the cap in a 20-chunk read at concurrency 4. Chunks 0-5
-    # must finish; at most 3 additional requests can already be in flight.
+    # Chunks 0-5 must finish; at most 3 more can already be in flight.
     n_chunks = 20
     concurrency = 4
     trip_index = 5
@@ -328,8 +298,6 @@ def test_cap_trip_bounds_requests_by_concurrency_not_chunk_count(keyed_concurren
         url_budget_bytes=_BUDGET_ONE_PER_CHUNK,
         chunk_concurrency=concurrency,
     )
-    # Fits chunks 0-4 (5 small chunks) exactly; chunk 5's bulk body exceeds
-    # the cap.
     cap = trip_index * small_len + 5
 
     with pytest.raises(SdmxCapExceededError) as excinfo:
@@ -342,11 +310,8 @@ def test_cap_trip_bounds_requests_by_concurrency_not_chunk_count(keyed_concurren
     assert len(transport.requests) < n_chunks
 
 
-# --- A deadline expiring mid-read aborts every in-flight chunk -------------
-
-
 class _KeyedBlockingStream(httpx.SyncByteStream):
-    """Yield a header, then wait for close; 5s is a failure safety bound."""
+    """The 5 s wait is a failure safety bound."""
 
     def __init__(self, header: bytes) -> None:
         self._header = header
@@ -361,8 +326,6 @@ class _KeyedBlockingStream(httpx.SyncByteStream):
 
 
 class _KeyedBlockingTransport(httpx.BaseTransport):
-    """Return one blocking stream per variable key for concurrent abort tests."""
-
     def __init__(self, *, header: bytes) -> None:
         self._header = header
         self._lock = threading.Lock()
@@ -378,10 +341,7 @@ class _KeyedBlockingTransport(httpx.BaseTransport):
 
 
 def test_deadline_aborts_every_in_flight_chunk_under_concurrency():
-    # 2 chunks, chunk_concurrency=2: both reach the transport and block
-    # after their own header at once. The shared DeadlineGuard must abort
-    # both blocked streams when the deadline fires; a guard tracking one
-    # armed response would leave the other running past the deadline.
+    # Both chunks block after their header, and the shared `DeadlineGuard` must abort both.
     header = _body({"observationAbout": ["country/USA"]})
     transport = _KeyedBlockingTransport(header=header)
     client = SdmxClient(
@@ -403,13 +363,8 @@ def test_deadline_aborts_every_in_flight_chunk_under_concurrency():
     assert all(stream.closed.is_set() for stream in transport.streams.values())
 
 
-# --- The first completed chunk failure aborts the read ---------------------
-
-
 def test_first_completing_chunk_failure_surfaces_when_earlier_chunk_stalls_unarmed():
-    # A (plan-first) returns 500 after a 0.15s delay; B returns 404 first.
-    # The first genuine failure aborts the read, so B's 404 surfaces while
-    # A's late response is stopped before its status is examined.
+    # A fails after 0.15 s and B first. The first failure aborts the read, so B's 404 surfaces.
     bodies = {
         _VAR_A: _error_body(500, "internal mixer failure"),
         _VAR_B: _error_body(404, "no such dataflow"),
@@ -426,22 +381,14 @@ def test_first_completing_chunk_failure_surfaces_when_earlier_chunk_stalls_unarm
     with pytest.raises(SdmxHttpError) as excinfo:
         client.availability(variables=[_VAR_A, _VAR_B], component="observationAbout")
 
-    # B's 404, the only chunk in the failure registry (A's marker is
-    # ignored), surfaces as soon as A's stalled future resolves.
     assert excinfo.value.upstream_status == 404
     assert "no such dataflow" in str(excinfo.value)
     assert "internal mixer failure" not in str(excinfo.value)
     assert time.monotonic() - started < 1.0
 
 
-# --- A failed chunk aborts its siblings and stops the window ---------------
-
-
 class _KeyedMixedTransport(httpx.BaseTransport):
-    """Return a keyed error or blocking response for each concurrent chunk.
-
-    Hold the error until the sibling stream is registered to guarantee overlap.
-    """
+    """Holds the error until the sibling stream is registered, so the two overlap."""
 
     def __init__(
         self,
@@ -483,8 +430,7 @@ class _KeyedMixedTransport(httpx.BaseTransport):
 
 
 def test_failed_chunk_aborts_blocked_sibling():
-    # A's 500 waits until B's stream is blocked. The abort must close B
-    # before its 5s safety timeout.
+    # The abort must close B before its 5 s safety timeout.
     transport = _KeyedMixedTransport(
         error_key=_VAR_A,
         error_status=500,
@@ -513,8 +459,7 @@ def test_failed_chunk_aborts_blocked_sibling():
 
 
 def test_queued_worker_never_issues_get_after_a_sibling_chunk_fails():
-    # The coordinator acquires the sole slot in chunk order. A's 500 must
-    # propagate before B is submitted, so only one request reaches transport.
+    # A's 500 must propagate before B is submitted.
     bodies = {
         _VAR_A: _error_body(500, "internal mixer failure"),
         _VAR_B: _error_body(404, "no such dataflow"),
@@ -540,8 +485,7 @@ def test_queued_worker_never_issues_get_after_a_sibling_chunk_fails():
 
 
 def test_later_chunk_failure_aborts_earlier_blocked_chunk_promptly():
-    # A blocks after its header while B's 500 waits for A to register.
-    # Completion-driven abort must close A and surface B's error promptly.
+    # The abort, driven by B's completion, must close A.
     transport = _KeyedMixedTransport(
         error_key=_VAR_B,
         error_status=500,
@@ -563,7 +507,7 @@ def test_later_chunk_failure_aborts_earlier_blocked_chunk_promptly():
 
     assert excinfo.value.upstream_status == 500
     assert "internal mixer failure" in str(excinfo.value)
-    # The call returns before the 5s stream-safety timeout.
+    # Before the 5 s stream-safety timeout.
     assert time.monotonic() - started < 1.5
     assert set(transport.streams) == {_VAR_A}
     assert transport.streams[_VAR_A].closed.is_set()
@@ -571,8 +515,7 @@ def test_later_chunk_failure_aborts_earlier_blocked_chunk_promptly():
 
 
 def test_abort_path_does_not_wait_for_an_uninterruptible_worker():
-    # B (first in plan) waits 0.05s so A reaches transport, then fails.
-    # A stalls 0.3s before headers; abort must return before it settles.
+    # A stalls before headers; the abort must return before it settles.
     bodies = {
         _VAR_A: _body({"observationAbout": ["country/USA"]}),
         _VAR_B: _error_body(404, "no such dataflow"),
@@ -589,7 +532,7 @@ def test_abort_path_does_not_wait_for_an_uninterruptible_worker():
     )
     started = time.monotonic()
 
-    # Variables ordered so the failing chunk comes first in plan order.
+    # The failing chunk is first in plan order.
     with pytest.raises(SdmxHttpError) as excinfo:
         client.availability(variables=[_VAR_B, _VAR_A], component="observationAbout")
 
@@ -600,7 +543,6 @@ def test_abort_path_does_not_wait_for_an_uninterruptible_worker():
 
 
 def test_coordinator_slot_wait_wakes_on_a_landed_sibling():
-    # With one slot, A's success wakes the coordinator to submit B and surface its 404.
     bodies = {
         _VAR_A: _body({"observationAbout": ["country/USA"]}),
         _VAR_B: _error_body(404, "no such dataflow"),
@@ -626,8 +568,6 @@ def test_coordinator_slot_wait_wakes_on_a_landed_sibling():
 
 
 class _ObservedLateStream(httpx.SyncByteStream):
-    """A response that arrives only after its read already failed elsewhere."""
-
     def __init__(self, body: bytes) -> None:
         self._body = body
         self.iterated = threading.Event()
@@ -642,7 +582,7 @@ class _ObservedLateStream(httpx.SyncByteStream):
 
 
 class _FailThenLateTransport(httpx.BaseTransport):
-    """Hold plan-head A before headers, then fail plan-later B."""
+    """Holds plan-head A before headers, then fails plan-later B."""
 
     def __init__(self) -> None:
         self.late_entered = threading.Event()
@@ -669,8 +609,7 @@ class _FailThenLateTransport(httpx.BaseTransport):
 
 
 def test_abort_retains_the_guard_and_defers_close_for_a_late_response():
-    # B fails while A waits for headers. The call returns, but A keeps its
-    # lease and guard until its late response is closed without reading.
+    # A keeps its lease and guard until its late response is closed unread.
     transport = _FailThenLateTransport()
     semaphore = threading.BoundedSemaphore(2)
     client = SdmxClient(
@@ -685,7 +624,7 @@ def test_abort_retains_the_guard_and_defers_close_for_a_late_response():
     with pytest.raises(SdmxHttpError, match="internal mixer failure"):
         client.availability(variables=[_VAR_A, _VAR_B], component="observationAbout")
 
-    # The failed chunk releases one lease; the late worker holds the other until its future settles.
+    # The failed chunk releases one lease; the late worker has the other until it settles.
     assert semaphore.acquire(blocking=False)
     assert not semaphore.acquire(blocking=False)
     semaphore.release()
@@ -779,8 +718,7 @@ def _stopped_data_read(client: SdmxClient, guard: DeadlineGuard) -> None:
     ],
 )
 def test_a_stopped_read_that_takes_its_own_slot_leaves_the_slot_count_unchanged(read):
-    """A read stopped before it gets a total-concurrency slot sends nothing and releases no
-    slot, so the semaphore keeps its bound."""
+    """It sends nothing and releases no slot."""
 
     def refuse(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"a stopped read sent {request.url}")
@@ -795,5 +733,4 @@ def test_a_stopped_read_that_takes_its_own_slot_leaves_the_slot_count_unchanged(
     with pytest.raises(ReadStoppedError):
         read(client, guard)
 
-    # One of the two slots is still taken, so exactly one more can be acquired.
     assert [client._total_semaphore.acquire(blocking=False) for _ in range(2)] == [True, False]

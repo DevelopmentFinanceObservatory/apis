@@ -1,5 +1,6 @@
-"""The `limit_name`s the assembler raises are the spec-kit limit registry's, all of them, and
-the type the problem body states them under names the same set."""
+"""The `limit_name`s the assembler raises must be exactly the spec-kit limit registry's and the
+problem type's.
+"""
 
 from __future__ import annotations
 
@@ -16,8 +17,6 @@ _SOURCES = Path(assembler.__file__).parent
 
 
 def _raised_limit_names() -> set[str]:
-    """Every string literal the assembler's source passes as `ResourceExhausted`'s
-    `limit_name` or as `Limit`'s `name`."""
     names: set[str] = set()
     for path in _SOURCES.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):

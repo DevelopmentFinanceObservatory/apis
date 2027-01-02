@@ -1,11 +1,3 @@
-"""Tests for dfo_spec_kit.registry: the typed code-registry loader.
-
-Exercises the packaged registry mirror through the public
-CodeRegistry/CodeEntry/CodeMapping surface, plus a byte-identity check
-against the canonical `registries/codes.json` at the repo root (the same
-check `tools/validate_registry.py` runs in CI).
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -31,7 +23,7 @@ _REASON = {
     "definition": "A reason.",
 }
 
-# The API checkout stores the registry in contract. The mirror stores it at the root.
+# The API checkout stores the registry in contract; a published copy stores it at the root.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 if (_REPO_ROOT / "contract" / "registries").is_dir():
     _REPO_ROOT = _REPO_ROOT / "contract"
@@ -46,8 +38,6 @@ _MIRROR_PATH = (
 
 
 def test_mirror_is_byte_identical_to_canonical_registry() -> None:
-    """The packaged mirror must never drift from the canonical registry --
-    the same invariant tools/validate_registry.py enforces in CI."""
     assert _MIRROR_PATH.read_bytes() == _CANONICAL_PATH.read_bytes()
 
 
@@ -75,93 +65,25 @@ def test_unknown_code_lookup_raises_key_error() -> None:
         raise AssertionError("expected KeyError for an unregistered code")
 
 
-def test_entry_mappings_expose_endpoint_door_channel() -> None:
-    entry = REGISTRY["binding_mismatch"]
-    assert entry.mappings
-    mapping = entry.mappings[0]
-    assert isinstance(mapping, CodeMapping)
-    assert mapping.endpoint == "search.resolve"
-    assert mapping.channel == "no_data_reason"
-    assert mapping.doors == ("raw_text", "parsed", "dataset_resubmit")
-    assert mapping.http_status is None
-
-
-def test_permits_matches_a_registered_endpoint_door_channel() -> None:
-    entry = REGISTRY["binding_mismatch"]
-    assert entry.permits(
-        endpoint="search.resolve", channel="no_data_reason", door="raw_text"
-    )
-    assert not entry.permits(
-        endpoint="search.resolve", channel="no_data_reason", door="options"
-    )
-    assert not entry.permits(endpoint="search.options", channel="no_data_reason")
-
-
-def test_permits_ignores_door_when_mapping_declares_none() -> None:
-    entry = REGISTRY["date_coverage_partial"]
-    mapping = entry.mappings[0]
-    assert mapping.doors is None
-    assert entry.permits(
-        endpoint="search.resolve", channel="diagnostics_warning", door="parsed"
-    )
-    assert entry.permits(endpoint="search.resolve", channel="diagnostics_warning")
-
-
-@pytest.mark.parametrize(
-    ("operation", "permitted"),
-    [
-        ("POST /api/presentation/shares", True),
-        ("GET /api/presentation/shares/{share_id}", False),
-        (None, True),
-    ],
-)
-def test_permits_matches_an_operation_the_mapping_lists(
-    operation: str | None, permitted: bool
-) -> None:
-    entry = REGISTRY["payload_too_large"]
-    assert (
-        entry.permits(
-            endpoint="presentation.shares",
-            channel="problem_details",
-            operation=operation,
-        )
-        is permitted
+def test_entry_mappings_expose_endpoint_channel_and_status() -> None:
+    assert REGISTRY["facet_binding_unsupported"].mappings == (
+        CodeMapping(endpoint="mcp.tools", channel="mcp_refusal"),
+        CodeMapping(endpoint="v2", channel="problem_details", http_status=422),
     )
 
 
-def test_platform_any_mapping_names_no_operations() -> None:
-    mapping = next(
-        m for m in REGISTRY["internal_error"].mappings if m.endpoint == "platform.any"
-    )
-    assert mapping.operations is None
-    assert mapping.documents == ("v1",)
+def test_permits_matches_an_endpoint_and_channel_of_one_mapping() -> None:
+    entry = REGISTRY["facet_binding_unsupported"]
+    assert entry.permits(endpoint="mcp.tools", channel="mcp_refusal")
+    assert not entry.permits(endpoint="mcp.tools", channel="problem_details")
 
 
 def test_registry_loader_refuses_another_format_version() -> None:
     with pytest.raises(ValueError):
-        _registry_from_json({"format_version": 1, "entries": []})
-
-
-def test_options_endpoint_codes_carry_the_extended_vocabulary() -> None:
-    entry = REGISTRY["option_target_invalid"]
-    assert entry.classification == "refusal"
-    mapping = entry.mappings[0]
-    assert mapping.endpoint == "search.options"
-    assert mapping.doors == ("options",)
-    assert mapping.channel == "problem_details"
-    assert mapping.http_status == 422
-
-
-def test_flagged_match_gate_codes_carry_the_extended_channel() -> None:
-    entry = REGISTRY["no_member_has_data_at_place"]
-    assert entry.classification == "refusal"
-    assert any(mapping.channel == "flagged_match_gate" for mapping in entry.mappings)
+        _registry_from_json({"format_version": 2, "entries": []})
 
 
 def test_load_registry_returns_an_independent_equivalent_instance() -> None:
-    """load_registry() re-parses the packaged JSON on every call. A second
-    call must agree with the module-level REGISTRY without being the same
-    object."""
     reloaded = load_registry()
     assert reloaded is not REGISTRY
     assert reloaded.format_version == REGISTRY.format_version

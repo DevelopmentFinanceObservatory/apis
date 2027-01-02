@@ -1,10 +1,5 @@
-"""Joins coverage counts to facet metadata and ranks candidates.
-
-Search coverage reports all confirmed facets. Materialisation preview
-selection uses `dfo_data_tools.materialise.facets.facets.rank_candidates`. This implementation
-applies the same order to coverage-derived `n_obs` and `last_year` values. The coverage table
-stores only `facet_id`; provenance, measurement method, unit, and scaling factor come from
-`CoverageIndex.facet_metadata`.
+"""Joins coverage counts to facet metadata and ranks candidates in the same order as
+`materialise.facets.facets.rank_candidates`.
 """
 
 from __future__ import annotations
@@ -20,14 +15,7 @@ _NO_METADATA = FacetMetadata()
 
 @dataclass(frozen=True, slots=True)
 class FacetCandidate:
-    """Coverage counts and optional metadata for one facet.
-
-    Coverage guarantees `facet_id`, `n_obs`, `first_year`, and `last_year`; `years` lists the
-    years with data, from the rows' year masks, and is empty when the coverage includes no
-    per-year counts. `first_series_end` is the year its first observation group to end ends
-    (`FacetCoverage.first_series_end`). Metadata may be absent when the caller's map lacks
-    that facet.
-    """
+    """Coverage counts and metadata for one facet. Metadata may be absent, and `years` empty."""
 
     facet_id: str
     n_obs: int
@@ -45,9 +33,7 @@ class FacetCandidate:
 def facet_candidates(
     coverage: Sequence[FacetCoverage], *, metadata: Mapping[str, FacetMetadata]
 ) -> list[FacetCandidate]:
-    """Joins coverage rows to metadata in input order. Missing metadata
-    fields become `None` and rank last, so the lookup returns the candidate.
-    """
+    """Missing metadata becomes `None` and ranks last."""
     return [
         FacetCandidate(
             facet_id=f.facet_id,
@@ -67,9 +53,8 @@ def facet_candidates(
 
 
 def rank_candidates(candidates: Sequence[FacetCandidate]) -> tuple[FacetCandidate, ...]:
-    """Ranks by descending `n_obs`, descending `last_year`, then
-    `provenance_id`, `measurement_method`, `unit`, and `facet_id`. Stable
-    sorts preserve earlier keys. The unique `facet_id` makes the order total.
+    """Ranks by `n_obs` then `last_year`, both descending, then metadata. The unique `facet_id`
+    makes the order total.
     """
     ranked = list(candidates)
     ranked.sort(key=lambda c: c.facet_id)
