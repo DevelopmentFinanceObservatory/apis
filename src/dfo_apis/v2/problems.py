@@ -337,8 +337,8 @@ async def _on_pool_timeout(request: Request, exc: Exception) -> Response:
 
 
 async def _on_timeout(request: Request, exc: Exception) -> Response:
-    """Answer a wait that ended, such as a share write blocked by another's row lock. The log names
-    the line of this package that waited, since a library raised the error."""
+    """Answer a wait that ended, such as a share write blocked by another's row lock. The log has
+    the line of this package that waited, since the error itself is a library's."""
     raised = traceback.extract_tb(exc.__traceback__)
     at = next((line for line in reversed(raised) if "/dfo_apis/" in line.filename), raised[-1])
     logger.warning("v2_timed_out at=%s:%s", at.filename, at.lineno)
