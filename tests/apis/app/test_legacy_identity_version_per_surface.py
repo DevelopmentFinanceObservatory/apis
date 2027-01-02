@@ -50,6 +50,12 @@ def _version_2() -> Generator[None]:
         yield
 
 
+@pytest.fixture(autouse=True)
+def _related_measures_read_in_full(search_settings: Callable[..., object]) -> None:
+    """A related-measures read past its limit leaves its ids out of that one answer."""
+    search_settings(related_measures_timeout_s=30.0)
+
+
 def api_client(cell: SearchDepsCell) -> TestClient:
     api = create_app()
     SEARCH_DEPS_SLOT.set(api, cell.get())

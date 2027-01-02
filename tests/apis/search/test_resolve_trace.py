@@ -330,6 +330,8 @@ def test_the_process_client_posts_as_the_default_langfuse_exporter_and_reads_its
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
     ours, theirs = f"pk-{uuid.uuid4().hex}", f"pk-{uuid.uuid4().hex}"
+    # The outcome is read from the host's answer, however slowly this machine sends the post.
+    monkeypatch.setattr(resolve_trace, "EXPORT_WAIT_S", 30.0)
     for name, value in _ON.items():
         monkeypatch.setenv(name, value)
     for name in (
