@@ -1,11 +1,13 @@
 """The `/v2` request checks for a `POST` body, at the bounds the contract sets."""
 
+import asyncio
 from collections.abc import Iterator
 from typing import Annotated
 
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from starlette.types import Message
 
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.problems import install_problem_handlers
@@ -160,3 +162,31 @@ def test_without_the_origin_check_every_other_check_runs(
 
     response = TestClient(app).post("/v2/echo", headers=headers, content="{}")
     assert response.status_code == status
+
+
+def test_a_caller_that_leaves_while_it_sends_its_body_is_no_server_error(
+    client: TestClient,
+) -> None:
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "http_version": "1.1",
+        "method": "POST",
+        "path": "/v2/echo",
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json"), (b"content-length", b"2")],
+    }
+
+    async def leave() -> None:
+        await client.app(scope, receive, send)
+
+    asyncio.run(leave())
+
+    assert sent[0]["status"] == 400

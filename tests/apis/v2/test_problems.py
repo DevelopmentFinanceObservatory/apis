@@ -45,6 +45,7 @@ pytestmark = pytest.mark.conformance_exempt(
         "/v2/over/request_invalid",
         "/v2/store/no-connection",
         "/v2/store/deadline",
+        "/v2/store/ended-wait",
         "/v2/store/store-connection",
         "/v2/store/transport",
         "/v2/store/cut-statement",
@@ -100,6 +101,7 @@ class _Body(BaseModel):
 _STORE_FAILURES = {
     "no-connection": PoolTimeoutError("no connection"),
     "deadline": DeadlinePassed("late"),
+    "ended-wait": TimeoutError(),
     "store-connection": DatasetStoreConnectionError("dead"),
     "transport": pg8000.exceptions.InterfaceError("network error"),
     "cut-statement": pg8000.exceptions.DatabaseError({"C": "57014"}),
