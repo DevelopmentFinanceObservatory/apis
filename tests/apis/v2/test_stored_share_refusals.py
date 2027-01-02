@@ -1,8 +1,11 @@
 """The status each refusal of a stored share operation answers under
 `/internal/presentation/shares`."""
 
+from datetime import UTC, datetime
+
 import pytest
 
+from dfo_apis.datasets.admission.allowance import AllowanceExhausted, AllowanceKind
 from dfo_apis.presentation.shares import operations as shares
 from dfo_apis.presentation.wire.refusals import _LOGGED_REASONS
 from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
@@ -74,6 +77,15 @@ def test_a_card_of_another_release_answers_a_retry(monkeypatch: pytest.MonkeyPat
     status, body = _answer(monkeypatch, ReleaseMismatch(catalog_version="1", detail="another"))
 
     assert (status, body["code"]) == (503, "service_unavailable")
+
+
+def test_a_spent_allowance_names_the_wait_until_its_reset(monkeypatch: pytest.MonkeyPatch) -> None:
+    spent = AllowanceExhausted(
+        kind=AllowanceKind.share, limit=1, now=datetime(2026, 12, 31, 22, tzinfo=UTC)
+    )
+    status, body = _answer(monkeypatch, spent)
+
+    assert (status, body["code"], body["retry_after"]) == (429, "allowance_exhausted", 7200)
 
 
 @pytest.mark.parametrize(

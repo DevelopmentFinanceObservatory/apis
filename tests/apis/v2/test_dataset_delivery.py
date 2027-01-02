@@ -366,7 +366,7 @@ def _wait_until(done) -> None:
         time.sleep(0.01)
 
 
-def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(monkeypatch):
+def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(monkeypatch, caplog):
     stored = _CSV + b"Measure_B,2021,3.0,Measure B\r\n" * 1_000_000
     path = f"/v2/datasets/{_DATASET}/versions/{_CV}/data?columns=value"
     streams, turn = OpenWaits(1, 2), asyncio.Lock()
@@ -402,10 +402,14 @@ def test_a_stream_of_columns_that_cannot_finish_ends_short_and_frees_its_slot(mo
         _wait_until(lambda: streams.total == 0)
 
         monkeypatch.setattr("dfo_apis.v2.selected_columns.SEND_STALL_SECONDS", 0.2)
+        caplog.clear()
         connection, answer = _get(port, path)
         _wait_until(lambda: streams.total == 0)
         with pytest.raises(IncompleteRead):
             answer.read()
+    # The server logs the stream's own error, not one of an answer begun twice.
+    raised = [record.exc_info[0] for record in caplog.records if record.exc_info]
+    assert raised and not any(issubclass(each, RuntimeError) for each in raised)
 
 
 def test_a_stream_that_is_never_sent_or_waits_for_its_turn_frees_its_slot(monkeypatch, caplog):

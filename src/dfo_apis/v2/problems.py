@@ -6,7 +6,7 @@ A problem whose action is `retry` has `retry_after` and the `Retry-After` header
 is `no-store`, and a problem answering a request a limit counted has that count's
 `X-RateLimit-*` headers (`record_rate_headers`). A store that could not answer, such as a
 connection borrow that times out (`PoolTimeoutError`), a wait the request's deadline ended
-(`DeadlinePassed`) or a cut statement, answers a retryable `503 service_unavailable` wherever it
+(`DeadlinePassed`), any other wait that ended (`TimeoutError`) or a cut statement, answers a retryable `503 service_unavailable` wherever it
 is raised.
 """
 
@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import ClientDisconnect
 from starlette.routing import BaseRoute, Match, Route
 
 from dfo_apis.contract import code_rules
@@ -335,6 +336,25 @@ async def _on_pool_timeout(request: Request, exc: Exception) -> Response:
     )
 
 
+async def _on_timeout(request: Request, exc: Exception) -> Response:
+    """Answer a wait that ended, such as a share write blocked by another's row lock. The log has
+    the line of this package that waited, since the error itself is a library's."""
+    raised = traceback.extract_tb(exc.__traceback__)
+    at = next((line for line in reversed(raised) if "/dfo_apis/" in line.filename), raised[-1])
+    logger.warning("v2_timed_out at=%s:%s", at.filename, at.lineno)
+    return problem_response(
+        "service_unavailable",
+        detail="The request ran out of time.",
+        headers=_rate_headers(request),
+    )
+
+
+async def _on_disconnect(_request: Request, _exc: Exception) -> Response:
+    """End a request whose caller left before its body arrived. Nobody reads the answer, and its
+    status keeps the request line from counting a server error."""
+    return problem_response("request_invalid", detail="The body did not arrive.")
+
+
 async def _on_store_error(request: Request, exc: Exception) -> Response:
     from dfo_apis.stores.database.connection import store_is_unavailable
 
@@ -398,8 +418,9 @@ def install_problem_handlers(app: FastAPI) -> None:
     """Answer every failure of a request `app` serves with a `/v2` problem: a raised
     `ProblemError` as its code, a routing 404 as `not_found`, a method the path does not offer
     as `method_not_allowed` with `Allow`, a malformed request as `request_invalid`, a
-    store that could not answer (`connection.store_is_unavailable`) as `service_unavailable`,
-    and any other exception as `internal_error`."""
+    store that could not answer (`connection.store_is_unavailable`) and a wait that ended
+    (`TimeoutError`) as `service_unavailable`, a caller that left as `request_invalid`, and any
+    other exception as `internal_error`."""
     # Imported here: the search surface sends problems without loading the store packages.
     import pg8000.exceptions
 
@@ -407,6 +428,8 @@ def install_problem_handlers(app: FastAPI) -> None:
 
     app.add_exception_handler(ProblemError, _on_problem)
     app.add_exception_handler(PoolTimeoutError, _on_pool_timeout)
+    app.add_exception_handler(TimeoutError, _on_timeout)
+    app.add_exception_handler(ClientDisconnect, _on_disconnect)
     app.add_exception_handler(DatasetStoreConnectionError, _on_store_error)
     app.add_exception_handler(pg8000.exceptions.Error, _on_store_error)
     app.add_exception_handler(StarletteHTTPException, _on_http)
