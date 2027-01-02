@@ -470,7 +470,7 @@ The identity map sends each version 1 dataset id to its `/v2` id. To build it, e
 
    Exit 1 means a refused mapping: read `conflicting` and `source_missing`. Stop when a `source_missing` id has a stored version.
 
-1. List the datasets that the calculations (`ops_`) read. `parents.json` names them under `parents`, each id with its definition. Post each definition to `POST /v2/datasets`, since a dataset without group totals has no row until then, and build its version:
+1. List the datasets that the calculations (`ops_`) read. `parents.json` names them under `parents`, each id with its definition. Post each to `POST /v2/datasets` as `{"id": ..., "definition": ...}`, since a dataset without group totals has no row until then, and build its version. Without the `id` the route can drop a unit or `party_totals`, and then stores another dataset. An earlier image has the route only while `DFO_V2_IDENTITY` is on. Until then, build the datasets that exist, and do the rest and the proof again afterwards:
 
    ```sh
    PARENTS="$WORKING/maintenance-inputs/$SET/parents-$(date -u +%Y%m%dT%H%M%SZ).json"
