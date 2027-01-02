@@ -10,7 +10,9 @@ import base64
 import csv
 import io
 import time
+from threading import Lock
 from types import SimpleNamespace
+from typing import cast
 
 import openpyxl
 import pyarrow as pa
@@ -27,11 +29,11 @@ from dfo_apis.datasets.serving.builds.price_basis import native_prices, stored_a
 from dfo_apis.presentation.components.row_projection import page_rows, read_enrichment
 from dfo_apis.presentation.components.selection import read_rows
 from dfo_apis.stores.database.stored_facts import BuildFacts
-from dfo_apis.v2.datasets import page_table
+from dfo_apis.v2.datasets import LARGE_SORT_BYTES, _sorting, newest_page, page_table
 from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.jobs import prefer_wait
 from dfo_apis.v2.problems import ProblemError
-from dfo_apis.v2.runtime import PageReads
+from dfo_apis.v2.runtime import DatasetsRuntime, PageReads
 from dfo_apis.v2.selected_columns import StoredFileDiffers, cut_csv
 from dfo_apis.v2.versions import decode_page_token
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
@@ -77,6 +79,41 @@ def test_a_page_reads_only_the_row_groups_holding_its_rows(
     assert table.column("n").to_pylist() == values
     assert total == 30
     assert read == ([groups] if groups else [])
+
+
+@pytest.mark.parametrize(
+    ("offset", "page_size", "rows"),
+    [(0, 3, [4, 1, 5]), (3, 9, [6, 0, 3, 2, 7]), (8, 2, []), (11, 2, [])],
+)
+def test_the_newest_page_sorts_rows_across_row_groups(offset, page_size, rows) -> None:
+    """A span of years stands at its last one."""
+    sink = io.BytesIO()
+    stored = {
+        "row": [0, 1, 2, 3, 4, 5, 6, 7],
+        "time_period": ["2021", "2022", "2020", "2021", "2022", "2022", "2019/2022", "2018/2020"],
+        "value": [7.0, 5.0, 9.0, None, 8.0, 5.0, 10.0, 99.0],
+    }
+    pq.write_table(pa.table(stored), sink, row_group_size=2)
+
+    table, total = newest_page(sink, offset=offset, page_size=page_size)
+
+    assert table.column("row").to_pylist() == rows
+    assert total == 8
+
+
+def test_large_sorts_take_turns_and_refuse_the_third() -> None:
+    runtime = cast(DatasetsRuntime, SimpleNamespace(large_sorts=PageReads(2), sorting_turn=Lock()))
+    large = LARGE_SORT_BYTES + 1
+
+    with runtime.large_sorts.holding(), _sorting(runtime, large):
+        with pytest.raises(ProblemError) as raised, _sorting(runtime, large):
+            pytest.fail("admitted")
+        with _sorting(runtime, LARGE_SORT_BYTES):
+            pass
+    with _sorting(runtime, large):
+        assert runtime.sorting_turn.locked()
+
+    assert raised.value.code == "capacity_exhausted"
 
 
 @pytest.mark.parametrize(

@@ -2346,6 +2346,13 @@
 +    app, *_ = _mounted_app(monkeypatch, admission="modules", streams=streams, turn=turn)
      path = f"/v2/datasets/{_DATASET}/versions/{_CV}/data?columns=value"
  
+@@ -444,5 +437,5 @@
+ 
+ def test_rows_newest_first_page_by_page(monkeypatch):
+-    app, *_ = _mounted_app(monkeypatch, with_doors=False, admission="modules")
++    app, *_ = _mounted_app(monkeypatch, admission="modules")
+     data = f"/v2/datasets/{_DATASET}/versions/{_CV}/data"
+     with TestClient(app, follow_redirects=False) as client:
 --- a/tests/apis/v2/test_graph_routes.py
 +++ b/tests/apis/v2/test_graph_routes.py
 @@ -209,5 +209,4 @@

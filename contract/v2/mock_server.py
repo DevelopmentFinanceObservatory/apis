@@ -1878,6 +1878,12 @@ def chosen_columns(ctx: Ctx, cv: str, entry: dict, fmt: str, asked: list[str]) -
     return Response(written.getvalue(), media_type="text/csv", headers=headers)
 
 
+def newest_first(row: dict) -> tuple:
+    value = row["value"]
+    period = row["time_period"].split("/")
+    return period[-1], period[0], value is not None, value or 0
+
+
 def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
     entry, bad = version_or_problem(ctx, id, cv)
     if bad:
@@ -1885,10 +1891,17 @@ def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
     fmt = ctx.query.get("format", "csv")
     if fmt not in ("csv", "parquet", "frame", "xlsx", "bundle", "json"):
         return ctx.problem("request_invalid", f"format {fmt!r} is not offered.", parameter="format")
+    order = ctx.query.get("order", "file")
+    if order not in ("file", "newest") or (order != "file" and fmt != "json"):
+        return ctx.problem(
+            "request_invalid", "order is file, or newest with format=json.", parameter="order"
+        )
     if (columns := ctx.query.get("columns")) is not None:
         return chosen_columns(ctx, cv, entry, fmt, columns.split(","))
     if fmt == "json":
         rows = wire_rows(ctx.world, entry)
+        if order == "newest":
+            rows = sorted(rows, key=newest_first, reverse=True)
         size = min(int(ctx.query.get("page_size", 50)), 500)
         start = int(ctx.query.get("page_token") or 0)
         page: dict = {"items": rows[start : start + size]}

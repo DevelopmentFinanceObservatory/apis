@@ -233,6 +233,9 @@ class DatasetsRuntime:
         default_factory=lambda: OpenWaits(instance_limit=SEAT_WAITS_PER_SEAT * instance_vcpus())
     )
     page_reads: PageReads = field(default_factory=PageReads)
+    # A large version's rows take a processor for up to 3 s to sort (`datasets.newest_page`).
+    large_sorts: PageReads = field(default_factory=lambda: PageReads(2))
+    sorting_turn: threading.Lock = field(default_factory=threading.Lock)
     column_streams: OpenWaits = field(
         default_factory=lambda: OpenWaits(COLUMN_STREAMS_PER_CALLER, COLUMN_STREAMS_PER_INSTANCE)
     )

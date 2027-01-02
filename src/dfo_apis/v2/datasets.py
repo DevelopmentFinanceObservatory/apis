@@ -48,7 +48,9 @@
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
   the row groups of the version's named Parquet that contain them (`page_table`), the CSV's
   columns and cells with the names they were written with, in the `short` class, with
-  a `page_token` bound to the version. Each `302` of an anonymous caller adds one to its daily
+  a `page_token` bound to the version and the order. `order=newest` reads the file whole and
+  sorts it (`newest_page`), a large one in its turn (`_sorting`). Each `302` of an anonymous
+  caller adds one to its daily
   count of files (`admission.Admission.count_file`), and past the limit the file answers `429
   allowance_exhausted`. A page of rows and a refusal add nothing. A recorded object missing
   from the bucket answers
@@ -101,17 +103,20 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
 import json
 import math
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
 from datetime import datetime, timedelta
-from typing import Annotated, Any, BinaryIO, Literal
+from typing import Annotated, Any, BinaryIO, Literal, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, parse_time_period
+from dfo_frame_grammar.columnar import array_kernel
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_analysis_engine.definition.as_input import as_input
@@ -211,6 +216,7 @@ PAGE_SIZE_MAX = 500
 # request for 500 references. The next link retains the requested page size.
 _VERSION_REFS_PER_PAGE = 200
 PAGE_READS_RETRY_AFTER_SECONDS = 1
+LARGE_SORTS_RETRY_AFTER_SECONDS = 5
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -233,6 +239,11 @@ _MEDIA_TYPES = {
 
 FileFormat = Literal["csv", "parquet", "xlsx", "bundle"]
 DataFormat = Literal["csv", "parquet", "frame", "xlsx", "bundle", "json"]
+RowOrder = Literal["file", "newest"]
+
+LARGE_SORT_BYTES = 1 << 20
+"""The stored size past which a sorted page waits for its turn. A smaller file, of about 100,000
+rows at most, sorts in about 0.15 s."""
 
 
 def _dumps(body: object) -> bytes:
@@ -614,9 +625,17 @@ def datasets_router(
         columns: Annotated[str | None, Query()] = None,
         page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
         page_token: Annotated[str | None, Query()] = None,
+        order: Annotated[RowOrder, Query()] = "file",
     ) -> Response:
         runtime = cell.get()
         caller = runtime.caller_of(request)
+        if order != "file" and format != "json":
+            raise ProblemError(
+                "request_invalid",
+                detail=f"format={format} has the order of the file. Choose an order with "
+                "format=json.",
+                parameter="order",
+            )
         asked = None if columns is None else asked_columns(columns, file_format=format)
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
@@ -631,7 +650,9 @@ def datasets_router(
         if v2_versions.names_pending(found.files, format):
             raise _file_pending(found, format, FILE_PENDING_RETRY_AFTER_SECONDS)
         if format == "json":
-            return _json_rows(runtime, request, found, page_size=page_size, page_token=page_token)
+            return _json_rows(
+                runtime, request, found, page_size=page_size, page_token=page_token, order=order
+            )
         stored_key = v2_versions.STORED_KEYS[format]
         recorded = found.files.get(stored_key)
         if recorded is None:
@@ -1043,16 +1064,19 @@ def _token_invalid() -> ProblemError:
     return ProblemError("request_invalid", detail="The page_token is not one this route issued.")
 
 
-def _row_offset(page_token: str | None, version: Version) -> int:
-    """The first row the `page_token` of `version`'s rows names, 0 without a token.
+def _row_offset(page_token: str | None, version: Version, order: RowOrder) -> int:
+    """The first row the `page_token` of `version`'s rows in `order` names, 0 without a token.
 
     Raises:
-        ProblemError: `400 request_invalid` for a token of another version or a malformed one.
+        ProblemError: `400 request_invalid` for a token of another version or order, or a
+            malformed one.
     """
     if page_token is None:
         return 0
     decoded = decode_page_token(page_token)
     if not isinstance(decoded, dict) or decoded.get("v") != version.version_id:
+        raise _token_invalid()
+    if decoded.get("order", "file") != order:
         raise _token_invalid()
     offset = decoded.get("o")
     if type(offset) is not int or offset < 0:
@@ -1081,6 +1105,66 @@ def page_table(source: BinaryIO, *, offset: int, page_size: int) -> tuple[pa.Tab
     return parquet.read_row_groups(groups).slice(offset - first_row, page_size), metadata.num_rows
 
 
+def newest_page(source: BinaryIO, *, offset: int, page_size: int) -> tuple[pa.Table, int]:
+    """The rows `offset` to `offset + page_size` of the Parquet file `source` with the period that
+    ends last first and the largest value first within one, and the file's row count. Equal rows
+    keep the file's order, and a row without a value is the last of its period.
+
+    It reads two columns whole to place the rows, then the row groups that have the page one at a
+    time. On 2 million rows that is 2 to 3 s of processor time and about 150 MiB.
+    """
+    parquet = pq.ParquetFile(source)
+    metadata = parquet.metadata
+    keys = parquet.read(columns=[TIME_PERIOD_COLUMN, VALUE_COLUMN], use_threads=False)
+    periods = keys.column(TIME_PERIOD_COLUMN).combine_chunks().dictionary_encode()
+    spelled = cast("list[str]", periods.dictionary.to_pylist())
+    ends = [(cell.end, cell.start) for cell in map(parse_time_period, spelled)]
+    rank = {end: at for at, end in enumerate(sorted(ends))}
+    period = pa.array([rank[end] for end in ends], pa.int32()).take(periods.indices)
+    placed = array_kernel(
+        "sort_indices",
+        pa.table({"period": period, "value": keys.column(VALUE_COLUMN)}),
+        sort_keys=[("period", "descending"), ("value", "descending")],
+    )
+    wanted = cast("list[int]", placed.slice(offset, page_size).to_pylist())
+    del keys, periods, period, placed
+    in_file = sorted(wanted)
+    found = [parquet.schema_arrow.empty_table()]
+    start = 0
+    for index in range(metadata.num_row_groups):
+        end = start + metadata.row_group(index).num_rows
+        held = [row - start for row in in_file if start <= row < end]
+        if held:
+            group = parquet.read_row_group(index, use_threads=False)
+            found.append(group.take(pa.array(held)))
+        start = end
+    place = {row: at for at, row in enumerate(in_file)}
+    page = pa.concat_tables(found).take(pa.array([place[row] for row in wanted], pa.int64()))
+    return page, metadata.num_rows
+
+
+@contextlib.contextmanager
+def _sorting(runtime: DatasetsRuntime, size: int) -> Generator[None]:
+    """The turn of a sort of a file of `size` bytes, for the block. Large ones run one at a time
+    with one waiting, so they leave the instance's other page reads free.
+
+    Raises:
+        ProblemError: `503 capacity_exhausted` for a large sort past the one that waits.
+    """
+    if size <= LARGE_SORT_BYTES:
+        yield
+        return
+    with runtime.large_sorts.holding() as admitted:
+        if not admitted:
+            raise ProblemError(
+                "capacity_exhausted",
+                detail="Two large versions are being sorted on this instance.",
+                retry_after=LARGE_SORTS_RETRY_AFTER_SECONDS,
+            )
+        with runtime.sorting_turn:
+            yield
+
+
 def _json_rows(
     runtime: DatasetsRuntime,
     request: Request,
@@ -1088,12 +1172,13 @@ def _json_rows(
     *,
     page_size: int,
     page_token: str | None,
+    order: RowOrder,
 ) -> Response:
     """A page of the version's rows, read from the row groups of its named Parquet that contain
     them, so every page states the names the file has and no page reads the graph. A Parquet
     object missing from the bucket answers `410 version_expired` with the rebuild request, and a
     read past the instance's open page reads (`PageReads`) answers `503 capacity_exhausted`."""
-    offset = _row_offset(page_token, version)
+    offset = _row_offset(page_token, version, order)
     tier, object_name = file_location(version, "data")
     size = version.files["data"].bytes
     try:
@@ -1113,15 +1198,21 @@ def _json_rows(
                 runtime.request_scope(),
                 runtime.files.open(tier, object_name, size=size) as source,
             ):
-                table, total = page_table(source, offset=offset, page_size=page_size)
+                if order == "file":
+                    table, total = page_table(source, offset=offset, page_size=page_size)
+                else:
+                    with _sorting(runtime, size):
+                        whole = io.BytesIO(source.read())
+                        table, total = newest_page(whole, offset=offset, page_size=page_size)
                 rows = table.to_pylist()
     except ObjectMissing:
         raise _expired(version, what="rows") from None
     page: dict[str, Any] = {"items": rows}
     if offset + page_size < total:
-        page["next_page_token"] = encode_page_token(
-            {"v": version.version_id, "o": offset + page_size}
-        )
+        following: dict[str, Any] = {"v": version.version_id, "o": offset + page_size}
+        if order != "file":
+            following["order"] = order
+        page["next_page_token"] = encode_page_token(following)
     response = cached_response(request, _dumps(page), CacheClass.SHORT, tags=(version.version_id,))
     event = Delivery(spec_id=version.dataset_id, rows_served=len(rows))
     note_version(event, version)
@@ -1137,6 +1228,7 @@ __all__ = [
     "dataset_body",
     "datasets_router",
     "drawing_router",
+    "newest_page",
     "page_table",
     "served_definition",
     "stored_definition",

@@ -169,6 +169,8 @@ def _mounted_app(
                 caller_of=lambda request: SimpleNamespace(key=caller(request)),
                 admission=SimpleNamespace(count_file=lambda caller: counted.append(caller.key)),
                 page_reads=PageReads(),
+                large_sorts=PageReads(2),
+                sorting_turn=threading.Lock(),
                 column_streams=streams or OpenWaits(1, 8),
                 column_turn=turn or asyncio.Lock(),
                 request_scope=nullcontext,
@@ -438,3 +440,29 @@ def test_a_stream_that_is_never_sent_or_waits_for_its_turn_frees_its_slot(monkey
         assert streams.total == 0
     finally:
         gc.enable()
+
+
+def test_rows_newest_first_page_by_page(monkeypatch):
+    app, *_ = _mounted_app(monkeypatch, with_doors=False, admission="modules")
+    data = f"/v2/datasets/{_DATASET}/versions/{_CV}/data"
+    with TestClient(app, follow_redirects=False) as client:
+
+        def page(query):
+            return client.get(f"{data}?page_size=2&{query}", headers=_HEADERS)
+
+        first = page("format=json&order=newest").json()
+        token = first["next_page_token"]
+        rest = page(f"format=json&order=newest&page_token={token}").json()
+        values = [row["value"] for row in first["items"] + rest["items"]]
+        assert values == [3.0, 2.0, 1.0]
+        assert "next_page_token" not in rest
+
+        as_stored = page("format=json").json()
+        assert page("format=json&order=file").json() == as_stored
+        for refused in (
+            f"format=json&page_token={token}",
+            f"format=json&order=newest&page_token={as_stored['next_page_token']}",
+            "format=csv&order=newest",
+            "format=json&order=oldest",
+        ):
+            assert page(refused).status_code == 400
