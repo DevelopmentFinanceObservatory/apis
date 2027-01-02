@@ -1111,8 +1111,8 @@ def newest_page(source: BinaryIO, *, offset: int, page_size: int) -> tuple[pa.Ta
     keep the file's order, and a row without a value is the last of its period.
 
     It reads two columns whole to place the rows, then the row groups that hold the page one at a
-    time. On 2 million rows that is about 3 s of
-    processor time and 150 MiB."""
+    time. On 2 million rows that is 2 to 3 s of processor time and about 150 MiB.
+    """
     parquet = pq.ParquetFile(source)
     metadata = parquet.metadata
     keys = parquet.read(columns=[TIME_PERIOD_COLUMN, VALUE_COLUMN], use_threads=False)

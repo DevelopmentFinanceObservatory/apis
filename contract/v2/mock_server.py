@@ -1891,13 +1891,13 @@ def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
     fmt = ctx.query.get("format", "csv")
     if fmt not in ("csv", "parquet", "frame", "xlsx", "bundle", "json"):
         return ctx.problem("request_invalid", f"format {fmt!r} is not offered.", parameter="format")
-    if (columns := ctx.query.get("columns")) is not None:
-        return chosen_columns(ctx, cv, entry, fmt, columns.split(","))
     order = ctx.query.get("order", "file")
     if order not in ("file", "newest") or (order != "file" and fmt != "json"):
         return ctx.problem(
             "request_invalid", "order is file, or newest with format=json.", parameter="order"
         )
+    if (columns := ctx.query.get("columns")) is not None:
+        return chosen_columns(ctx, cv, entry, fmt, columns.split(","))
     if fmt == "json":
         rows = wire_rows(ctx.world, entry)
         if order == "newest":
