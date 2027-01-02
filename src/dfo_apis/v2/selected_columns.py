@@ -200,6 +200,11 @@ async def _in_turn(blocks: Generator[bytes], turn: asyncio.Lock) -> AsyncGenerat
         yield block
 
 
+class StreamCutError(Exception):
+    """A `200` that ran out of time. It is no `TimeoutError`, which `/v2` answers with a problem that
+    a started answer has no room for."""
+
+
 class ColumnsStream(StreamingResponse):
     """The `200` of `blocks`, which closes `held` however it ends, and where it is never sent. The
     first block is made before the `200`. A send that stalls for `SEND_STALL_SECONDS`, a stream past
@@ -239,9 +244,11 @@ class ColumnsStream(StreamingResponse):
                 mark_unfinished(scope)
                 await send({"type": "http.response.start", "status": 200, "headers": []})
                 await send({"type": "http.response.body", "body": b"", "more_body": False})
-        except BaseException:
+        except BaseException as exc:
             if self._started:
                 mark_unfinished(scope)
+                if isinstance(exc, TimeoutError):
+                    raise StreamCutError from exc
             raise
         finally:
             self.release()

@@ -3,7 +3,9 @@ handlers answer routing and unhandled failures with them."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any, cast
@@ -14,6 +16,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.stores.database.errors import (
     DatasetStoreConnectionError,
     DeadlinePassed,
@@ -38,6 +41,7 @@ pytestmark = pytest.mark.conformance_exempt(
     "the routes are test-built, to carry the problem handlers",
     paths=(
         "/v2/things",
+        "/v2/wait",
         "/v2/typed",
         "/v2/raise",
         "/v2/fail",
@@ -204,6 +208,21 @@ def test_an_unhandled_exception_is_a_retryable_internal_error() -> None:
     assert response.json()["code"] == "internal_error"
     assert response.json()["action"] == "retry"
     assert "retry-after" in response.headers
+
+
+def test_the_log_of_an_ended_wait_names_the_line_that_waited(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = FastAPI()
+    install_problem_handlers(app)
+
+    @app.get("/v2/wait")
+    async def wait() -> None:
+        await await_bounded(asyncio.sleep(1), deadline=time.monotonic() + 0.01)
+
+    assert TestClient(app).get("/v2/wait").status_code == 503
+    (line,) = [r.getMessage() for r in caplog.records if r.name == problems.__name__]
+    assert "/dfo_apis/search/runtime/budgets/deadline.py:" in line
 
 
 @pytest.mark.parametrize(("code", "lines"), [("service_unavailable", 1), ("request_invalid", 0)])

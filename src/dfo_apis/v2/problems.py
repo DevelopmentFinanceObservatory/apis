@@ -6,7 +6,7 @@ A problem whose action is `retry` has `retry_after` and the `Retry-After` header
 is `no-store`, and a problem answering a request a limit counted has that count's
 `X-RateLimit-*` headers (`record_rate_headers`). A store that could not answer, such as a
 connection borrow that times out (`PoolTimeoutError`), a wait the request's deadline ended
-(`DeadlinePassed`) or a cut statement, answers a retryable `503 service_unavailable` wherever it
+(`DeadlinePassed`), any other wait that ended (`TimeoutError`) or a cut statement, answers a retryable `503 service_unavailable` wherever it
 is raised.
 """
 
@@ -337,9 +337,11 @@ async def _on_pool_timeout(request: Request, exc: Exception) -> Response:
 
 
 async def _on_timeout(request: Request, exc: Exception) -> Response:
-    """Answer a wait that ended, such as a share write held up by another's row lock."""
+    """Answer a wait that ended, such as a share write blocked by another's row lock. The log names
+    the line of this package that waited, since a library raised the error."""
     raised = traceback.extract_tb(exc.__traceback__)
-    logger.warning("v2_timed_out at=%s:%s", raised[-1].filename, raised[-1].lineno)
+    at = next((line for line in reversed(raised) if "/dfo_apis/" in line.filename), raised[-1])
+    logger.warning("v2_timed_out at=%s:%s", at.filename, at.lineno)
     return problem_response(
         "service_unavailable",
         detail="The request ran out of time.",
