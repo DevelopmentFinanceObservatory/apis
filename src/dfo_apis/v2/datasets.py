@@ -49,7 +49,7 @@
   the row groups of the version's named Parquet that contain them (`page_table`), the CSV's
   columns and cells with the names they were written with, in the `short` class, with
   a `page_token` bound to the version and the order. `order=newest` reads the file whole and
-  sorts it (`newest_page`), one request at a time on an instance. Each `302` of an anonymous
+  sorts it (`newest_page`), a large one in its turn (`_sorting`). Each `302` of an anonymous
   caller adds one to its daily
   count of files (`admission.Admission.count_file`), and past the limit the file answers `429
   allowance_exhausted`. A page of rows and a refusal add nothing. A recorded object missing
@@ -108,13 +108,14 @@ import json
 import math
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, parse_time_period
 from dfo_frame_grammar.columnar import array_kernel
 from fastapi import APIRouter, Depends, Query, Request, Response
 
@@ -215,6 +216,7 @@ PAGE_SIZE_MAX = 500
 # request for 500 references. The next link retains the requested page size.
 _VERSION_REFS_PER_PAGE = 200
 PAGE_READS_RETRY_AFTER_SECONDS = 1
+LARGE_SORTS_RETRY_AFTER_SECONDS = 5
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -239,8 +241,9 @@ FileFormat = Literal["csv", "parquet", "xlsx", "bundle"]
 DataFormat = Literal["csv", "parquet", "frame", "xlsx", "bundle", "json"]
 RowOrder = Literal["file", "newest"]
 
-_NEWEST_FIRST = [("time_period", "descending"), ("value", "descending")]
-"""The sort is stable, so equal rows keep the file's order, and a null sorts last."""
+LARGE_SORT_BYTES = 1 << 20
+"""The stored size past which a sorted page waits for its turn. A smaller file, of about 100,000
+rows at most, sorts in about 0.15 s."""
 
 
 def _dumps(body: object) -> bytes:
@@ -1103,16 +1106,28 @@ def page_table(source: BinaryIO, *, offset: int, page_size: int) -> tuple[pa.Tab
 
 
 def newest_page(source: BinaryIO, *, offset: int, page_size: int) -> tuple[pa.Table, int]:
-    """The rows `offset` to `offset + page_size` of the Parquet file `source` under
-    `_NEWEST_FIRST`, and the file's row count. It reads two columns whole to place the rows, then
-    the row groups that hold the page one at a time. On 2 million rows that is about 3 s of
+    """The rows `offset` to `offset + page_size` of the Parquet file `source` with the period that
+    ends last first and the largest value first within one, and the file's row count. Equal rows
+    keep the file's order, and a row without a value is the last of its period.
+
+    It reads two columns whole to place the rows, then the row groups that hold the page one at a
+    time. On 2 million rows that is about 3 s of
     processor time and 150 MiB."""
     parquet = pq.ParquetFile(source)
     metadata = parquet.metadata
-    keys = parquet.read(columns=[name for name, _ in _NEWEST_FIRST], use_threads=False)
-    placed = array_kernel("sort_indices", keys, sort_keys=_NEWEST_FIRST)
+    keys = parquet.read(columns=[TIME_PERIOD_COLUMN, VALUE_COLUMN], use_threads=False)
+    periods = keys.column(TIME_PERIOD_COLUMN).combine_chunks().dictionary_encode()
+    spelled = cast("list[str]", periods.dictionary.to_pylist())
+    ends = [(cell.end, cell.start) for cell in map(parse_time_period, spelled)]
+    rank = {end: at for at, end in enumerate(sorted(ends))}
+    period = pa.array([rank[end] for end in ends], pa.int32()).take(periods.indices)
+    placed = array_kernel(
+        "sort_indices",
+        pa.table({"period": period, "value": keys.column(VALUE_COLUMN)}),
+        sort_keys=[("period", "descending"), ("value", "descending")],
+    )
     wanted = cast("list[int]", placed.slice(offset, page_size).to_pylist())
-    del keys
+    del keys, periods, period, placed
     in_file = sorted(wanted)
     found = [parquet.schema_arrow.empty_table()]
     start = 0
@@ -1126,6 +1141,28 @@ def newest_page(source: BinaryIO, *, offset: int, page_size: int) -> tuple[pa.Ta
     place = {row: at for at, row in enumerate(in_file)}
     page = pa.concat_tables(found).take(pa.array([place[row] for row in wanted], pa.int64()))
     return page, metadata.num_rows
+
+
+@contextlib.contextmanager
+def _sorting(runtime: DatasetsRuntime, size: int) -> Generator[None]:
+    """The turn of a sort of a file of `size` bytes, for the block. Large ones run one at a time
+    with one waiting, so they leave the instance's other page reads free.
+
+    Raises:
+        ProblemError: `503 capacity_exhausted` for a large sort past the one that waits.
+    """
+    if size <= LARGE_SORT_BYTES:
+        yield
+        return
+    with runtime.large_sorts.holding() as admitted:
+        if not admitted:
+            raise ProblemError(
+                "capacity_exhausted",
+                detail="Two large versions are being sorted on this instance.",
+                retry_after=LARGE_SORTS_RETRY_AFTER_SECONDS,
+            )
+        with runtime.sorting_turn:
+            yield
 
 
 def _json_rows(
@@ -1164,7 +1201,7 @@ def _json_rows(
                 if order == "file":
                     table, total = page_table(source, offset=offset, page_size=page_size)
                 else:
-                    with runtime.sorting_turn:
+                    with _sorting(runtime, size):
                         whole = io.BytesIO(source.read())
                         table, total = newest_page(whole, offset=offset, page_size=page_size)
                 rows = table.to_pylist()

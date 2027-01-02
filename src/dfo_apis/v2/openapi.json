@@ -2624,7 +2624,7 @@
      {
       "name": "order",
       "in": "query",
-      "description": "With format=json, the order of the rows. file is the order of the version's files. newest puts the latest time_period first and, within one, the largest value first, with a row without a value last. A page_token continues the order it was given in, so send the same order with it. order=newest with another format answers 400 request_invalid.",
+      "description": "With format=json, the order of the rows. file is the order of the version's files. newest puts the time_period that ends last first and, within one, the largest value first, with a row without a value last. Every page of it sorts the whole version, so read the top of a version with it and download a file for all the rows. A large version may answer 503 capacity_exhausted with Retry-After while others are sorted. A page_token continues the order it was given in, so send the same order with it. order=newest with another format answers 400 request_invalid.",
       "schema": {
        "type": "string",
        "enum": [

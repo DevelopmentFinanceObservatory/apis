@@ -1880,7 +1880,8 @@ def chosen_columns(ctx: Ctx, cv: str, entry: dict, fmt: str, asked: list[str]) -
 
 def newest_first(row: dict) -> tuple:
     value = row["value"]
-    return str(row["time_period"]), value is not None, value or 0
+    period = row["time_period"].split("/")
+    return period[-1], period[0], value is not None, value or 0
 
 
 def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:

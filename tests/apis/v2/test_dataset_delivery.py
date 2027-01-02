@@ -169,6 +169,7 @@ def _mounted_app(
                 caller_of=lambda request: SimpleNamespace(key=caller(request)),
                 admission=SimpleNamespace(count_file=lambda caller: counted.append(caller.key)),
                 page_reads=PageReads(),
+                large_sorts=PageReads(2),
                 sorting_turn=threading.Lock(),
                 column_streams=streams or OpenWaits(1, 8),
                 column_turn=turn or asyncio.Lock(),
