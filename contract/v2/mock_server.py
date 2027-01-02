@@ -2894,7 +2894,7 @@ def saved_frame_reference(ctx: Ctx, id: str, cv: str) -> Response:
     return ctx.json({"dataset": id, "version": cv})
 
 
-# ------------------------------------------------------------------ service, mcp
+# ------------------------------------------------------------------ service
 
 
 def get_search_catalogue(ctx: Ctx) -> Response:
@@ -2946,19 +2946,6 @@ def get_openapi(ctx: Ctx) -> Response:
     return ctx.json(SPEC, cache="short")
 
 
-def post_mcp(ctx: Ctx) -> Response:
-    """One JSON-RPC message per POST. dfo_tool.py stands in for the tools, so the mock answers
-    ping alone."""
-    data, bad = ctx.body_json()
-    if bad:
-        return bad
-    if isinstance(data, list):
-        return ctx.problem("request_invalid", "Send one JSON-RPC message per POST.", pointer="")
-    if isinstance(data, dict) and data.get("method") == "ping":
-        return ctx.json({"jsonrpc": "2.0", "id": data.get("id"), "result": {}})
-    return ctx.miss("MCP is stood in for by dfo_tool.py in this trial")
-
-
 ID = r"(?P<id>[^/]+)"
 ROUTES: list[tuple[str, re.Pattern, Any]] = [
     (m, re.compile(p if p.startswith(("v/", "internal/")) else "v2" + p), h)
@@ -2984,7 +2971,6 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("PATCH", rf"/components/{ID}", patch_component),
         ("DELETE", rf"/components/{ID}", delete_component),
         ("POST", rf"/components/{ID}/fix", fix_component),
-        ("POST", r"/mcp", post_mcp),
         ("GET", r"v/(?P<cv>[^/]+)", get_citation),
         ("GET", r"v/(?P<cv>[^/]+)/data", get_citation_data),
         ("GET", r"internal/presentation/catalogue", first_party),
@@ -3038,7 +3024,7 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
 FIRST_PARTY_ORIGINS = frozenset({"https://developmentfinance.org"})
 ORIGIN_CHECKED = frozenset(
     {"post_answers", "post_versions", "post_components", "patch_component", "delete_component"}
-    | {"fix_component", "post_mcp"}
+    | {"fix_component"}
 )
 BODY_MEDIA = {
     "post_answers": "application/json",
@@ -3046,7 +3032,6 @@ BODY_MEDIA = {
     "post_versions": "application/json",
     "post_components": "application/json",
     "fix_component": "application/json",
-    "post_mcp": "application/json",
     "patch_component": "application/merge-patch+json",
 }
 # The routes that read a credential, by handler. Any other ignores X-API-Key and Authorization.

@@ -607,12 +607,6 @@ def _served(app: FastAPI) -> dict[str, dict[str, object]]:
     return response.json()["paths"]
 
 
-_DOCUMENTED_WITHOUT_A_ROUTE = {("/v2/mcp", "post")}
-_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
-"""The documented operations with no route in this package. The test fails when a route is
-built for one or one leaves the document, and when a documented operation loses its route."""
-
-
 def test_with_every_group_on_the_served_document_is_the_packaged_one(monkeypatch) -> None:
     from dfo_apis.contract import document, openapi_bytes
     from dfo_data_tools.platform.web.static_response import strong_etag
@@ -621,12 +615,8 @@ def test_with_every_group_on_the_served_document_is_the_packaged_one(monkeypatch
     response = TestClient(app).get("/v2/openapi.json")
     served = {(path, method) for path, item in response.json()["paths"].items() for method in item}
     listed = {(path, method) for path, item in document()["paths"].items() for method in item}
-    assert listed - served == _DOCUMENTED_WITHOUT_A_ROUTE
+    assert listed == served
     expected = json.loads(openapi_bytes())
-    for path, method in _DOCUMENTED_WITHOUT_A_ROUTE:
-        del expected["paths"][path][method]
-        if not set(expected["paths"][path]) & _METHODS:
-            del expected["paths"][path]
     assert response.content == (json.dumps(expected, indent=1, ensure_ascii=False) + "\n").encode()
     assert response.headers["etag"] == strong_etag(response.content)
 

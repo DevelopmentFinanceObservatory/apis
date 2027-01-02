@@ -1,4 +1,4 @@
-"""The v2 contract text and its maintainer notes state present facts: no working labels,
+"""The v2 contract text states present facts: no working labels,
 decision references, internal documents or provisional markers."""
 
 import importlib.util
@@ -9,7 +9,7 @@ from types import ModuleType
 import pytest
 
 _V2 = Path(__file__).resolve().parents[2] / "contract" / "v2"
-_CHECKED = ("openapi.yaml", "policy.md", "openapi.notes.yaml")
+_CHECKED = ("openapi.yaml", "policy.md")
 _spec = importlib.util.spec_from_file_location("policy", _V2 / "policy.py")
 policy: ModuleType = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(policy)

@@ -3473,7 +3473,7 @@
 +[openapi.json](../openapi.json) is the v1 document. The app does not serve it. The
 +SDK's contract sync copies it.
 
- [openapi.yaml](openapi.yaml) defines the preview routes, schemas, limits and
+ [openapi.yaml](openapi.yaml) defines the preview routes, schemas and limits. Run these commands from this directory after an edit.
 --- a/deploy/README.md
 +++ b/deploy/README.md
 @@ -176,5 +176,5 @@

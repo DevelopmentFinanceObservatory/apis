@@ -140,7 +140,6 @@ _READ_NO_VERSION = {
     "GET /v2/graph/node",
     "GET /v2/graph/node/detail",
     "GET /v2/graph/node/members",
-    "POST /v2/mcp",
     "GET /internal/search/catalogue",
     "POST /internal/search/stated-scope",
     "POST /internal/datasets/imports",
