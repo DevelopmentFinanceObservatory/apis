@@ -110,8 +110,10 @@ def _operation(request: Request, runtime: DatasetsRuntime):
                 for issue in failure.issues
                 if issue.pointer is not None
             ]
+        retry_after = (failure.headers or {}).get("Retry-After")
         raise ProblemError(
             code,
+            retry_after=None if retry_after is None else int(retry_after),
             cause=failure.code if failure.code != code else None,
             params=params or None,
             pointer=failure.pointer,
